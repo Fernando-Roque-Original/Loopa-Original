@@ -36,6 +36,7 @@ Documentação do projeto **FabricaAfiliados**: vídeos de produto gerados com I
 | [[20 - Guia Simplificado da Central e Quais APIs Usar]] | Explicação de cada chave do `.env` (onde pegar, como obter), Ponte Flow 1-Clique e Esquadrão de 8 Repositórios Gratuitos |
 | [[21 - Tutorial Completo (Quem Gera o Video e Passo a Passo Google Flow)]] | Diferença entre Gerar na Central (FFmpeg+OpenMontage) vs Google Flow (Veo 3.1) e tutorial passo a passo do Flow |
 | [[22 - Clonador Hypit AI e Rosto Humano UGC]] | Clonagem de vídeos bombásticos via SVML Word-Anchoring e Prompts Veo 3.1 com Creator Brasileiro UGC |
+| [[23 - Automação 100% Google Flow e Verificador de Postagens]] | Motor 100% autônomo (API-Anything + Reverse-API-Engineer), Bookmarklet, Hydration Anti-Flicker e Verificador TikTok + Shopee |
 | [[Changelog]] | Histórico de mudanças |
 
 ## ⚡ Comandos

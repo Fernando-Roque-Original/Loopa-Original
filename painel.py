@@ -71,7 +71,11 @@ def _ler_preferencias() -> dict:
 
 def _salvar_preferencias(novas: dict) -> dict:
     atual = _ler_preferencias()
-    atual.update(novas)
+    for k, v in novas.items():
+        if v is not None and v != "":
+            atual[k] = v
+        elif k not in atual:
+            atual[k] = v
     PREFS_PATH.parent.mkdir(parents=True, exist_ok=True)
     PREFS_PATH.write_text(json.dumps(atual, ensure_ascii=False, indent=2), encoding="utf-8")
     return atual
@@ -922,6 +926,42 @@ class PainelHandler(BaseHTTPRequestHandler):
                 log_fn=_log,
             )
             self._json(res)
+            return
+
+        if rota == "/api/flow/upload_video":
+            import base64
+            projeto_id = (body.get("projeto_id") or "").strip()
+            video_b64 = body.get("video_base64", "")
+            pasta_flow = RAIZ / "saida" / "flow"
+            alvo_proj = (pasta_flow / projeto_id) if projeto_id else None
+            if not alvo_proj or not alvo_proj.exists():
+                projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+                if not projs:
+                    self._json({"ok": False, "erro": "Nenhum projeto Google Flow encontrado."}, 404)
+                    return
+                alvo_proj = projs[0]
+
+            if not video_b64:
+                self._json({"ok": False, "erro": "Vídeo em base64 não fornecido."}, 400)
+                return
+
+            try:
+                dados_bytes = base64.b64decode(video_b64)
+                tmp_mp4 = alvo_proj / f"upload_direto_{int(time.time())}.mp4"
+                tmp_mp4.write_bytes(dados_bytes)
+                res = flow_api_anything.verificar_tempo_e_salvar_clipe(
+                    origem_mp4=tmp_mp4,
+                    pasta_projeto=alvo_proj,
+                    log_fn=_log,
+                    disparar_montagem=True,
+                )
+                try:
+                    tmp_mp4.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                self._json(res)
+            except Exception as e:
+                self._json({"ok": False, "erro": str(e)}, 500)
             return
 
         if rota == "/api/publicar/verificar":

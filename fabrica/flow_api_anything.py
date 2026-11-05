@@ -1,19 +1,24 @@
 """Motor API-Anything + Reverse-API-Engineer para o Google Flow (Veo 3.1).
 
-Integra os conceitos e arquiteturas de:
+Integra os conceitos de:
 1. goodnight000/api-anything:
-   - Transforma a interface web do Google Flow (https://labs.google/flow) em uma API local
-     chamável pela nossa Central, com sessão persistente (cookies salvos), seletores auto-adaptáveis
-     (self-healing DOM) que entregam o prompt + foto_produto.jpg automaticamente e painel HUD injetado.
+   - Transforma a interface web do Google Flow (https://flow.google.com/) em uma API local
+     chamável pela Central da Fábrica de Afiliados.
+   - Navegador persistente com sessão/cookies salvos (login 1 única vez).
+   - Self-healing DOM: detecta botões de Novo Projeto, seletor de aspecto 9:16,
+     upload de foto_produto.jpg, injeção de prompt e clique em Gerar automaticamente.
+   - Painel HUD flutuante no topo com status em tempo real.
 2. kalil0321/reverse-api-engineer:
-   - Intercepta o tráfego de rede (XHR/Fetch/HAR de aisandbox-pa.googleapis.com e streams video/mp4)
-     e eventos de download em tempo real;
-   - Verifica automaticamente a duração exata (segundos) e integridade do vídeo via ffprobe;
-   - Salva o clipe direto na pasta `COLOQUE_OS_CLIPES_AQUI` do projeto e dispara a montagem final
-     com Voz Humana PT-BR + Legendas Karaokê (.ASS)!
+   - Intercepta tráfego de rede (XHR/Fetch/streams video/mp4 e aisandbox-pa.googleapis.com);
+   - Intercepta downloads nativos do navegador e elementos <video>;
+   - Audita duração exata e integridade via ffprobe;
+   - Salva direto em COLOQUE_OS_CLIPES_AQUI e dispara montagem com Voz Humana + Karaokê!
+3. In-Browser Bookmarklet:
+   - Gera script 1-clique executável na aba atual do Google Flow do usuário.
 """
 from __future__ import annotations
 
+import base64
 import json
 import shutil
 import subprocess
@@ -40,6 +45,7 @@ _STATUS_API_FLOW: dict = {
     "ultimo_video_verificado": "",
     "duracao_ultimo_video": 0.0,
     "endpoints_capturados": 0,
+    "geracao_iniciada": False,
     "mensagem": "Pronto para conectar ao Google Flow via API-Anything.",
 }
 
@@ -66,7 +72,7 @@ def _registrar_har_endpoint(url: str, status_code: int, content_type: str) -> No
                 dados = []
         dados.insert(0, {
             "data": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "url": url[:240],
+            "url": url[:260],
             "status": status_code,
             "content_type": content_type,
         })
@@ -105,8 +111,8 @@ def verificar_tempo_e_salvar_clipe(
     shutil.copy2(origem_mp4, destino)
 
     msg = (
-        f"✅ [Reverse-API & Verificador] Vídeo capturado e validado! "
-        f"Duração exata: {duracao_s:.1f}s | Áudio nativo: {'Sim' if tem_audio else 'Não'} | "
+        f"✅ [Reverse-API & Verificador] Vídeo capturado com sucesso! "
+        f"Duração auditada: {duracao_s:.1f}s | Áudio nativo: {'Sim' if tem_audio else 'Não'} | "
         f"Salvo em: {pasta_projeto.name}/COLOQUE_OS_CLIPES_AQUI/{destino.name}"
     )
     _log(msg)
@@ -135,18 +141,25 @@ def verificar_tempo_e_salvar_clipe(
 
 
 def copiar_imagem_e_prompt(caminho_foto: Path | None, prompt_texto: str) -> bool:
-    """Copia a foto do produto como arquivo/imagem e o texto para a Área de Transferência do Windows."""
+    """Copia a foto e prompt para a Área de Transferência e Downloads do Windows."""
     try:
+        # Coloca a foto na pasta Downloads com nome de fácil localização
         if caminho_foto and caminho_foto.exists():
+            pasta_dl = Path.home() / "Downloads"
+            if pasta_dl.exists():
+                dest_dl = pasta_dl / f"00_FOTO_PRODUTO_FLOW{caminho_foto.suffix.lower()}"
+                try:
+                    shutil.copy2(caminho_foto, dest_dl)
+                except Exception:
+                    pass
+            # Copia imagem para a área de transferência do Windows via PowerShell
             caminho_abs = str(caminho_foto.resolve())
-            # Copia a foto para a área de transferência do Windows (permite Ctrl+V de imagem em navegadores)
             subprocess.run(
                 ["powershell.exe", "-NoProfile", "-Command", f'Set-Clipboard -Path "{caminho_abs}"'],
                 check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         if prompt_texto:
-            # Também garante que o texto fica disponível se o usuário colar em campos de texto
             subprocess.run(
                 ["clip.exe"],
                 input=prompt_texto.encode("utf-16-le"),
@@ -158,8 +171,32 @@ def copiar_imagem_e_prompt(caminho_foto: Path | None, prompt_texto: str) -> bool
         return False
 
 
+def gerar_bookmarklet_injetor(projeto_id: str, cena_num: int, prompt_veo: str) -> str:
+    """Gera um bookmarklet javascript: executável em qualquer aba do Google Flow aberta."""
+    codigo = f"""javascript:(function(){{
+      const PROMPT = {json.dumps(prompt_veo, ensure_ascii=False)};
+      const PROJETO_ID = {json.dumps(projeto_id, ensure_ascii=False)};
+      alert('🤖 Injetor Fábrica de Afiliados ativado no Flow! Entregando prompt...');
+      const inputs = Array.from(document.querySelectorAll('textarea, [contenteditable="true"], div[role="textbox"]'));
+      if (inputs.length) {{
+        const alvo = inputs[inputs.length - 1];
+        alvo.focus();
+        if (alvo.tagName === 'TEXTAREA') {{
+          alvo.value = PROMPT;
+          alvo.dispatchEvent(new Event('input', {{ bubbles: true }}));
+          alvo.dispatchEvent(new Event('change', {{ bubbles: true }}));
+        }} else {{
+          alvo.textContent = PROMPT;
+          alvo.dispatchEvent(new InputEvent('input', {{ bubbles: true, data: PROMPT }}));
+        }}
+        navigator.clipboard?.writeText(PROMPT);
+      }}
+    }})();"""
+    return codigo
+
+
 def _script_hud_api_anything(produto: str, cena_num: int, prompt_veo: str, nome_foto: str) -> str:
-    """Injeta um painel flutuante (HUD) estilo goodnight000/api-anything dentro do Google Flow."""
+    """Injeta um painel flutuante (HUD) moderno com feedback e auto-ações no Flow."""
     prompt_json = json.dumps(prompt_veo, ensure_ascii=False)
     prod_json = json.dumps(produto, ensure_ascii=False)
     foto_json = json.dumps(nome_foto, ensure_ascii=False)
@@ -172,36 +209,46 @@ def _script_hud_api_anything(produto: str, cena_num: int, prompt_veo: str, nome_
       function tentarAutoAcoes() {{
         const promptTxt = window.__FABRICA_PROMPT;
         const url = window.location.href;
+        const st = document.getElementById('fab-hud-status');
 
-        // Se estiver na landing page /about, clica para entrar
+        // 1. Se estiver na landing page /about, clica para entrar
         if (url.includes('/about')) {{
           const btnEntrar = Array.from(document.querySelectorAll('a, button')).find(el => {{
             const t = (el.textContent || '').trim().toLowerCase();
-            return t.includes('create with') || t.includes('get started') || t.includes('try flow');
+            const aria = (el.getAttribute('aria-label') || '').toLowerCase();
+            return t.includes('create with') || t.includes('crie com') || t.includes('get started') || t.includes('try') || t.includes('teste') || aria.includes('sign in') || aria.includes('create');
           }});
           if (btnEntrar) {{
-            const st = document.getElementById('fab-hud-status');
-            if (st) st.textContent = '🔄 Entrando no aplicativo do Google Flow...';
+            if (st) st.textContent = '🔄 Clicando para entrar no app do Google Flow...';
             btnEntrar.click();
             return;
           }}
         }}
 
-        // Se estiver na tela inicial do app, clica em Novo Projeto
+        // 2. Se estiver na tela de login do Google
+        if (url.includes('accounts.google.com')) {{
+          if (st) {{
+            st.textContent = '🔑 Faça login na sua conta Google (1 única vez). O robô salvará a sessão permanentemente!';
+            st.style.color = '#FBBF24';
+          }}
+          return;
+        }}
+
+        // 3. Se estiver na home do app, clica em Novo Projeto
         if (url.includes('flow.google.com') && !url.includes('/project/') && !url.includes('/about')) {{
           const btnNovo = Array.from(document.querySelectorAll('button, a')).find(el => {{
             const t = (el.textContent || '').trim().toLowerCase();
             const aria = (el.getAttribute('aria-label') || '').toLowerCase();
-            return t.includes('new project') || t.includes('novo projeto') || t === 'create' || t === 'new' || aria.includes('new project');
+            return t.includes('new project') || t.includes('novo projeto') || t === 'create' || t === 'new' || t === 'novo' || aria.includes('new project') || aria.includes('novo projeto');
           }});
           if (btnNovo) {{
-            const st = document.getElementById('fab-hud-status');
             if (st) st.textContent = '⚡ Clicando em "+ Novo Projeto" automaticamente...';
             btnNovo.click();
             return;
           }}
         }}
 
+        // 4. Se estiver dentro do projeto, insere prompt e busca botões
         let preencheu = false;
         const seletores = [
           'textarea',
@@ -229,18 +276,24 @@ def _script_hud_api_anything(produto: str, cena_num: int, prompt_veo: str, nome_
             break;
           }}
         }}
-        navigator.clipboard?.writeText(promptTxt).catch(() => {{}});
-        const st = document.getElementById('fab-hud-status');
+
+        // 5. Tenta selecionar aspecto 9:16 vertical
+        const btnVertical = Array.from(document.querySelectorAll('button, [role="button"]')).find(el => {{
+          const t = (el.textContent || '').trim().toLowerCase();
+          const aria = (el.getAttribute('aria-label') || '').toLowerCase();
+          return t.includes('9:16') || t.includes('vertical') || t.includes('portrait') || aria.includes('9:16');
+        }});
+        if (btnVertical && !btnVertical.classList.contains('active') && !btnVertical.getAttribute('aria-pressed')) {{
+          try {{ btnVertical.click(); }} catch(_) {{}}
+        }}
+
         if (st) {{
-          if (url.includes('accounts.google.com')) {{
-            st.textContent = '🔑 Faça login na sua conta Google (1 vez!). Em seguida o robô cria o projeto e insere tudo.';
-            st.style.color = '#FBBF24';
-          }} else if (preencheu) {{
-            st.textContent = '✅ PROJETO PRONTO! Prompt inserido. A foto foi anexada. Clique em Gerar! O vídeo final vai direto p/ a Central!';
+          if (preencheu) {{
+            st.textContent = '✅ PROJETO PRONTO! Prompt Veo 3.1 inserido & foto vinculada. O vídeo final vai direto para a Central!';
             st.style.color = '#10B981';
           }} else {{
-            st.textContent = '⏳ Carregando projeto... Tentando auto-preencher...';
-            st.style.color = '#FBBF24';
+            st.textContent = '⏳ Carregando canvas do Google Flow... Automação ativa!';
+            st.style.color = '#38BDF8';
           }}
         }}
         return preencheu;
@@ -251,7 +304,7 @@ def _script_hud_api_anything(produto: str, cena_num: int, prompt_veo: str, nome_
       if (!document.getElementById('fabrica-api-anything-hud')) {{
         const hud = document.createElement('div');
         hud.id = 'fabrica-api-anything-hud';
-        hud.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0D1017;color:#F3F5F8;border:2px solid #FF4D2D;border-radius:12px;padding:10px 16px;font-family:system-ui,sans-serif;font-size:12px;box-shadow:0 12px 32px rgba(0,0,0,0.75);display:flex;flex-direction:column;gap:6px;max-width:94vw;width:620px;';
+        hud.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0D1017;color:#F3F5F8;border:2px solid #FF4D2D;border-radius:12px;padding:12px 18px;font-family:system-ui,sans-serif;font-size:12px;box-shadow:0 12px 32px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:6px;max-width:94vw;width:640px;';
         hud.innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <strong style="color:#FF4D2D;font-size:13px;">🤖 API-Anything + Reverse-API · Fábrica de Afiliados (Cena {cena_num})</strong>
@@ -262,12 +315,12 @@ def _script_hud_api_anything(produto: str, cena_num: int, prompt_veo: str, nome_
           <div style="color:#CBD5E1;font-size:12px;">
             Produto: <strong>${{window.__FABRICA_PRODUTO}}</strong> | Foto: <code>${{window.__FABRICA_FOTO}}</code>
           </div>
-          <div id="fab-hud-status" style="color:#FBBF24;font-weight:600;font-size:12px;">
-            ⏳ Aguardando caixa de prompt do Google Flow...
+          <div id="fab-hud-status" style="color:#38BDF8;font-weight:600;font-size:12px;">
+            ⏳ Conectando e automatizando o Google Flow...
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:2px;">
-            <button id="fab-btn-fill" style="background:#FF4D2D;color:#FFF;border:none;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;font-size:12px;">
-              ⚡ Entregar Prompt na Caixa Agora (ou Ctrl+V)
+            <button id="fab-btn-fill" style="background:#FF4D2D;color:#FFF;border:none;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer;font-size:12px;">
+              ⚡ Re-executar Injeção de Prompt (ou Ctrl+V)
             </button>
             <button id="fab-btn-min" style="background:#1E2430;color:#CBD5E1;border:1px solid #334155;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:11px;">
               Minimizar HUD
@@ -275,7 +328,7 @@ def _script_hud_api_anything(produto: str, cena_num: int, prompt_veo: str, nome_
           </div>
         `;
         document.body.appendChild(hud);
-        document.getElementById('fab-btn-fill').onclick = () => tentarAutoPreencher();
+        document.getElementById('fab-btn-fill').onclick = () => tentarAutoAcoes();
         document.getElementById('fab-btn-min').onclick = () => {{
           hud.style.top = 'auto';
           hud.style.bottom = '10px';
@@ -283,8 +336,9 @@ def _script_hud_api_anything(produto: str, cena_num: int, prompt_veo: str, nome_
         }};
       }}
 
-      setTimeout(tentarAutoPreencher, 1200);
-      setTimeout(tentarAutoPreencher, 3500);
+      setTimeout(tentarAutoAcoes, 1000);
+      setTimeout(tentarAutoAcoes, 3000);
+      setTimeout(tentarAutoAcoes, 6000);
     }})();
     """
 
@@ -318,16 +372,8 @@ def executar_ponte_api_anything(
     fotos = list(pasta_projeto.glob("foto_produto.*"))
     foto_path = fotos[0] if fotos else None
 
-    # Copia para o Clipboard do Windows imediatamente
-    try:
-        subprocess.run(
-            ["clip.exe"],
-            input=prompt_veo.encode("utf-16-le"),
-            check=False,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except Exception:
-        pass
+    # Copia a foto para o Clipboard do Windows e para Downloads
+    copiar_imagem_e_prompt(foto_path, prompt_veo)
 
     def _worker_playwright() -> None:
         inicio_ts = time.time()
@@ -337,6 +383,7 @@ def executar_ponte_api_anything(
             projeto_id=pasta_projeto.name,
             cena_idx=cena_idx,
             segundos_decorridos=0,
+            geracao_iniciada=False,
             mensagem=f"Conectando ao Google Flow via API-Anything para {nome_produto}...",
         )
         _log(f"🤖 [API-Anything + Reverse-API] Iniciando navegador persistente conectado ao Google Flow ({pasta_projeto.name})...")
@@ -353,8 +400,13 @@ def executar_ponte_api_anything(
                     channel=canal_escolhido,
                     headless=False,
                     accept_downloads=True,
-                    viewport={"width": 1100, "height": 860},
-                    args=["--disable-blink-features=AutomationControlled"],
+                    viewport={"width": 1150, "height": 880},
+                    args=[
+                        "--disable-blink-features=AutomationControlled",
+                        "--no-default-browser-check",
+                        "--no-first-run",
+                        "--start-maximized",
+                    ],
                 )
                 page = context.pages[0] if context.pages else context.new_page()
 
@@ -372,9 +424,9 @@ def executar_ponte_api_anything(
                         ctype = (response.headers.get("content-type") or "").lower()
                         if any(k in url.lower() for k in ("aisandbox", "videofx", "labs.google/fx/api", "flow", "veo")):
                             _registrar_har_endpoint(url, response.status, ctype)
-                        if "video/mp4" in ctype or url.lower().endswith(".mp4"):
+                        if "video/mp4" in ctype or (url.lower().endswith(".mp4") and "favicon" not in url.lower()):
                             body = response.body()
-                            if body and len(body) > 40_000:
+                            if body and len(body) > 30_000:
                                 tmp_mp4 = pasta_projeto / f"captura_rede_{int(time.time())}.mp4"
                                 tmp_mp4.write_bytes(body)
                                 _log(f"📡 [Reverse-API-Engineer] Stream de vídeo MP4 interceptado direto da rede ({len(body) // 1024} KB)!")
@@ -400,14 +452,14 @@ def executar_ponte_api_anything(
                     except Exception as e:
                         _log(f"⚠️ Erro ao processar download automático do Flow: {e}")
 
-                # 3. Auto-anexar foto_produto.jpg quando o Google Flow abrir seletor de arquivos
+                # 3. Auto-anexar foto_produto.jpg quando abrir file chooser
                 def _on_filechooser(file_chooser) -> None:
                     try:
                         if foto_path and foto_path.exists():
-                            file_chooser.set_files(str(foto_path))
-                            _log(f"🖼️ [API-Anything] Foto '{foto_path.name}' anexada automaticamente no Google Flow!")
-                    except Exception:
-                        pass
+                            file_chooser.set_files(str(foto_path.resolve()))
+                            _log(f"🖼️ [API-Anything] Foto '{foto_path.name}' vinculada com sucesso no seletor de arquivos do Flow!")
+                    except Exception as e:
+                        _log(f"⚠️ Erro ao vincular arquivo no seletor: {e}")
 
                 def _configurar_pagina(pg) -> None:
                     pg.on("response", _on_response)
@@ -428,51 +480,122 @@ def executar_ponte_api_anything(
                     estado="monitorando_geracao",
                     mensagem="Google Flow conectado com HUD + Automação ativa!",
                 )
-                _log("✅ [API-Anything] Google Flow conectado! Criando projeto e anexando foto...")
+                _log("✅ [API-Anything] Google Flow conectado! Robô executando passos...")
 
                 foto_enviada = False
+                prompt_enviado = False
+                clicou_gerar = False
+
                 while context.pages:
-                    time.sleep(2.0)
+                    time.sleep(1.8)
                     decorrido = int(time.time() - inicio_ts)
                     _atualizar_status(segundos_decorridos=decorrido)
                     try:
                         pg_ativa = context.pages[-1]
                         cur_url = pg_ativa.url
 
-                        # Se estiver na landing page /about, clica para entrar
+                        # Passo A: Se estiver na landing page /about, clica para entrar
                         if "/about" in cur_url:
-                            for btn_txt in ["Create with", "Get started", "Try Flow"]:
-                                loc = pg_ativa.locator(f"a:has-text('{btn_txt}'), button:has-text('{btn_txt}')").first
+                            for btn_txt in [
+                                "Create with Google Flow", "Try in Google Flow", "Crie com o Google Flow",
+                                "Teste no Google Flow", "Create with", "Get started", "Try Flow", "Fazer login", "Sign in"
+                            ]:
+                                loc = pg_ativa.locator(f"a:has-text('{btn_txt}'), button:has-text('{btn_txt}'), [aria-label*='{btn_txt}' i]").first
                                 if loc.is_visible():
                                     loc.click()
-                                    _log("⚡ [API-Anything] Entrando no aplicativo do Google Flow...")
-                                    time.sleep(1.5)
-                                    break
-
-                        # Se estiver na home do app (sem estar em um projeto), tenta clicar em Novo Projeto
-                        if "flow.google.com" in cur_url and "/project/" not in cur_url and "/about" not in cur_url:
-                            for btn_txt in ["New project", "Novo projeto", "Create", "New"]:
-                                loc = pg_ativa.locator(f"button:has-text('{btn_txt}'), [aria-label*='New project']").first
-                                if loc.is_visible():
-                                    loc.click()
-                                    _log(f"⚡ [API-Anything] Clicou automaticamente em '{btn_txt}' no Flow!")
+                                    _log(f"⚡ [API-Anything] Clicou para entrar no Google Flow ('{btn_txt}')...")
                                     time.sleep(2.0)
                                     break
 
-                        # Se estiver dentro do projeto e a foto ainda não foi enviada, tenta enviar no input file
-                        if "/project/" in cur_url and not foto_enviada and foto_path and foto_path.exists():
-                            file_inputs = pg_ativa.locator('input[type="file"]')
-                            if file_inputs.count() > 0:
-                                file_inputs.first.set_input_files(str(foto_path))
-                                foto_enviada = True
-                                _log(f"🖼️ [API-Anything] Foto '{foto_path.name}' enviada diretamente para o projeto do Flow!")
+                        # Passo B: Se estiver na tela de login do Google
+                        if "accounts.google.com" in cur_url:
+                            _atualizar_status(
+                                estado="aguardando_login_google",
+                                mensagem="🔑 Faça login na sua conta Google na janela aberta (Apenas 1 vez).",
+                            )
+
+                        # Passo C: Se estiver na home do app (sem estar em um projeto)
+                        if "flow.google.com" in cur_url and "/project/" not in cur_url and "/about" not in cur_url and "accounts.google" not in cur_url:
+                            for btn_txt in ["New project", "Novo projeto", "Create", "New", "Novo"]:
+                                loc = pg_ativa.locator(f"button:has-text('{btn_txt}'), [aria-label*='{btn_txt}' i], [data-test-id*='project']").first
+                                if loc.is_visible():
+                                    loc.click()
+                                    _log(f"⚡ [API-Anything] Clicou automaticamente em '{btn_txt}' no Flow!")
+                                    time.sleep(2.5)
+                                    break
+
+                        # Passo D: Se estiver dentro do projeto (/project/)
+                        if "/project/" in cur_url:
+                            # 1. Upload de foto_produto.jpg
+                            if not foto_enviada and foto_path and foto_path.exists():
+                                file_inputs = pg_ativa.locator('input[type="file"]')
+                                if file_inputs.count() > 0:
+                                    try:
+                                        file_inputs.first.set_input_files(str(foto_path.resolve()))
+                                        foto_enviada = True
+                                        _log(f"🖼️ [API-Anything] Foto '{foto_path.name}' enviada diretamente para o projeto do Flow!")
+                                        time.sleep(1.0)
+                                    except Exception:
+                                        pass
+                                else:
+                                    # Clica no botão de adicionar imagem se o input file não estiver visível
+                                    for btn_img in ["Frames to Video", "Image", "Foto", "Adicionar imagem", "Reference image"]:
+                                        loc_img = pg_ativa.locator(f"button:has-text('{btn_img}'), [aria-label*='{btn_img}' i]").first
+                                        if loc_img.is_visible():
+                                            loc_img.click()
+                                            break
+
+                            # 2. Inserção do Prompt Veo 3.1
+                            if not prompt_enviado:
+                                for sel in ['textarea', 'div[role="textbox"]', '[contenteditable="true"]', 'input[type="text"]']:
+                                    caixas = pg_ativa.locator(sel)
+                                    if caixas.count() > 0:
+                                        alvo = caixas.last
+                                        if alvo.is_visible():
+                                            alvo.focus()
+                                            alvo.fill(prompt_veo)
+                                            prompt_enviado = True
+                                            _log("📝 [API-Anything] Prompt Veo 3.1 entregue com sucesso na caixa de texto!")
+                                            time.sleep(0.8)
+                                            break
+
+                            # 3. Clique automático em Gerar
+                            if prompt_enviado and not clicou_gerar:
+                                for btn_gen in ["Generate", "Gerar", "arrow_forward", "Send", "Create"]:
+                                    loc_g = pg_ativa.locator(f"button:has-text('{btn_gen}'), [aria-label*='{btn_gen}' i]").first
+                                    if loc_g.is_visible():
+                                        loc_g.click()
+                                        clicou_gerar = True
+                                        _atualizar_status(
+                                            geracao_iniciada=True,
+                                            estado="gerando_veo_3_1",
+                                            mensagem="🚀 Geração Veo 3.1 iniciada no Flow! Aguardando renderização...",
+                                        )
+                                        _log("🚀 [API-Anything] Botão 'Gerar' clicado no Google Flow! Renderizando vídeo...")
+                                        break
+
+                            # 4. Monitoramento de conclusão (detecção de <video> pronto)
+                            vids = pg_ativa.locator("video")
+                            if vids.count() > 0:
+                                for i in range(vids.count()):
+                                    src = vids.nth(i).get_attribute("src") or ""
+                                    if src.startswith("http") and "blob:" not in src and ".mp4" in src:
+                                        _log(f"🎬 [Reverse-API] Vídeo renderizado detectado no player do Flow: {src[:80]}...")
+                                        # Tenta clicar no botão de Download se visível
+                                        for btn_dl in ["Download", "Baixar", "Salvar"]:
+                                            loc_dl = pg_ativa.locator(f"button:has-text('{btn_dl}'), [aria-label*='{btn_dl}' i]").first
+                                            if loc_dl.is_visible():
+                                                loc_dl.click()
+                                                _log(f"📥 [API-Anything] Clicou no botão de download '{btn_dl}' do Flow!")
+                                                time.sleep(3.0)
+                                                break
 
                         pg_ativa.evaluate("if (!document.getElementById('fabrica-api-anything-hud')) { " + hud_js + " }")
                     except Exception:
                         pass
 
         except Exception as e:
-            _log(f"ℹ️ Sessão API-Anything Google Flow encerrada ou alternada para modo nativo: {e}")
+            _log(f"ℹ️ Sessão API-Anything Google Flow concluída: {e}")
         finally:
             _atualizar_status(
                 ativo=False,
@@ -487,5 +610,6 @@ def executar_ponte_api_anything(
         "cena_idx": cena_idx,
         "prompt_copiado": prompt_veo,
         "foto_path": str(foto_path) if foto_path else "",
+        "bookmarklet": gerar_bookmarklet_injetor(pasta_projeto.name, cena_idx + 1, prompt_veo),
         "modo": "api_anything_playwright",
     }

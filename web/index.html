@@ -2,6 +2,17 @@
 <html lang="pt-BR" data-theme="obsidian">
 <head>
   <meta charset="UTF-8" />
+  <script>
+    (function() {
+      try {
+        var p = JSON.parse(localStorage.getItem('fabrica_afiliados_preferencias_v2') || '{}');
+        if (p.tema) document.documentElement.setAttribute('data-theme', p.tema);
+        if (p.radius) document.documentElement.style.setProperty('--radius', p.radius);
+        if (p.accent) document.documentElement.style.setProperty('--accent', p.accent);
+        if (p.fontDisplay) document.documentElement.style.setProperty('--font-display', p.fontDisplay);
+      } catch(e) {}
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FÁBRICA DE AFILIADOS — Studio & Anti-Ban Cockpit</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1039,6 +1050,21 @@
         <div id="boxResultadoHypit" style="display: none; background: var(--surface-2); border: 1px solid var(--accent); border-radius: var(--radius); padding: 10px 12px; font-size: 12px; color: var(--text-secondary);"></div>
       </div>
 
+            <!-- BANNER AO VIVO DO ROBÔ FLOW (API-ANYTHING) -->
+      <div id="statusRoboFlow" style="display: none; margin: 12px 20px 0; background: rgba(255, 77, 45, 0.12); border: 2px solid var(--accent); border-radius: var(--radius); padding: 12px 18px; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <div style="font-size: 26px;">🤖</div>
+          <div>
+            <div style="font-weight: 800; font-size: 13px; color: var(--accent);">API-Anything & Reverse-API · Robô Conectado ao Google Flow</div>
+            <div style="font-size: 12px; color: var(--text-primary);" id="statusRoboFlowMsg">Aguardando comando...</div>
+          </div>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <span class="status-badge safe" style="font-weight: 700;">🟢 Interceptador Ativo</span>
+          <button class="btn" style="padding: 4px 10px; font-size: 11px;" onclick="document.getElementById('statusRoboFlow').style.display='none'">Fechar</button>
+        </div>
+      </div>
+
       <div style="padding: 16px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 16px;" id="gridProjetosFlow">
         <div style="color: var(--text-muted); font-size: 13px;">
           Carregando projetos...
@@ -1978,9 +2004,30 @@
       }
     }
 
+    function copiarBookmarkletFlow(btn, projetoId, cenaIdx) {
+      const proj = (ESTADO.projetos_flow || []).find(p => p.id === projetoId);
+      const promptTxt = proj?.cenas?.[cenaIdx]?.prompt_veo || '';
+      const codigo = `javascript:(function(){const P=${JSON.stringify(promptTxt)};const t=document.querySelectorAll('textarea, [contenteditable="true"], div[role="textbox"]');if(t.length){const el=t[t.length-1];el.focus();if(el.tagName==='TEXTAREA'||el.tagName==='INPUT'){el.value=P;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}else{el.textContent=P;el.dispatchEvent(new InputEvent('input',{bubbles:true,data:P}));}navigator.clipboard?.writeText(P);alert('🤖 Prompt Veo 3.1 inserido com sucesso pela Fábrica de Afiliados!');}})();`;
+      try {
+        navigator.clipboard.writeText(codigo);
+        mostrarToast(
+          '🌐 Bookmarklet Copiado!',
+          'Se você já está com o Google Flow aberto na sua aba pessoal, basta colar este código no Console (F12) ou salvar como Favorito para injetar em 1 clique!',
+          'safe',
+          6000
+        );
+      } catch (_) {}
+    }
+
     async function conectarApiAnythingFlow(btn, projetoId, cenaIdx) {
       copiarPromptImediatoFlow(projetoId, cenaIdx);
-      const done = feedbackBotao(btn, '🤖 Abrindo Flow com Robô...', 5000);
+      const done = feedbackBotao(btn, '🤖 Conectando Robô ao Flow...', 6000);
+      const banner = document.getElementById('statusRoboFlow');
+      const bannerMsg = document.getElementById('statusRoboFlowMsg');
+      if (banner && bannerMsg) {
+        banner.style.display = 'flex';
+        bannerMsg.textContent = `⚡ Robô API-Anything iniciando para ${projetoId}... Abrindo janela persistente, criando projeto e preparando prompt + foto!`;
+      }
       try {
         const r = await apiPost('/api/flow/api_anything', {
           projeto_id: projetoId,
@@ -1989,16 +2036,22 @@
         if (r.prompt_copiado) {
           try { await navigator.clipboard.writeText(r.prompt_copiado); } catch (_) {}
         }
-        done('🤖 Flow Aberto + API Ativa!');
+        done('🤖 Robô Conectado ao Flow!');
+        if (bannerMsg) {
+          bannerMsg.textContent = '🟢 Robô ativo no Google Flow! Janela aberta. O vídeo gerado será capturado e montado automaticamente!';
+        }
         mostrarToast(
-          `🤖 Google Flow Aberto + API-Anything Ativa (${projetoId})!`,
-          '1) Janela do Google Flow aberta na sua tela! | 2) Prompt já está no seu Ctrl+V | 3) A foto 00_FOTO_PRODUTO_FLOW.jpg já foi colocada no TOPO da sua pasta Downloads (ou arraste do card abaixo) | 4) Quando clicar em Download no Flow, nossa API verifica os segundos e monta o vídeo sozinha!',
+          `🤖 100% Automático: Google Flow Conectado (${projetoId})!`,
+          '1) Janela do Flow aberta | 2) Foto e Prompt vinculados | 3) O robô clica em Gerar, intercepta o MP4, audita a duração e monta o vídeo final com Voz Humana + Legendas Karaokê sozinho!',
           'safe',
-          9500
+          10000
         );
         await atualizarEstado();
       } catch (e) {
         done();
+        if (bannerMsg) {
+          bannerMsg.textContent = `⚠️ Erro ao acionar robô: ${e.message}`;
+        }
         mostrarToast('⚠️ Erro na API-Anything', e.message, 'warn');
       }
     }
@@ -2415,12 +2468,12 @@
       }
     }
 
-    function selecionarVideo(videoPath) {
-      const v = ESTADO.videos.find(x => x.video_path === videoPath) || ESTADO.videos[0];
+    function selecionarVideo(videoPath, salvarPref = true) {
+      const v = (ESTADO.videos || []).find(x => x.video_path === videoPath) || (ESTADO.videos || [])[0];
       if (!v) return;
       const trocou = VIDEO_ATUAL?.video_path !== v.video_path;
       VIDEO_ATUAL = v;
-      if (trocou) {
+      if (trocou && salvarPref) {
         salvarPreferenciasUI({ videoSelecionado: v.video_path });
       }
       const player = document.getElementById('playerVideo');
@@ -2621,15 +2674,15 @@
                     <div style="background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 10px;">
                       <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
                         <strong style="font-size: 12px; font-family: var(--font-mono); color: var(--accent);">CENA ${i + 1} (8s) · Prompt Veo 3.1 Pronto</strong>
-                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                          <button class="btn btn-primary" style="padding: 5px 10px; font-size: 12px;" onclick="conectarApiAnythingFlow(this, '${pf.id}', ${i})" title="Abre o Google Flow via API-Anything + Reverse-API: entrega o prompt na caixa, anexa a foto_produto.jpg sozinha quando clicar em '+', intercepta o MP4 da rede/download, verifica o tempo do vídeo e monta automaticamente!">
-                            🤖 1A. Conectar Flow (API-Anything Automática)
+                        <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                          <button class="btn btn-primary" style="padding: 7px 14px; font-size: 12px; font-weight: 800; background: var(--accent); border-color: var(--accent); display: flex; align-items: center; gap: 6px; box-shadow: 0 2px 8px rgba(255,77,45,0.25);" onclick="conectarApiAnythingFlow(this, '${pf.id}', ${i})" title="MODO 100% AUTOMÁTICO: Abre o Flow dedicado, cria o projeto, anexa a foto do produto, insere o prompt Veo 3.1, inicia a geração e traz o vídeo pronto para a Central!">
+                            🚀 1-CLIQUE GOOGLE FLOW (100% AUTOMÁTICO)
                           </button>
-                          <button class="btn" style="padding: 5px 10px; font-size: 12px;" onclick="acionarCenaFlowApi(this, '${pf.id}', ${i}, true)" title="Copia o prompt pro seu Ctrl+V, abre a janela do Google Flow e destaca a foto_produto.jpg na pasta!">
-                            📋 1B. Copiar Foto + Janela Flow
+                          <button class="btn" style="padding: 5px 9px; font-size: 11px;" onclick="copiarBookmarkletFlow(this, '${pf.id}', ${i})" title="Copia o script 1-clique para executar na aba do Flow que já está aberta no seu navegador pessoal">
+                            🌐 Bookmarklet Aba Pessoal
                           </button>
-                          <button class="btn" style="padding: 5px 8px; font-size: 12px;" onclick="acionarCenaFlowApi(this, '${pf.id}', ${i}, false)" title="Apenas copia o prompt desta cena para o seu Ctrl+V">
-                            📋 Só Copiar
+                          <button class="btn" style="padding: 5px 9px; font-size: 11px;" onclick="acionarCenaFlowApi(this, '${pf.id}', ${i}, true)" title="Copia o prompt pro seu Ctrl+V e abre a janela do Flow">
+                            📋 Manual (Ctrl+V)
                           </button>
                         </div>
                       </div>
@@ -2755,27 +2808,55 @@
           });
         }
 
-        // Vídeos Prontos (Com indicadores separados de TikTok e Shopee!)
+        // Vídeos Prontos (Com indicadores separados de TikTok e Shopee - sem limpar a cada 4s!)
         const sel = document.getElementById('selectVideoPronto');
-        const prefSalva = lerPrefsLocalStorage().videoSelecionado;
-        const anterior = VIDEO_ATUAL?.video_path || prefSalva;
-        sel.innerHTML = '';
-        if ((ESTADO.videos || []).length === 0) {
-          sel.innerHTML = '<option value="">Nenhum vídeo pronto (clique em Gerar Aqui na Central)</option>';
-        } else {
-          ESTADO.videos.forEach(v => {
-            const opt = document.createElement('option');
-            opt.value = v.video_path;
-            let tagPlat = '🎬 [Pendente]';
-            if (v.postado_tiktok && v.postado_shopee) tagPlat = '🏆 [TikTok✅ Shopee✅]';
-            else if (v.postado_tiktok) tagPlat = '🎵 [TikTok✅ Shopee⏳]';
-            else if (v.postado_shopee) tagPlat = '🛍️ [TikTok⏳ Shopee✅]';
-            opt.textContent = `${tagPlat} ${v.id} (${v.duracao_s || 8}s)`;
-            sel.appendChild(opt);
-          });
-          const manter = ESTADO.videos.find(x => x.video_path === anterior) || ESTADO.videos[0];
-          sel.value = manter.video_path;
-          selecionarVideo(manter.video_path);
+        const vids = ESTADO.videos || [];
+        const chavesHash = vids.map(v => v.video_path + String(v.postado_tiktok) + String(v.postado_shopee)).join('|');
+        if (window.__ULTIMO_HASH_VIDEOS !== chavesHash) {
+          window.__ULTIMO_HASH_VIDEOS = chavesHash;
+          const prefSalva = lerPrefsLocalStorage().videoSelecionado;
+          const anterior = VIDEO_ATUAL?.video_path || prefSalva || (sel ? sel.value : '');
+          sel.innerHTML = '';
+          if (vids.length === 0) {
+            sel.innerHTML = '<option value="">Nenhum vídeo pronto (clique em Gerar Aqui na Central)</option>';
+          } else {
+            vids.forEach(v => {
+              const opt = document.createElement('option');
+              opt.value = v.video_path;
+              let tagPlat = '🎬 [Pendente]';
+              if (v.postado_tiktok && v.postado_shopee) tagPlat = '🏆 [TikTok✅ Shopee✅]';
+              else if (v.postado_tiktok) tagPlat = '🎵 [TikTok✅ Shopee⏳]';
+              else if (v.postado_shopee) tagPlat = '🛍️ [TikTok⏳ Shopee✅]';
+              opt.textContent = `${tagPlat} ${v.id} (${v.duracao_s || 8}s)`;
+              sel.appendChild(opt);
+            });
+            const manter = vids.find(x => x.video_path === anterior) || vids[0];
+            sel.value = manter.video_path;
+            if (!VIDEO_ATUAL || VIDEO_ATUAL.video_path !== manter.video_path) {
+              selecionarVideo(manter.video_path, false);
+            }
+          }
+        }
+        if (VIDEO_ATUAL) {
+          const vAtual = (ESTADO.videos || []).find(x => x.video_path === VIDEO_ATUAL.video_path);
+          if (vAtual) {
+            VIDEO_ATUAL = vAtual;
+            atualizarPainelVerificadorPost(vAtual);
+          }
+        }
+
+        // Atualização em Tempo Real do Robô Google Flow (API-Anything)
+        const apiFlow = ESTADO.api_anything_flow || {};
+        const bannerFlow = document.getElementById('statusRoboFlow');
+        const bannerMsg = document.getElementById('statusRoboFlowMsg');
+        if (bannerFlow && bannerMsg) {
+          if (apiFlow.ativo) {
+            bannerFlow.style.display = 'flex';
+            bannerMsg.textContent = `${apiFlow.mensagem} (${apiFlow.segundos_decorridos || 0}s decorridos)`;
+          } else if (apiFlow.estado === 'video_capturado') {
+            bannerFlow.style.display = 'flex';
+            bannerMsg.textContent = `🎉 ${apiFlow.mensagem}`;
+          }
         }
 
         // Logs

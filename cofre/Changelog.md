@@ -4,6 +4,22 @@
 
 Formato: data, versão e o que mudou. **Toda alteração no projeto deve ser registrada aqui.**
 
+## 2026-11-05 – v1.3 – Google Flow 100% Autônomo (Hands-Free), Bookmarklet 1-Clique, Hydration Anti-Flicker e Verificador Total de Postagens
+- **Google Flow 100% Autônomo (`fabrica/flow_api_anything.py`)**:
+  - Implementada esteira completa de self-healing DOM baseada em `goodnight000/api-anything` e `kalil0321/reverse-api-engineer`.
+  - Detecção automática de landing page `/about` e navegação para `flow.google.com`.
+  - Clique automático em `+ Novo Projeto`, seleção do aspect ratio 9:16 vertical, injeção de prompt cinematográfico Veo 3.1 com eventos reativos e upload automático de `foto_produto.jpg`.
+  - Disparo autônomo do botão `Gerar` e monitoramento ativo do status da geração com banner HUD no estúdio.
+  - Interceptação tríplice de MP4 (rede, download nativo do Playwright e observer de tags `<video>`), com validação imediata via `ffprobe`, salvamento em `COLOQUE_OS_CLIPES_AQUI/1.mp4` e disparo automático da montagem com Voz Humana + Karaokê.
+- **In-Browser Bookmarklet 1-Clique (`copiarBookmarkletFlow` e `POST /api/flow/upload_video`)**:
+  - Script executável em qualquer aba do Google Flow pessoal do usuário, permitindo auto-preenchimento sem sair do navegador padrão.
+  - Endpoint de upload direto para ingestão instantânea de vídeos gerados.
+- **Hydration Instantânea no `<head>` & Memória Persistente de Design**:
+  - Script inline síncrono antes do primeiro paint para aplicar `data-theme`, `--radius`, `--accent` e `--font-display`, eliminando qualquer reset ou flicker no recarregamento.
+  - Remoção de gravações acidentais no loop de polling de 4 segundos e diffing inteligente no seletor de vídeos.
+- **Auditoria e Verificação Definitiva de Postagens (TikTok & Shopee)**:
+  - Painel de confirmação dupla com auditoria online via TikTok oEmbed oficial e verificação HTTP Shopee.
+
 ## 2026-11-04 – v1.2 – Integração Hypit-AI (Clonador de Vídeos Bombásticos SVML & Vídeos com Rosto Humano UGC)
 - Criado `fabrica/hypit_cloner.py` integrando a arquitetura de `hypit-ai/hypit` (**SVML — Short-form Video Markup Language com Word-Level Anchoring**):
   - Permite colar qualquer link de vídeo bombástico do TikTok/Shopee (ou usar o template Top 1% Viral) para extrair metadados via TikTok oEmbed + Scrapling e desconstruir a cadência exata do vídeo com **Gemini 3.6 Flash**
