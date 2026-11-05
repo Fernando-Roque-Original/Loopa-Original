@@ -147,6 +147,10 @@ def normalizar(
     h: int,
     fala_fallback: str = "",
     forcar_dublagem: bool = False,
+    perfil_voz: str | None = None,
+    velocidade_voz: str | None = None,
+    pitch_voz: str | None = None,
+    preset_acustico: str | None = None,
 ) -> None:
     """Deixa todos os clipes com o mesmo tamanho, fps e áudio (necessário para juntar).
 
@@ -163,7 +167,14 @@ def normalizar(
     precisa_gerar_voz = (not tem_audio or forcar_dublagem) and bool(fala_fallback.strip())
     if precisa_gerar_voz:
         try:
-            locucao.gerar_voz(fala_fallback, mp3_fallback)
+            locucao.gerar_voz(
+                fala_fallback,
+                mp3_fallback,
+                perfil=perfil_voz,
+                velocidade=velocidade_voz,
+                pitch=pitch_voz,
+                preset_acustico=preset_acustico,
+            )
             if mp3_fallback.exists() and mp3_fallback.stat().st_size > 200:
                 cmd += ["-i", mp3_fallback]
                 usou_tts = True

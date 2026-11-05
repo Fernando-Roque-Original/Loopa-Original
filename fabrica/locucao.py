@@ -21,43 +21,117 @@ from pathlib import Path
 
 import requests
 
-# Vozes Conversacionais de Nova Geração (Multilingual Copilot/DragonV2 - muito mais humanas que FranciscaNeural)
+# Vozes Conversacionais de Nova Geração (Multilingual Copilot/DragonV2 - muito mais humanas que sintetizadores antigos)
 PERFIS_VOZ_HUMANA: dict[str, dict] = {
     "thalita_ugc": {
-        "nome": "Thalita Conversacional (PT-BR Nativa Jovem · Recomendada)",
+        "nome": "Thalita Conversacional (PT-BR Jovem UGC · Recomendada)",
         "voice_id": "pt-BR-ThalitaMultilingualNeural",
+        "categoria": "Feminina UGC",
         "rate": "+2%",
         "pitch": "-1Hz",
+    },
+    "brenda_persuasiva": {
+        "nome": "Brenda Persuasiva (PT-BR Vendas & CTA Forte)",
+        "voice_id": "pt-BR-FranciscaNeural",
+        "categoria": "Feminina Vendas",
+        "rate": "+3%",
+        "pitch": "+0Hz",
+    },
+    "leticia_suave": {
+        "nome": "Letícia Acolhedora (PT-BR Suave · Beleza & Bem-Estar)",
+        "voice_id": "pt-BR-ThalitaMultilingualNeural",
+        "categoria": "Feminina Suave",
+        "rate": "-2%",
+        "pitch": "+1Hz",
+    },
+    "marcos_review": {
+        "nome": "Marcos Reviewer (PT-BR Masculina Jovem · Unboxing Tech & Casa)",
+        "voice_id": "pt-BR-AntonioNeural",
+        "categoria": "Masculina Review",
+        "rate": "+5%",
+        "pitch": "+1Hz",
+    },
+    "antonio_br": {
+        "nome": "Antonio Clássico (PT-BR Masculina Profunda · Autoridade)",
+        "voice_id": "pt-BR-AntonioNeural",
+        "categoria": "Masculina Clássica",
+        "rate": "+1%",
+        "pitch": "-2Hz",
     },
     "gemini_aoede": {
         "nome": "✨ Aoede Gemini 3.8 Native Audio (Sua Chave Google · Ultra-Humana)",
         "voice_id": "pt-BR-ThalitaMultilingualNeural",
+        "categoria": "Google AI Studio",
         "rate": "+2%",
         "pitch": "-1Hz",
     },
     "ava_copilot": {
-        "nome": "Ava Copilot (Feminina Expressiva Quente · Estilo Influencer)",
+        "nome": "Ava Copilot (Feminina Expressiva Quente · Influencer Multilíngue)",
         "voice_id": "en-US-AvaMultilingualNeural",
+        "categoria": "Influencer Internacional",
         "rate": "+0%",
         "pitch": "+0Hz",
     },
     "emma_casual": {
         "nome": "Emma Casual (Feminina Dinâmica Review)",
         "voice_id": "en-US-EmmaMultilingualNeural",
+        "categoria": "Review Dinâmico",
         "rate": "+2%",
         "pitch": "+0Hz",
     },
     "andrew_review": {
         "nome": "Andrew Copilot (Masculina Confiante Review Tech)",
         "voice_id": "en-US-AndrewMultilingualNeural",
+        "categoria": "Review Tech",
         "rate": "+2%",
         "pitch": "-1Hz",
     },
-    "antonio_br": {
-        "nome": "Antonio (Masculina PT-BR Clássica)",
-        "voice_id": "pt-BR-AntonioNeural",
-        "rate": "+3%",
-        "pitch": "-1Hz",
+}
+
+PRESETS_ACUSTICOS: dict[str, dict] = {
+    "ugc_quente": {
+        "nome": "🌟 UGC Quente & Punchy (Padrão Viral TikTok/Shopee)",
+        "descricao": "Warmth 215Hz + De-Esser anti-estalos + Compressor vocal dinâmico (alta presença no celular)",
+        "filtro_af": (
+            "highpass=f=75,"
+            "equalizer=f=215:t=q:w=1.1:g=2.8,"
+            "equalizer=f=3200:t=q:w=1.5:g=1.2,"
+            "equalizer=f=6500:t=q:w=2.0:g=-3.2,"
+            "acompressor=threshold=-18dB:ratio=2.4:attack=12:release=160:makeup=2dB"
+        ),
+    },
+    "podcast_encorpado": {
+        "nome": "🎙️ Podcast Encorpado & Aveludado",
+        "descricao": "Graves macios nos 180Hz + Presença nos médios + Compressão aveludada",
+        "filtro_af": (
+            "highpass=f=60,"
+            "equalizer=f=180:t=q:w=1.2:g=3.5,"
+            "equalizer=f=2800:t=q:w=1.4:g=1.5,"
+            "equalizer=f=6000:t=q:w=2.0:g=-2.5,"
+            "acompressor=threshold=-16dB:ratio=2.0:attack=15:release=200:makeup=1.5dB"
+        ),
+    },
+    "brilho_comercial": {
+        "nome": "⚡ Review Tech & Brilho Comercial",
+        "descricao": "Foco em inteligibilidade de utilidades e eletrônicos + Ar nas altas frequências",
+        "filtro_af": (
+            "highpass=f=90,"
+            "equalizer=f=250:t=q:w=1.0:g=-1.5,"
+            "equalizer=f=4200:t=q:w=1.6:g=2.6,"
+            "equalizer=f=10000:t=q:w=1.2:g=1.8,"
+            "equalizer=f=6500:t=q:w=2.2:g=-3.8,"
+            "acompressor=threshold=-20dB:ratio=3.0:attack=8:release=120:makeup=3dB"
+        ),
+    },
+    "natural": {
+        "nome": "🍃 Natural Direto (Leve De-Esser)",
+        "descricao": "Sem compressão pesada, preservando a dinâmica original da fala",
+        "filtro_af": "highpass=f=65,equalizer=f=6500:t=q:w=2.0:g=-2.0,alimiter=limit=0.95",
+    },
+    "puro": {
+        "nome": "🚫 Sem Equalização (Áudio Puro)",
+        "descricao": "Sem nenhum filtro acústico FFmpeg",
+        "filtro_af": "",
     },
 }
 
@@ -84,22 +158,15 @@ def humanizar_texto_fala(texto: str) -> str:
     return t.strip()
 
 
-def masterizar_voz_humana(caminho_mp3: Path) -> None:
-    """Aplica cadeia acústica de estúdio/iPhone UGC via FFmpeg para tirar o timbre metálico/artificial:
-    - Aquecimento de graves médios (210Hz +2.5dB)
-    - De-esser suave em 6.5kHz (-3dB)
-    - Compressor vocal dinâmico + normalização
-    """
+def masterizar_voz_humana(caminho_mp3: Path, preset: str = "ugc_quente") -> None:
+    """Aplica cadeia acústica de estúdio/iPhone UGC via FFmpeg para tirar o timbre metálico/artificial."""
     if not caminho_mp3.exists() or caminho_mp3.stat().st_size < 300:
         return
-    temp_out = caminho_mp3.with_name(f"{caminho_mp3.stem}.master_{os.getpid()}.mp3")
-    af = (
-        "highpass=f=75,"
-        "equalizer=f=215:t=q:w=1.1:g=2.8,"
-        "equalizer=f=3200:t=q:w=1.5:g=1.2,"
-        "equalizer=f=6500:t=q:w=2.0:g=-3.2,"
-        "acompressor=threshold=-18dB:ratio=2.4:attack=12:release=160:makeup=2dB"
-    )
+    cfg_preset = PRESETS_ACUSTICOS.get(preset) or PRESETS_ACUSTICOS["ugc_quente"]
+    af = cfg_preset.get("filtro_af")
+    if not af:
+        return
+    temp_out = caminho_mp3.with_name(f"{caminho_mp3.stem}.master_{os.getpid()}_{int(time.time()*1000)}.mp3")
     r = subprocess.run(
         ["ffmpeg", "-y", "-i", str(caminho_mp3), "-af", af, "-c:a", "libmp3lame", "-q:a", "2", str(temp_out)],
         capture_output=True,
@@ -159,6 +226,7 @@ def status_voicestudio() -> dict:
             "vozes": [],
             "voz_ativa": os.getenv("VOICESTUDIO_VOICE", "thalita_ugc"),
             "perfis_locais": PERFIS_VOZ_HUMANA,
+            "presets_acusticos": PRESETS_ACUSTICOS,
         }
 
     vozes: list[dict] = []
@@ -193,6 +261,7 @@ def status_voicestudio() -> dict:
         "vozes": vozes,
         "voz_ativa": voz_cfg,
         "perfis_locais": PERFIS_VOZ_HUMANA,
+        "presets_acusticos": PRESETS_ACUSTICOS,
     }
 
 
@@ -314,15 +383,56 @@ async def _gerar_edge_tts(texto: str, destino_mp3: Path, voz: str, velocidade: s
     return marcas
 
 
-def gerar_voz(texto: str, destino_mp3: Path, perfil: str | None = None) -> list[dict]:
-    """Orquestrador de Voz Humana:
+def _formatar_taxa_velocidade(vel: str | float | None, padrao: str = "+2%") -> str:
+    if not vel:
+        return padrao
+    s = str(vel).strip()
+    if s.endswith("%"):
+        return s if s.startswith(("+", "-")) else f"+{s}"
+    try:
+        f = float(s.replace("x", ""))
+        pct = int(round((f - 1.0) * 100))
+        return f"+{pct}%" if pct >= 0 else f"{pct}%"
+    except Exception:
+        return padrao
+
+
+def _formatar_pitch(pitch: str | float | None, padrao: str = "-1Hz") -> str:
+    if not pitch:
+        return padrao
+    s = str(pitch).strip()
+    if s.endswith("Hz"):
+        return s if s.startswith(("+", "-")) else f"+{s}"
+    try:
+        val = int(round(float(s)))
+        return f"+{val}Hz" if val >= 0 else f"{val}Hz"
+    except Exception:
+        return padrao
+
+
+def gerar_voz(
+    texto: str,
+    destino_mp3: Path,
+    perfil: str | None = None,
+    velocidade: str | float | None = None,
+    pitch: str | float | None = None,
+    preset_acustico: str | None = None,
+) -> list[dict]:
+    """Orquestrador de Voz Humana & Estúdio Acústico:
     1º Tenta VoiceStudio Local (debpalash/voicestudio em http://127.0.0.1:3900)
-    2º Tenta Gemini 2.5 Native Audio TTS (se GEMINI_API_KEY estiver no .env)
-    3º Usa Voz Conversacional Multilingual V2 (ThalitaMultilingualNeural / Ava Copilot) + Masterização Acústica FFmpeg
+    2º Tenta Gemini 2.5 Native Audio TTS (se perfil Gemini ou GEMINI_API_KEY)
+    3º Voz Conversacional Multilingual V2 (Thalita UGC / Brenda / Marcos) + Masterização DSP de Estúdio
     """
+    preset_final = preset_acustico or os.getenv("VOZ_PRESET_MASTER") or "ugc_quente"
+
     # 1. Tenta VoiceStudio (debpalash/voicestudio)
     try:
-        if gerar_voz_voicestudio(texto, destino_mp3, voice_id=perfil if perfil and perfil not in PERFIS_VOZ_HUMANA else None):
+        if gerar_voz_voicestudio(
+            texto,
+            destino_mp3,
+            voice_id=perfil if perfil and perfil not in PERFIS_VOZ_HUMANA else None,
+        ):
+            masterizar_voz_humana(destino_mp3, preset=preset_final)
             return []
     except Exception as e:
         print(f"   [aviso] VoiceStudio indisponível ({e}), tentando próximo motor...")
@@ -332,6 +442,7 @@ def gerar_voz(texto: str, destino_mp3: Path, perfil: str | None = None) -> list[
     if gemini_key and perfil and "gemini" in perfil.lower():
         try:
             if gerar_voz_gemini_nativo(texto, destino_mp3, gemini_key):
+                masterizar_voz_humana(destino_mp3, preset=preset_final)
                 return []
         except Exception as e:
             print(f"   [aviso] Gemini Native TTS falhou ({e}), usando voz Multilingual V2...")
@@ -339,17 +450,27 @@ def gerar_voz(texto: str, destino_mp3: Path, perfil: str | None = None) -> list[
     # 3. Voz Conversacional Multilingual V2 + Masterização Acústica Humana
     chave_perfil = perfil or os.getenv("VOICESTUDIO_VOICE") or "thalita_ugc"
     cfg_voz = PERFIS_VOZ_HUMANA.get(chave_perfil, PERFIS_VOZ_HUMANA["thalita_ugc"])
-    print(f"   [voz] Gerando voz conversacional '{cfg_voz['nome']}' + Masterização Acústica UGC...")
+
+    vel_final = _formatar_taxa_velocidade(
+        velocidade or os.getenv("VOZ_VELOCIDADE"),
+        padrao=cfg_voz.get("rate", "+2%"),
+    )
+    pitch_final = _formatar_pitch(
+        pitch or os.getenv("VOZ_PITCH"),
+        padrao=cfg_voz.get("pitch", "-1Hz"),
+    )
+
+    print(f"   [voz] Gerando voz '{cfg_voz['nome']}' ({vel_final}, {pitch_final}) + Masterização '{preset_final}'...")
     marcas = asyncio.run(
         _gerar_edge_tts(
             texto,
             destino_mp3,
             voz=cfg_voz["voice_id"],
-            velocidade=cfg_voz["rate"],
-            pitch=cfg_voz["pitch"],
+            velocidade=vel_final,
+            pitch=pitch_final,
         )
     )
-    masterizar_voz_humana(destino_mp3)
+    masterizar_voz_humana(destino_mp3, preset=preset_final)
     return marcas
 
 

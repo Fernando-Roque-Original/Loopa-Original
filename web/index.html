@@ -1017,40 +1017,145 @@
     <section class="section-card" id="secEstudioFlow">
       <div class="section-head" style="flex-wrap: wrap;">
         <div class="section-title">
-          🎥 Estúdio de Vídeo (Central Local & API Ponte Google Flow) + 🎙️ Laboratório de Voz Humana
+          🎥 Estúdio de Vídeo (Central Local & API Ponte Google Flow) + 🎙️ Laboratório Voice Studio
         </div>
         <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
           <span class="status-badge safe" id="badgeAutoWatcherFlow" title="Nossa API monitora sua pasta Downloads: quando você baixa um vídeo no Google Flow, a Central puxa e monta sozinha!">
             🤖 Auto-Watcher Downloads: ATIVO
           </span>
-          <select id="selectVozHumana" class="select" style="padding: 5px 10px; font-size: 12px;">
-            <option value="thalita_ugc">🎙️ Thalita Conversacional V2 (PT-BR Jovem UGC · Recomendada)</option>
-            <option value="gemini_aoede">✨ Aoede Gemini 3.8 Native Audio (Sua Chave Google · Ultra-Humana)</option>
-            <option value="ava_copilot">🎙️ Ava Copilot (Feminina Expressiva Quente · Influencer)</option>
-            <option value="emma_casual">🎙️ Emma Casual (Feminina Dinâmica Review)</option>
-            <option value="andrew_review">🎙️ Andrew Copilot (Masculina Confiante Review Tech)</option>
-            <option value="antonio_br">🎙️ Antonio (Masculina PT-BR Clássica)</option>
-          </select>
-          <select id="selectTrilhaFundo" class="select" style="padding: 5px 10px; font-size: 12px;" title="Trilha Sonora Royalty-Free com Auto-Ducking (o FFmpeg abaixa o volume da música suavemente quando a locutora fala e sobe nas pausas!)">
-            <option value="01_ritmo_curiosidade_uptempo">🎵 1. Upbeat Curiosidade (Auto-Ducking · Padrão)</option>
-            <option value="02_lofi_suave_comercial">☕ 2. Lo-Fi Suave Comercial (Casa & Cozinha)</option>
-            <option value="03_lifehack_dinamico">🔥 3. Viral Lifehack (Rápido & Dinâmico)</option>
-            <option value="sem_musica">🚫 Sem Trilha (Voz Humana Pura)</option>
-          </select>
-          <button class="btn btn-safe" style="padding: 5px 10px; font-size: 12px;" onclick="testarVozHumana(this)">
-            🔊 Ouvir & Ativar Voz
-          </button>
-          <audio id="playerTesteVoz" style="display: none;"></audio>
-          <span class="status-badge safe" id="badgeVoiceStudio">🟢 Voz Humana V2 & VoiceStudio Prontos</span>
-          <button class="btn" id="btnVoiceStudio" style="padding: 5px 10px; font-size: 12px;" onclick="instalarVoiceStudio(this)">
-            🚀 Abrir App VoiceStudio
-          </button>
           <button class="btn btn-primary" style="padding: 5px 12px; font-size: 12px;" onclick="abrirFlowJanelaLateral(this)">
             🪟 Abrir Google Flow ao Lado ↗
           </button>
           <button class="btn" style="padding: 5px 10px; font-size: 12px;" onclick="abrirModal('modalTutorialFlow')">
             🎓 Como Fazer no Flow?
           </button>
+        </div>
+      </div>
+
+      <!-- DECK DEDICADO DO VOICE STUDIO INTEGRADO -->
+      <div style="padding: 14px 20px; background: #0E1015; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <span style="font-size: 20px;">🎙️</span>
+            <div>
+              <div style="font-weight: 800; font-size: 13.5px; color: var(--text-primary); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span>VOICE STUDIO INTEGRADO · MOTOR DE VOZ ULTRA-HUMANA & DSP ACÚSTICO</span>
+                <span class="status-badge safe" id="badgeVoiceStudio" style="font-size: 11px;">🟢 Voz Humana V2 & VoiceStudio Prontos</span>
+              </div>
+              <div style="font-size: 11.5px; color: var(--text-secondary); margin-top: 2px;">
+                Ajuste velocidade, tom, emoção e masterização acústica UGC direto na Central — ou abra o aplicativo oficial VoiceStudio no seu Windows.
+              </div>
+            </div>
+          </div>
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <button class="btn" id="btnVoiceStudio" style="font-size: 11.5px; padding: 6px 12px; font-weight: 700; border-color: rgba(255,77,45,0.4);" onclick="instalarVoiceStudio(this)" title="Abre o aplicativo oficial VoiceStudio.exe instalado no seu computador">
+              🚀 Abrir App VoiceStudio no Windows
+            </button>
+            <button class="btn btn-safe" style="font-size: 11.5px; padding: 6px 12px; font-weight: 700;" onclick="salvarPadraoVoiceStudio(this)" title="Grava esta combinação de voz, velocidade e acústica como padrão para todos os próximos vídeos gerados ou remontados!">
+              ⭐ Salvar como Padrão do Canal
+            </button>
+          </div>
+        </div>
+
+        <!-- GRADE DE 4 CONTROLES DE ESTÚDIO -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
+          <!-- 1. Perfil Vocal & Emoção -->
+          <div style="background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-size: 11px; font-weight: 800; color: var(--accent); font-family: var(--font-mono);">1. PERFIL VOCAL & EMOÇÃO</span>
+              <span class="status-badge safe" style="font-size: 9.5px; padding: 1px 5px;">Conversacional</span>
+            </div>
+            <select id="vsSelectPerfil" class="select" style="font-size: 11.5px; padding: 6px 8px; width: 100%;" onchange="sincronizarPerfilVoz(this.value)">
+              <optgroup label="👩🏽‍🦱 Vozes Femininas UGC & Vendas (Alta Conversão)">
+                <option value="thalita_ugc" selected>Thalita Conversacional (PT-BR Jovem UGC · Amiga Espontânea · Padrão Viral)</option>
+                <option value="brenda_persuasiva">Brenda Persuasiva (PT-BR Vendas & CTA Forte · Ofertas Shopee)</option>
+                <option value="leticia_suave">Letícia Acolhedora (PT-BR Suave · Beleza, Saúde & Casa)</option>
+              </optgroup>
+              <optgroup label="🧔🏻 Vozes Masculinas Review & Autoridade">
+                <option value="marcos_review">Marcos Reviewer (PT-BR Jovem · Unboxing Tech & Utilidades)</option>
+                <option value="antonio_br">Antonio Clássico (PT-BR Masculina Profunda · Autoridade Noticiário)</option>
+              </optgroup>
+              <optgroup label="✨ Inteligência Artificial Nativa (Google Studio)">
+                <option value="gemini_aoede">✨ Aoede Gemini 3.8 Native (Google AI Studio Nativo)</option>
+              </optgroup>
+              <optgroup label="🌎 Multilíngue Copilot (Estilo Internacional)">
+                <option value="ava_copilot">Ava Copilot (Feminina Expressiva Quente Influencer)</option>
+                <option value="andrew_review">Andrew Copilot (Masculina Review Tech)</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <!-- 2. Velocidade de Fala (Rate) -->
+          <div style="background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-size: 11px; font-weight: 800; color: var(--accent); font-family: var(--font-mono);">2. VELOCIDADE DE FALA</span>
+              <span id="labelVsVelocidade" style="font-size: 10px; color: var(--safe); font-family: var(--font-mono);">1.06x (UGC)</span>
+            </div>
+            <select id="vsSelectVelocidade" class="select" style="font-size: 11.5px; padding: 6px 8px; width: 100%;" onchange="document.getElementById('labelVsVelocidade').textContent = this.options[this.selectedIndex].text.split(' ')[0]">
+              <option value="0.92">0.92x · Calmo & Narrativa Emocional</option>
+              <option value="1.00">1.00x · Padrão Equilibrado Natural</option>
+              <option value="1.06" selected>1.06x · UGC Dinâmico (Recomendado TikTok/Shopee)</option>
+              <option value="1.12">1.12x · TikTok Acelerado (Retenção Alta / Sem Quedas)</option>
+              <option value="1.20">1.20x · Ultra Rápido (Oferta Relâmpago)</option>
+            </select>
+          </div>
+
+          <!-- 3. Tom & Timbre Vocal (Pitch) -->
+          <div style="background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-size: 11px; font-weight: 800; color: var(--accent); font-family: var(--font-mono);">3. TIMBRE / TOM (PITCH)</span>
+              <span id="labelVsPitch" style="font-size: 10px; color: var(--safe); font-family: var(--font-mono);">-1Hz (Calor)</span>
+            </div>
+            <select id="vsSelectPitch" class="select" style="font-size: 11.5px; padding: 6px 8px; width: 100%;" onchange="document.getElementById('labelVsPitch').textContent = this.options[this.selectedIndex].text.split(' ')[0]">
+              <option value="-3Hz">-3Hz · Grave Encorpado (Confiança & Autoridade)</option>
+              <option value="-1Hz" selected>-1Hz · Calor Natural Aconchegante (Padrão)</option>
+              <option value="0Hz">0Hz · Tom Neutro Original</option>
+              <option value="+2Hz">+2Hz · Animado & Jovem (Energia)</option>
+              <option value="+4Hz">+4Hz · Entusiasmo Alto (Alerta / Curiosidade)</option>
+            </select>
+          </div>
+
+          <!-- 4. Masterização Acústica UGC (DSP de Estúdio) -->
+          <div style="background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-size: 11px; font-weight: 800; color: var(--accent); font-family: var(--font-mono);">4. MASTERIZAÇÃO ACÚSTICA DSP</span>
+              <span class="status-badge safe" style="font-size: 9.5px; padding: 1px 5px;">Anti-Metálico</span>
+            </div>
+            <select id="vsSelectPresetMaster" class="select" style="font-size: 11.5px; padding: 6px 8px; width: 100%;">
+              <option value="ugc_quente" selected>🌟 UGC Quente & Punchy (Warmth 215Hz + De-Esser + Compressor)</option>
+              <option value="podcast_encorpado">🎙️ Podcast Encorpado (Graves Macios 180Hz + Compressão Aveludada)</option>
+              <option value="brilho_comercial">⚡ Review Tech & Brilho Comercial (Clareza 4.2kHz + Ar 10kHz)</option>
+              <option value="natural">🍃 Natural Direto (Leve De-Esser sem compressão)</option>
+              <option value="puro">🚫 Áudio Puro (Sem filtros adicionais)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- SANDBOX / TEST BENCH DE VOZ INSTANTÂNEO -->
+        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <div style="font-size: 11.5px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
+              <span>🧪 TEST BENCH DE VOZ: Digite uma frase ou clique nos ganchos prontos abaixo para ouvir instantaneamente:</span>
+            </div>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+              <button class="btn" style="padding: 2px 8px; font-size: 10.5px;" onclick="preencherFraseVoiceStudio('Gente, para tudo e olha essa maravilha que acabou de chegar!')">
+                💡 Gancho Curiosidade
+              </button>
+              <button class="btn" style="padding: 2px 8px; font-size: 10.5px;" onclick="preencherFraseVoiceStudio('Você também odeia quando isso acontece na sua casa? Olha essa solução!')">
+                🔥 Gancho Dor
+              </button>
+              <button class="btn" style="padding: 2px 8px; font-size: 10.5px;" onclick="preencherFraseVoiceStudio('Toca no carrinho laranja aqui embaixo antes que acabe todo o estoque!')">
+                🛒 CTA Carrinho
+              </button>
+            </div>
+          </div>
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <input id="vsInputTextoTeste" class="input" type="text" style="flex: 1; min-width: 260px; font-size: 12px;" value="Gente, olha esse achadinho que acabei de testar aqui em casa! Sela qualquer pacote em dois segundos e custa só trinta e nove e noventa!" />
+            <button class="btn btn-primary" style="padding: 7px 16px; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px; background: var(--accent); border-color: var(--accent); box-shadow: 0 2px 10px rgba(255,77,45,0.3);" onclick="testarVoiceStudioCompleto(this)">
+              ▶️ Ouvir Voz de Estúdio
+            </button>
+            <audio id="playerTesteVoz" style="display: none;"></audio>
+          </div>
         </div>
       </div>
       <!-- BARRA INTELIGENTE DO ESTÚDIO: BUSCAR PRÓXIMA TENDÊNCIA & LIMPAR REPETIDOS -->
@@ -1348,13 +1453,15 @@
                     🎙️ VOZ HUMANA NEURAL:
                   </div>
                   <div style="display: flex; gap: 4px;">
-                    <select id="selectVozMonitor" class="select" style="padding: 4px 6px; font-size: 11px; flex: 1;" onchange="sincronizarVoz(this.value)">
+                    <select id="selectVozMonitor" class="select" style="padding: 4px 6px; font-size: 11px; flex: 1;" onchange="sincronizarPerfilVoz(this.value)">
                       <option value="thalita_ugc">🎙️ Thalita (PT-BR Jovem UGC)</option>
-                      <option value="gemini_aoede">✨ Aoede (Google Native Ultra)</option>
-                      <option value="ava_copilot">🎙️ Ava (Feminina Expressiva)</option>
-                      <option value="emma_casual">🎙️ Emma (Casual Review)</option>
-                      <option value="andrew_review">🎙️ Andrew (Tech Masculina)</option>
-                      <option value="antonio_br">🎙️ Antonio (Clássica PT-BR)</option>
+                      <option value="brenda_persuasiva">💼 Brenda (PT-BR Vendas & CTA)</option>
+                      <option value="leticia_suave">🌸 Letícia (PT-BR Suave & Bem-Estar)</option>
+                      <option value="marcos_review">🧔🏻 Marcos (Review Masculino Tech)</option>
+                      <option value="antonio_br">🎙️ Antonio (Clássica Noticiário)</option>
+                      <option value="gemini_aoede">✨ Aoede (Google AI Studio Nativo)</option>
+                      <option value="ava_copilot">🌎 Ava Copilot (Influencer)</option>
+                      <option value="andrew_review">💻 Andrew (Tech Review)</option>
                     </select>
                     <button class="btn btn-safe" style="padding: 3px 8px; font-size: 11px;" onclick="testarVozHumana(this)" title="Ouvir teste da voz selecionada">
                       ▶️
@@ -2027,11 +2134,28 @@
             : 'Modo Fase 2 ativo: cria vídeos de 16s estruturados para conversão direta com demonstração, ancoragem de preço e chamada para o carrinho laranja.';
         }
       }
-      if (prefs.vozHumana) {
-        const sv = document.getElementById('selectVozHumana');
-        if (sv) sv.value = prefs.vozHumana;
+      if (prefs.vozHumana || prefs.vozAtiva) {
+        const vozVal = prefs.vozHumana || prefs.vozAtiva;
+        const vs = document.getElementById('vsSelectPerfil');
+        if (vs) vs.value = vozVal;
         const svm = document.getElementById('selectVozMonitor');
-        if (svm) svm.value = prefs.vozHumana;
+        if (svm) svm.value = vozVal;
+      }
+      if (prefs.vozVelocidade) {
+        const svv = document.getElementById('vsSelectVelocidade');
+        if (svv) svv.value = prefs.vozVelocidade;
+        const lvl = document.getElementById('labelVsVelocidade');
+        if (lvl && svv) lvl.textContent = svv.options[svv.selectedIndex]?.text?.split(' ')[0] || prefs.vozVelocidade;
+      }
+      if (prefs.vozPitch) {
+        const svp = document.getElementById('vsSelectPitch');
+        if (svp) svp.value = prefs.vozPitch;
+        const lvp = document.getElementById('labelVsPitch');
+        if (lvp && svp) lvp.textContent = svp.options[svp.selectedIndex]?.text?.split(' ')[0] || prefs.vozPitch;
+      }
+      if (prefs.vozPresetMaster) {
+        const spm = document.getElementById('vsSelectPresetMaster');
+        if (spm) spm.value = prefs.vozPresetMaster;
       }
       if (prefs.trilhaFundo) {
         const stf = document.getElementById('selectTrilhaFundo');
@@ -2076,8 +2200,12 @@
         accent: document.getElementById('pickerAccent')?.value || '#FF4D2D',
         fontDisplay: document.getElementById('selectFontDisplay')?.value || "'Syne', sans-serif",
         modoLoop: MODO_LOOP,
-        vozHumana: document.getElementById('selectVozHumana')?.value || 'thalita_ugc',
-        trilhaFundo: document.getElementById('selectTrilhaFundo')?.value || '01_ritmo_curiosidade_uptempo',
+        vozHumana: document.getElementById('vsSelectPerfil')?.value || document.getElementById('selectVozMonitor')?.value || 'thalita_ugc',
+        vozAtiva: document.getElementById('vsSelectPerfil')?.value || document.getElementById('selectVozMonitor')?.value || 'thalita_ugc',
+        vozVelocidade: document.getElementById('vsSelectVelocidade')?.value || '1.06',
+        vozPitch: document.getElementById('vsSelectPitch')?.value || '-1Hz',
+        vozPresetMaster: document.getElementById('vsSelectPresetMaster')?.value || 'ugc_quente',
+        trilhaFundo: document.getElementById('selectTrilhaMonitor')?.value || '01_ritmo_curiosidade_uptempo',
         modoLegenda: document.getElementById('selectModoLegenda')?.value || 'karaoke',
         dublar: document.getElementById('chkDublarVoiceStudio')?.checked ?? true,
         variacoes: document.getElementById('selectVariacoes')?.value || '1',
@@ -2098,7 +2226,7 @@
 
     // Restaura imediatamente antes do primeiro carregamento
     aplicarPreferencias(lerPrefsLocalStorage());
-    ['selectVozHumana', 'selectTrilhaFundo', 'selectVozMonitor', 'selectTrilhaMonitor', 'selectModoLegenda', 'chkDublarVoiceStudio', 'selectVariacoes', 'minerModo'].forEach(id => {
+    ['vsSelectPerfil', 'vsSelectVelocidade', 'vsSelectPitch', 'vsSelectPresetMaster', 'selectVozMonitor', 'selectTrilhaMonitor', 'selectModoLegenda', 'chkDublarVoiceStudio', 'selectVariacoes', 'minerModo'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.addEventListener('change', () => salvarPreferenciasUI());
     });
@@ -2626,15 +2754,121 @@
       }
     }
 
+    function sincronizarPerfilVoz(valor) {
+      const vs = document.getElementById('vsSelectPerfil');
+      if (vs && vs.value !== valor) vs.value = valor;
+      const mon = document.getElementById('selectVozMonitor');
+      if (mon && mon.value !== valor) mon.value = valor;
+      salvarPreferenciasUI({ vozHumana: valor });
+    }
+
+    function preencherFraseVoiceStudio(texto) {
+      const input = document.getElementById('vsInputTextoTeste');
+      if (input) {
+        input.value = texto;
+        input.focus();
+      }
+    }
+
+    async function testarVoiceStudioCompleto(btn) {
+      const perfil = document.getElementById('vsSelectPerfil')?.value || 'thalita_ugc';
+      const velocidade = document.getElementById('vsSelectVelocidade')?.value || '1.06';
+      const pitch = document.getElementById('vsSelectPitch')?.value || '-1Hz';
+      const presetAcustico = document.getElementById('vsSelectPresetMaster')?.value || 'ugc_quente';
+      const texto = document.getElementById('vsInputTextoTeste')?.value || 'Gente, para tudo e olha essa maravilha que acabou de chegar!';
+
+      // Pausa os outros players para não sobrepor áudios
+      const vidPlayer = document.getElementById('playerVideo');
+      if (vidPlayer) vidPlayer.pause();
+      const trilhaPlayer = document.getElementById('playerTesteTrilha');
+      if (trilhaPlayer) trilhaPlayer.pause();
+
+      const done = feedbackBotao(btn, '🎙️ Sintetizando Estúdio...', 4500);
+      try {
+        const r = await apiPost('/api/voicestudio/testar', {
+          perfil,
+          velocidade,
+          pitch,
+          preset_acustico: presetAcustico,
+          texto,
+        });
+        done('▶️ Reproduzindo!');
+        if (r.audio_url) {
+          let audio = document.getElementById('playerTesteVoz');
+          if (!audio) {
+            audio = document.createElement('audio');
+            audio.id = 'playerTesteVoz';
+            document.body.appendChild(audio);
+          }
+          audio.pause();
+          audio.src = r.audio_url + '?t=' + Date.now();
+          audio.play();
+          mostrarToast(
+            `🎙️ Voice Studio: Áudio Masterizado!`,
+            `Voz: ${perfil} · Velocidade: ${velocidade}x · Tom: ${pitch} · Master: ${presetAcustico}`,
+            'safe',
+            4500
+          );
+        }
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Erro no Voice Studio', e.message, 'warn');
+      }
+    }
+
+    async function salvarPadraoVoiceStudio(btn) {
+      const perfil = document.getElementById('vsSelectPerfil')?.value || 'thalita_ugc';
+      const velocidade = document.getElementById('vsSelectVelocidade')?.value || '1.06';
+      const pitch = document.getElementById('vsSelectPitch')?.value || '-1Hz';
+      const presetAcustico = document.getElementById('vsSelectPresetMaster')?.value || 'ugc_quente';
+
+      const done = feedbackBotao(btn, '⭐ Salvando Padrão...', 2000);
+      try {
+        await apiPost('/api/voicestudio/salvar_padrao', {
+          perfil,
+          velocidade,
+          pitch,
+          preset_acustico: presetAcustico,
+        });
+        done('⭐ Salvo como Padrão!');
+        salvarPreferenciasUI({
+          vozHumana: perfil,
+          vozVelocidade: velocidade,
+          vozPitch: pitch,
+          vozPresetMaster: presetAcustico,
+        });
+        mostrarToast(
+          '⭐ Padrão do Canal Definido!',
+          `Todos os próximos vídeos e montagens usarão: ${perfil} (${velocidade}x, ${pitch}, ${presetAcustico}).`,
+          'safe',
+          5000
+        );
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Erro ao salvar padrão', e.message, 'warn');
+      }
+    }
+
     async function testarVozHumana(btn) {
       const done = feedbackBotao(btn, '🔊 Gerando Voz...', 4500);
+      const vidPlayer = document.getElementById('playerVideo');
+      if (vidPlayer) vidPlayer.pause();
+      const trilhaPlayer = document.getElementById('playerTesteTrilha');
+      if (trilhaPlayer) trilhaPlayer.pause();
+
       try {
-        const perfil = document.getElementById('selectVozHumana').value;
-        salvarPreferenciasUI({ vozHumana: perfil });
+        const perfil = document.getElementById('vsSelectPerfil')?.value || document.getElementById('selectVozMonitor')?.value || 'thalita_ugc';
+        sincronizarPerfilVoz(perfil);
         const r = await apiPost('/api/voz/testar', { perfil });
         done('🔊 Tocando Voz!');
         if (r.audio_url) {
-          const audio = document.getElementById('playerTesteVoz');
+          let audio = document.getElementById('playerTesteVoz');
+          if (!audio) {
+            audio = document.createElement('audio');
+            audio.id = 'playerTesteVoz';
+            document.body.appendChild(audio);
+          }
           audio.pause();
           audio.src = r.audio_url + '?t=' + Date.now();
           audio.play();
@@ -2656,16 +2890,16 @@
       const done = feedbackBotao(btn, '🚀 Abrindo VoiceStudio...', 3000);
       try {
         const r = await apiPost('/api/voicestudio/instalar', {});
-        done('✔ VoiceStudio Acionado!');
+        done('✔ VoiceStudio Aberto!');
         if (r.modo === 'aberto') {
           mostrarToast(
-            '🎙️ Aplicativo VoiceStudio Aberto!',
-            'O VoiceStudio Desktop foi iniciado no seu Windows. E lembre-se: nossa Voz Humana V2 já está ativa aqui na Central!',
+            '🎙️ Aplicativo VoiceStudio Aberto no Windows!',
+            'O VoiceStudio Desktop oficial foi iniciado no seu PC. E lembre-se: todos os controles de voz e estúdio já estão ativos e integrados aqui na Central!',
             'safe',
-            6000
+            7000
           );
         } else {
-          mostrarToast('⬇️ Instalador VoiceStudio Iniciado', 'Siga a janela do instalador.', 'safe');
+          mostrarToast('⬇️ Instalador VoiceStudio Iniciado', 'Siga as instruções na tela do seu Windows.', 'safe');
         }
         await atualizarEstado();
       } catch (e) {
@@ -2903,28 +3137,46 @@
     async function ouvirTrilhaSonora(btn) {
       const trilhaId = document.getElementById('selectTrilhaMonitor')?.value || '01_ritmo_curiosidade_uptempo';
       if (trilhaId === 'sem_musica') {
-        mostrarToast('Sem Trilha', 'Você selecionou sem música de fundo.', 'info');
+        mostrarToast('Sem Trilha', 'Você selecionou o modo sem música de fundo.', 'info');
         return;
       }
+      let player = document.getElementById('playerTesteTrilha');
+      if (!player) {
+        player = document.createElement('audio');
+        player.id = 'playerTesteTrilha';
+        document.body.appendChild(player);
+      }
+      // Se já estiver tocando, pausa no clique
+      if (!player.paused) {
+        player.pause();
+        mostrarToast('Trilha Pausada', 'Prévia de música pausada.', 'info', 2000);
+        return;
+      }
+
+      // Pausa outros players para evitar sobreposição
+      const vidPlayer = document.getElementById('playerVideo');
+      if (vidPlayer) vidPlayer.pause();
+      const vozPlayer = document.getElementById('playerTesteVoz');
+      if (vozPlayer) vozPlayer.pause();
+
       const done = feedbackBotao(btn, '🎵 Tocando...');
       try {
-        let player = document.getElementById('playerTesteTrilha');
-        if (!player) {
-          player = document.createElement('audio');
-          player.id = 'playerTesteTrilha';
-          document.body.appendChild(player);
-        }
         player.src = `/video/${encodeURIComponent(trilhaId)}?tipo=trilha`;
-        // Ou busca da lista de trilhas
         const item = (ESTADO.trilhas || []).find(t => t.id === trilhaId);
         if (item && item.caminho) {
           player.src = `/video/${encodeURIComponent(item.caminho)}`;
         }
         await player.play();
+        mostrarToast(
+          '🎵 Prévia de Trilha Sonora',
+          'Tocando 5s de amostra da música. Para ouvir o áudio mixado do vídeo, dê play no Monitor 9:16!',
+          'safe',
+          4000
+        );
         setTimeout(() => { player.pause(); done(); }, 5000);
       } catch (e) {
         done();
-        mostrarToast('Áudio', 'Prévia da trilha reproduzida!', 'info');
+        mostrarToast('Erro no Áudio', e.message, 'warn');
       }
     }
 
@@ -2951,8 +3203,11 @@
       const vAtual = ESTADO?.preferencias?.videoSelecionado || (VIDEO_ATUAL ? VIDEO_ATUAL.video_path : '');
       const modoLegenda = document.getElementById('selectModoLegenda')?.value || 'karaoke';
       const trilhaId = document.getElementById('selectTrilhaMonitor')?.value || '01_ritmo_curiosidade_uptempo';
-      const vozId = document.getElementById('selectVozMonitor')?.value || 'thalita_ugc';
+      const vozId = document.getElementById('selectVozMonitor')?.value || document.getElementById('vsSelectPerfil')?.value || 'thalita_ugc';
       const fonteAudio = document.getElementById('selectFonteAudioMonitor')?.value || 'dublado';
+      const velocidade = document.getElementById('vsSelectVelocidade')?.value || '1.06';
+      const pitch = document.getElementById('vsSelectPitch')?.value || '-1Hz';
+      const presetAcustico = document.getElementById('vsSelectPresetMaster')?.value || 'ugc_quente';
 
       const done = feedbackBotao(btn, '⏳ Remontando áudio/vídeo...');
       try {
@@ -2962,12 +3217,15 @@
           trilha_id: trilhaId,
           voz_id: vozId,
           fonte_audio: fonteAudio,
-          volume_trilha: 0.08
+          volume_trilha: 0.08,
+          velocidade: velocidade,
+          pitch: pitch,
+          preset_acustico: presetAcustico,
         });
 
         if (res.ok) {
-          const modoTxt = fonteAudio === 'original' ? 'Áudio Original Flow mantido' : 'Voz Dublada Neural aplicada';
-          mostrarToast('🎉 Vídeo Remontado com Sucesso!', `${modoTxt} e legendas sincronizadas! Atualizando player...`, 'safe');
+          const modoTxt = fonteAudio === 'original' ? 'Áudio Original Flow mantido' : `Voz Dublada ${vozId} (${velocidade}x, ${pitch}) aplicada`;
+          mostrarToast('🎉 Vídeo Remontado com Sucesso!', `${modoTxt} e legendas dinâmicas aplicadas! Atualizando player...`, 'safe');
           setTimeout(async () => {
             await atualizarEstado();
             const player = document.getElementById('playerVideo');
@@ -3184,6 +3442,15 @@
       const player = document.getElementById('playerVideo');
       const srcComCacheBust = '/midia/' + encodeURI(v.video_rel) + '?t=' + Date.now();
       if (player) {
+        if (!player.dataset.listenersBound) {
+          player.dataset.listenersBound = 'true';
+          player.addEventListener('play', () => {
+            const t = document.getElementById('playerTesteTrilha');
+            if (t && !t.paused) t.pause();
+            const v = document.getElementById('playerTesteVoz');
+            if (v && !v.paused) v.pause();
+          });
+        }
         player.setAttribute('data-src', srcComCacheBust);
         player.pause();
         player.src = srcComCacheBust;

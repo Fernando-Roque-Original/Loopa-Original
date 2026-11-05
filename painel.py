@@ -24,7 +24,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from fabrica import agentes_virais, capas, config as cfgmod, flow_api_anything, hypit_cloner, locucao, planilha, publicador, trilhas, whatsapp
+from fabrica import agentes_virais, capas, config as cfgmod, edicao, flow_api_anything, hypit_cloner, locucao, planilha, publicador, trilhas, whatsapp
 
 RAIZ = cfgmod.RAIZ
 WEB_DIR = RAIZ / "web"
@@ -888,7 +888,6 @@ class PainelHandler(BaseHTTPRequestHandler):
             return
 
         if rota == "/api/flow/gerar_aqui":
-            from fabrica import edicao
             projeto_id = (body.get("projeto_id") or "").strip()
             pasta_flow = RAIZ / "saida" / "flow"
             alvo_proj = pasta_flow / projeto_id if projeto_id else None
@@ -949,13 +948,22 @@ class PainelHandler(BaseHTTPRequestHandler):
         if rota == "/api/voicestudio/instalar":
             exe = locucao.encontrar_exe_voicestudio()
             if exe and exe.exists():
-                subprocess.Popen([str(exe)], cwd=exe.parent)
-                _log(f"🎙️ Aplicativo VoiceStudio aberto ({exe})! Aguardando servidor local na porta 3900...")
+                try:
+                    os.startfile(str(exe))
+                except Exception:
+                    try:
+                        subprocess.Popen(["explorer.exe", str(exe)])
+                    except Exception:
+                        subprocess.Popen(["cmd.exe", "/c", "start", '""', str(exe)], shell=True)
+                _log(f"🎙️ Aplicativo VoiceStudio aberto no seu Windows ({exe})!")
                 self._json({"ok": True, "modo": "aberto", "exe": str(exe)})
                 return
             setup_local = RAIZ / "VoiceStudio-Setup.exe"
             if setup_local.exists() and setup_local.stat().st_size > 200_000_000:
-                subprocess.Popen([str(setup_local)], cwd=RAIZ)
+                try:
+                    os.startfile(str(setup_local))
+                except Exception:
+                    subprocess.Popen(["explorer.exe", str(setup_local)])
                 _log("🎙️ Instalador local VoiceStudio-Setup.exe iniciado!")
                 self._json({"ok": True, "modo": "instalador_local"})
                 return
@@ -963,6 +971,75 @@ class PainelHandler(BaseHTTPRequestHandler):
             subprocess.Popen(["cmd.exe", "/c", "start", "", str(bat)], cwd=RAIZ)
             _log("🎙️ Instalador oficial do VoiceStudio (debpalash/VoiceStudio) iniciado em nova janela!")
             self._json({"ok": True, "modo": "download"})
+            return
+
+        if rota == "/api/voicestudio/testar":
+            perfil = (body.get("perfil") or "thalita_ugc").strip()
+            texto = (body.get("texto") or "Gente, para tudo e olha essa maravilha que acabou de chegar!").strip()
+            velocidade = body.get("velocidade")
+            pitch = body.get("pitch")
+            preset_acustico = (body.get("preset_acustico") or "ugc_quente").strip()
+
+            pasta_saida = RAIZ / "saida" / "amostras_voz"
+            pasta_saida.mkdir(parents=True, exist_ok=True)
+            for antiga in pasta_saida.glob("amostra_vs_*.mp3"):
+                try:
+                    if (time.time() - antiga.stat().st_mtime) > 1800:
+                        antiga.unlink()
+                except OSError:
+                    pass
+
+            ts = int(datetime.now().timestamp() * 1000)
+            arq_teste = pasta_saida / f"amostra_vs_{perfil}_{ts}.mp3"
+            try:
+                locucao.gerar_voz(
+                    texto,
+                    arq_teste,
+                    perfil=perfil,
+                    velocidade=velocidade,
+                    pitch=pitch,
+                    preset_acustico=preset_acustico,
+                )
+                _log(f"🎙️ [VoiceStudio] Amostra de estúdio gerada ({perfil} · {velocidade or '1.0x'} · {preset_acustico})")
+                self._json({
+                    "ok": True,
+                    "audio_url": f"/midia/saida/amostras_voz/{arq_teste.name}",
+                    "perfil": perfil,
+                    "preset_acustico": preset_acustico,
+                })
+            except Exception as e:
+                self._json({"ok": False, "erro": str(e)}, 500)
+            return
+
+        if rota == "/api/voicestudio/salvar_padrao":
+            perfil = (body.get("perfil") or "thalita_ugc").strip()
+            velocidade = (str(body.get("velocidade") or "+2%")).strip()
+            pitch = (str(body.get("pitch") or "-1Hz")).strip()
+            preset_acustico = (body.get("preset_acustico") or "ugc_quente").strip()
+
+            _salvar_env_dict({
+                "VOICESTUDIO_VOICE": perfil,
+                "VOZ_VELOCIDADE": velocidade,
+                "VOZ_PITCH": pitch,
+                "VOZ_PRESET_MASTER": preset_acustico,
+            })
+            prefs_p = RAIZ / "saida" / "preferencias_usuario.json"
+            prefs_d = {}
+            if prefs_p.exists():
+                try:
+                    prefs_d = json.loads(prefs_p.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
+            prefs_d.update({
+                "vozHumana": perfil,
+                "vozAtiva": perfil,
+                "vozVelocidade": velocidade,
+                "vozPitch": pitch,
+                "vozPresetMaster": preset_acustico,
+            })
+            prefs_p.write_text(json.dumps(prefs_d, ensure_ascii=False, indent=2), encoding="utf-8")
+            _log(f"⭐ [VoiceStudio] Voz '{perfil}' ({velocidade}, {pitch}, {preset_acustico}) salva como padrão do canal!")
+            self._json({"ok": True, "perfil": perfil})
             return
 
         if rota == "/api/config":
@@ -1164,7 +1241,6 @@ class PainelHandler(BaseHTTPRequestHandler):
             return
 
         if rota == "/api/video/remontar":
-            from fabrica import edicao, locucao, config as cfgmod
             body_vid = (body.get("video_path") or "").strip()
             modo_legenda = body.get("modo_legenda", "karaoke")
             trilha_id = body.get("trilha_id")
@@ -1209,6 +1285,9 @@ class PainelHandler(BaseHTTPRequestHandler):
 
                     norm_path = pasta_alvo / "norm_1.mp4"
                     usar_dublagem = (fonte_audio == "dublado")
+                    velocidade = body.get("velocidade") or os.getenv("VOZ_VELOCIDADE")
+                    pitch = body.get("pitch") or os.getenv("VOZ_PITCH")
+                    preset_acustico = body.get("preset_acustico") or os.getenv("VOZ_PRESET_MASTER")
                     edicao.normalizar(
                         origem=clipe_usar,
                         destino=norm_path,
@@ -1216,6 +1295,10 @@ class PainelHandler(BaseHTTPRequestHandler):
                         h=h,
                         fala_fallback=fala_1 if usar_dublagem else "",
                         forcar_dublagem=usar_dublagem,
+                        perfil_voz=voz_id or None,
+                        velocidade_voz=velocidade,
+                        pitch_voz=pitch,
+                        preset_acustico=preset_acustico,
                     )
 
                     final_path = edicao.montar(
