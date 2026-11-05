@@ -159,15 +159,21 @@ def normalizar(
       (VoiceStudio Local -> Gemini 2.5 Native TTS -> Fallback).
     """
     dur_orig, tem_audio = info(origem)
-    vf = (f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
-          f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p")
+    filtros_vf = [
+        f"scale={w}:{h}:force_original_aspect_ratio=decrease",
+        f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black",
+        "setsar=1",
+    ]
     cmd: list = ["ffmpeg", "-y", "-i", origem]
     mp3_fallback = destino.parent / f"tts_{destino.stem}.mp3"
+    marcas_json = destino.parent / f"marcas_{destino.stem}.json"
     usou_tts = False
+    dur_audio = 0.0
     precisa_gerar_voz = (not tem_audio or forcar_dublagem) and bool(fala_fallback.strip())
+
     if precisa_gerar_voz:
         try:
-            locucao.gerar_voz(
+            marcas = locucao.gerar_voz(
                 fala_fallback,
                 mp3_fallback,
                 perfil=perfil_voz,
@@ -176,21 +182,49 @@ def normalizar(
                 preset_acustico=preset_acustico,
             )
             if mp3_fallback.exists() and mp3_fallback.stat().st_size > 200:
-                cmd += ["-i", mp3_fallback]
+                dur_audio, _ = info(mp3_fallback)
+                if marcas:
+                    marcas_json.write_text(json.dumps(marcas, ensure_ascii=False), encoding="utf-8")
+                cmd += ["-i", str(mp3_fallback)]
                 usou_tts = True
-        except Exception:
+        except Exception as e:
+            print(f"   [aviso] Falha ao gerar voz neural para {destino.name}: {e}")
             usou_tts = False
 
     usar_audio_original = tem_audio and not usou_tts
-    if not usar_audio_original and not usou_tts:
-        cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]
+    if usou_tts:
+        # Sincronia de Ritmo TikTok UGC: corta o vídeo exatamente ao fim da fala (+250ms de respiração)
+        dur_alvo = max(1.5, dur_audio + 0.25)
+        if dur_orig >= dur_alvo:
+            dur_corte = dur_alvo
+        else:
+            # Se o clipe for mais curto que a fala, segura o último frame com tpad para não cortar o áudio
+            falta = round(dur_alvo - dur_orig + 0.10, 2)
+            filtros_vf.append(f"tpad=stop_mode=clone:stop_duration={falta}")
+            dur_corte = dur_alvo
+    else:
+        dur_corte = dur_orig
 
-    cmd += ["-vf", vf, "-map", "0:v:0", "-map", "0:a:0" if usar_audio_original else "1:a:0",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-            "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "160k"]
-    if not usar_audio_original:
-        cmd += ["-t", f"{dur_orig:.2f}"]
-    cmd.append(destino)
+    filtros_vf.extend(["fps=30", "format=yuv420p"])
+    vf = ",".join(filtros_vf)
+
+    if not usar_audio_original and not usou_tts:
+        cmd += ["-f", "lavfi", "-i", f"anullsrc=r=44100:cl=stereo:d={dur_corte:.2f}"]
+
+    # Se usou voz TTS, aplica adelay de 100ms para casar o início da fala com a abertura da boca (lip-sync natural)
+    filtro_audio_flags: list[str] = []
+    if usou_tts:
+        filtro_audio_flags = ["-af", "adelay=100|100,apad"]
+
+    cmd += ["-vf", vf, "-map", "0:v:0", "-map", "0:a:0" if usar_audio_original else "1:a:0"]
+    if filtro_audio_flags:
+        cmd += filtro_audio_flags
+    cmd += [
+        "-t", f"{dur_corte:.2f}",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+        "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "160k",
+        destino,
+    ]
     _run(cmd)
     mp3_fallback.unlink(missing_ok=True)
 
@@ -235,15 +269,29 @@ def montar(
         "shadowcolor=black@0.8:shadowx=2:shadowy=3:line_spacing=8:text_align=C:x=(w-text_w)/2"
     )
 
-    # Gera legendas dinâmicas palavra por palavra / blocos (.ASS) na zona segura
+    # Gera legendas dinâmicas palavra por palavra (.ASS) na zona segura com timestamps fonéticos
     tem_ass = False
     if falas:
-        cenas_falas: list[tuple[str, float, float]] = []
+        cenas_falas: list[dict] = []
         acum = 0.0
         for idx, dur_c in enumerate(duracoes):
+            nome_clipe = clipes[idx]
+            stem = Path(nome_clipe).stem
+            marcas_arq = pasta / f"marcas_{stem}.json"
+            marcas_clipe = []
+            if marcas_arq.exists():
+                try:
+                    marcas_clipe = json.loads(marcas_arq.read_text(encoding="utf-8"))
+                except Exception:
+                    marcas_clipe = []
             fala_c = falas[idx] if idx < len(falas) else ""
             if fala_c.strip():
-                cenas_falas.append((fala_c, acum + 0.15, acum + dur_c - 0.10))
+                cenas_falas.append({
+                    "fala": fala_c,
+                    "inicio": acum,
+                    "fim": acum + dur_c,
+                    "marcas": marcas_clipe,
+                })
             acum += dur_c
         if cenas_falas:
             locucao.gerar_ass_de_cenas(cenas_falas, pasta / "legendas.ass", w, h)
@@ -311,12 +359,13 @@ def montar(
         cmd += ["-i", c]
 
     if caminho_trilha and caminho_trilha.exists():
-        # Adiciona a música como entrada adicional [n]
-        cmd += ["-i", str(caminho_trilha.resolve())]
+        # Adiciona a música como entrada adicional [n] com loop contínuo nativo ultra-rápido (-stream_loop -1)
+        cmd += ["-stream_loop", "-1", "-i", str(caminho_trilha.resolve())]
         filtro_audio = (
-            f"[{n}:a]aloop=loop=-1:size=2e+09,volume={volume_trilha:.3f}[bg_raw];"
-            f"[bg_raw][ca]sidechaincompress=threshold=0.06:ratio=7:attack=35:release=280[bg_ducked];"
-            f"[ca][bg_ducked]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+            f"[ca]asplit=2[ca_voice][ca_sc];"
+            f"[{n}:a]volume={volume_trilha:.3f}[bg_raw];"
+            f"[bg_raw][ca_sc]sidechaincompress=threshold=0.06:ratio=7:attack=35:release=280[bg_ducked];"
+            f"[ca_voice][bg_ducked]amix=inputs=2:duration=first:dropout_transition=2[aout]"
         )
         filtro = f"{entradas}concat=n={n}:v=1:a=1[cv][ca];[cv]{','.join(filtros_v)}[v];{filtro_audio}"
         mapa_audio = "[aout]"
@@ -326,7 +375,7 @@ def montar(
 
     cmd += ["-filter_complex", filtro, "-map", "[v]", "-map", mapa_audio,
             "-map_metadata", "-1",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", saida]
     _run(cmd, cwd=pasta)
 

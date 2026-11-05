@@ -3267,18 +3267,16 @@
 
         if (res.ok) {
           const modoTxt = fonteAudio === 'original' ? 'Áudio Original Flow mantido' : `Voz Dublada ${vozId} (${velocidade}x, ${pitch}) aplicada`;
-          mostrarToast('🎉 Vídeo Remontado com Sucesso!', `${modoTxt} e legendas dinâmicas aplicadas! Atualizando player...`, 'safe');
-          setTimeout(async () => {
-            await atualizarEstado();
-            const player = document.getElementById('playerVideo');
-            if (player && VIDEO_ATUAL) {
-              player.pause();
-              player.src = '/midia/' + encodeURI(VIDEO_ATUAL.video_rel) + '?t=' + Date.now();
-              player.load();
-              player.play().catch(() => {});
-            }
-            done();
-          }, 3200);
+          mostrarToast('🎉 Vídeo Remontado com Sucesso!', `${modoTxt} e legendas dinâmicas aplicadas!`, 'safe', 5000);
+          await atualizarEstado();
+          const player = document.getElementById('playerVideo');
+          if (player && VIDEO_ATUAL) {
+            player.pause();
+            player.src = '/midia/' + encodeURI(VIDEO_ATUAL.video_rel) + '?t=' + Date.now();
+            player.load();
+            player.play().catch(() => {});
+          }
+          done();
         } else {
           done();
           mostrarToast('Erro', res.erro || 'Falha ao remontar vídeo', 'warn');

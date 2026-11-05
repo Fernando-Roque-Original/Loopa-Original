@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1039,12 +1040,15 @@ class PainelHandler(BaseHTTPRequestHandler):
             exe = locucao.encontrar_exe_voicestudio()
             if exe and exe.exists():
                 try:
-                    os.startfile(str(exe))
+                    subprocess.Popen([str(exe)], shell=False)
                 except Exception:
                     try:
-                        subprocess.Popen(["explorer.exe", str(exe)])
+                        os.startfile(str(exe))
                     except Exception:
-                        subprocess.Popen(["cmd.exe", "/c", "start", '""', str(exe)], shell=True)
+                        try:
+                            subprocess.Popen(["explorer.exe", str(exe)])
+                        except Exception:
+                            subprocess.Popen(["cmd.exe", "/c", "start", '""', str(exe)], shell=True)
                 _log(f"🎙️ Aplicativo VoiceStudio aberto no seu Windows ({exe})!")
                 self._json({"ok": True, "modo": "aberto", "exe": str(exe)})
                 return
@@ -1365,78 +1369,107 @@ class PainelHandler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "erro": "Projeto não encontrado para remontagem."}, 404)
                 return
 
-            def _fazer_remontagem():
-                try:
-                    _log(f"⚡ Remontando vídeo em {pasta_alvo.name} (modo={modo_legenda}, trilha={trilha_id}, voz={voz_id or 'padrão'})...")
-                    rot = json.loads((pasta_alvo / "roteiro.json").read_text(encoding="utf-8"))
-                    cfg = cfgmod.carregar()
-                    w, h = cfg.largura_altura
-                    clipes_dir = pasta_alvo / "COLOQUE_OS_CLIPES_AQUI"
-                    clipes_lista = sorted(clipes_dir.glob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True) if clipes_dir.exists() else []
-                    if not clipes_lista:
-                        _log(f"✖ Nenhum clipe MP4 encontrado em {pasta_alvo.name}/COLOQUE_OS_CLIPES_AQUI")
-                        return
+            try:
+                _log(f"⚡ Remontando vídeo em {pasta_alvo.name} (modo={modo_legenda}, trilha={trilha_id}, voz={voz_id or 'padrão'}, fonte={fonte_audio})...")
+                rot = json.loads((pasta_alvo / "roteiro.json").read_text(encoding="utf-8"))
+                cfg = cfgmod.carregar()
+                w, h = cfg.largura_altura
+                clipes_dir = pasta_alvo / "COLOQUE_OS_CLIPES_AQUI"
+                clipes_lista = list(clipes_dir.glob("*.mp4")) if clipes_dir.exists() else []
+                if not clipes_lista:
+                    self._json({"ok": False, "erro": f"Nenhum clipe MP4 encontrado em {pasta_alvo.name}/COLOQUE_OS_CLIPES_AQUI"}, 400)
+                    return
 
-                    clipe_usar = clipes_lista[0]
-                    fala_1 = rot.get("cenas", [{}])[0].get("fala", "")
-                    if voz_id:
-                        os.environ["VOICESTUDIO_VOICE"] = voz_id
+                def chave_natural(p: Path):
+                    num = re.search(r"\d+", p.stem)
+                    return (int(num.group()) if num else 9999, p.name.lower())
 
-                    norm_path = pasta_alvo / "norm_1.mp4"
-                    usar_dublagem = (fonte_audio == "dublado")
-                    velocidade = body.get("velocidade") or os.getenv("VOZ_VELOCIDADE")
-                    pitch = body.get("pitch") or os.getenv("VOZ_PITCH")
-                    preset_acustico = body.get("preset_acustico") or os.getenv("VOZ_PRESET_MASTER")
+                clipes_ordenados = sorted(clipes_lista, key=chave_natural)
+                cenas = rot.get("cenas", [])
+                if not cenas:
+                    cenas = [{"fala": rot.get("gancho_tela", "")}]
+
+                if voz_id:
+                    os.environ["VOICESTUDIO_VOICE"] = voz_id
+
+                usar_dublagem = (fonte_audio == "dublado")
+                velocidade = body.get("velocidade") or os.getenv("VOZ_VELOCIDADE")
+                pitch = body.get("pitch") or os.getenv("VOZ_PITCH")
+                preset_acustico = body.get("preset_acustico") or os.getenv("VOZ_PRESET_MASTER")
+
+                total_cenas = len(cenas)
+                total_clipes = len(clipes_ordenados)
+                total_pares = min(total_clipes, total_cenas)
+                if total_pares == 0:
+                    total_pares = 1
+
+                normalizados: list[str] = []
+                falas_usadas: list[str] = []
+
+                for idx in range(1, total_pares + 1):
+                    clipe = clipes_ordenados[idx - 1]
+                    fala_cena = cenas[idx - 1].get("fala", "") if idx - 1 < len(cenas) else ""
+                    norm_name = f"norm_{idx}.mp4"
+                    norm_path = pasta_alvo / norm_name
+
                     edicao.normalizar(
-                        origem=clipe_usar,
+                        origem=clipe,
                         destino=norm_path,
                         w=w,
                         h=h,
-                        fala_fallback=fala_1 if usar_dublagem else "",
+                        fala_fallback=fala_cena if usar_dublagem else "",
                         forcar_dublagem=usar_dublagem,
                         perfil_voz=voz_id or None,
                         velocidade_voz=velocidade,
                         pitch_voz=pitch,
                         preset_acustico=preset_acustico,
                     )
+                    normalizados.append(norm_name)
+                    falas_usadas.append(fala_cena)
 
-                    final_path = edicao.montar(
-                        pasta=pasta_alvo,
-                        clipes=["norm_1.mp4"],
-                        gancho=rot.get("gancho_tela", ""),
-                        cta=rot.get("cta_tela", "Comente QUERO pro link"),
-                        rotulo_ia=cfg.rotulo_ia_na_tela,
-                        fonte=cfg.fonte,
-                        w=w,
-                        h=h,
-                        saida="video_final.mp4",
-                        falas=[fala_1],
-                        trilha_id=trilha_id,
-                        volume_trilha=volume_trilha,
-                        modo_legenda=modo_legenda,
-                    )
-                    _log(f"🎉 Vídeo remontado com sucesso: {final_path.name} ({final_path.stat().st_size} bytes)!")
-                except Exception as e:
-                    _log(f"✖ Erro na remontagem do vídeo: {e}")
+                final_path = edicao.montar(
+                    pasta=pasta_alvo,
+                    clipes=normalizados,
+                    gancho=rot.get("gancho_tela", ""),
+                    cta=rot.get("cta_tela", "Comente QUERO pro link"),
+                    rotulo_ia=cfg.rotulo_ia_na_tela,
+                    fonte=cfg.fonte,
+                    w=w,
+                    h=h,
+                    saida="video_final.mp4",
+                    falas=falas_usadas,
+                    trilha_id=trilha_id,
+                    volume_trilha=volume_trilha,
+                    modo_legenda=modo_legenda,
+                )
 
-            import threading
-            threading.Thread(target=_fazer_remontagem, daemon=True).start()
+                # Limpa intermediários temporários
+                for n in normalizados:
+                    (pasta_alvo / n).unlink(missing_ok=True)
+                for m in pasta_alvo.glob("marcas_norm_*.json"):
+                    m.unlink(missing_ok=True)
 
-            _salvar_preferencias({
-                "modoLegenda": modo_legenda,
-                "trilhaFundo": trilha_id,
-                "volumeTrilha": volume_trilha,
-                "vozHumana": voz_id,
-                "fonteAudio": fonte_audio,
-                "videoSelecionado": str(pasta_alvo / "video_final.mp4"),
-            })
+                _log(f"🎉 Vídeo remontado com sucesso: {final_path.name} ({final_path.stat().st_size} bytes) com {len(normalizados)} cena(s) sincronizada(s)!")
 
-            self._json({
-                "ok": True,
-                "projeto": pasta_alvo.name,
-                "video_path": str(pasta_alvo / "video_final.mp4"),
-                "modo_legenda": modo_legenda,
-            })
+                _salvar_preferencias({
+                    "modoLegenda": modo_legenda,
+                    "trilhaFundo": trilha_id,
+                    "volumeTrilha": volume_trilha,
+                    "vozHumana": voz_id,
+                    "fonteAudio": fonte_audio,
+                    "videoSelecionado": str(final_path),
+                })
+
+                self._json({
+                    "ok": True,
+                    "projeto": pasta_alvo.name,
+                    "video_path": str(final_path),
+                    "modo_legenda": modo_legenda,
+                    "cenas_processadas": len(normalizados),
+                })
+            except Exception as e:
+                _log(f"✖ Erro na remontagem do vídeo: {e}")
+                self._json({"ok": False, "erro": str(e)}, 500)
             return
 
         if rota == "/api/flow/excluir_pacote":
@@ -1517,8 +1550,6 @@ class PainelHandler(BaseHTTPRequestHandler):
             return
 
         if rota == "/api/flow/limpar_repetidos":
-            import shutil
-            import re
             pasta_flow = RAIZ / "saida" / "flow"
             if not pasta_flow.exists():
                 self._json({"ok": True, "removidos": []})

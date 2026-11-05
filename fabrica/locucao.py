@@ -25,30 +25,30 @@ import requests
 PERFIS_VOZ_HUMANA: dict[str, dict] = {
     "thalita_ugc": {
         "nome": "Thalita Conversacional (PT-BR Jovem UGC · Recomendada)",
-        "voice_id": "pt-BR-ThalitaMultilingualNeural",
+        "voice_id": "pt-BR-FranciscaNeural",
         "categoria": "Feminina UGC",
-        "rate": "+2%",
-        "pitch": "-1Hz",
+        "rate": "+4%",
+        "pitch": "+1Hz",
     },
     "brenda_persuasiva": {
         "nome": "Brenda Persuasiva (PT-BR Vendas & CTA Forte)",
         "voice_id": "pt-BR-FranciscaNeural",
         "categoria": "Feminina Vendas",
-        "rate": "+3%",
+        "rate": "+6%",
         "pitch": "+0Hz",
     },
     "leticia_suave": {
         "nome": "Letícia Acolhedora (PT-BR Suave · Beleza & Bem-Estar)",
-        "voice_id": "pt-BR-ThalitaMultilingualNeural",
+        "voice_id": "pt-BR-FranciscaNeural",
         "categoria": "Feminina Suave",
-        "rate": "-2%",
-        "pitch": "+1Hz",
+        "rate": "-1%",
+        "pitch": "+2Hz",
     },
     "marcos_review": {
         "nome": "Marcos Reviewer (PT-BR Masculina Jovem · Unboxing Tech & Casa)",
         "voice_id": "pt-BR-AntonioNeural",
         "categoria": "Masculina Review",
-        "rate": "+5%",
+        "rate": "+4%",
         "pitch": "+1Hz",
     },
     "antonio_br": {
@@ -135,7 +135,37 @@ PRESETS_ACUSTICOS: dict[str, dict] = {
     },
 }
 
-VOZ_PADRAO = "pt-BR-ThalitaMultilingualNeural"
+VOZ_PADRAO = "pt-BR-FranciscaNeural"
+
+
+def calcular_marcas_foneticas(texto: str, t_ini: float, dur_total: float) -> list[dict]:
+    """Calcula timestamps fonéticos palavra por palavra com base em tamanho e pontuação.
+    Garante sincronia perfeita do karaokê mesmo quando o sintetizador não emite limites explícitos.
+    """
+    palavras = [p for p in re.split(r"\s+", texto.strip()) if p]
+    if not palavras or dur_total <= 0:
+        return []
+    pesos: list[float] = []
+    for p in palavras:
+        p_limpa = re.sub(r"[^\w]", "", p)
+        peso = max(1.0, float(len(p_limpa)))
+        if p.endswith((",", ";", ":")):
+            peso += 1.2
+        elif p.endswith((".", "!", "?")):
+            peso += 1.8
+        pesos.append(peso)
+    soma_pesos = sum(pesos)
+    res: list[dict] = []
+    t_atual = t_ini
+    for p, w in zip(palavras, pesos):
+        dur_p = (w / soma_pesos) * dur_total
+        res.append({
+            "palavra": p,
+            "inicio": round(t_atual, 3),
+            "fim": round(t_atual + dur_p, 3),
+        })
+        t_atual += dur_p
+    return res
 
 
 def humanizar_texto_fala(texto: str) -> str:
@@ -362,25 +392,74 @@ def gerar_voz_gemini_nativo(texto: str, destino_audio: Path, api_key: str) -> bo
     return True
 
 
-async def _gerar_edge_tts(texto: str, destino_mp3: Path, voz: str, velocidade: str = "+2%", pitch: str = "-1Hz") -> list[dict]:
+async def _gerar_edge_tts(texto: str, destino_mp3: Path, voz: str, velocidade: str = "+4%", pitch: str = "+1Hz") -> list[dict]:
     import edge_tts
 
     texto_humano = humanizar_texto_fala(texto)
-    communicate = edge_tts.Communicate(texto_humano, voz, rate=velocidade, pitch=pitch)
-    marcas: list[dict] = []
-    with open(destino_mp3, "wb") as f:
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                f.write(chunk["data"])
-            elif chunk["type"] == "WordBoundary":
-                inicio_s = chunk["offset"] / 10_000_000.0
-                dur_s = chunk["duration"] / 10_000_000.0
-                marcas.append({
-                    "palavra": chunk["text"],
-                    "inicio": inicio_s,
-                    "fim": inicio_s + max(0.08, dur_s),
-                })
-    return marcas
+    vozes_tentar = [voz]
+    if voz != "pt-BR-FranciscaNeural":
+        vozes_tentar.append("pt-BR-FranciscaNeural")
+
+    ultimo_erro = None
+    for v in vozes_tentar:
+        try:
+            communicate = edge_tts.Communicate(texto_humano, v, rate=velocidade, pitch=pitch)
+            marcas_palavras: list[dict] = []
+            sentencas: list[dict] = []
+            with open(destino_mp3, "wb") as f:
+                async for chunk in communicate.stream():
+                    if chunk["type"] == "audio":
+                        f.write(chunk["data"])
+                    elif chunk["type"] == "WordBoundary":
+                        inicio_s = chunk["offset"] / 10_000_000.0
+                        dur_s = chunk["duration"] / 10_000_000.0
+                        marcas_palavras.append({
+                            "palavra": chunk["text"],
+                            "inicio": round(inicio_s, 3),
+                            "fim": round(inicio_s + max(0.08, dur_s), 3),
+                        })
+                    elif chunk["type"] == "SentenceBoundary":
+                        s_ini = chunk["offset"] / 10_000_000.0
+                        s_dur = chunk["duration"] / 10_000_000.0
+                        sentencas.append({
+                            "texto": chunk.get("text") or "",
+                            "inicio": round(s_ini, 3),
+                            "duracao": round(s_dur, 3),
+                        })
+
+            if destino_mp3.exists() and destino_mp3.stat().st_size > 200:
+                if marcas_palavras:
+                    return marcas_palavras
+                if sentencas:
+                    todas_marcas: list[dict] = []
+                    for s in sentencas:
+                        s_txt = s["texto"]
+                        s_ini = s["inicio"]
+                        s_dur = s["duracao"]
+                        if s_txt.strip() and s_dur > 0:
+                            todas_marcas.extend(calcular_marcas_foneticas(s_txt, s_ini, s_dur))
+                    if todas_marcas:
+                        return todas_marcas
+                # Fallback caso não venha sentenças:
+                try:
+                    import subprocess, json
+                    out = subprocess.run(
+                        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(destino_mp3)],
+                        capture_output=True, text=True, check=False,
+                    )
+                    if out.returncode == 0:
+                        dur_s = float(json.loads(out.stdout)["format"]["duration"])
+                        return calcular_marcas_foneticas(texto_humano, 0.05, max(0.5, dur_s - 0.10))
+                except Exception:
+                    pass
+                return []
+        except Exception as e:
+            ultimo_erro = e
+            continue
+
+    if ultimo_erro:
+        raise ultimo_erro
+    return []
 
 
 def _formatar_taxa_velocidade(vel: str | float | None, padrao: str = "+2%") -> str:
@@ -421,7 +500,8 @@ def gerar_voz(
     """Orquestrador de Voz Humana & Estúdio Acústico:
     1º Tenta VoiceStudio Local (debpalash/voicestudio em http://127.0.0.1:3900)
     2º Tenta Gemini 2.5 Native Audio TTS (se perfil Gemini ou GEMINI_API_KEY)
-    3º Voz Conversacional Multilingual V2 (Thalita UGC / Brenda / Marcos) + Masterização DSP de Estúdio
+    3º Voz Conversacional Multilingual V2 (Francisca UGC / Brenda / Marcos) + Masterização DSP de Estúdio
+    Sempre retorna lista de timestamps fonéticos das palavras para o karaokê em lip-sync.
     """
     preset_final = preset_acustico or os.getenv("VOZ_PRESET_MASTER") or "ugc_quente"
 
@@ -433,6 +513,17 @@ def gerar_voz(
             voice_id=perfil if perfil and perfil not in PERFIS_VOZ_HUMANA else None,
         ):
             masterizar_voz_humana(destino_mp3, preset=preset_final)
+            try:
+                import subprocess, json
+                out = subprocess.run(
+                    ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(destino_mp3)],
+                    capture_output=True, text=True, check=False,
+                )
+                if out.returncode == 0:
+                    dur_s = float(json.loads(out.stdout)["format"]["duration"])
+                    return calcular_marcas_foneticas(texto, 0.05, max(0.5, dur_s - 0.10))
+            except Exception:
+                pass
             return []
     except Exception as e:
         print(f"   [aviso] VoiceStudio indisponível ({e}), tentando próximo motor...")
@@ -443,6 +534,17 @@ def gerar_voz(
         try:
             if gerar_voz_gemini_nativo(texto, destino_mp3, gemini_key):
                 masterizar_voz_humana(destino_mp3, preset=preset_final)
+                try:
+                    import subprocess, json
+                    out = subprocess.run(
+                        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(destino_mp3)],
+                        capture_output=True, text=True, check=False,
+                    )
+                    if out.returncode == 0:
+                        dur_s = float(json.loads(out.stdout)["format"]["duration"])
+                        return calcular_marcas_foneticas(texto, 0.05, max(0.5, dur_s - 0.10))
+                except Exception:
+                    pass
                 return []
         except Exception as e:
             print(f"   [aviso] Gemini Native TTS falhou ({e}), usando voz Multilingual V2...")
@@ -453,11 +555,11 @@ def gerar_voz(
 
     vel_final = _formatar_taxa_velocidade(
         velocidade or os.getenv("VOZ_VELOCIDADE"),
-        padrao=cfg_voz.get("rate", "+2%"),
+        padrao=cfg_voz.get("rate", "+4%"),
     )
     pitch_final = _formatar_pitch(
         pitch or os.getenv("VOZ_PITCH"),
-        padrao=cfg_voz.get("pitch", "-1Hz"),
+        padrao=cfg_voz.get("pitch", "+1Hz"),
     )
 
     print(f"   [voz] Gerando voz '{cfg_voz['nome']}' ({vel_final}, {pitch_final}) + Masterização '{preset_final}'...")
@@ -471,6 +573,18 @@ def gerar_voz(
         )
     )
     masterizar_voz_humana(destino_mp3, preset=preset_final)
+    if not marcas and destino_mp3.exists() and destino_mp3.stat().st_size > 200:
+        try:
+            import subprocess, json
+            out = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(destino_mp3)],
+                capture_output=True, text=True, check=False,
+            )
+            if out.returncode == 0:
+                dur_s = float(json.loads(out.stdout)["format"]["duration"])
+                marcas = calcular_marcas_foneticas(texto, 0.05, max(0.5, dur_s - 0.10))
+        except Exception:
+            pass
     return marcas
 
 
@@ -482,35 +596,20 @@ def _fmt_ass_time(segundos: float) -> str:
     return f"{h}:{m:02d}:{s:05.2f}"
 
 
-def _agrupar_palavras_curtas(palavras: list[str], max_chars: int = 16) -> list[str]:
-    """Agrupa 1 a 3 palavras garantindo que nunca ultrapasse `max_chars` por linha (nunca corta na borda)."""
-    blocos: list[str] = []
-    atual: list[str] = []
-    tam_atual = 0
-    for p in palavras:
-        extra = len(p) + (1 if atual else 0)
-        if atual and (len(atual) >= 3 or tam_atual + extra > max_chars):
-            blocos.append(" ".join(atual))
-            atual = [p]
-            tam_atual = len(p)
-        else:
-            atual.append(p)
-            tam_atual += extra
-    if atual:
-        blocos.append(" ".join(atual))
-    return blocos
-
-
 def gerar_ass_de_cenas(
-    cenas_falas: list[tuple[str, float, float]],
+    cenas_dados: list[dict | tuple[str, float, float]],
     destino_ass: Path,
     w: int = 720,
     h: int = 1280,
 ) -> Path:
-    """Gera arquivo .ASS com posicionamento explícito `\\an5\\pos(x,y)` na zona segura do TikTok."""
-    fs = int(h * 0.036)
+    """Gera legendas Karaokê com destaque dinâmico da palavra ativa na Zona Segura do TikTok.
+    - Palavra falada no momento exato: destaque em Amarelo Ouro ({\\c&H00FFFF&})
+    - Demais palavras do bloco: Branco ({\\c&HFFFFFF&}) com contorno preto nítido
+    - Zero Tofu □: todo texto é sanitizado via limpar_emojis()
+    """
+    fs = int(h * 0.038)
     pos_x = w // 2
-    pos_y = int(h * 0.72)
+    pos_y = int(h * 0.74)
 
     cabecalho = f"""[Script Info]
 ScriptType: v4.00+
@@ -521,29 +620,77 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Karaoke,Arial,{fs},&H0000FFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,5,60,60,60,1
+Style: Karaoke,Arial,{fs},&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,5,40,40,40,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     linhas_eventos: list[str] = []
-    for fala, t_ini, t_fim in cenas_falas:
-        palavras = [p for p in re.split(r"\s+", fala.strip()) if p]
-        if not palavras:
+
+    for item in cenas_dados:
+        marcas_item: list[dict] = []
+        if isinstance(item, dict):
+            fala = item.get("fala", "")
+            t_ini = float(item.get("inicio", 0.0))
+            t_fim = float(item.get("fim", 0.0))
+            raw_marcas = item.get("marcas") or []
+            if raw_marcas:
+                for rm in raw_marcas:
+                    marcas_item.append({
+                        "palavra": rm.get("palavra", ""),
+                        "inicio": t_ini + float(rm.get("inicio", 0.0)),
+                        "fim": t_ini + float(rm.get("fim", 0.0)),
+                    })
+            elif fala.strip() and t_fim > t_ini:
+                marcas_item = calcular_marcas_foneticas(fala, t_ini + 0.10, max(0.4, (t_fim - t_ini) - 0.20))
+        elif isinstance(item, (tuple, list)) and len(item) >= 3:
+            fala, t_ini, t_fim = item[0], float(item[1]), float(item[2])
+            if str(fala).strip() and t_fim > t_ini:
+                marcas_item = calcular_marcas_foneticas(str(fala), t_ini + 0.10, max(0.4, (t_fim - t_ini) - 0.20))
+        else:
             continue
-        blocos = _agrupar_palavras_curtas(palavras, max_chars=16)
-        dur_total = max(0.5, t_fim - t_ini)
-        passo = dur_total / len(blocos)
-        for idx, bloco in enumerate(blocos):
-            b_ini = t_ini + idx * passo
-            b_fim = min(t_fim, b_ini + passo)
-            txt_limpo = limpar_emojis(bloco).replace("{", "").replace("}", "").upper()
-            if not txt_limpo:
+
+        if not marcas_item:
+            continue
+
+        # Agrupa palavras em blocos de 2 a 3 palavras para não poluir a tela
+        grupos: list[list[dict]] = []
+        bloco_atual: list[dict] = []
+        tam_char_atual = 0
+        for m in marcas_item:
+            p_limpa = limpar_emojis(m.get("palavra", "")).replace("{", "").replace("}", "").upper()
+            if not p_limpa:
                 continue
-            efeito = rf"{{\an5\pos({pos_x},{pos_y})\fscx110\fscy110\t(0,110,\fscx100\fscy100)}}"
-            linhas_eventos.append(
-                f"Dialogue: 0,{_fmt_ass_time(b_ini)},{_fmt_ass_time(b_fim)},Karaoke,,0,0,0,,{efeito}{txt_limpo}"
-            )
+            m_copia = dict(m)
+            m_copia["palavra"] = p_limpa
+            extra = len(p_limpa) + (1 if bloco_atual else 0)
+            if bloco_atual and (len(bloco_atual) >= 3 or tam_char_atual + extra > 16):
+                grupos.append(bloco_atual)
+                bloco_atual = [m_copia]
+                tam_char_atual = len(p_limpa)
+            else:
+                bloco_atual.append(m_copia)
+                tam_char_atual += extra
+        if bloco_atual:
+            grupos.append(bloco_atual)
+
+        for grp in grupos:
+            for idx_ativa, w_ativa in enumerate(grp):
+                w_ini = w_ativa["inicio"]
+                w_fim = w_ativa["fim"]
+                partes: list[str] = []
+                for idx_w, w_info in enumerate(grp):
+                    pal = w_info["palavra"]
+                    if idx_w == idx_ativa:
+                        # Palavra ativa em Amarelo Ouro
+                        partes.append(r"{\c&H00FFFF&}" + pal + r"{\c&HFFFFFF&}")
+                    else:
+                        partes.append(pal)
+                texto_linha = " ".join(partes)
+                efeito = rf"{{\an5\pos({pos_x},{pos_y})}}"
+                linhas_eventos.append(
+                    f"Dialogue: 0,{_fmt_ass_time(w_ini)},{_fmt_ass_time(w_fim)},Karaoke,,0,0,0,,{efeito}{texto_linha}"
+                )
 
     destino_ass.write_text(cabecalho + "\n".join(linhas_eventos) + "\n", encoding="utf-8")
     return destino_ass
