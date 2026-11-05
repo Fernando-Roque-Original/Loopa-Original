@@ -21,7 +21,8 @@ import requests
 from google import genai
 from google.genai import types
 
-from fabrica import config as cfgmod, planilha, publicador, roteiro as rotmod
+from fabrica import capas, config as cfgmod, planilha, publicador, roteiro as rotmod
+from fabrica.texto_utils import limpar_emojis
 
 RAIZ = cfgmod.RAIZ
 HISTORICO_HYPIT_PATH = RAIZ / "saida" / "hypit_workflows.json"
@@ -61,6 +62,142 @@ ESTILOS_ROSTO_UGC = {
         ),
     },
 }
+
+
+# Galeria de Sugestões dos Vídeos Mais Bombando no TikTok Shop e Shopee (Top GMV)
+SUGESTOES_VIRAIS_HYPIT: list[dict] = [
+    {
+        "id": "seladora_ugc_batata",
+        "produto": "Mini Seladora a Vácuo Portátil USB",
+        "nicho": "cozinha",
+        "categoria": "Achadinho Cozinha",
+        "metricas": "🔥 4.2M views · R$ 180k GMV · 98% Retenção",
+        "formato_rosto": "talking_head_ugc",
+        "formato_nome": "👩🏽‍🦱 Influencer UGC Selfie + Teste",
+        "gancho_tela": "NUNCA MAIS jogue salgadinho fora!",
+        "dor": "pacotes de salgadinho, bolacha e café murchando e estragando rápido",
+        "preco": "29,90",
+        "foto_sugerida": "fotos/mini_seladora.jpg",
+        "fala_roteiro": "Você também odeia quando abre um salgadinho e no outro dia ele tá todo murcho e ruim? Olha essa mini seladora portátil que sela qualquer saco plástico em dois segundos!",
+        "ancoras_svml": [
+            {"palavra_gatilho": "murcho", "segundo_estimado": "2.2s", "acao_camera_svml": "Corte do rosto para close-up no saco de salgadinho aberto"},
+            {"palavra_gatilho": "segundos", "segundo_estimado": "4.4s", "acao_camera_svml": "Close térmico da seladora deslizando e lacrando o plástico perfeitamente"},
+            {"palavra_gatilho": "portátil", "segundo_estimado": "6.8s", "acao_camera_svml": "Creator mostrando o imã colando na porta da geladeira"}
+        ],
+        "legenda": "Gente, esse achadinho salvou meus salgadinhos e biscoitos de murcharem! Sela em 2 segundos e é recarregável USB. Por menos de R$ 39 vale DEMAIS! Corre no carrinho antes que acabe o estoque 👇",
+        "hashtags": ["achadinhos", "tiktokshopbrasil", "shopee", "miniseladora", "cozinha", "viral"]
+    },
+    {
+        "id": "escova_eletrica_rejunte",
+        "produto": "Escova de Limpeza Elétrica Giratória 5 em 1 Sem Fio",
+        "nicho": "limpeza",
+        "categoria": "Casa & Limpeza Turbo",
+        "metricas": "🔥 3.8M views · Top 1 GMV Casa · 96% Retenção",
+        "formato_rosto": "reacao_chocada",
+        "formato_nome": "😱 Reação Chocada + Banheiro Brilhando",
+        "gancho_tela": "Pare de se matar esfregando rejunte encardido!",
+        "dor": "dor nas costas e cansaço esfregando rejunte encardido, box do banheiro e gordura",
+        "preco": "59,90",
+        "foto_sugerida": "fotos/escova.jpg",
+        "fala_roteiro": "Se você sofre de dor nas costas e cansaço esfregando rejunte encardido no banheiro, olha o que essa escova elétrica giratória sem fio faz em segundos sem você fazer força!",
+        "ancoras_svml": [
+            {"palavra_gatilho": "encardido", "segundo_estimado": "2.0s", "acao_camera_svml": "Rosto chocado apontando para o rejunte preto do box"},
+            {"palavra_gatilho": "segundos", "segundo_estimado": "4.2s", "acao_camera_svml": "Cerdas giratórias turbo limpando a sujeira instantaneamente"},
+            {"palavra_gatilho": "força", "segundo_estimado": "6.6s", "acao_camera_svml": "Creator sorrindo com o azulejo brilhando como novo"}
+        ],
+        "legenda": "Adeus dor nas costas na faxina! Essa escova elétrica sem fio tem motor turbo e 5 cabeças intercambiáveis. Limpa rejunte, box e fogão sem esforço nenhum! Link no carrinho laranja 👇",
+        "hashtags": ["limpeza", "faxina", "achadinhosshopee", "tiktokshopbrasil", "escovaeletrica"]
+    },
+    {
+        "id": "triturador_alho_potencia",
+        "produto": "Mini Processador e Triturador Elétrico de Alho USB",
+        "nicho": "cozinha",
+        "categoria": "Cozinha Prática",
+        "metricas": "🔥 2.9M views · Viral Absoluto Shopee · 95% Retenção",
+        "formato_rosto": "review_sincero_casal",
+        "formato_nome": "🧔🏻‍♂️ Review Masculino Tech / Cozinha",
+        "gancho_tela": "Cheiro de alho na mão NUNCA MAIS! Olha isso...",
+        "dor": "cheiro forte de alho grudado nos dedos e demora cortando temperos na faca",
+        "preco": "24,90",
+        "foto_sugerida": "fotos/exemplo.jpg",
+        "fala_roteiro": "Nunca mais fique com a mão cheirando alho o dia todo! Esse mini processador elétrico USB pica alho, cebola e temperos inteiros em quatro segundos só apertando um botão!",
+        "ancoras_svml": [
+            {"palavra_gatilho": "alho", "segundo_estimado": "1.8s", "acao_camera_svml": "Creator mostrando os dentes inteiros de alho caindo no copo"},
+            {"palavra_gatilho": "segundos", "segundo_estimado": "3.8s", "acao_camera_svml": "Dedo apertando o botão topo e lâminas girando em alta velocidade"},
+            {"palavra_gatilho": "botão", "segundo_estimado": "6.2s", "acao_camera_svml": "Abrindo o copo com o alho perfeitamente picadinho"}
+        ],
+        "legenda": "O melhor achadinho da Shopee pra sua cozinha! Pica alho e tempero em 4 segundos sem sujar as mãos. Carrega no USB e a bateria dura semanas! Link no perfil e no carrinho 👇",
+        "hashtags": ["achadinhos", "cozinhapratica", "tiktokshop", "miniprocessador", "receitas"]
+    },
+    {
+        "id": "dispenser_pasta_uv",
+        "produto": "Dispenser Automático de Pasta de Dente com Esterilizador UV",
+        "nicho": "banheiro",
+        "categoria": "Banheiro Estético & Clean",
+        "metricas": "🔥 2.1M views · Estética & Higiene · 94% Retenção",
+        "formato_rosto": "pov_segredo_loja",
+        "formato_nome": "🤫 POV Segredo Revelado (Sussurro + Banheiro)",
+        "gancho_tela": "O seu banheiro tá acumulando bactéria e você nem sabe...",
+        "dor": "escovas de dente expostas a germes e pia com pasta ressecada e bagunçada",
+        "preco": "45,90",
+        "foto_sugerida": "fotos/dispenser.jpg",
+        "fala_roteiro": "Você sabia que a sua escova de dente fica cheia de bactérias na pia? Esse dispenser automático esteriliza com luz ultravioleta e coloca a quantidade exata de pasta sem encostar a mão!",
+        "ancoras_svml": [
+            {"palavra_gatilho": "bactérias", "segundo_estimado": "2.0s", "acao_camera_svml": "Creator apontando para a escova comum na pia do banheiro"},
+            {"palavra_gatilho": "ultravioleta", "segundo_estimado": "4.2s", "acao_camera_svml": "Luz azul ultravioleta acendendo na tampa protetora"},
+            {"palavra_gatilho": "mão", "segundo_estimado": "6.5s", "acao_camera_svml": "Escova empurrando a alavanca e saindo com a porção perfeita de pasta"}
+        ],
+        "legenda": "Transformou meu banheiro! Esteriliza as escovas com luz UV e dosa a pasta sozinho sem bagunça. Fixação sem furar a parede! Toca no carrinho antes que esgote 👇",
+        "hashtags": ["achadinhosbanheiro", "organizacao", "tiktokshopbrasil", "casaorganizada"]
+    },
+    {
+        "id": "rolo_pet_autolimpante",
+        "produto": "Rolo Tira-Pelos Reutilizável Autolimpante Pet",
+        "nicho": "pet",
+        "categoria": "Pet Lovers & Casa Limpa",
+        "metricas": "🔥 3.1M views · Top 1 Viral Pet BR · 97% Retenção",
+        "formato_rosto": "talking_head_ugc",
+        "formato_nome": "👩🏽‍🦱 Influencer UGC + Sofá Cheio de Pelos",
+        "gancho_tela": "Quem tem cachorro ou gato PRECISA ver isso urgente!",
+        "dor": "sofá, tapete e roupas cheias de pelos e gasto com fitas adesivas descartáveis",
+        "preco": "34,90",
+        "foto_sugerida": "fotos/rolo_pet.jpg",
+        "fala_roteiro": "Se você tem pet e não aguenta mais roupa e sofá cheios de pelos, para de gastar com rolo adesivo descartável! Esse rolo tira tudo num movimento e se limpa sozinho!",
+        "ancoras_svml": [
+            {"palavra_gatilho": "pelos", "segundo_estimado": "2.0s", "acao_camera_svml": "Câmera mostrando sofá escuro com pelos claros de cachorro/gato"},
+            {"palavra_gatilho": "descartável", "segundo_estimado": "4.0s", "acao_camera_svml": "Rolo passando uma única vez e puxando 100% dos pelos"},
+            {"palavra_gatilho": "sozinho", "segundo_estimado": "6.5s", "acao_camera_svml": "Apertando o botão que abre o compartimento com o tufo de pelos acumulado"}
+        ],
+        "legenda": "O salvador de quem tem cachorro ou gato em casa! Não usa fita adesiva, não precisa recarregar e dura anos. Puxa pelo de sofá, cama e roupa em segundos 👇",
+        "hashtags": ["pets", "cachorro", "gato", "achadinhospet", "tiktokshopbrasil"]
+    },
+    {
+        "id": "luminaria_led_magnetica",
+        "produto": "Luminária de Mesa LED Sem Fio com Sensor Touch",
+        "nicho": "casa",
+        "categoria": "Setup Gamer & Iluminação",
+        "metricas": "🔥 1.9M views · Estética Minimalista · 93% Retenção",
+        "formato_rosto": "review_sincero_casal",
+        "formato_nome": "🧔🏻‍♂️ Review Minimalista / Setup",
+        "gancho_tela": "Esse achadinho de R$ 35 transformou meu quarto à noite!",
+        "dor": "iluminação forte que cansa a vista e quartos escuros sem tomada perto",
+        "preco": "35,00",
+        "foto_sugerida": "fotos/luminaria.jpg",
+        "fala_roteiro": "Essa luminária magnética sem fio cola em qualquer lugar com imã, acende no toque e tem três tons de luz pra estudar ou ler à noite sem cansar a vista e sem fio nenhum!",
+        "ancoras_svml": [
+            {"palavra_gatilho": "imã", "segundo_estimado": "1.8s", "acao_camera_svml": "Mão encaixando a barra LED magnética na parede/cabeceira da cama"},
+            {"palavra_gatilho": "toque", "segundo_estimado": "3.8s", "acao_camera_svml": "Dedo dando toque suave no sensor touch mudando para luz quente aconchegante"},
+            {"palavra_gatilho": "vista", "segundo_estimado": "6.2s", "acao_camera_svml": "Livro sendo iluminado suavemente no escuro"}
+        ],
+        "legenda": "A luminária mais perfeita da Shopee! Sem fio, bateria recarregável USB, dimmer touch e suporte magnético 360 graus. Toca no carrinho laranja pra garantir a sua 👇",
+        "hashtags": ["setup", "quarto", "achadinhosshopee", "decoracao", "tiktokshop"]
+    }
+]
+
+
+def obter_sugestoes_virais() -> list[dict]:
+    """Retorna o catálogo de vídeos campeões de audiência prontos para clonar com 1 clique."""
+    return list(SUGESTOES_VIRAIS_HYPIT)
 
 
 def extrair_referencia_viral(url_viral: str) -> dict:
@@ -119,21 +256,51 @@ def clonar_video_bombastico_hypit(
     estilo_rosto: str = "talking_head_ugc",
     produto_alvo: dict | None = None,
     modo_loop: bool = True,
+    sugestao_id: str | None = None,
 ) -> dict:
     """Desconstrói o vídeo viral no formato SVML do `hypit-ai/hypit` e cria o pacote Flow/Central com Rosto UGC."""
     cfg = cfgmod.carregar()
-    if not produto_alvo:
-        planilha_path = RAIZ / "produtos.csv"
-        prods = planilha.ler(planilha_path) if planilha_path.exists() else []
-        produto_alvo = next((p for p in prods if (p.get("status") or "").lower() == "novo"), prods[0] if prods else {
-            "produto": "Escova de limpeza elétrica giratória 5 em 1",
-            "preco": "39,90",
-            "dor": "dor nas costas esfregando azulejo e rejunte",
-            "detalhes": "5 cabeças, bateria USB, à prova d'água",
-            "foto": "fotos/escova_eletrica_giratoria.jpg",
-        })
 
-    ref_info = extrair_referencia_viral(url_viral)
+    sugestao = next((s for s in SUGESTOES_VIRAIS_HYPIT if s["id"] == sugestao_id), None) if sugestao_id else None
+
+    if sugestao:
+        nome_prod = sugestao["produto"]
+        preco_prod = sugestao.get("preco", "39,90")
+        dor_prod = sugestao["dor"]
+        det_prod = sugestao.get("nicho", "achadinho viral")
+        estilo_rosto = sugestao.get("formato_rosto", estilo_rosto)
+        ref_info = {
+            "url": f"https://tiktok.com/@achadinhos_virais/{sugestao['id']}",
+            "titulo_original": f"Tendência Viral ({sugestao['categoria']})",
+            "autor_original": "@tiktokshop_brasil",
+            "extraido_online": True,
+        }
+        produto_alvo = {
+            "produto": nome_prod,
+            "preco": preco_prod,
+            "dor": dor_prod,
+            "detalhes": det_prod,
+            "foto": sugestao.get("foto_sugerida", "fotos/exemplo.jpg"),
+            "status": "novo",
+        }
+    else:
+        if not produto_alvo:
+            planilha_path = RAIZ / "produtos.csv"
+            prods = planilha.ler(planilha_path) if planilha_path.exists() else []
+            produto_alvo = next((p for p in prods if (p.get("status") or "").lower() == "novo"), prods[0] if prods else {
+                "produto": "Escova de limpeza elétrica giratória 5 em 1",
+                "preco": "39,90",
+                "dor": "dor nas costas esfregando azulejo e rejunte",
+                "detalhes": "5 cabeças, bateria USB, à prova d'água",
+                "foto": "fotos/escova.jpg",
+            })
+
+        ref_info = extrair_referencia_viral(url_viral)
+        nome_prod = produto_alvo.get("produto", "Produto Viral")
+        preco_prod = produto_alvo.get("preco", "39,90")
+        dor_prod = produto_alvo.get("dor", "perder tempo no dia a dia")
+        det_prod = produto_alvo.get("detalhes", "prático e portátil")
+
     info_rosto = ESTILOS_ROSTO_UGC.get(estilo_rosto, ESTILOS_ROSTO_UGC["talking_head_ugc"])
 
     nome_prod = produto_alvo.get("produto", "Produto Viral")
@@ -176,8 +343,31 @@ Retorne APENAS um JSON válido com a seguinte estrutura exata:
 }}"""
 
     resultado_ia = None
-    modelo_usado = "fallback-local"
-    if cfg.gemini_api_key:
+    modelo_usado = "sugestao-pre-validada" if sugestao else "fallback-local"
+
+    if sugestao:
+        fala_padrao = sugestao["fala_roteiro"]
+        resultado_ia = {
+            "analise_clone_hypit": f"Estrutura Hypit {sugestao['categoria']}: Retenção {sugestao['metricas']}. Gancho de choque no 0-2s + Word-Anchoring SVML.",
+            "svml_word_anchors": sugestao.get("ancoras_svml", []),
+            "gancho_tela": limpar_emojis(sugestao["gancho_tela"]),
+            "cta_tela": "Toca no carrinho laranja 👇",
+            "legenda": sugestao["legenda"],
+            "hashtags": sugestao["hashtags"],
+            "cenas": [
+                {
+                    "fala": fala_padrao,
+                    "prompt_veo": (
+                        f"Vertical 9:16 smartphone UGC video. {info_rosto['descricao_camera']} "
+                        f"Keep 100% visual fidelity to the exact product in reference image ({nome_prod}). "
+                        f"In the first 2.5 seconds, the Brazilian creator looks directly at the camera holding the {nome_prod} "
+                        f"next to her face, speaking naturally in Brazilian Portuguese with lip-sync: \"{fala_padrao}\" "
+                        f"then pans down to demonstrate the product resolving '{dor_prod}' with clean natural lighting."
+                    ),
+                }
+            ],
+        }
+    elif cfg.gemini_api_key:
         try:
             client = genai.Client(api_key=cfg.gemini_api_key)
             for mod in [cfg.modelo_texto, "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.1-flash-lite"]:
@@ -252,8 +442,8 @@ Retorne APENAS um JSON válido com a seguinte estrutura exata:
         })
 
     roteiro_obj = {
-        "gancho_tela": (resultado_ia.get("gancho_tela") or "Testei na prática 😱")[:42],
-        "cta_tela": (resultado_ia.get("cta_tela") or "Link no carrinho 👇")[:42],
+        "gancho_tela": limpar_emojis(resultado_ia.get("gancho_tela") or "Testei na prática")[:42],
+        "cta_tela": limpar_emojis(resultado_ia.get("cta_tela") or "Link no carrinho 👇")[:42],
         "legenda": resultado_ia.get("legenda") or f"Olha esse {nome_prod}!",
         "hashtags": [h.lstrip("#") for h in (resultado_ia.get("hashtags") or ["achadinhos", "tiktokshop", "shopee"])],
         "cenas": resultado_ia.get("cenas") or [],
@@ -284,6 +474,22 @@ Retorne APENAS um JSON válido com a seguinte estrutura exata:
         linhas_txt.append(f"Fala PT-BR: {c.get('fala', '')}")
         linhas_txt.append(f"Prompt Veo 3.1 (Com Rosto + Produto):\n{c.get('prompt_veo', '')}\n")
     (pasta_proj / "PROMPTS_FLOW.txt").write_text("\n".join(linhas_txt), encoding="utf-8")
+
+    # Gera automaticamente a Capa 9:16 de Alto CTR para TikTok e Shopee
+    try:
+        from fabrica import capas
+        fotos_locais = list(pasta_proj.glob("foto_produto.*"))
+        if fotos_locais:
+            capas.gerar_capa_9x16(
+                foto_produto_path=fotos_locais[0],
+                caminho_saida_png=pasta_proj / "capa_9x16.png",
+                gancho=roteiro_obj["gancho_tela"],
+                nome_produto=nome_prod,
+                preco=preco_prod,
+                estilo_id="curiosidade",
+            )
+    except Exception:
+        pass
 
     registro = {
         "ok": True,

@@ -1073,6 +1073,26 @@
           </button>
         </div>
         <div id="boxResultadoHypit" style="display: none; background: var(--surface-2); border: 1px solid var(--accent); border-radius: var(--radius); padding: 10px 12px; font-size: 12px; color: var(--text-secondary);"></div>
+
+        <!-- ABA DE SUGESTÕES DOS VÍDEOS MAIS BOMBANDO NO TIKTOK SHOP & SHOPEE -->
+        <div style="margin-top: 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="font-size: 15px;">🔥</span>
+              <strong style="font-size: 12px; color: var(--accent); font-family: var(--font-mono);">
+                SUGESTÕES DOS VÍDEOS QUE MAIS ESTÃO BOMBANDO (TOP GMV TIKTOK SHOP & SHOPEE)
+              </strong>
+              <span class="status-badge safe" style="font-size: 10px; padding: 1px 6px;">⚡ 1-Clique p/ Clonar Tudo</span>
+            </div>
+            <span style="font-size: 11px; color: var(--text-muted);">
+              Não precisa procurar nem colar link — basta escolher um dos sucessos abaixo:
+            </span>
+          </div>
+
+          <div id="gridSugestoesViraisHypit" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px;">
+            <!-- Renderizado dinamicamente via renderizarSugestoesViraisHypit() -->
+          </div>
+        </div>
       </div>
 
             <!-- BANNER AO VIVO DO ROBÔ FLOW (API-ANYTHING) -->
@@ -1274,6 +1294,25 @@
                 <span class="status-badge safe" style="font-size: 11px; padding: 2px 6px;">
                   🛡️ Anti-Quadradinho Ativo (Zero □)
                 </span>
+              </div>
+
+              <!-- Módulo 0: Fonte de Áudio (Original Flow vs Dublado) -->
+              <div style="background: var(--surface-1); padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                  <span style="font-size: 11px; font-weight: 800; color: var(--text-primary);">
+                    🔊 FONTE DE ÁUDIO DO MONITOR:
+                  </span>
+                  <span class="status-badge safe" id="badgeStatusAudioMonitor" style="font-size: 10px; padding: 1px 6px;">
+                    🎙️ Voz Neural Ativa
+                  </span>
+                </div>
+                <select id="selectFonteAudioMonitor" class="select" style="padding: 5px 8px; font-size: 11px; width: 100%;" onchange="alternarFonteAudio(this.value)">
+                  <option value="dublado">🎙️ Voz Dublada Neural (Thalita UGC / Brenda em Português + Trilha)</option>
+                  <option value="original">🔊 Áudio Original do Flow (Veo 3.1 nativo sem dublagem)</option>
+                </select>
+                <div style="font-size: 10px; color: var(--text-muted); margin-top: 3px;" id="dicaFonteAudio">
+                  💡 Use "Áudio Original" para manter exatamente o som nativo gerado pelo Flow, ou "Voz Dublada" para locução em PT-BR.
+                </div>
               </div>
 
               <!-- Módulo 1: Voz Neural & Trilha Sonora -->
@@ -2467,6 +2506,73 @@
       }
     }
 
+    async function clonarSugestaoViral(sugestaoId, btn) {
+      const done = feedbackBotao(btn, '🚀 Clonando 1-Clique...');
+      mostrarToast(
+        '🚀 Clonando Vídeo Campeão de Audiência...',
+        'Gerando roteiro com âncoras SVML, prompts Veo 3.1 com Rosto UGC, foto do produto e capa 9:16 de Alto CTR...',
+        'safe',
+        4000
+      );
+      try {
+        const r = await apiPost('/api/hypit/clonar', {
+          sugestao_id: sugestaoId,
+          modo_loop: MODO_LOOP,
+        });
+        done('🚀 Clonado com Sucesso!');
+        HASH_FLOW_ANTERIOR = '';
+        await atualizarEstado();
+        mostrarToast(
+          `🎉 Vídeo "${r.produto}" Pronto no Estúdio!`,
+          `Card adicionado no topo do Estúdio de Vídeo! Clique em "🚀 1-CLIQUE GOOGLE FLOW" para renderizar!`,
+          'safe',
+          7000
+        );
+        rolarParaSecao('secEstudioFlow');
+      } catch (e) {
+        done();
+        mostrarToast('Erro ao Clonar Sugestão', e.message, 'warn');
+      }
+    }
+
+    function renderizarSugestoesViraisHypit() {
+      const container = document.getElementById('gridSugestoesViraisHypit');
+      if (!container) return;
+      const sugestoes = ESTADO.sugestoes_hypit || [];
+      if (sugestoes.length === 0) {
+        container.innerHTML = '<div style="color:var(--text-muted);font-size:12px;">Carregando sugestões virais...</div>';
+        return;
+      }
+      container.innerHTML = sugestoes.map(s => {
+        const ancorasStr = (s.ancoras_svml || []).map(a => `<span style="color:var(--accent);">🎯 "${a.palavra_gatilho}" (${a.segundo_estimado})</span>`).join(' ➔ ');
+        return `
+          <div style="background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 10px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px;">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; margin-bottom: 6px;">
+                <span class="status-badge safe" style="font-size: 10px; padding: 2px 6px;">${s.metricas}</span>
+                <span style="font-size: 10px; font-weight: 700; color: var(--text-muted);">${s.categoria}</span>
+              </div>
+              <div style="font-weight: 800; font-size: 12px; color: var(--text-primary); margin-bottom: 2px;">
+                ${s.produto}
+              </div>
+              <div style="font-size: 11px; color: var(--accent); font-weight: 700; margin-bottom: 6px;">
+                Gancho: "${s.gancho_tela}"
+              </div>
+              <div style="font-size: 10px; color: var(--text-secondary); margin-bottom: 4px;">
+                <strong>Formato Rosto:</strong> ${s.formato_nome}
+              </div>
+              <div style="font-size: 10px; font-family: var(--font-mono); color: var(--text-muted); background: var(--surface-2); padding: 4px 6px; border-radius: 4px; border: 1px dashed var(--border); margin-bottom: 4px;">
+                ${ancorasStr}
+              </div>
+            </div>
+            <button class="btn btn-primary" style="width: 100%; font-size: 11px; font-weight: 800; padding: 6px 10px; background: var(--accent); border-color: var(--accent); box-shadow: 0 2px 8px rgba(255,77,45,0.25);" onclick="clonarSugestaoViral('${s.id}', this)">
+              🚀 1-Clique: Clonar este Viral no Flow
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
     async function rodarEsquadraoAgentes(btn) {
       const done = feedbackBotao(btn, '🤖 Consultando Gemini 3.6...', 6000);
       mostrarToast(
@@ -2796,35 +2902,57 @@
       }
     }
 
+    function alternarFonteAudio(valor) {
+      salvarPreferencia('fonteAudio', valor);
+      const badge = document.getElementById('badgeStatusAudioMonitor');
+      const dica = document.getElementById('dicaFonteAudio');
+      if (valor === 'original') {
+        if (badge) {
+          badge.textContent = '🔊 Áudio Original Flow';
+          badge.className = 'status-badge safe';
+        }
+        if (dica) dica.textContent = '💡 O vídeo manterá 100% do áudio nativo do Google Flow (Veo 3.1) sem dublagem.';
+      } else {
+        if (badge) {
+          badge.textContent = '🎙️ Voz Neural Ativa';
+          badge.className = 'status-badge safe';
+        }
+        if (dica) dica.textContent = '💡 O áudio nativo será dublado com a voz neural selecionada abaixo em PT-BR.';
+      }
+    }
+
     async function remontarVideoComConfigs(btn) {
-      const vAtual = ESTADO?.preferencias?.videoSelecionado || '';
+      const vAtual = ESTADO?.preferencias?.videoSelecionado || (VIDEO_ATUAL ? VIDEO_ATUAL.video_path : '');
       const modoLegenda = document.getElementById('selectModoLegenda')?.value || 'karaoke';
       const trilhaId = document.getElementById('selectTrilhaMonitor')?.value || '01_ritmo_curiosidade_uptempo';
       const vozId = document.getElementById('selectVozMonitor')?.value || 'thalita_ugc';
+      const fonteAudio = document.getElementById('selectFonteAudioMonitor')?.value || 'dublado';
 
-      const done = feedbackBotao(btn, '⏳ Remontando vídeo...');
+      const done = feedbackBotao(btn, '⏳ Remontando áudio/vídeo...');
       try {
         const res = await apiPost('/api/video/remontar', {
           video_path: vAtual,
           modo_legenda: modoLegenda,
           trilha_id: trilhaId,
           voz_id: vozId,
+          fonte_audio: fonteAudio,
           volume_trilha: 0.08
         });
 
         if (res.ok) {
-          mostrarToast('🎉 Vídeo Remontado', 'Áudio, voz e legendas aplicados! Atualizando player...', 'safe');
+          const modoTxt = fonteAudio === 'original' ? 'Áudio Original Flow mantido' : 'Voz Dublada Neural aplicada';
+          mostrarToast('🎉 Vídeo Remontado com Sucesso!', `${modoTxt} e legendas sincronizadas! Atualizando player...`, 'safe');
           setTimeout(async () => {
             await atualizarEstado();
             const player = document.getElementById('playerVideo');
-            if (player && res.video_path) {
-              const srcOriginal = player.src.split('?')[0];
-              player.src = `${srcOriginal}?t=${Date.now()}`;
+            if (player && VIDEO_ATUAL) {
+              player.pause();
+              player.src = '/midia/' + encodeURI(VIDEO_ATUAL.video_rel) + '?t=' + Date.now();
               player.load();
               player.play().catch(() => {});
             }
             done();
-          }, 3500);
+          }, 3200);
         } else {
           done();
           mostrarToast('Erro', res.erro || 'Falha ao remontar vídeo', 'warn');
@@ -3028,10 +3156,12 @@
         salvarPreferenciasUI({ videoSelecionado: v.video_path });
       }
       const player = document.getElementById('playerVideo');
-      const src = '/midia/' + encodeURI(v.video_rel);
-      if (player.getAttribute('data-src') !== src) {
-        player.setAttribute('data-src', src);
-        player.src = src;
+      const srcComCacheBust = '/midia/' + encodeURI(v.video_rel) + '?t=' + Date.now();
+      if (player) {
+        player.setAttribute('data-src', srcComCacheBust);
+        player.pause();
+        player.src = srcComCacheBust;
+        player.load();
       }
       const imgCapa = document.getElementById('imgCapa916');
       const btnDlCapa = document.getElementById('btnBaixarCapa');
@@ -3340,6 +3470,9 @@
         if ((memAg.historico_30dias || []).length > 0) {
           renderizarRelatorioAgentes(memAg.historico_30dias[0]);
         }
+
+        // Renderiza Sugestões Virais Hypit
+        renderizarSugestoesViraisHypit();
 
         // Tabela Produtos (Com Smart Diffing p/ não perder clique!)
         const tb = document.getElementById('tabelaProdutos');

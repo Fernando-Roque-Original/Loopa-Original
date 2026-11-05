@@ -504,6 +504,7 @@ class PainelHandler(BaseHTTPRequestHandler):
                 "trilhas": trilhas.listar_trilhas(),
                 "estilos_capa": capas.ESTILOS_HEADLINE,
                 "api_anything_flow": flow_api_anything.obter_status(),
+                "sugestoes_hypit": hypit_cloner.obter_sugestoes_virais(),
                 "tarefa": tarefa,
                 "watcher_flow": {
                     "ativo": _WATCHER_FLOW.get("ativo", True),
@@ -523,16 +524,60 @@ class PainelHandler(BaseHTTPRequestHandler):
                 self.send_error(HTTPStatus.NOT_FOUND, "Arquivo não encontrado")
                 return
             mime = mimetypes.guess_type(alvo.name)[0] or "application/octet-stream"
-            dados = alvo.read_bytes()
+            tamanho_total = alvo.stat().st_size
             qs = urllib.parse.parse_qs(parsed.query)
-            self.send_response(200)
+
+            # Suporte a HTTP Byte-Range (RFC 7233) para streaming de áudio e vídeo sem travar buffers no Chrome
+            range_header = self.headers.get("Range")
+            if range_header and range_header.startswith("bytes=") and "download" not in qs:
+                try:
+                    bytes_range = range_header[6:].strip()
+                    partes = bytes_range.split("-")
+                    inicio = int(partes[0]) if partes[0] else 0
+                    fim = int(partes[1]) if len(partes) > 1 and partes[1] else tamanho_total - 1
+                    if fim >= tamanho_total:
+                        fim = tamanho_total - 1
+                    comprimento = (fim - inicio) + 1
+
+                    self.send_response(HTTPStatus.PARTIAL_CONTENT)
+                    self.send_header("Content-Type", mime)
+                    self.send_header("Content-Range", f"bytes {inicio}-{fim}/{tamanho_total}")
+                    self.send_header("Content-Length", str(comprimento))
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+                    self.end_headers()
+
+                    with open(alvo, "rb") as f_mid:
+                        f_mid.seek(inicio)
+                        restante = comprimento
+                        chunk = 64 * 1024
+                        while restante > 0:
+                            ler = min(chunk, restante)
+                            buf = f_mid.read(ler)
+                            if not buf:
+                                break
+                            self.wfile.write(buf)
+                            restante -= len(buf)
+                    return
+                except (ConnectionResetError, BrokenPipeError):
+                    return
+                except Exception:
+                    pass
+
+            self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", mime)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
             if "download" in qs:
                 nome_dl = f"{alvo.parent.name}.mp4" if alvo.suffix.lower() == ".mp4" else alvo.name
                 self.send_header("Content-Disposition", f'attachment; filename="{nome_dl}"')
-            self.send_header("Content-Length", str(len(dados)))
+            self.send_header("Content-Length", str(tamanho_total))
             self.end_headers()
-            self.wfile.write(dados)
+            try:
+                with open(alvo, "rb") as f_mid:
+                    shutil.copyfileobj(f_mid, self.wfile, length=64 * 1024)
+            except (ConnectionResetError, BrokenPipeError):
+                pass
             return
 
         self.send_error(HTTPStatus.NOT_FOUND, "Rota não encontrada")
@@ -1095,15 +1140,17 @@ class PainelHandler(BaseHTTPRequestHandler):
             url_viral = (body.get("url_viral") or "").strip()
             estilo_rosto = (body.get("estilo_rosto") or "talking_head_ugc").strip()
             modo_loop = bool(body.get("modo_loop", True))
+            sugestao_id = (body.get("sugestao_id") or "").strip()
             produtos = planilha.ler(PLANILHA) if PLANILHA.exists() else []
             prod_alvo = next((p for p in produtos if (p.get("status") or "").lower() == "novo"), produtos[0] if produtos else None)
-            _log(f"🧬 [Hypit AI Cloner] Desconstruindo vídeo bombástico e gerando pacote UGC com Rosto ({estilo_rosto})...")
+            _log(f"🧬 [Hypit AI Cloner] Desconstruindo vídeo bombástico e gerando pacote UGC ({sugestao_id or estilo_rosto})...")
             try:
                 res = hypit_cloner.clonar_video_bombastico_hypit(
                     url_viral=url_viral,
                     estilo_rosto=estilo_rosto,
                     produto_alvo=prod_alvo,
                     modo_loop=modo_loop,
+                    sugestao_id=sugestao_id or None,
                 )
                 anchors_str = ", ".join(a.get("palavra_gatilho", "") for a in res.get("svml_workflow", {}).get("word_anchors", []))
                 _log(
@@ -1123,6 +1170,7 @@ class PainelHandler(BaseHTTPRequestHandler):
             trilha_id = body.get("trilha_id")
             volume_trilha = float(body.get("volume_trilha", 0.08))
             voz_id = (body.get("voz_id") or "").strip()
+            fonte_audio = (body.get("fonte_audio") or "dublado").strip()
 
             if not body_vid:
                 prefs = _ler_preferencias()
@@ -1160,7 +1208,15 @@ class PainelHandler(BaseHTTPRequestHandler):
                         os.environ["VOICESTUDIO_VOICE"] = voz_id
 
                     norm_path = pasta_alvo / "norm_1.mp4"
-                    edicao.normalizar(clipe_usar, norm_path, w, h, fala_fallback=fala_1, forcar_dublagem=True)
+                    usar_dublagem = (fonte_audio == "dublado")
+                    edicao.normalizar(
+                        origem=clipe_usar,
+                        destino=norm_path,
+                        w=w,
+                        h=h,
+                        fala_fallback=fala_1 if usar_dublagem else "",
+                        forcar_dublagem=usar_dublagem,
+                    )
 
                     final_path = edicao.montar(
                         pasta=pasta_alvo,
@@ -1189,6 +1245,7 @@ class PainelHandler(BaseHTTPRequestHandler):
                 "trilhaFundo": trilha_id,
                 "volumeTrilha": volume_trilha,
                 "vozHumana": voz_id,
+                "fonteAudio": fonte_audio,
                 "videoSelecionado": str(pasta_alvo / "video_final.mp4"),
             })
 
@@ -1271,8 +1328,6 @@ class PainelHandler(BaseHTTPRequestHandler):
             return
 
         if rota == "/api/tendencia/proxima_para_estudio":
-            from fabrica import radar_virais, planilha, config as cfgmod
-            import fabrica as fabmod
             cfg = cfgmod.carregar()
 
             linhas = planilha.ler(PLANILHA) if PLANILHA.exists() else []
@@ -1313,7 +1368,6 @@ class PainelHandler(BaseHTTPRequestHandler):
             return
 
         if rota == "/api/produto/criar_card_estudio":
-            from fabrica import planilha
             linhas = planilha.ler(PLANILHA) if PLANILHA.exists() else []
             idx = int(body.get("indice", -1))
             prod_nome = (body.get("produto_nome") or "").strip()
