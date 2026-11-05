@@ -8,6 +8,7 @@
 4. Gerador de Legendas .ASS com posicionamento exato (Safe Zone TikTok/Shopee).
 """
 from __future__ import annotations
+from fabrica.texto_utils import limpar_emojis
 
 import asyncio
 import os
@@ -417,7 +418,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         for idx, bloco in enumerate(blocos):
             b_ini = t_ini + idx * passo
             b_fim = min(t_fim, b_ini + passo)
-            txt_limpo = bloco.replace("{", "").replace("}", "").upper()
+            txt_limpo = limpar_emojis(bloco).replace("{", "").replace("}", "").upper()
+            if not txt_limpo:
+                continue
             efeito = rf"{{\an5\pos({pos_x},{pos_y})\fscx110\fscy110\t(0,110,\fscx100\fscy100)}}"
             linhas_eventos.append(
                 f"Dialogue: 0,{_fmt_ass_time(b_ini)},{_fmt_ass_time(b_fim)},Karaoke,,0,0,0,,{efeito}{txt_limpo}"

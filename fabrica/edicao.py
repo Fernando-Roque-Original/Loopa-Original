@@ -1,5 +1,6 @@
 """Edição automática com FFmpeg: padroniza clipes, junta, coloca gancho, legendas .ASS, CTA e selo de IA."""
 from __future__ import annotations
+from fabrica.texto_utils import limpar_emojis
 
 import json
 import mimetypes
@@ -200,14 +201,17 @@ def montar(
     falas: list[str] | None = None,
     trilha_id: str | None = None,
     volume_trilha: float = 0.08,
+    modo_legenda: str | None = None,
 ) -> Path:
     """Junta os clipes (já normalizados, dentro de `pasta`) e queima gancho limpo (sem caixa cinza),
     legendas .ASS na zona segura, CTA, selo discreto e trilha sonora viral com auto-ducking.
     Também gera automaticamente a Capa 9:16 de Alto CTR para TikTok e Shopee!
     """
     shutil.copyfile(fonte, pasta / "fonte.ttf")
-    (pasta / "txt_gancho.txt").write_text(_quebrar(gancho, 18), encoding="utf-8")
-    (pasta / "txt_cta.txt").write_text(_quebrar(cta, 18), encoding="utf-8")
+    gancho_limpo = limpar_emojis(gancho)
+    cta_limpo = limpar_emojis(cta)
+    (pasta / "txt_gancho.txt").write_text(_quebrar(gancho_limpo, 18), encoding="utf-8")
+    (pasta / "txt_cta.txt").write_text(_quebrar(cta_limpo, 18), encoding="utf-8")
     (pasta / "txt_ia.txt").write_text("IA", encoding="utf-8")
 
     duracoes = [info(pasta / c)[0] for c in clipes]
@@ -236,13 +240,40 @@ def montar(
 
     n = len(clipes)
     entradas = "".join(f"[{i}:v][{i}:a]" for i in range(n))
-    filtros_v = [
-        "eq=saturation=1.04:contrast=1.02",
-        f"drawtext=textfile=txt_gancho.txt:{estilo}:fontsize={fs}:y=h*0.14:enable='between(t,0,3)'",
-        f"drawtext=textfile=txt_cta.txt:{estilo}:fontsize={fs}:y=h*0.56:enable='gte(t,{inicio_cta:.2f})'",
-    ]
-    if tem_ass:
+    # Lê modo de legenda das preferências se não informado
+    modo_legenda_final = modo_legenda
+    if modo_legenda_final is None:
+        try:
+            from fabrica import config as cfgmod
+            prefs_p = cfgmod.RAIZ / "saida" / "preferencias_usuario.json"
+            if prefs_p.exists():
+                prefs_d = json.loads(prefs_p.read_text(encoding="utf-8"))
+                modo_legenda_final = prefs_d.get("modoLegenda", "karaoke")
+            else:
+                modo_legenda_final = "karaoke"
+        except Exception:
+            modo_legenda_final = "karaoke"
+
+    filtros_v = ["eq=saturation=1.04:contrast=1.02"]
+
+    # 1. Headline no Topo (exibido apenas se modo for 'ambos' ou 'gancho_topo')
+    if modo_legenda_final in ("ambos", "gancho_topo") and gancho_limpo:
+        if modo_legenda_final == "ambos":
+            estilo_gancho = (
+                f"fontfile=fonte.ttf:expansion=none:fontcolor=white:borderw=3:bordercolor=black:"
+                f"box=1:boxcolor=black@0.65:boxborderw=8:line_spacing=8:text_align=C:x=(w-text_w)/2"
+            )
+        else:
+            estilo_gancho = estilo
+        filtros_v.append(f"drawtext=textfile=txt_gancho.txt:{estilo_gancho}:fontsize={fs}:y=h*0.14:enable='between(t,0,3)'")
+
+    # 2. Legendas Karaokê Dinâmicas (.ASS na zona segura inferior)
+    if modo_legenda_final in ("karaoke", "ambos") and tem_ass:
         filtros_v.append("subtitles=legendas.ass")
+
+    # 3. CTA final
+    if modo_legenda_final != "limpo" and cta_limpo:
+        filtros_v.append(f"drawtext=textfile=txt_cta.txt:{estilo}:fontsize={fs}:y=h*0.56:enable='gte(t,{inicio_cta:.2f})'")
     if rotulo_ia:
         filtros_v.append(
             f"drawtext=textfile=txt_ia.txt:fontfile=fonte.ttf:expansion=none:fontcolor=white@0.45:"

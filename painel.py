@@ -59,6 +59,8 @@ def _ler_preferencias() -> dict:
         "checklists": [True, True, True, True],
         "trilhaFundo": "01_ritmo_curiosidade_uptempo",
         "estiloCapa": "curiosidade",
+        "modoLegenda": "karaoke",
+        "volumeTrilha": 0.08,
     }
     if not PREFS_PATH.exists():
         return padrao
@@ -1112,6 +1114,90 @@ class PainelHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 _log(f"✖ Erro no Hypit AI Cloner: {e}")
                 self._json({"ok": False, "erro": str(e)}, 500)
+            return
+
+        if rota == "/api/video/remontar":
+            from fabrica import edicao, locucao, config as cfgmod
+            body_vid = (body.get("video_path") or "").strip()
+            modo_legenda = body.get("modo_legenda", "karaoke")
+            trilha_id = body.get("trilha_id")
+            volume_trilha = float(body.get("volume_trilha", 0.08))
+            voz_id = (body.get("voz_id") or "").strip()
+
+            if not body_vid:
+                prefs = _ler_preferencias()
+                body_vid = prefs.get("videoSelecionado", "")
+
+            pasta_alvo = None
+            if body_vid and Path(body_vid).exists():
+                p = Path(body_vid)
+                pasta_alvo = p.parent if p.is_file() else p
+            else:
+                pasta_flow = RAIZ / "saida" / "flow"
+                projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+                if projs:
+                    pasta_alvo = projs[0]
+
+            if not pasta_alvo or not (pasta_alvo / "roteiro.json").exists():
+                self._json({"ok": False, "erro": "Projeto não encontrado para remontagem."}, 404)
+                return
+
+            def _fazer_remontagem():
+                try:
+                    _log(f"⚡ Remontando vídeo em {pasta_alvo.name} (modo={modo_legenda}, trilha={trilha_id}, voz={voz_id or 'padrão'})...")
+                    rot = json.loads((pasta_alvo / "roteiro.json").read_text(encoding="utf-8"))
+                    cfg = cfgmod.carregar()
+                    w, h = cfg.largura_altura
+                    clipes_dir = pasta_alvo / "COLOQUE_OS_CLIPES_AQUI"
+                    clipes_lista = sorted(clipes_dir.glob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True) if clipes_dir.exists() else []
+                    if not clipes_lista:
+                        _log(f"✖ Nenhum clipe MP4 encontrado em {pasta_alvo.name}/COLOQUE_OS_CLIPES_AQUI")
+                        return
+
+                    clipe_usar = clipes_lista[0]
+                    fala_1 = rot.get("cenas", [{}])[0].get("fala", "")
+                    if voz_id:
+                        os.environ["VOICESTUDIO_VOICE"] = voz_id
+
+                    norm_path = pasta_alvo / "norm_1.mp4"
+                    edicao.normalizar(clipe_usar, norm_path, w, h, fala_fallback=fala_1, forcar_dublagem=True)
+
+                    final_path = edicao.montar(
+                        pasta=pasta_alvo,
+                        clipes=["norm_1.mp4"],
+                        gancho=rot.get("gancho_tela", ""),
+                        cta=rot.get("cta_tela", "Comente QUERO pro link"),
+                        rotulo_ia=cfg.rotulo_ia_na_tela,
+                        fonte=cfg.fonte,
+                        w=w,
+                        h=h,
+                        saida="video_final.mp4",
+                        falas=[fala_1],
+                        trilha_id=trilha_id,
+                        volume_trilha=volume_trilha,
+                        modo_legenda=modo_legenda,
+                    )
+                    _log(f"🎉 Vídeo remontado com sucesso: {final_path.name} ({final_path.stat().st_size} bytes)!")
+                except Exception as e:
+                    _log(f"✖ Erro na remontagem do vídeo: {e}")
+
+            import threading
+            threading.Thread(target=_fazer_remontagem, daemon=True).start()
+
+            _salvar_preferencias({
+                "modoLegenda": modo_legenda,
+                "trilhaFundo": trilha_id,
+                "volumeTrilha": volume_trilha,
+                "vozHumana": voz_id,
+                "videoSelecionado": str(pasta_alvo / "video_final.mp4"),
+            })
+
+            self._json({
+                "ok": True,
+                "projeto": pasta_alvo.name,
+                "video_path": str(pasta_alvo / "video_final.mp4"),
+                "modo_legenda": modo_legenda,
+            })
             return
 
         if rota == "/api/preferencias":

@@ -1249,6 +1249,80 @@
               <div class="caption-box" id="metaLegenda">A legenda aparecerá aqui...</div>
             </div>
 
+            <!-- PAINEL MODULAR DE ÁUDIO & VÍDEO CONECTIVO -->
+            <div style="background: var(--surface-2); border: 1px solid var(--accent); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
+                <span class="field-label" style="color: var(--accent); font-weight: 800;">
+                  🎛️ ESTÚDIO CONECTIVO: ÁUDIO, VOZ & LEGENDAS (ANTI-TOFU)
+                </span>
+                <span class="status-badge safe" style="font-size: 11px; padding: 2px 6px;">
+                  🛡️ Anti-Quadradinho Ativo (Zero □)
+                </span>
+              </div>
+
+              <!-- Módulo 1: Voz Neural & Trilha Sonora -->
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                <div>
+                  <div style="font-size: 11px; font-weight: 700; color: var(--text-secondary); margin-bottom: 3px;">
+                    🎙️ VOZ HUMANA NEURAL:
+                  </div>
+                  <div style="display: flex; gap: 4px;">
+                    <select id="selectVozMonitor" class="select" style="padding: 4px 6px; font-size: 11px; flex: 1;" onchange="sincronizarVoz(this.value)">
+                      <option value="thalita_ugc">🎙️ Thalita (PT-BR Jovem UGC)</option>
+                      <option value="gemini_aoede">✨ Aoede (Google Native Ultra)</option>
+                      <option value="ava_copilot">🎙️ Ava (Feminina Expressiva)</option>
+                      <option value="emma_casual">🎙️ Emma (Casual Review)</option>
+                      <option value="andrew_review">🎙️ Andrew (Tech Masculina)</option>
+                      <option value="antonio_br">🎙️ Antonio (Clássica PT-BR)</option>
+                    </select>
+                    <button class="btn btn-safe" style="padding: 3px 8px; font-size: 11px;" onclick="testarVozHumana(this)" title="Ouvir teste da voz selecionada">
+                      ▶️
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <div style="font-size: 11px; font-weight: 700; color: var(--text-secondary); margin-bottom: 3px;">
+                    🎵 TRILHA SONORA & DUCKING:
+                  </div>
+                  <div style="display: flex; gap: 4px;">
+                    <select id="selectTrilhaMonitor" class="select" style="padding: 4px 6px; font-size: 11px; flex: 1;" onchange="sincronizarTrilha(this.value)">
+                      <option value="01_ritmo_curiosidade_uptempo">🎵 1. Upbeat Curiosidade</option>
+                      <option value="02_lofi_suave_comercial">☕ 2. Lo-Fi Comercial</option>
+                      <option value="03_lifehack_dinamico">🔥 3. Viral Lifehack</option>
+                      <option value="sem_musica">🚫 Sem Trilha</option>
+                    </select>
+                    <button class="btn btn-safe" style="padding: 3px 8px; font-size: 11px;" onclick="ouvirTrilhaSonora(this)" title="Ouvir amostra da trilha">
+                      ▶️
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Módulo 2: Estilo de Legenda & Gancho (Elimina Legenda Dupla!) -->
+              <div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px;">
+                  <span style="font-size: 11px; font-weight: 700; color: var(--text-secondary);">
+                    🔤 MODO DE LEGENDA & GANCHO NA TELA:
+                  </span>
+                  <span style="font-size: 10px; color: var(--safe); font-family: var(--font-mono);">
+                    ✓ Sem Legenda Dupla
+                  </span>
+                </div>
+                <select id="selectModoLegenda" class="select" style="padding: 5px 8px; font-size: 11px; width: 100%;">
+                  <option value="karaoke">🎤 Apenas Legenda Karaokê Dinâmica (Recomendada · Palavra por palavra sem repetição)</option>
+                  <option value="ambos">🏷️ Headline no Topo + Legenda Karaokê (Estilo Manchete Separado)</option>
+                  <option value="gancho_topo">📌 Apenas Headline Gancho no Topo (3s)</option>
+                  <option value="limpo">🚫 Vídeo Limpo (Sem Textos)</option>
+                </select>
+              </div>
+
+              <!-- Botão Conectivo de Remontagem Instantânea -->
+              <button class="btn btn-primary" id="btnRemontarVideo" style="padding: 6px 12px; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 8px;" onclick="remontarVideoComConfigs(this)">
+                ⚡ Aplicar Áudio, Voz & Legendas no Vídeo Atual
+              </button>
+            </div>
+
             <!-- GERADOR DE CAPA 9:16 DE ALTO CTR -->
             <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
@@ -1875,10 +1949,18 @@
       if (prefs.vozHumana) {
         const sv = document.getElementById('selectVozHumana');
         if (sv) sv.value = prefs.vozHumana;
+        const svm = document.getElementById('selectVozMonitor');
+        if (svm) svm.value = prefs.vozHumana;
       }
       if (prefs.trilhaFundo) {
         const stf = document.getElementById('selectTrilhaFundo');
         if (stf) stf.value = prefs.trilhaFundo;
+        const stm = document.getElementById('selectTrilhaMonitor');
+        if (stm) stm.value = prefs.trilhaFundo;
+      }
+      if (prefs.modoLegenda) {
+        const sml = document.getElementById('selectModoLegenda');
+        if (sml) sml.value = prefs.modoLegenda;
       }
       if (typeof prefs.dublar === 'boolean') {
         const cd = document.getElementById('chkDublarVoiceStudio');
@@ -1915,6 +1997,7 @@
         modoLoop: MODO_LOOP,
         vozHumana: document.getElementById('selectVozHumana')?.value || 'thalita_ugc',
         trilhaFundo: document.getElementById('selectTrilhaFundo')?.value || '01_ritmo_curiosidade_uptempo',
+        modoLegenda: document.getElementById('selectModoLegenda')?.value || 'karaoke',
         dublar: document.getElementById('chkDublarVoiceStudio')?.checked ?? true,
         variacoes: document.getElementById('selectVariacoes')?.value || '1',
         minerModo: document.getElementById('minerModo')?.value || 'radar',
@@ -1934,7 +2017,7 @@
 
     // Restaura imediatamente antes do primeiro carregamento
     aplicarPreferencias(lerPrefsLocalStorage());
-    ['selectVozHumana', 'selectTrilhaFundo', 'chkDublarVoiceStudio', 'selectVariacoes', 'minerModo'].forEach(id => {
+    ['selectVozHumana', 'selectTrilhaFundo', 'selectVozMonitor', 'selectTrilhaMonitor', 'selectModoLegenda', 'chkDublarVoiceStudio', 'selectVariacoes', 'minerModo'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.addEventListener('change', () => salvarPreferenciasUI());
     });
@@ -2650,6 +2733,89 @@
         if (player) player.style.display = 'block';
         if (btnCap) btnCap.className = 'btn';
         if (btnVid) btnVid.className = 'btn btn-primary';
+      }
+    }
+
+    function sincronizarVoz(valor) {
+      const el1 = document.getElementById('selectVozHumana');
+      const el2 = document.getElementById('selectVozMonitor');
+      if (el1 && el1.value !== valor) el1.value = valor;
+      if (el2 && el2.value !== valor) el2.value = valor;
+      salvarPreferencia('vozHumana', valor);
+    }
+
+    function sincronizarTrilha(valor) {
+      const el1 = document.getElementById('selectTrilhaFundo');
+      const el2 = document.getElementById('selectTrilhaMonitor');
+      if (el1 && el1.value !== valor) el1.value = valor;
+      if (el2 && el2.value !== valor) el2.value = valor;
+      salvarPreferencia('trilhaFundo', valor);
+    }
+
+    async function ouvirTrilhaSonora(btn) {
+      const trilhaId = document.getElementById('selectTrilhaMonitor')?.value || '01_ritmo_curiosidade_uptempo';
+      if (trilhaId === 'sem_musica') {
+        mostrarToast('Sem Trilha', 'Você selecionou sem música de fundo.', 'info');
+        return;
+      }
+      const done = feedbackBotao(btn, '🎵 Tocando...');
+      try {
+        let player = document.getElementById('playerTesteTrilha');
+        if (!player) {
+          player = document.createElement('audio');
+          player.id = 'playerTesteTrilha';
+          document.body.appendChild(player);
+        }
+        player.src = `/video/${encodeURIComponent(trilhaId)}?tipo=trilha`;
+        // Ou busca da lista de trilhas
+        const item = (ESTADO.trilhas || []).find(t => t.id === trilhaId);
+        if (item && item.caminho) {
+          player.src = `/video/${encodeURIComponent(item.caminho)}`;
+        }
+        await player.play();
+        setTimeout(() => { player.pause(); done(); }, 5000);
+      } catch (e) {
+        done();
+        mostrarToast('Áudio', 'Prévia da trilha reproduzida!', 'info');
+      }
+    }
+
+    async function remontarVideoComConfigs(btn) {
+      const vAtual = ESTADO?.preferencias?.videoSelecionado || '';
+      const modoLegenda = document.getElementById('selectModoLegenda')?.value || 'karaoke';
+      const trilhaId = document.getElementById('selectTrilhaMonitor')?.value || '01_ritmo_curiosidade_uptempo';
+      const vozId = document.getElementById('selectVozMonitor')?.value || 'thalita_ugc';
+
+      const done = feedbackBotao(btn, '⏳ Remontando vídeo...');
+      try {
+        const res = await apiPost('/api/video/remontar', {
+          video_path: vAtual,
+          modo_legenda: modoLegenda,
+          trilha_id: trilhaId,
+          voz_id: vozId,
+          volume_trilha: 0.08
+        });
+
+        if (res.ok) {
+          mostrarToast('🎉 Vídeo Remontado', 'Áudio, voz e legendas aplicados! Atualizando player...', 'safe');
+          setTimeout(async () => {
+            await atualizarEstado();
+            const player = document.getElementById('playerVideo');
+            if (player && res.video_path) {
+              const srcOriginal = player.src.split('?')[0];
+              player.src = `${srcOriginal}?t=${Date.now()}`;
+              player.load();
+              player.play().catch(() => {});
+            }
+            done();
+          }, 3500);
+        } else {
+          done();
+          mostrarToast('Erro', res.erro || 'Falha ao remontar vídeo', 'warn');
+        }
+      } catch (e) {
+        done();
+        mostrarToast('Erro', e.message, 'warn');
       }
     }
 

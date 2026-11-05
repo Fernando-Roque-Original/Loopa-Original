@@ -22,6 +22,7 @@ from pathlib import Path
 import requests
 
 from fabrica import config as cfgmod, verificador, whatsapp
+from fabrica.texto_utils import limpar_emojis
 
 HISTORICO_PATH = cfgmod.RAIZ / "saida" / "historico_publicacoes.json"
 
@@ -503,8 +504,8 @@ def listar_videos_prontos() -> list[dict]:
             "data_criacao": datetime.fromtimestamp(mp4.stat().st_mtime).strftime("%Y-%m-%d %H:%M"),
             "tamanho_mb": round(mp4.stat().st_size / (1024 * 1024), 2),
             "duracao_s": duracao_s,
-            "gancho": roteiro_dados.get("gancho_tela", ""),
-            "cta": roteiro_dados.get("cta_tela", ""),
+            "gancho": limpar_emojis(roteiro_dados.get("gancho_tela", "")),
+            "cta": limpar_emojis(roteiro_dados.get("cta_tela", "")),
             "legenda": legenda,
             "fidelidade": fidelidade,
             "status_plataformas": status_plat,

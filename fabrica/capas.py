@@ -7,6 +7,7 @@ Cria capas estilizadas com proporção exata 9:16 (1080x1920) para TikTok e Shop
 - Stickers de conversão ("🔥 TOP 1 DA SHOPEE", "🛒 Link no Carrinho Laranja", badge de preço).
 """
 from __future__ import annotations
+from fabrica.texto_utils import limpar_emojis
 
 import math
 import textwrap
@@ -141,7 +142,7 @@ def gerar_capa_9x16(
     draw = ImageDraw.Draw(fundo)
 
     # 3. Tag de Alerta Superior (Pill Badge) em Y = 180 (Safe Zone Superior)
-    tag_texto = estilo["tag"]
+    tag_texto = limpar_emojis(estilo["tag"])
     fonte_tag = _carregar_fonte(36, "tag")
     bbox_tag = draw.textbbox((0, 0), tag_texto, font=fonte_tag)
     tag_w = bbox_tag[2] - bbox_tag[0]
@@ -161,6 +162,7 @@ def gerar_capa_9x16(
     # 4. Headline Principal de Curiosidade (Y = 260 a 460)
     # Se o gancho for curto usa ele, senão usa o prefixo do estilo + gancho sintetizado
     texto_hl = gancho.strip() if gancho.strip() and len(gancho.strip()) <= 60 else estilo["prefixo"]
+    texto_hl = limpar_emojis(texto_hl)
     linhas_hl = textwrap.wrap(texto_hl.upper(), width=20)[:3]
 
     fonte_hl = _carregar_fonte(68, "headline")
