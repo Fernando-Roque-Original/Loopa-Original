@@ -293,6 +293,8 @@ def _listar_projetos_flow() -> list[dict]:
     projetos: list[dict] = []
     ext_video = {".mp4", ".mov", ".webm", ".mkv"}
     for pasta in sorted((p for p in saida_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True):
+        if pasta.name.startswith(".") or "lixeira" in pasta.name.lower():
+            continue
         rot_arq = pasta / "roteiro.json"
         if not rot_arq.exists():
             continue
@@ -1443,6 +1445,65 @@ class PainelHandler(BaseHTTPRequestHandler):
                     self._json({"ok": False, "erro": str(e)}, 500)
             else:
                 self._json({"ok": False, "erro": "Pacote não encontrado."}, 404)
+            return
+
+        if rota in ("/api/video/remover_fila", "/api/video/excluir"):
+            import shutil
+            video_path_str = (body.get("video_path") or "").strip()
+            projeto_id = (body.get("projeto_id") or "").strip()
+            apagar_tudo = bool(body.get("apagar_tudo", True))
+
+            pasta_alvo = None
+            if video_path_str:
+                p_vid = Path(video_path_str)
+                if p_vid.exists():
+                    pasta_alvo = p_vid.parent if p_vid.is_file() else p_vid
+                else:
+                    p_vid_rel = RAIZ / video_path_str
+                    if p_vid_rel.exists():
+                        pasta_alvo = p_vid_rel.parent if p_vid_rel.is_file() else p_vid_rel
+
+            if not pasta_alvo and projeto_id:
+                candidatos = [p for p in (RAIZ / "saida").rglob(projeto_id) if p.is_dir()]
+                if candidatos:
+                    pasta_alvo = candidatos[0]
+
+            if not pasta_alvo or not pasta_alvo.exists():
+                self._json({"ok": False, "erro": "Vídeo ou pasta não encontrado."}, 404)
+                return
+
+            try:
+                pasta_alvo.resolve().relative_to((RAIZ / "saida").resolve())
+            except Exception:
+                self._json({"ok": False, "erro": "Operação não permitida fora da pasta saída."}, 403)
+                return
+
+            try:
+                pasta_lixeira = RAIZ / "saida" / ".lixeira"
+                pasta_lixeira.mkdir(parents=True, exist_ok=True)
+                timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+                destino_lixeira = pasta_lixeira / f"{timestamp_str}_{pasta_alvo.name}"
+
+                if apagar_tudo:
+                    shutil.move(str(pasta_alvo), str(destino_lixeira))
+                    _log(f"🗑️ Vídeo e pasta '{pasta_alvo.name}' movidos para Lixeira ({destino_lixeira.name}).")
+                else:
+                    destino_lixeira.mkdir(parents=True, exist_ok=True)
+                    for arq_nome in ("video_final.mp4", "capa_9x16.png", "capa_thumb.jpg", "preview_frame.jpg"):
+                        arq = pasta_alvo / arq_nome
+                        if arq.exists():
+                            shutil.move(str(arq), str(destino_lixeira / arq_nome))
+                    _log(f"🗑️ Vídeo montado de '{pasta_alvo.name}' removido da fila e enviado à Lixeira.")
+
+                prefs = _ler_preferencias()
+                if prefs.get("videoSelecionado") and pasta_alvo.name in prefs.get("videoSelecionado"):
+                    prefs["videoSelecionado"] = ""
+                    _salvar_preferencias(prefs)
+
+                self._json({"ok": True, "projeto": pasta_alvo.name})
+            except Exception as e:
+                _log(f"Erro ao mover vídeo para lixeira: {e}")
+                self._json({"ok": False, "erro": str(e)}, 500)
             return
 
         if rota == "/api/flow/limpar_repetidos":

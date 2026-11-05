@@ -433,6 +433,8 @@ def listar_videos_prontos() -> list[dict]:
     encontrados = []
     for mp4 in sorted(saida.rglob("video_final.mp4"), key=lambda p: p.stat().st_mtime, reverse=True):
         pasta = mp4.parent
+        if any(part.startswith(".") or "lixeira" in part.lower() for part in pasta.parts):
+            continue
         legenda = ""
         if (pasta / "legenda.txt").exists():
             legenda = (pasta / "legenda.txt").read_text(encoding="utf-8").strip()

@@ -3416,6 +3416,14 @@
                title="Clique para carregar no monitor 9:16">
             <div style="width: 100%; height: 90px; border-radius: 6px; overflow: hidden; background: #000; position: relative;">
               ${capaImg ? `<img src="${capaImg}" alt="${v.id}" style="width: 100%; height: 100%; object-fit: cover;" />` : `<video src="/midia/${encodeURI(v.video_rel)}" style="width: 100%; height: 100%; object-fit: cover;"></video>`}
+              <button class="btn-del-video-fila"
+                      onclick="event.stopPropagation(); confirmarRemoverVideoFila('${v.video_path.replace(/\\/g, '\\\\')}', '${v.id.replace(/'/g, "\\'")}')"
+                      style="position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(4px); border: 1px solid rgba(255, 255, 255, 0.3); color: #F87171; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s ease; z-index: 10; line-height: 1;"
+                      onmouseover="this.style.background='#EF4444'; this.style.color='#FFFFFF'; this.style.transform='scale(1.15)';"
+                      onmouseout="this.style.background='rgba(15, 23, 42, 0.85)'; this.style.color='#F87171'; this.style.transform='scale(1)';"
+                      title="Apagar este vídeo da fila de postagem (✕)">
+                ✕
+              </button>
               <span style="position: absolute; bottom: 3px; right: 3px; background: rgba(0,0,0,0.75); color: #fff; font-size: 10px; font-weight: 700; padding: 1px 4px; border-radius: 4px;">
                 ⏱️ ${v.duracao_s || 8.0}s
               </span>
@@ -3429,6 +3437,40 @@
           </div>
         `;
       }).join('');
+    }
+
+    async function confirmarRemoverVideoFila(videoPath, videoId) {
+      if (!confirm(`Deseja realmente apagar o vídeo "${videoId}" da fila de postagem?\n\n(O vídeo será removido e enviado para a Lixeira)`)) {
+        return;
+      }
+      try {
+        mostrarToast('⏳ Removendo vídeo...', `Excluindo "${videoId}" da fila de postagem...`, 'info', 2500);
+        const res = await apiPost('/api/video/remover_fila', {
+          video_path: videoPath,
+          projeto_id: videoId
+        });
+        if (res.ok) {
+          mostrarToast('🗑️ Vídeo Removido', `O vídeo "${videoId}" foi removido da fila com sucesso!`, 'safe', 3500);
+          if (VIDEO_ATUAL && VIDEO_ATUAL.video_path === videoPath) {
+            VIDEO_ATUAL = null;
+            const player = document.getElementById('playerVideo');
+            if (player) {
+              player.pause();
+              player.removeAttribute('src');
+              player.load();
+            }
+          }
+          await atualizarEstado();
+          const restantes = (ESTADO.videos || []).filter(v => v.video_path !== videoPath);
+          if (restantes.length > 0) {
+            selecionarVideo(restantes[0].video_path);
+          }
+        } else {
+          mostrarToast('Erro ao remover', res.erro || 'Falha ao remover o vídeo.', 'warn');
+        }
+      } catch (e) {
+        mostrarToast('Erro ao remover', e.message, 'warn');
+      }
     }
 
     function selecionarVideo(videoPath, salvarPref = true) {
