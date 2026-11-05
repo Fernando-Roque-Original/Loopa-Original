@@ -283,8 +283,14 @@ def montar_flow(cfg, linhas: list[dict], dublar: bool = False) -> tuple[list[str
     if not SAIDA_FLOW.exists():
         return prontos, pendentes, erros
     for pasta in sorted(p for p in SAIDA_FLOW.iterdir() if p.is_dir()):
-        if (pasta / "video_final.mp4").exists() or not (pasta / "roteiro.json").exists():
+        if not (pasta / "roteiro.json").exists():
             continue
+        vf = pasta / "video_final.mp4"
+        clipes_existentes = [p for p in (pasta / PASTA_CLIPES).glob("*") if p.suffix.lower() in EXT_VIDEO]
+        if vf.exists() and clipes_existentes:
+            mais_novo_clipe = max(p.stat().st_mtime for p in clipes_existentes)
+            if vf.stat().st_mtime > mais_novo_clipe:
+                continue
         clipes = ordenar_clipes([p for p in (pasta / PASTA_CLIPES).glob("*")
                                  if p.suffix.lower() in EXT_VIDEO])
         r = roteiro.Roteiro.model_validate_json((pasta / "roteiro.json").read_text(encoding="utf-8"))

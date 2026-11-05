@@ -674,20 +674,20 @@ class PainelHandler(BaseHTTPRequestHandler):
             return
 
         if rota == "/api/flow/abrir_pasta":
-            caminho = Path(body.get("caminho", ""))
+            caminho_raw = (body.get("caminho") or "").strip()
+            caminho = Path(caminho_raw) if caminho_raw else (RAIZ / "saida" / "flow")
             if not caminho.exists():
                 caminho = RAIZ / "saida" / "flow"
-                caminho.mkdir(parents=True, exist_ok=True)
+            caminho.mkdir(parents=True, exist_ok=True)
             if not body.get("somente_site"):
-                fotos = list(caminho.glob("foto_produto.*")) if caminho.is_dir() else []
-                if fotos:
-                    subprocess.Popen(["explorer.exe", f"/select,{fotos[0]}"])
-                else:
-                    subprocess.Popen(["explorer.exe", str(caminho)])
+                try:
+                    os.startfile(str(caminho.resolve()))
+                except Exception:
+                    subprocess.Popen(["explorer.exe", str(caminho.resolve())])
             if body.get("abrir_site"):
                 _abrir_janela_flow_nativa()
-            _log(f"📂 Assistente Google Flow acionado: {caminho.name}")
-            self._json({"ok": True})
+            _log(f"📂 Pasta aberta no Windows Explorer: {caminho.name}")
+            self._json({"ok": True, "caminho": str(caminho)})
             return
 
         if rota == "/api/flow/acionar_cena":
@@ -908,7 +908,6 @@ class PainelHandler(BaseHTTPRequestHandler):
 
         if rota == "/api/flow/cancelar_robo":
             res = flow_api_anything.cancelar_robo()
-            _WATCHER_FLOW["ativo"] = False
             self._json({"ok": True, "status": res})
             return
 
@@ -1030,6 +1029,22 @@ class PainelHandler(BaseHTTPRequestHandler):
                     f"✅ [Verificador de Postagem] {video_path.parent.name} -> {plat_key.upper()}: "
                     f"{'POSTADO (' + (info_p.get('metodo') or 'OK') + ')' if info_p.get('postado') else 'Marcado como pendente'}"
                 )
+                if postado and PLANILHA.exists():
+                    try:
+                        p_json = video_path.parent / "produto.json"
+                        prod_nome = ""
+                        if p_json.exists():
+                            prod_nome = json.loads(p_json.read_text(encoding="utf-8")).get("produto", "")
+                        linhas = planilha.ler(PLANILHA)
+                        for l in linhas:
+                            if (prod_nome and l["produto"].strip().lower() == prod_nome.strip().lower()) or (video_path.parent.name.startswith(l["produto"].strip().lower().replace(" ", "-")[:12])):
+                                l["status"] = "postado"
+                                l["data"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+                                break
+                        planilha.salvar(PLANILHA, linhas)
+                        _log(f"🔄 [Rotação] '{prod_nome or video_path.parent.name}' marcado como postado na planilha!")
+                    except Exception as err:
+                        _log(f"Aviso atualização planilha: {err}")
                 self._json({"ok": True, "status_plataformas": st})
             except Exception as e:
                 self._json({"ok": False, "erro": str(e)}, 400)

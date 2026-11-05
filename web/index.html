@@ -868,8 +868,8 @@
       <button class="btn" onclick="abrirModal('modalDesignKit')">
         🎨 DesignKit
       </button>
-      <button class="btn btn-safe" onclick="abrirModal('modalTutorialFlow')" title="Aprenda quem gera o vídeo em cada modo e o passo a passo exato de como usar o Google Flow">
-        🎓 Tutorial: Quem Gera o Vídeo & Como Usar o Flow
+      <button class="btn btn-primary" onclick="abrirModal('modalTutorialFlow')" style="font-weight: 800; font-size: 12px; box-shadow: 0 0 14px rgba(255,77,45,0.4);" title="Aprenda do zero como minerar, gerar, baixar do Flow, montar e postar!">
+        🎓 Tutorial Passo a Passo (Do Zero à Postagem)
       </button>
       <button class="btn btn-primary" onclick="abrirModal('modalConfig')" title="Veja quais chaves são gratuitas, quais são opcionais e onde pegar cada uma">
         ❓ Guia de APIs & Chaves (.env)
@@ -1171,13 +1171,32 @@
 
       <!-- Right: 9:16 Video Monitor & Safe Publisher -->
       <div class="section-card" id="secMonitor916">
-        <div class="section-head" style="flex-wrap: wrap;">
+        <div class="section-head" style="flex-wrap: wrap; gap: 8px;">
           <div class="section-title">
             📱 Monitor 9:16 & Publicador Oficial Anti-Ban
           </div>
-          <select id="selectVideoPronto" class="select" style="max-width: 240px; flex: 1;" onchange="selecionarVideo(this.value)">
-            <option value="">Nenhum vídeo pronto</option>
-          </select>
+          <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+            <button class="btn btn-primary" id="btnFiltroProntos" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="filtrarGaleriaVideos('prontos')">
+              🚀 Prontos p/ Postar (<span id="countProntos">0</span>)
+            </button>
+            <button class="btn" id="btnFiltroPostados" style="padding: 4px 10px; font-size: 11px;" onclick="filtrarGaleriaVideos('postados')">
+              ✅ Já Postados (<span id="countPostados">0</span>)
+            </button>
+            <select id="selectVideoPronto" class="select" style="max-width: 200px; font-size: 11px;" onchange="selecionarVideo(this.value)">
+              <option value="">Nenhum vídeo pronto</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- CARROSSEL / GALERIA VISUAL DE VÍDEOS CLICÁVEIS -->
+        <div style="margin-bottom: 12px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px;">
+          <div style="font-size: 11px; font-weight: 700; color: var(--text-secondary); margin-bottom: 6px; display: flex; justify-content: space-between;">
+            <span>🎬 ESCOLHA O VÍDEO PARA PREVIEW, REVISÃO OU POSTAGEM:</span>
+            <span style="color: var(--accent); font-family: var(--font-mono);" id="txtStatusGaleria">Clique em qualquer miniatura abaixo para carregar no celular</span>
+          </div>
+          <div id="galeriaCardsVideos" style="display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin;">
+            <!-- Preenchido via renderizarGaleriaVideos() -->
+          </div>
         </div>
 
         <div style="display: flex; gap: 8px; margin-bottom: 10px; align-items: center;">
@@ -1545,9 +1564,24 @@
             </div>
 
             <div style="background: var(--surface-1); border-left: 3px solid var(--safe); padding: 10px 12px; border-radius: 4px;">
-              <strong>PASSO 4 (De volta aqui na Central): Puxar dos Downloads em 1 Clique!</strong><br/>
-              Você <strong>NÃO precisa procurar o arquivo nem mover pastas manualmente</strong>! Basta voltar aqui na Central e clicar no botão verde <strong>"📥 2A. Puxar Download do Flow & Montar"</strong>.<br/>
-              <span style="color: var(--text-secondary);">👉 A Central pega sozinha o último <code>.MP4</code> da sua pasta <code>Downloads</code>, aplica a <strong>Voz Humana em Português</strong> + <strong>Legendas Karaokê</strong> + <strong>Gancho de 3s</strong> e já mostra o vídeo pronto para postar no <strong>Monitor 9:16</strong> à direita!</span>
+              <strong>PASSO 4 (De volta aqui na Central): Puxar dos Downloads & Auto-Watcher</strong><br/>
+              Você <strong>NÃO precisa procurar o arquivo nem mover pastas manualmente</strong>! O <strong>Auto-Watcher</strong> monitora seus downloads sozinho. Ou basta clicar no botão verde <strong>"📥 2A. Puxar Download do Flow & Montar"</strong>.<br/>
+              <span style="color: var(--text-secondary);">👉 A Central pega o vídeo da pasta <code>Downloads</code>, aplica a <strong>Voz Humana em Português (Thalita UGC)</strong> + <strong>Trilha Sonora com Ducking</strong> (música abaixa quando ela fala) + <strong>Legendas Karaokê</strong> + <strong>Capa 9:16 de Alto CTR</strong>!</span>
+            </div>
+
+            <div style="background: var(--surface-1); border-left: 3px solid var(--accent); padding: 10px 12px; border-radius: 4px;">
+              <strong>PASSO 5: Conferir no Monitor 9:16 e Escolher o Estilo da Capa</strong><br/>
+              No painel à direita, você tem o celularzinho tocando o vídeo montado.<br/>
+              • Clique na aba <strong>[ 🎬 Vídeo 9:16 ]</strong> para assistir com o áudio, voz e legendas.<br/>
+              • Clique na aba <strong>[ 🖼️ Capa / Thumbnail 9:16 ]</strong> para ver a capa vertical 1080x1920 (respeitando safe zones do TikTok e com badge de preço). Você pode trocar o estilo (Curiosidade, Urgência, Segredo) no seletor com 1 clique!
+            </div>
+
+            <div style="background: var(--surface-1); border-left: 3px solid var(--safe); padding: 10px 12px; border-radius: 4px;">
+              <strong>PASSO 6: Postagem Segura e Rotação Automática da Fila</strong><br/>
+              1. Clique em <strong>"🖥️ 1A. Postar TikTok (PC)"</strong> ou <strong>"🛍️ 1B. Postar Shopee (PC)"</strong>. O assistente abre a tela de upload oficial.<br/>
+              2. <strong>A Legenda + Hashtags já ficam no seu Ctrl+V</strong> (basta colar).<br/>
+              3. O vídeo e a capa são colocados automaticamente no <strong>topo dos seus Downloads</strong> como <code>00_VIDEO_PRONTO_...mp4</code> e <code>00_CAPA_9x16_...png</code> (fáceis de selecionar).<br/>
+              4. Após postar, clique em <strong>"Confirmar Postagem"</strong>: o vídeo vai para a aba de postados e a esteira <strong>rotaciona automaticamente para o próximo produto inédito</strong> da lista!
             </div>
           </div>
         </div>
@@ -2569,6 +2603,78 @@
       }
     }
 
+    let FILTRO_VIDEOS_ATUAL = 'prontos';
+
+    function filtrarGaleriaVideos(tipo) {
+      FILTRO_VIDEOS_ATUAL = tipo;
+      const btnP = document.getElementById('btnFiltroProntos');
+      const btnPost = document.getElementById('btnFiltroPostados');
+      if (btnP && btnPost) {
+        if (tipo === 'prontos') {
+          btnP.className = 'btn btn-primary';
+          btnPost.className = 'btn';
+        } else {
+          btnP.className = 'btn';
+          btnPost.className = 'btn btn-safe';
+        }
+      }
+      renderizarGaleriaVideos();
+    }
+
+    function renderizarGaleriaVideos() {
+      const container = document.getElementById('galeriaCardsVideos');
+      if (!container) return;
+      const vids = ESTADO.videos || [];
+      const prontos = vids.filter(v => !v.postado_tiktok && !v.postado_shopee);
+      const postados = vids.filter(v => v.postado_tiktok || v.postado_shopee);
+      
+      const elCP = document.getElementById('countProntos');
+      const elCPost = document.getElementById('countPostados');
+      if (elCP) elCP.textContent = prontos.length;
+      if (elCPost) elCPost.textContent = postados.length;
+
+      const lista = FILTRO_VIDEOS_ATUAL === 'prontos' ? prontos : postados;
+      if (lista.length === 0) {
+        container.innerHTML = `<div style="font-size: 12px; color: var(--text-muted); padding: 8px 4px;">
+          ${FILTRO_VIDEOS_ATUAL === 'prontos' ? 'Nenhum vídeo novo pendente. Todos os vídeos foram postados!' : 'Nenhum vídeo marcado como postado ainda. Quando você postar e confirmar, ele aparecerá aqui!'}
+        </div>`;
+        return;
+      }
+
+      container.innerHTML = lista.map(v => {
+        const isSel = VIDEO_ATUAL && VIDEO_ATUAL.video_path === v.video_path;
+        const capaImg = v.thumb_rel ? ('/midia/' + encodeURI(v.thumb_rel)) : (v.capa_rel ? ('/midia/' + encodeURI(v.capa_rel)) : '');
+        let tagPlat = '🚀 Pronto p/ Postar';
+        let corTag = 'var(--accent)';
+        if (v.postado_tiktok && v.postado_shopee) { tagPlat = '✅ Postado em Ambos'; corTag = 'var(--safe)'; }
+        else if (v.postado_tiktok) { tagPlat = '📱 Postado no TikTok'; corTag = 'var(--safe)'; }
+        else if (v.postado_shopee) { tagPlat = '🛍️ Postado na Shopee'; corTag = 'var(--safe)'; }
+
+        const borda = isSel ? '2px solid var(--accent)' : '1px solid var(--border)';
+        const sombra = isSel ? 'box-shadow: 0 0 12px rgba(255, 77, 45, 0.35);' : '';
+        const bg = isSel ? 'background: var(--surface-2);' : 'background: var(--surface-1);';
+
+        return `
+          <div onclick="selecionarVideo('${v.video_path.replace(/\\/g, '\\\\')}')"
+               style="cursor: pointer; min-width: 145px; max-width: 155px; border-radius: 8px; border: ${borda}; ${sombra} ${bg} padding: 6px; display: flex; flex-direction: column; gap: 4px; transition: all 0.15s ease;"
+               title="Clique para carregar no monitor 9:16">
+            <div style="width: 100%; height: 90px; border-radius: 6px; overflow: hidden; background: #000; position: relative;">
+              ${capaImg ? `<img src="${capaImg}" alt="${v.id}" style="width: 100%; height: 100%; object-fit: cover;" />` : `<video src="/midia/${encodeURI(v.video_rel)}" style="width: 100%; height: 100%; object-fit: cover;"></video>`}
+              <span style="position: absolute; bottom: 3px; right: 3px; background: rgba(0,0,0,0.75); color: #fff; font-size: 10px; font-weight: 700; padding: 1px 4px; border-radius: 4px;">
+                ⏱️ ${v.duracao_s || 8.0}s
+              </span>
+            </div>
+            <div style="font-weight: 700; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-primary);">
+              ${v.id}
+            </div>
+            <div style="font-size: 10px; font-weight: 700; color: ${corTag};">
+              ${tagPlat}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
     function selecionarVideo(videoPath, salvarPref = true) {
       const v = (ESTADO.videos || []).find(x => x.video_path === videoPath) || (ESTADO.videos || [])[0];
       if (!v) return;
@@ -2604,6 +2710,7 @@
         bf.title = v.fidelidade.detalhe || '';
       }
       atualizarPainelVerificadorPost(v);
+      renderizarGaleriaVideos();
     }
 
     function copiarLegenda() {
@@ -2922,6 +3029,7 @@
         const chavesHash = vids.map(v => v.video_path + String(v.postado_tiktok) + String(v.postado_shopee)).join('|');
         if (window.__ULTIMO_HASH_VIDEOS !== chavesHash) {
           window.__ULTIMO_HASH_VIDEOS = chavesHash;
+          renderizarGaleriaVideos();
           const prefSalva = lerPrefsLocalStorage().videoSelecionado;
           const anterior = VIDEO_ATUAL?.video_path || prefSalva || (sel ? sel.value : '');
           sel.innerHTML = '';
