@@ -868,6 +868,9 @@
       <button class="btn" onclick="abrirModal('modalDesignKit')">
         🎨 DesignKit
       </button>
+      <button class="btn" onclick="abrirModal('modalExtensaoChrome')" style="font-weight: 800; font-size: 12px; background: #0D1017; border: 1px solid #38BDF8; color: #38BDF8; box-shadow: 0 0 10px rgba(56,189,248,0.25);" title="Ative o Auto-Pilot no Google Flow com a Extensão Oficial do Chrome!">
+        🤖 Auto-Pilot Flow (Extensão Chrome)
+      </button>
       <button class="btn btn-primary" onclick="abrirModal('modalTutorialFlow')" style="font-weight: 800; font-size: 12px; box-shadow: 0 0 14px rgba(255,77,45,0.4);" title="Aprenda do zero como minerar, gerar, baixar do Flow, montar e postar!">
         🎓 Tutorial Passo a Passo (Do Zero à Postagem)
       </button>
@@ -1478,6 +1481,71 @@
           <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; font-family: var(--font-mono); font-size: 12px; color: var(--safe);">
             ✔ 4 Famílias de Layout Distintas · ✔ Contraste Secundário &ge; 4.5:1 · ✔ Piso Mínimo 12px · ✔ Zero Gradientes Neon Genéricos
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL EXTENSÃO CHROME AUTO-PILOT GOOGLE FLOW -->
+  <div class="drawer-backdrop" id="modalExtensaoChrome">
+    <div class="modal-card" style="max-width: 760px;">
+      <div class="section-head">
+        <div class="section-title" style="display:flex; align-items:center; gap:8px;">
+          <span>🤖</span> Extensão Chrome Oficial: Auto-Pilot Google Flow (Veo 3.1)
+        </div>
+        <button class="btn" onclick="fecharModal('modalExtensaoChrome')">Fechar</button>
+      </div>
+      <div class="modal-body" style="line-height: 1.55; font-size: 13px;">
+        <div style="background: rgba(56, 189, 248, 0.1); border: 1px solid #38BDF8; border-radius: var(--radius); padding: 14px; margin-bottom: 14px;">
+          <strong style="color: #38BDF8; font-size: 14px;">🚀 Sim! É 100% Possível Automatizar Quando Você Dá Autorização!</strong>
+          <div style="color: var(--text-primary); margin-top: 6px;">
+            Por segurança nativa do Chrome, um site local (127.0.0.1) não tem permissão de digitar na sua conta da Google. 
+            <strong>Mas quando você instala a nossa Extensão Oficial</strong>, você concede a sua autorização pessoal ao navegador e o robô ganha passe livre!
+            <br/><br/>
+            <strong>O que o Auto-Pilot faz sozinho com sua autorização:</strong>
+            <ul style="margin: 6px 0 0 18px; padding: 0;">
+              <li>Detecta o produto minerado ativo na Central</li>
+              <li>Abre o projeto novo e injeta o <strong>Prompt Cinematográfico Veo 3.1</strong> na caixa de texto</li>
+              <li>Clica na <strong>setinha preta (➔) de Gerar</strong> sozinho</li>
+              <li>Quando o vídeo baixa nos seus Downloads, o <strong>Auto-Watcher da Central puxa e monta o vídeo final com voz humana, legendas e música sem você encostar em nada!</strong></li>
+            </ul>
+          </div>
+        </div>
+
+        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin-bottom: 14px;">
+          <div style="font-weight: 800; font-size: 14px; color: var(--accent); margin-bottom: 10px;">
+            📋 Como Ativar a Extensão em 30 Segundos (Apenas 1 vez):
+          </div>
+          <ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px;">
+            <li>
+              <strong>Passo 1:</strong> Abra uma nova aba no Chrome e acesse:
+              <code style="background: #000; padding: 2px 6px; border-radius: 4px; color: #38BDF8;">chrome://extensions</code>
+            </li>
+            <li>
+              <strong>Passo 2:</strong> Ative a chavinha <strong>"Modo do desenvolvedor"</strong> no canto superior direito do Chrome.
+            </li>
+            <li>
+              <strong>Passo 3:</strong> Clique no botão <strong>"Carregar sem compactação"</strong> (Load unpacked) que vai aparecer no canto esquerdo superior.
+            </li>
+            <li>
+              <strong>Passo 4:</strong> Selecione a pasta da extensão no seu computador:
+              <div style="margin-top: 6px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <code style="background: #000; padding: 6px 10px; border-radius: 4px; color: #10B981; font-size: 12px; flex: 1;">
+                  C:\Users\ferna\Desktop\03 - Projetos e Código\FabricaAfiliados\extensao_chrome
+                </code>
+                <button class="btn btn-primary" onclick="abrirPastaExtensaoNoExplorer()" style="padding: 6px 12px; font-size: 12px;">
+                  📂 Abrir Esta Pasta no Windows
+                </button>
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <div style="display: flex; gap: 10px; justify-content: flex-end;">
+          <button class="btn btn-primary" onclick="window.open('https://flow.google.com', '_blank')">
+            🌐 Ir para o Google Flow Agora ↗
+          </button>
+          <button class="btn" onclick="fecharModal('modalExtensaoChrome')">Entendido!</button>
         </div>
       </div>
     </div>
@@ -2098,6 +2166,15 @@
           6000
         );
       } catch (_) {}
+    }
+
+    async function abrirPastaExtensaoNoExplorer() {
+      try {
+        await apiPost('/api/flow/abrir_pasta', { caminho: 'extensao_chrome' });
+        mostrarToast('📂 Pasta Aberta', 'Pasta da extensão aberta no Windows Explorer!', 'info');
+      } catch (e) {
+        mostrarToast('Erro', e.message, 'warn');
+      }
     }
 
     async function fecharBannerRoboFlow() {

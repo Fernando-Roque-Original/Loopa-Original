@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Fábrica de Afiliados · Auto-Pilot Google Flow",
+  "version": "1.0",
+  "description": "Automação oficial do Google Flow para afiliados (Veo 3.1): cria projetos, injeta prompts e sincroniza vídeos com a Central.",
+  "icons": {},
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://flow.google.com/*",
+    "http://127.0.0.1:8765/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://flow.google.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

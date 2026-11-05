@@ -402,9 +402,19 @@ class PainelHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(corpo)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "*")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(corpo)
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "*")
+        self.end_headers()
 
     def _ler_body_json(self) -> dict:
         tam = int(self.headers.get("Content-Length", "0"))
@@ -441,6 +451,30 @@ class PainelHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(conteudo)))
             self.end_headers()
             self.wfile.write(conteudo)
+            return
+
+        if rota == "/api/flow/tarefa_ativa":
+            pasta_flow = RAIZ / "saida" / "flow"
+            projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+            if not projs:
+                self._json({"tem_tarefa": False})
+                return
+            alvo = projs[0]
+            rot_arq = alvo / "roteiro.json"
+            prompt = ""
+            if rot_arq.exists():
+                try:
+                    rot = json.loads(rot_arq.read_text(encoding="utf-8"))
+                    prompt = rot.get("cenas", [{}])[0].get("prompt_veo", "")
+                except Exception:
+                    pass
+            fotos = list(alvo.glob("foto_produto.*"))
+            self._json({
+                "tem_tarefa": True,
+                "projeto_id": alvo.name,
+                "prompt": prompt,
+                "foto_nome": fotos[0].name if fotos else "",
+            })
             return
 
         if rota == "/api/estado":
@@ -675,7 +709,12 @@ class PainelHandler(BaseHTTPRequestHandler):
 
         if rota == "/api/flow/abrir_pasta":
             caminho_raw = (body.get("caminho") or "").strip()
-            caminho = Path(caminho_raw) if caminho_raw else (RAIZ / "saida" / "flow")
+            if caminho_raw:
+                caminho = Path(caminho_raw)
+                if not caminho.is_absolute():
+                    caminho = RAIZ / caminho
+            else:
+                caminho = RAIZ / "saida" / "flow"
             if not caminho.exists():
                 caminho = RAIZ / "saida" / "flow"
             caminho.mkdir(parents=True, exist_ok=True)
