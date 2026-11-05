@@ -504,6 +504,14 @@ class PainelHandler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
 
+            prod_arq = alvo / "produto.json"
+            if prod_arq.exists():
+                try:
+                    prod_d = json.loads(prod_arq.read_text(encoding="utf-8"))
+                    prod_nome = prod_d.get("produto") or prod_d.get("nome") or prod_nome
+                except Exception:
+                    pass
+
             fotos = list(alvo.glob("foto_produto.*"))
             foto_nome = fotos[0].name if fotos else ""
             foto_rel = f"saida/flow/{alvo.name}/{foto_nome}" if foto_nome else ""
@@ -523,6 +531,13 @@ class PainelHandler(BaseHTTPRequestHandler):
                         p_prod = p_d.get("produto") or p.name
                         p_gancho = p_d.get("gancho_tela", "")
                         p_cenas_qtd = len(p_d.get("cenas", []))
+                    except Exception:
+                        pass
+                p_prod_arq = p / "produto.json"
+                if p_prod_arq.exists():
+                    try:
+                        p_d_prod = json.loads(p_prod_arq.read_text(encoding="utf-8"))
+                        p_prod = p_d_prod.get("produto") or p_d_prod.get("nome") or p_prod
                     except Exception:
                         pass
                 todos.append({
@@ -577,6 +592,8 @@ class PainelHandler(BaseHTTPRequestHandler):
                 "api_anything_flow": flow_api_anything.obter_status(),
                 "sugestoes_hypit": hypit_cloner.obter_sugestoes_virais(),
                 "radar_info": hypit_cloner.obter_info_radar(),
+                "previsao_crescimento": hypit_cloner.obter_produtos_previsao_crescimento(),
+                "radar_crescimento_info": hypit_cloner.obter_info_radar_crescimento(),
                 "tarefa": tarefa,
                 "watcher_flow": {
                     "ativo": _WATCHER_FLOW.get("ativo", True),
@@ -1338,6 +1355,15 @@ class PainelHandler(BaseHTTPRequestHandler):
             try:
                 res = hypit_cloner.atualizar_tendencias_virais_ao_vivo(forcar=True)
                 _log(f"🔄 Tendências virais mineradas ao vivo ({res.get('total', 0)} novos formatos de vídeo).")
+                self._json(res)
+            except Exception as e:
+                self._json({"ok": False, "erro": str(e)}, 500)
+            return
+
+        if rota == "/api/hypit/atualizar_crescimento":
+            try:
+                res = hypit_cloner.atualizar_radar_crescimento(forcar=True)
+                _log(f"🚀 Radar de Previsão de Crescimento (Canais Famosos) atualizado com sucesso ({res.get('total', 0)} produtos Oceano Azul).")
                 self._json(res)
             except Exception as e:
                 self._json({"ok": False, "erro": str(e)}, 500)

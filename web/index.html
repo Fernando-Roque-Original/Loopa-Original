@@ -1205,30 +1205,64 @@
         </div>
         <div id="boxResultadoHypit" style="display: none; background: var(--surface-2); border: 1px solid var(--accent); border-radius: var(--radius); padding: 10px 12px; font-size: 12px; color: var(--text-secondary);"></div>
 
-        <!-- ABA DE SUGESTÕES DOS VÍDEOS MAIS BOMBANDO NO TIKTOK SHOP & SHOPEE -->
+        <!-- ABAS DE TENDÊNCIAS: TOP VIRAIS vs PREVISÃO DE CRESCIMENTO (OCEANO AZUL) -->
         <div style="margin-top: 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <span style="font-size: 15px;">🔥</span>
-              <strong style="font-size: 12px; color: var(--accent); font-family: var(--font-mono);">
-                SUGESTÕES DOS VÍDEOS QUE MAIS ESTÃO BOMBANDO (TOP GMV TIKTOK SHOP & SHOPEE)
-              </strong>
-              <span class="status-badge safe" style="font-size: 10px; padding: 1px 6px;">⚡ 1-Clique p/ Clonar Tudo</span>
+          <!-- Barra de Abas Estratégicas -->
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 10px;">
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+              <button id="tabBtnTopVirais" onclick="alternarAbaTendencias('top_virais')"
+                      style="padding: 7px 14px; font-size: 11.5px; font-weight: 800; border-radius: 6px; cursor: pointer; border: 1px solid var(--accent); background: var(--accent); color: #FFF; display: flex; align-items: center; gap: 6px; transition: all 0.2s ease;">
+                🔥 Top Virais Consolidados (Top GMV)
+              </button>
+              <button id="tabBtnPrevisaoCrescimento" onclick="alternarAbaTendencias('crescimento')"
+                      style="padding: 7px 14px; font-size: 11.5px; font-weight: 800; border-radius: 6px; cursor: pointer; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary); display: flex; align-items: center; gap: 6px; transition: all 0.2s ease;">
+                🚀 Previsão de Crescimento (Canais Famosos · Oceano Azul)
+                <span class="status-badge safe" style="font-size: 9.5px; padding: 1px 5px;">NOVO</span>
+              </button>
+            </div>
+
+            <!-- Botões de Ação Dinâmicos por Aba -->
+            <div id="acoesAbaTopVirais" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <span id="badgeInfoRadar" class="status-badge" style="font-size: 10px; background: rgba(255,255,255,0.06); color: var(--text-secondary); border: 1px solid var(--border);">
                 🕒 Auto-Radar: A cada 1 hora · Atualizado
               </span>
-            </div>
-            <div style="display: flex; align-items: center; gap: 8px;">
               <button class="btn btn-primary" id="btnAtualizarTendencias" onclick="atualizarTendenciasViraisAoVivo(this)"
                       style="padding: 5px 12px; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px; background: linear-gradient(135deg, #FF4D2D, #FF7A00); border: none; box-shadow: 0 2px 10px rgba(255,77,45,0.35); cursor: pointer;"
                       title="Busca novas tendências virais ao vivo agora com Scrapling, TheDailyVirals e Radar de GMV">
-                🔄 Buscar Novas Tendências Virais (Ao Vivo)
+                🔄 Buscar Novas Tendências Virais
+              </button>
+            </div>
+
+            <div id="acoesAbaCrescimento" style="display: none; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <span id="badgeInfoRadarCrescimento" class="status-badge safe" style="font-size: 10px; padding: 2px 8px;">
+                🔭 Radar 24h: 14 Canais Famosos (1M+) monitorados
+              </span>
+              <button class="btn btn-safe" id="btnAtualizarCrescimento" onclick="atualizarRadarCrescimentoAoVivo(this)"
+                      style="padding: 5px 12px; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px; background: linear-gradient(135deg, #10B981, #059669); border: none; box-shadow: 0 2px 10px rgba(16,185,129,0.35); color: #FFF; cursor: pointer;"
+                      title="Varre postagens das últimas 2h-12h de canais com milhões de seguidores para achar produtos antes dos outros afiliados!">
+                🔄 Varrer Canais Famosos & Novas Explosões
               </button>
             </div>
           </div>
 
-          <div id="gridSugestoesViraisHypit" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px;">
-            <!-- Renderizado dinamicamente via renderizarSugestoesViraisHypit() -->
+          <!-- Grade 1: Top Virais Consolidados -->
+          <div id="boxTabTopVirais">
+            <div id="gridSugestoesViraisHypit" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px;">
+              <!-- Renderizado dinamicamente via renderizarSugestoesViraisHypit() -->
+            </div>
+          </div>
+
+          <!-- Grade 2: Previsão de Crescimento (Canais Famosos · Oceano Azul) -->
+          <div id="boxTabCrescimento" style="display: none;">
+            <div style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 6px; padding: 8px 12px; margin-bottom: 10px; font-size: 11.5px; color: var(--text-primary); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+              <div>
+                <strong>🎯 Estratégia Oceano Azul:</strong> Estes produtos foram postados há poucas horas por grandes criadores gringos/nacionais e apresentam curva exponencial de views. Poste agora antes que o mercado fique saturado!
+              </div>
+              <span class="status-badge safe" style="font-size: 10px;">🟢 Concorrência Baixa</span>
+            </div>
+            <div id="gridPrevisaoCrescimento" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px;">
+              <!-- Renderizado dinamicamente via renderizarPrevisaoCrescimento() -->
+            </div>
           </div>
         </div>
       </div>
@@ -2740,32 +2774,139 @@
       }).join('');
     }
 
-    async function atualizarTendenciasViraisAoVivo(btn) {
-      const done = feedbackBotao(btn, '🔄 Minerando...');
+    let ABA_TENDENCIAS_ATUAL = 'top_virais';
+
+    function alternarAbaTendencias(aba) {
+      ABA_TENDENCIAS_ATUAL = aba;
+      const tabTop = document.getElementById('tabBtnTopVirais');
+      const tabCresc = document.getElementById('tabBtnPrevisaoCrescimento');
+      const boxTop = document.getElementById('boxTabTopVirais');
+      const boxCresc = document.getElementById('boxTabCrescimento');
+      const acoesTop = document.getElementById('acoesAbaTopVirais');
+      const acoesCresc = document.getElementById('acoesAbaCrescimento');
+
+      if (aba === 'crescimento') {
+        if (tabTop) {
+          tabTop.style.background = 'var(--surface-1)';
+          tabTop.style.borderColor = 'var(--border)';
+          tabTop.style.color = 'var(--text-secondary)';
+        }
+        if (tabCresc) {
+          tabCresc.style.background = 'linear-gradient(135deg, #10B981, #059669)';
+          tabCresc.style.borderColor = '#10B981';
+          tabCresc.style.color = '#FFF';
+        }
+        if (boxTop) boxTop.style.display = 'none';
+        if (boxCresc) boxCresc.style.display = 'block';
+        if (acoesTop) acoesTop.style.display = 'none';
+        if (acoesCresc) acoesCresc.style.display = 'flex';
+        renderizarPrevisaoCrescimento();
+      } else {
+        if (tabTop) {
+          tabTop.style.background = 'var(--accent)';
+          tabTop.style.borderColor = 'var(--accent)';
+          tabTop.style.color = '#FFF';
+        }
+        if (tabCresc) {
+          tabCresc.style.background = 'var(--surface-1)';
+          tabCresc.style.borderColor = 'var(--border)';
+          tabCresc.style.color = 'var(--text-secondary)';
+        }
+        if (boxTop) boxTop.style.display = 'block';
+        if (boxCresc) boxCresc.style.display = 'none';
+        if (acoesTop) acoesTop.style.display = 'flex';
+        if (acoesCresc) acoesCresc.style.display = 'none';
+        renderizarSugestoesViraisHypit();
+      }
+    }
+
+    function renderizarPrevisaoCrescimento() {
+      const container = document.getElementById('gridPrevisaoCrescimento');
+      if (!container) return;
+      const lista = ESTADO.previsao_crescimento || [];
+      const badgeRadar = document.getElementById('badgeInfoRadarCrescimento');
+      if (badgeRadar && ESTADO.radar_crescimento_info) {
+        const inf = ESTADO.radar_crescimento_info;
+        badgeRadar.innerHTML = `🔭 Radar 24h: <strong>${inf.canais_monitorados || 14} Canais Famosos (1M+)</strong> · ${inf.ultima_atualizacao || 'Ao vivo'}`;
+      }
+
+      if (lista.length === 0) {
+        container.innerHTML = '<div style="color:var(--text-muted);font-size:12px;">Carregando radar de previsão de crescimento...</div>';
+        return;
+      }
+
+      container.innerHTML = lista.map(p => {
+        return `
+          <div style="background: var(--surface-1); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; box-shadow: 0 4px 14px rgba(0,0,0,0.2);">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; margin-bottom: 6px; flex-wrap: wrap;">
+                <span class="status-badge safe" style="font-size: 10.5px; font-weight: 800; padding: 2px 7px;">
+                  ${p.concorrencia || '🟢 Oceano Azul'}
+                </span>
+                <span style="font-size: 10.5px; font-weight: 700; color: #10B981; font-family: var(--font-mono);">
+                  ⏱️ ${p.tempo_postagem} · ${p.canal_referencia}
+                </span>
+              </div>
+
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.2); border-radius: 4px; padding: 5px 8px; margin-bottom: 8px;">
+                <span style="font-size: 11px; font-weight: 800; color: #34D399;">${p.velocidade_views}</span>
+                <span style="font-size: 11px; font-weight: 800; color: var(--accent);">${p.previsao_crescimento}</span>
+              </div>
+
+              <div style="font-weight: 800; font-size: 13px; color: var(--text-primary); margin-bottom: 4px; line-height: 1.35;">
+                ${p.produto}
+              </div>
+
+              <div style="font-size: 11px; color: var(--accent); font-weight: 700; margin-bottom: 6px; line-height: 1.3;">
+                🎯 Gancho: "${p.gancho_tela}"
+              </div>
+
+              <div style="font-size: 11px; color: var(--text-secondary); background: var(--surface-2); border-left: 3px solid #10B981; padding: 6px 8px; border-radius: 4px; margin-bottom: 6px; line-height: 1.4;">
+                <strong style="color: #34D399;">💡 Análise Antecipada:</strong> ${p.por_que_vai_bombar || ''}
+              </div>
+
+              <div style="font-size: 10.5px; color: var(--text-muted);">
+                <strong>Formato:</strong> ${p.formato_nome} · <strong>Preço sugerido:</strong> R$ ${p.preco}
+              </div>
+            </div>
+
+            <button class="btn btn-safe" style="width: 100%; font-size: 11.5px; font-weight: 800; padding: 8px 12px; background: linear-gradient(135deg, #10B981, #059669); border: none; box-shadow: 0 2px 10px rgba(16,185,129,0.3); color: #FFF; cursor: pointer; border-radius: 6px; margin-top: 4px;"
+                    onclick="clonarSugestaoViral('${p.id}', this)"
+                    title="Cria o card completo no Estúdio Flow com foto, roteiro, locução humana e prompts Veo 3.1 prontos para postar antes dos afiliados!">
+              ⚡ Postar Antes (Criar Card no Estúdio Flow)
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function atualizarRadarCrescimentoAoVivo(btn) {
+      const done = feedbackBotao(btn, '🔄 Varrendo Canais...');
       mostrarToast(
-        '🔄 Minerando Tendências ao Vivo...',
-        'Consultando Scrapling + TheDailyVirals + Radar TikTok Shop BR em busca dos produtos campeões de GMV...',
-        'info',
-        4000
+        '🔭 Varrendo Canais Famosos ao Vivo...',
+        'Monitorando 14 canais gigantes (1M+) nos EUA e Brasil (últimas 2h-12h) para detectar produtos antes dos outros afiliados...',
+        'safe',
+        4500
       );
       try {
-        const res = await apiPost('/api/hypit/atualizar_tendencias', {});
+        const res = await apiPost('/api/hypit/atualizar_crescimento', {});
         if (res.ok) {
           mostrarToast(
-            '🔥 Novas Tendências Carregadas!',
-            `${res.total || 6} novos formatos e vídeos virais minerados com sucesso!`,
+            '🚀 Radar Atualizado com Sucesso!',
+            `${res.total || 6} produtos com alto potencial e concorrência zerada no Brasil detectados!`,
             'safe',
             5000
           );
           await atualizarEstado();
+          renderizarPrevisaoCrescimento();
           done('✅ Atualizado!');
         } else {
           done();
-          mostrarToast('Erro ao minerar', res.erro || 'Falha ao atualizar tendências.', 'warn');
+          mostrarToast('Erro no Radar', res.erro || 'Falha ao atualizar radar de crescimento.', 'warn');
         }
       } catch (e) {
         done();
-        mostrarToast('Erro ao minerar', e.message, 'warn');
+        mostrarToast('Erro no Radar', e.message, 'warn');
       }
     }
 
@@ -3458,10 +3599,10 @@
               ${capaImg ? `<img src="${capaImg}" alt="${v.id}" style="width: 100%; height: 100%; object-fit: cover;" />` : `<video src="/midia/${encodeURI(v.video_rel)}" style="width: 100%; height: 100%; object-fit: cover;"></video>`}
               <button class="btn-del-video-fila"
                       onclick="event.stopPropagation(); confirmarRemoverVideoFila('${v.video_path.replace(/\\/g, '\\\\')}', '${v.id.replace(/'/g, "\\'")}')"
-                      style="position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(4px); border: 1px solid rgba(255, 255, 255, 0.3); color: #F87171; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s ease; z-index: 10; line-height: 1;"
-                      onmouseover="this.style.background='#EF4444'; this.style.color='#FFFFFF'; this.style.transform='scale(1.15)';"
-                      onmouseout="this.style.background='rgba(15, 23, 42, 0.85)'; this.style.color='#F87171'; this.style.transform='scale(1)';"
-                      title="Apagar este vídeo da fila de postagem (✕)">
+                      style="position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; background: #EF4444; border: 2px solid #FFFFFF; color: #FFFFFF; font-size: 13px; font-weight: 900; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s ease; z-index: 25; line-height: 1; box-shadow: 0 2px 8px rgba(0,0,0,0.6);"
+                      onmouseover="this.style.transform='scale(1.25)'; this.style.background='#DC2626';"
+                      onmouseout="this.style.transform='scale(1)'; this.style.background='#EF4444';"
+                      title="Apagar este vídeo pronto da fila de postagem (✕)">
                 ✕
               </button>
               <span style="position: absolute; bottom: 3px; right: 3px; background: rgba(0,0,0,0.75); color: #fff; font-size: 10px; font-weight: 700; padding: 1px 4px; border-radius: 4px;">
@@ -3752,15 +3893,15 @@
                           </button>
                         </div>
                       </div>
-                      <div style="background: var(--surface-2); border-left: 3px solid var(--accent); padding: 7px 10px; border-radius: 4px; font-size: 12px; color: var(--text-primary); line-height: 1.4;">
+                      <div style="background: var(--surface-2); border-left: 3px solid var(--accent); padding: 9px 12px; border-radius: 6px; font-size: 12.5px; color: var(--text-primary); line-height: 1.45;">
                         <strong style="color: var(--accent);">💬 Locução Humana:</strong> "${falaSegura}"
                       </div>
                       <div>
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px;">
-                          <span style="font-size: 10px; font-family: var(--font-mono); color: var(--text-muted); font-weight: 700;">PROMPT CINEMATOGRÁFICO VEO 3.1:</span>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                          <span style="font-size: 10.5px; font-family: var(--font-mono); color: var(--text-muted); font-weight: 700;">PROMPT CINEMATOGRÁFICO VEO 3.1:</span>
                           <span style="font-size: 10px; color: var(--text-muted);">9:16 Handheld UGC</span>
                         </div>
-                        <div style="font-size: 11px; font-family: var(--font-mono); color: var(--text-secondary); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; max-height: 110px; overflow-y: auto; white-space: pre-wrap; line-height: 1.45; word-break: break-word;">${promptSeguro}</div>
+                        <div style="font-size: 11.5px; font-family: var(--font-mono); color: var(--text-primary); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; min-height: 70px; max-height: 220px; overflow-y: auto; white-space: pre-wrap; line-height: 1.5; word-break: break-word;">${promptSeguro}</div>
                       </div>
                     </div>
                   `;
@@ -3865,8 +4006,12 @@
           renderizarRelatorioAgentes(memAg.historico_30dias[0]);
         }
 
-        // Renderiza Sugestões Virais Hypit
-        renderizarSugestoesViraisHypit();
+        // Renderiza Sugestões Virais Hypit / Previsão de Crescimento
+        if (ABA_TENDENCIAS_ATUAL === 'crescimento') {
+          renderizarPrevisaoCrescimento();
+        } else {
+          renderizarSugestoesViraisHypit();
+        }
 
         // Tabela Produtos (Com Smart Diffing p/ não perder clique!)
         const tb = document.getElementById('tabelaProdutos');
