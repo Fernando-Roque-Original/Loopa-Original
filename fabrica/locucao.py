@@ -241,18 +241,16 @@ def gerar_voz_gemini_nativo(texto: str, destino_audio: Path, api_key: str) -> bo
 
     client = genai.Client(api_key=api_key)
     voz_gemini = (os.getenv("GEMINI_TTS_VOICE") or "Aoede").strip()
-    prompt_expressivo = (
-        "Fale em português do Brasil de forma super natural, calorosa, autêntica e conversacional, "
-        "como uma criadora de conteúdo real indicando um achadinho incrível para uma amiga no TikTok:\n"
-        f"{humanizar_texto_fala(texto)}"
-    )
+    texto_falar = humanizar_texto_fala(texto).strip()
+    if not texto_falar:
+        return False
     resp = None
     modelo_usado = ""
     for mod_tts in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"):
         try:
             resp = client.models.generate_content(
                 model=mod_tts,
-                contents=prompt_expressivo,
+                contents=texto_falar,
                 config=types.GenerateContentConfig(
                     response_modalities=["AUDIO"],
                     speech_config=types.SpeechConfig(
@@ -329,9 +327,9 @@ def gerar_voz(texto: str, destino_mp3: Path, perfil: str | None = None) -> list[
     except Exception as e:
         print(f"   [aviso] VoiceStudio indisponível ({e}), tentando próximo motor...")
 
-    # 2. Tenta Gemini 2.5 Native Audio TTS
+    # 2. Se o usuário escolheu explicitamente perfil Gemini (Aoede):
     gemini_key = (os.getenv("GEMINI_API_KEY") or "").strip()
-    if gemini_key and (not perfil or perfil.startswith("gemini")):
+    if gemini_key and perfil and "gemini" in perfil.lower():
         try:
             if gerar_voz_gemini_nativo(texto, destino_mp3, gemini_key):
                 return []
