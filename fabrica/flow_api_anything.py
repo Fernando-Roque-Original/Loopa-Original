@@ -50,6 +50,19 @@ _STATUS_API_FLOW: dict = {
 }
 
 
+
+def cancelar_robo() -> dict:
+    """Cancela qualquer robô em execução e reseta o status."""
+    with _LOCK_FLOW:
+        _STATUS_API_FLOW.update({
+            "ativo": False,
+            "estado": "idle",
+            "mensagem": "Robô finalizado.",
+            "segundos_decorridos": 0,
+            "geracao_iniciada": False,
+        })
+        return dict(_STATUS_API_FLOW)
+
 def obter_status() -> dict:
     with _LOCK_FLOW:
         return dict(_STATUS_API_FLOW)
@@ -513,7 +526,12 @@ def executar_ponte_api_anything(
                 prompt_enviado = False
                 clicou_gerar = False
 
-                while context.pages:
+                import webbrowser
+                webbrowser.open("https://flow.google.com/")
+                while context.pages and _STATUS_API_FLOW.get("ativo", False):
+                    if (time.time() - inicio_ts) > 60:
+                        _log("⏱️ Limite de tempo do robô atingido (60s). Modo Auto-Watcher permanece ativo nos seus Downloads!")
+                        break
                     time.sleep(1.8)
                     decorrido = int(time.time() - inicio_ts)
                     _atualizar_status(segundos_decorridos=decorrido)
@@ -536,10 +554,19 @@ def executar_ponte_api_anything(
 
                         # Passo B: Se estiver na tela de login do Google
                         if "accounts.google.com" in cur_url:
+                            _log("🔑 Google Flow requer sua conta Google pessoal. Abrindo no seu Chrome já autenticado...")
+                            import webbrowser
+                            webbrowser.open("https://flow.google.com/")
                             _atualizar_status(
-                                estado="aguardando_login_google",
-                                mensagem="🔑 Faça login na sua conta Google na janela aberta (Apenas 1 vez).",
+                                ativo=False,
+                                estado="aberto_no_navegador",
+                                mensagem="✅ Google Flow aberto no seu Chrome! Dê Ctrl+V no prompt e arraste a foto. O Auto-Watcher puxa o vídeo assim que você baixar!",
                             )
+                            try:
+                                context.close()
+                            except Exception:
+                                pass
+                            break
 
                         # Passo C: Se estiver na home do app (sem estar em um projeto)
                         if "flow.google.com" in cur_url and "/project/" not in cur_url and "/about" not in cur_url and "accounts.google" not in cur_url:

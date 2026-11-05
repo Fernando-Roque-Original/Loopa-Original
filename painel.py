@@ -116,8 +116,13 @@ def _colocar_no_topo_downloads(origem: Path, nome_destino: str) -> str:
 
 
 def _abrir_janela_flow_nativa() -> str:
-    """Abre o Google Flow em janela dedicada estilo App (Chrome/Edge) sem bloqueio de pop-up."""
+    """Abre o Google Flow diretamente no navegador principal do usuário sem bloqueio."""
     url_flow = "https://flow.google.com/"
+    try:
+        webbrowser.open(url_flow)
+        return "Navegador Padrão (Aba Aberta)"
+    except Exception:
+        pass
     candidatos_nav = [
         Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
         Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
@@ -127,17 +132,11 @@ def _abrir_janela_flow_nativa() -> str:
     for nav in candidatos_nav:
         if nav.exists():
             try:
-                subprocess.Popen([
-                    str(nav),
-                    f"--app={url_flow}",
-                    "--window-size=680,900",
-                    "--window-position=1180,30",
-                ])
-                return f"Janela App ({nav.stem})"
+                subprocess.Popen([str(nav), url_flow])
+                return f"Navegador ({nav.stem})"
             except Exception:
                 pass
-    webbrowser.open(url_flow)
-    return "Navegador Padrão"
+    return "Navegador"
 
 
 def _loop_auto_watcher_downloads() -> None:
@@ -905,6 +904,12 @@ class PainelHandler(BaseHTTPRequestHandler):
             res = agentes_virais.executar_esquadrao_agentes(nicho=nicho, produto_alvo=prod_alvo)
             _log(f"💎 Relatório ViralMint concluído ({res.get('modelo_gemini')}): Lucro estimado R$ {res['metricas_lucro']['lucro_10k_views_brl']} a cada 10k views!")
             self._json({"ok": True, "resultado": res})
+            return
+
+        if rota == "/api/flow/cancelar_robo":
+            res = flow_api_anything.cancelar_robo()
+            _WATCHER_FLOW["ativo"] = False
+            self._json({"ok": True, "status": res})
             return
 
         if rota == "/api/flow/api_anything":
