@@ -61,7 +61,7 @@ CATALOGO_DAILY_VIRALS_BR: list[dict] = [
         "preco": "27,90",
         "dor": "roupa preta, cama e sofá sempre cobertos de pelos de cachorro e gato que não saem na lavagem",
         "detalhes": "sistema eletrostático com compartimento autolimpante, não precisa comprar refil de fita adesiva nunca mais, dura anos",
-        "foto": "fotos/tira_pelos.jpg",
+        "foto": "fotos/rolo_pet.jpg",
         "link_shopee": "https://shopee.com.br/search?keyword=rolo%20tira%20pelos%20reutilizavel%20pet",
         "comissao": "16",
         "fonte": "TheDailyVirals · Viral Pet",
@@ -72,7 +72,7 @@ CATALOGO_DAILY_VIRALS_BR: list[dict] = [
         "preco": "34,90",
         "dor": "pia do banheiro bagunçada, desperdício de pasta de dente e escovas expostas a bactérias",
         "detalhes": "fixação adesiva ultra forte sem furar parede, dosa a quantidade exata de creme dental ao empurrar a escova, organiza até 5 escovas",
-        "foto": "fotos/dispenser_pasta.jpg",
+        "foto": "fotos/dispenser.jpg",
         "link_shopee": "https://shopee.com.br/search?keyword=dispenser%20automatico%20pasta%20dente",
         "comissao": "13",
         "fonte": "Shopee Top Tendências",
@@ -83,7 +83,7 @@ CATALOGO_DAILY_VIRALS_BR: list[dict] = [
         "preco": "39,90",
         "dor": "armário escuro, corredor ou bancada sem tomada por perto para iluminar à noite",
         "detalhes": "acende sozinha ao detectar presença no escuro, bateria recarregável USB de longa duração, fixação magnética sem precisar de fiação",
-        "foto": "fotos/luminaria_sensor.jpg",
+        "foto": "fotos/luminaria.jpg",
         "link_shopee": "https://shopee.com.br/search?keyword=luminaria%20led%20sensor%20movimento%20usb",
         "comissao": "15",
         "fonte": "TheDailyVirals · Home Tech",
@@ -94,6 +94,40 @@ CATALOGO_DAILY_VIRALS_BR: list[dict] = [
 def _slug(txt: str) -> str:
     txt = unicodedata.normalize("NFKD", txt).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-zA-Z0-9]+", "_", txt).strip("_").lower()[:35] or "produto"
+
+
+def baixar_ou_garantir_foto(url_ou_caminho: str, slug: str) -> str:
+    """Garante que cada produto minerado tenha uma foto real de referência salva localmente.
+    Se for uma URL web (http/https), baixa para fotos/{slug}.jpg com timeout e headers seguros.
+    Se for caminho local existente, retorna ele.
+    Proteção Anti-Ban: O TikTok Shop e a Shopee exigem que o produto do vídeo seja idêntico ao anúncio!
+    """
+    if not url_ou_caminho:
+        return "fotos/exemplo.jpg"
+
+    # Já é arquivo local existente
+    local_p = RAIZ / url_ou_caminho
+    if local_p.exists() and local_p.is_file():
+        return url_ou_caminho
+
+    # Se for URL web
+    if url_ou_caminho.startswith("http://") or url_ou_caminho.startswith("https://"):
+        try:
+            PASTA_FOTOS.mkdir(parents=True, exist_ok=True)
+            ext = ".png" if ".png" in url_ou_caminho.lower() else ".jpg"
+            dest = PASTA_FOTOS / f"{slug[:30]}{ext}"
+            resp = requests.get(
+                url_ou_caminho,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+                timeout=12
+            )
+            if resp.status_code == 200 and len(resp.content) > 1000:
+                dest.write_bytes(resp.content)
+                return str(dest.relative_to(RAIZ)).replace("\\", "/")
+        except Exception as e:
+            print(f"   [aviso] Falha ao baixar foto real de {url_ou_caminho}: {e}")
+
+    return "fotos/exemplo.jpg"
 
 
 def extrair_url_com_scrapling(url: str) -> dict:
@@ -179,7 +213,7 @@ def buscar_brightdata_tiktok_shop(api_token: str, keyword: str = "kitchen", limi
                             "preco": str(item.get("price", "49,90")).replace(".", ","),
                             "dor": "dor resolvida pelo produto campeão de vendas no TikTok Shop",
                             "detalhes": str(item.get("description") or "alta demanda no TikTok Shop")[:180],
-                            "foto": str(item.get("image_url") or item.get("thumbnail") or "fotos/exemplo.jpg"),
+                            "foto": baixar_ou_garantir_foto(str(item.get("image_url") or item.get("thumbnail") or ""), _slug(str(item.get("title")))),
                             "link_shopee": str(item.get("url") or ""),
                             "comissao": "15",
                             "fonte": f"Bright Data ({dataset_id})",

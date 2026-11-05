@@ -456,26 +456,94 @@ class PainelHandler(BaseHTTPRequestHandler):
             return
 
         if rota == "/api/flow/tarefa_ativa":
+            qs = urllib.parse.parse_qs(parsed.query)
+            proj_req = (qs.get("projeto_id", [""])[0]).strip()
+            cena_req = qs.get("cena_idx", [None])[0]
+
             pasta_flow = RAIZ / "saida" / "flow"
             projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
             if not projs:
-                self._json({"tem_tarefa": False})
+                self._json({"tem_tarefa": False, "todos_projetos": []})
                 return
-            alvo = projs[0]
+
+            alvo = None
+            if proj_req:
+                alvo = next((p for p in projs if p.name == proj_req), None)
+            if not alvo and _WATCHER_FLOW.get("projeto_id"):
+                alvo = next((p for p in projs if p.name == _WATCHER_FLOW.get("projeto_id")), None)
+            if not alvo:
+                alvo = projs[0]
+
+            cena_idx = int(cena_req) if cena_req is not None else int(_WATCHER_FLOW.get("cena_idx", 0))
+
             rot_arq = alvo / "roteiro.json"
+            prod_nome = alvo.name
+            gancho = ""
+            cenas_lista = []
             prompt = ""
+
             if rot_arq.exists():
                 try:
                     rot = json.loads(rot_arq.read_text(encoding="utf-8"))
-                    prompt = rot.get("cenas", [{}])[0].get("prompt_veo", "")
+                    prod_nome = rot.get("produto") or alvo.name
+                    gancho = rot.get("gancho_tela", "")
+                    raw_cenas = rot.get("cenas", [])
+                    for i, c in enumerate(raw_cenas):
+                        cenas_lista.append({
+                            "idx": i,
+                            "fala": c.get("fala", ""),
+                            "prompt_veo": c.get("prompt_veo", ""),
+                        })
+                    if 0 <= cena_idx < len(cenas_lista):
+                        prompt = cenas_lista[cena_idx]["prompt_veo"]
+                    elif cenas_lista:
+                        prompt = cenas_lista[0]["prompt_veo"]
                 except Exception:
                     pass
+
             fotos = list(alvo.glob("foto_produto.*"))
+            foto_nome = fotos[0].name if fotos else ""
+            foto_rel = f"saida/flow/{alvo.name}/{foto_nome}" if foto_nome else ""
+            foto_url = f"/midia/{foto_rel}" if foto_rel else ""
+
+            todos = []
+            for p in projs:
+                p_rot = p / "roteiro.json"
+                p_prod = p.name
+                p_gancho = ""
+                p_fotos = list(p.glob("foto_produto.*"))
+                p_foto_url = f"/midia/saida/flow/{p.name}/{p_fotos[0].name}" if p_fotos else ""
+                p_cenas_qtd = 1
+                if p_rot.exists():
+                    try:
+                        p_d = json.loads(p_rot.read_text(encoding="utf-8"))
+                        p_prod = p_d.get("produto") or p.name
+                        p_gancho = p_d.get("gancho_tela", "")
+                        p_cenas_qtd = len(p_d.get("cenas", []))
+                    except Exception:
+                        pass
+                todos.append({
+                    "id": p.name,
+                    "produto": p_prod,
+                    "gancho": p_gancho,
+                    "foto_url": p_foto_url,
+                    "total_cenas": p_cenas_qtd,
+                    "ativo": p.name == alvo.name,
+                })
+
             self._json({
                 "tem_tarefa": True,
                 "projeto_id": alvo.name,
+                "produto": prod_nome,
+                "gancho": gancho,
+                "cena_idx": cena_idx,
+                "total_cenas": len(cenas_lista),
                 "prompt": prompt,
-                "foto_nome": fotos[0].name if fotos else "",
+                "cenas": cenas_lista,
+                "foto_nome": foto_nome,
+                "foto_rel": foto_rel,
+                "foto_url": foto_url,
+                "todos_projetos": todos,
             })
             return
 
@@ -774,6 +842,25 @@ class PainelHandler(BaseHTTPRequestHandler):
                 _abrir_janela_flow_nativa()
             _log(f"📂 Pasta aberta no Windows Explorer: {caminho.name}")
             self._json({"ok": True, "caminho": str(caminho)})
+            return
+
+        if rota == "/api/flow/selecionar_projeto":
+            projeto_id = (body.get("projeto_id") or "").strip()
+            cena_idx = max(0, int(body.get("cena_idx", 0)))
+            pasta_flow = RAIZ / "saida" / "flow"
+            alvo = (pasta_flow / projeto_id) if projeto_id else None
+            if alvo and alvo.exists():
+                _WATCHER_FLOW["ativo"] = True
+                _WATCHER_FLOW["projeto_id"] = alvo.name
+                _WATCHER_FLOW["cena_idx"] = cena_idx
+                _WATCHER_FLOW["desde"] = time.time()
+                fotos = list(alvo.glob("foto_produto.*"))
+                if fotos:
+                    _colocar_no_topo_downloads(fotos[0], f"00_FOTO_PRODUTO_FLOW{fotos[0].suffix.lower()}")
+                _log(f"📦 [Auto-Pilot Flow] Projeto ativo alterado para '{alvo.name}' (Cena {cena_idx + 1})")
+                self._json({"ok": True, "projeto_id": alvo.name, "cena_idx": cena_idx})
+            else:
+                self._json({"ok": False, "erro": "Projeto não encontrado."}, 404)
             return
 
         if rota == "/api/flow/acionar_cena":
