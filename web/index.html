@@ -118,6 +118,32 @@
       box-sizing: border-box;
       margin: 0;
       padding: 0;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) var(--surface-1);
+    }
+
+    /* Scrollbar moderna e estilizada para dark mode */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: var(--surface-1);
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--accent);
+    }
+
+    .btn-wrap {
+      white-space: normal !important;
+      text-align: center;
+      line-height: 1.35;
+      word-break: break-word;
     }
 
     body {
@@ -1110,7 +1136,7 @@
         </div>
       </div>
 
-      <div style="padding: 16px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 16px;" id="gridProjetosFlow">
+      <div style="padding: 16px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px;" id="gridProjetosFlow">
         <div style="color: var(--text-muted); font-size: 13px;">
           Carregando projetos...
         </div>
@@ -3355,28 +3381,38 @@
               gf.innerHTML = '';
               pflow.forEach((pf) => {
                 const card = document.createElement('div');
-                card.style.cssText = 'background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 10px;';
+                card.style.cssText = 'background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; box-shadow: 0 4px 16px rgba(0,0,0,0.15);';
                 const cenasHtml = (pf.cenas || []).map((c, i) => {
                   const falaSegura = (c.fala || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
                   const promptSeguro = (c.prompt_veo || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
                   return `
-                    <div style="background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 10px;">
-                      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
-                        <strong style="font-size: 12px; font-family: var(--font-mono); color: var(--accent);">CENA ${i + 1} (8s) · Prompt Veo 3.1 Pronto</strong>
+                    <div style="background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
+                      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <strong style="font-size: 12px; font-family: var(--font-mono); color: var(--accent); display: flex; align-items: center; gap: 6px;">
+                          🎬 CENA ${i + 1} (8s) · Veo 3.1
+                        </strong>
                         <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-                          <button class="btn btn-primary" style="padding: 7px 14px; font-size: 12px; font-weight: 800; background: var(--accent); border-color: var(--accent); display: flex; align-items: center; gap: 6px; box-shadow: 0 2px 8px rgba(255,77,45,0.25);" onclick="conectarApiAnythingFlow(this, '${pf.id}', ${i})" title="MODO 100% AUTOMÁTICO: Abre o Flow dedicado, cria o projeto, anexa a foto do produto, insere o prompt Veo 3.1, inicia a geração e traz o vídeo pronto para a Central!">
-                            🚀 1-CLIQUE GOOGLE FLOW (100% AUTOMÁTICO)
+                          <button class="btn btn-primary btn-wrap" style="padding: 6px 12px; font-size: 11.5px; font-weight: 800; background: var(--accent); border-color: var(--accent); box-shadow: 0 2px 8px rgba(255,77,45,0.25);" onclick="conectarApiAnythingFlow(this, '${pf.id}', ${i})" title="MODO 100% AUTOMÁTICO: Abre o Flow, cria o projeto, anexa a foto do produto, insere o prompt e traz o vídeo!">
+                            🚀 1-Clique Flow (Auto)
                           </button>
-                          <button class="btn" style="padding: 5px 9px; font-size: 11px;" onclick="copiarBookmarkletFlow(this, '${pf.id}', ${i})" title="Copia o script 1-clique para executar na aba do Flow que já está aberta no seu navegador pessoal">
-                            🌐 Bookmarklet Aba Pessoal
+                          <button class="btn btn-wrap" style="padding: 5px 9px; font-size: 11px;" onclick="acionarCenaFlowApi(this, '${pf.id}', ${i}, true)" title="Copia o prompt pro seu Ctrl+V e abre a janela do Flow">
+                            📋 Copiar Prompt (Ctrl+V)
                           </button>
-                          <button class="btn" style="padding: 5px 9px; font-size: 11px;" onclick="acionarCenaFlowApi(this, '${pf.id}', ${i}, true)" title="Copia o prompt pro seu Ctrl+V e abre a janela do Flow">
-                            📋 Manual (Ctrl+V)
+                          <button class="btn btn-wrap" style="padding: 5px 9px; font-size: 11px;" onclick="copiarBookmarkletFlow(this, '${pf.id}', ${i})" title="Script para rodar na sua aba pessoal do Flow">
+                            🌐 Bookmarklet
                           </button>
                         </div>
                       </div>
-                      <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;"><strong>Locução Humana:</strong> "${falaSegura}"</div>
-                      <div style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted); max-height: 62px; overflow-y: auto; white-space: pre-wrap;">${promptSeguro}</div>
+                      <div style="background: var(--surface-2); border-left: 3px solid var(--accent); padding: 7px 10px; border-radius: 4px; font-size: 12px; color: var(--text-primary); line-height: 1.4;">
+                        <strong style="color: var(--accent);">💬 Locução Humana:</strong> "${falaSegura}"
+                      </div>
+                      <div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px;">
+                          <span style="font-size: 10px; font-family: var(--font-mono); color: var(--text-muted); font-weight: 700;">PROMPT CINEMATOGRÁFICO VEO 3.1:</span>
+                          <span style="font-size: 10px; color: var(--text-muted);">9:16 Handheld UGC</span>
+                        </div>
+                        <div style="font-size: 11px; font-family: var(--font-mono); color: var(--text-secondary); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; max-height: 110px; overflow-y: auto; white-space: pre-wrap; line-height: 1.45; word-break: break-word;">${promptSeguro}</div>
+                      </div>
                     </div>
                   `;
                 }).join('');
@@ -3385,37 +3421,46 @@
                   ? `<span class="status-badge safe" style="font-size: 11px; padding: 2px 6px;">🧬 Hypit Rosto UGC</span>`
                   : '';
                 const svmlHtml = (pf.svml_anchors && pf.svml_anchors.length > 0)
-                  ? `<div style="font-size: 11px; color: var(--text-secondary); background: var(--surface-1); border: 1px dashed var(--border); padding: 6px 8px; border-radius: 6px;">
-                      <strong style="color: var(--accent); font-family: var(--font-mono);">🧬 Âncoras SVML (Corte por Palavra):</strong>
-                      ${pf.svml_anchors.map(a => `<span style="margin-left:6px;">🎯 <strong>"${a.palavra_gatilho}"</strong> (${a.segundo_estimado}): ${a.acao_camera_svml}</span>`).join(' · ')}
+                  ? `<div style="background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;">
+                      <div style="font-size: 11px; font-weight: 800; color: var(--accent); font-family: var(--font-mono); margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
+                        🧬 ÂNCORAS SVML (CORTE DE CÂMERA POR PALAVRA):
+                      </div>
+                      <div style="display: flex; flex-direction: column; gap: 4px;">
+                        ${pf.svml_anchors.map(a => `
+                          <div style="font-size: 11px; color: var(--text-secondary); display: flex; align-items: baseline; gap: 6px; line-height: 1.35;">
+                            <span class="status-badge safe" style="font-size: 10px; padding: 1px 6px; flex-shrink: 0; font-family: var(--font-mono);">🎯 "${a.palavra_gatilho}" (${a.segundo_estimado})</span>
+                            <span>${a.acao_camera_svml}</span>
+                          </div>
+                        `).join('')}
+                      </div>
                     </div>`
                   : '';
                 const fotoUrl = pf.foto_rel ? ('/midia/' + encodeURI(pf.foto_rel)) : '';
                 const fotoBoxHtml = fotoUrl
-                  ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface-1);border:1px solid var(--border);border-radius:6px;padding:6px 10px;flex-wrap:wrap;">
-                      <div style="display:flex;align-items:center;gap:10px;">
-                        <img src="${fotoUrl}" alt="Foto do produto" style="width:42px;height:42px;object-fit:cover;border-radius:6px;border:1px solid var(--accent);cursor:grab;" title="Você pode arrastar esta foto direto para a janela do Google Flow!" />
+                  ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface-1);border:1px solid var(--border);border-radius:6px;padding:8px 10px;flex-wrap:wrap;">
+                      <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:240px;">
+                        <img src="${fotoUrl}" alt="Foto do produto" style="width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--accent);cursor:grab;flex-shrink:0;" title="Você pode arrastar esta foto direto para a janela do Google Flow!" />
                         <div style="font-size:11px;color:var(--text-secondary);line-height:1.35;">
                           <strong style="color:var(--text-primary);">🖼️ Foto de Referência p/ o Flow:</strong> Arraste a miniatura ao lado direto p/ o Google Flow<br/>
-                          ou escolha <code>00_FOTO_PRODUTO_FLOW.jpg</code> (já fica no <strong>topo dos seus Downloads</strong>!).
+                          ou escolha <code>00_FOTO_PRODUTO_FLOW.jpg</code> (no <strong>topo dos seus Downloads</strong>).
                         </div>
                       </div>
-                      <a class="btn" style="padding:4px 8px;font-size:11px;text-decoration:none;" href="${fotoUrl}?download=1" download="00_FOTO_PRODUTO_${pf.id}.jpg">
+                      <a class="btn btn-wrap" style="padding:5px 10px;font-size:11px;text-decoration:none;flex-shrink:0;" href="${fotoUrl}?download=1" download="00_FOTO_PRODUTO_${pf.id}.jpg">
                         📥 Baixar Foto
                       </a>
                     </div>`
                   : '';
                 card.innerHTML = `
                   <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-                    <div>
-                      <div style="font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                    <div style="flex: 1; min-width: 220px;">
+                      <div style="font-weight: 800; font-size: 14px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                         <span>${pf.produto}</span>
-                        <span style="font-family: var(--font-mono); font-size: 12px; color: var(--text-muted);">(${pf.id})</span>
+                        <span style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">(${pf.id})</span>
                         ${badgeHypit}
                       </div>
-                      <div style="font-size: 12px; color: var(--text-secondary);">Gancho na tela: <strong>${pf.gancho}</strong></div>
+                      <div style="font-size: 12px; color: var(--text-secondary); margin-top: 2px;">Gancho na tela: <strong style="color:var(--text-primary);">${pf.gancho}</strong></div>
                     </div>
-                    <div style="display: flex; align-items: center; gap: 6px;">
+                    <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
                       <span class="tag-status ${pf.pronto ? 'pronto' : (pf.clipes_baixados > 0 ? 'novo' : 'aguardando_flow')}">
                         ${pf.pronto ? '✅ Vídeo Montado' : `📥 ${pf.clipes_baixados}/${pf.total_cenas} clipes`}
                       </span>
@@ -3427,20 +3472,20 @@
                   ${fotoBoxHtml}
                   ${svmlHtml}
                   ${cenasHtml}
-                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                    <button class="btn btn-safe" style="font-size: 12px;" onclick="importarDownloadFlow('${pf.id}', this)" title="Puxa automaticamente o último vídeo .MP4 que você baixou do Google Flow na pasta Downloads, verifica o tempo e já monta o vídeo final!">
-                      📥 2A. Puxar Download do Flow & Montar
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-top: 2px;">
+                    <button class="btn btn-safe btn-wrap" style="font-size: 11.5px; font-weight: 700; padding: 8px 10px;" onclick="importarDownloadFlow('${pf.id}', this)" title="Puxa automaticamente o último vídeo .MP4 baixado do Flow na pasta Downloads e monta com voz e legendas!">
+                      📥 2A. Puxar Download & Montar
                     </button>
-                    <button class="btn btn-primary" style="font-size: 12px;" onclick="gerarAquiNaCentral('${pf.id}', this)" title="Não quer usar o site do Google Flow agora? Gera o vídeo 9:16 Multi-Corte + Voz Humana aqui mesmo na Central!">
-                      ⚡ 2B. Gerar Aqui na Central (Sem Flow)
+                    <button class="btn btn-primary btn-wrap" style="font-size: 11.5px; font-weight: 700; padding: 8px 10px;" onclick="gerarAquiNaCentral('${pf.id}', this)" title="Não quer usar o site do Google Flow agora? Gera o vídeo 9:16 Multi-Corte + Voz Humana aqui mesmo na Central!">
+                      ⚡ 2B. Gerar Aqui na Central
                     </button>
                   </div>
-                  <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                    <button class="btn" style="flex: 1; font-size: 12px; padding: 5px 10px;" onclick="abrirPastaFlow('${pastaClipesEsc}', false, this)">
-                      📂 Abrir Pasta Manual (COLOQUE_OS_CLIPES_AQUI)
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px;">
+                    <button class="btn btn-wrap" style="font-size: 11px; padding: 6px 10px;" onclick="abrirPastaFlow('${pastaClipesEsc}', false, this)">
+                      📂 Abrir Pasta de Clipes
                     </button>
-                    <button class="btn" style="font-size: 12px; padding: 5px 10px;" onclick="executarAcao('montar_flow', this)">
-                      🎬 Re-Montar Clipes da Pasta
+                    <button class="btn btn-wrap" style="font-size: 11px; padding: 6px 10px;" onclick="executarAcao('montar_flow', this)">
+                      🎬 Re-Montar Vídeo
                     </button>
                   </div>
                 `;
