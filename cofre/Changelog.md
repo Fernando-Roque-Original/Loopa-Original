@@ -4,6 +4,20 @@
 
 Formato: data, versão e o que mudou. **Toda alteração no projeto deve ser registrada aqui.**
 
+## 2026-11-05 – v1.4 – Gerador de Capas 9:16 de Alto CTR (Safe Zones TikTok) e Trilha Sonora com Auto-Ducking Nativo FFmpeg
+- **Gerador de Capa / Thumbnail 9:16 de Alto CTR (`fabrica/capas.py`)**:
+  - Geração local e instantânea (sem API, 100% via Pillow) em resolução nativa vertical de `1080x1920` (PNG) e versão web `360x640` (JPG).
+  - Respeita rigorosamente as Safe Zones do TikTok / Reels / Shorts: topo livre para headline de alto impacto com contorno/sombra, centro com cartão iluminado destacando a foto do produto, e rodapé com badge de preço e chamada de ação.
+  - 4 Estilos de Headline com cálculo de Score CTR: `Curiosidade`, `Urgência`, `Prova Social` e `Transformação`.
+  - Integrado ao Monitor 9:16 do Estúdio (`web/index.html`): alternância por abas `[ 🎬 Vídeo 9:16 ]` vs `[ 🖼️ Capa / Thumbnail 9:16 ]`, botão de download direto e re-geração com 1 clique (`POST /api/capa/gerar`).
+  - Cópia automática para `Downloads/00_CAPA_9x16_[id].png` ao abrir o assistente de postagem do TikTok Studio ou Shopee.
+- **Trilha Sonora de Fundo Viral com Áudio Ducking Nativo (`fabrica/trilhas.py` & `fabrica/edicao.py`)**:
+  - 3 Trilhas royalty-free sintetizadas em 44.1kHz estéreo (`01_ritmo_curiosidade_uptempo.mp3`, `02_lofi_suave_comercial.mp3`, `03_lifehack_dinamico.mp3`) + opção `sem_musica`.
+  - Processamento de áudio via FFmpeg nativo com `sidechaincompress` e `amix`: a música diminui suavemente quando a voz humana fala e sobe de volume durante pausas e silêncios.
+  - Seletor de trilha integrado aos controles do Estúdio e persistido nas preferências do usuário.
+- **Resolução de CSP / Trusted Types no Google Flow (`fabrica/flow_api_anything.py`)**:
+  - Implementada política segura `window.trustedTypes.createPolicy('fabricaPolicy', ...)` eliminando o erro de atribuição de TrustedHTML nas páginas do Google.
+
 ## 2026-11-05 – v1.3 – Google Flow 100% Autônomo (Hands-Free), Bookmarklet 1-Clique, Hydration Anti-Flicker e Verificador Total de Postagens
 - **Google Flow 100% Autônomo (`fabrica/flow_api_anything.py`)**:
   - Implementada esteira completa de self-healing DOM baseada em `goodnight000/api-anything` e `kalil0321/reverse-api-engineer`.

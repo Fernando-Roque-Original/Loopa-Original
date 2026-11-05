@@ -301,39 +301,66 @@ def _script_hud_api_anything(produto: str, cena_num: int, prompt_veo: str, nome_
 
       window.__fabricaTentarAutoPreencher = tentarAutoAcoes;
 
-      if (!document.getElementById('fabrica-api-anything-hud')) {{
-        const hud = document.createElement('div');
-        hud.id = 'fabrica-api-anything-hud';
-        hud.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0D1017;color:#F3F5F8;border:2px solid #FF4D2D;border-radius:12px;padding:12px 18px;font-family:system-ui,sans-serif;font-size:12px;box-shadow:0 12px 32px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:6px;max-width:94vw;width:640px;';
-        hud.innerHTML = `
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong style="color:#FF4D2D;font-size:13px;">🤖 API-Anything + Reverse-API · Fábrica de Afiliados (Cena {cena_num})</strong>
-            <span style="background:rgba(16,185,129,0.18);color:#10B981;border:1px solid #10B981;padding:2px 8px;border-radius:99px;font-weight:700;font-size:11px;">
-              🟢 Interceptador MP4 & Tempo Ativo
-            </span>
-          </div>
-          <div style="color:#CBD5E1;font-size:12px;">
-            Produto: <strong>${{window.__FABRICA_PRODUTO}}</strong> | Foto: <code>${{window.__FABRICA_FOTO}}</code>
-          </div>
-          <div id="fab-hud-status" style="color:#38BDF8;font-weight:600;font-size:12px;">
-            ⏳ Conectando e automatizando o Google Flow...
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:2px;">
-            <button id="fab-btn-fill" style="background:#FF4D2D;color:#FFF;border:none;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer;font-size:12px;">
-              ⚡ Re-executar Injeção de Prompt (ou Ctrl+V)
-            </button>
-            <button id="fab-btn-min" style="background:#1E2430;color:#CBD5E1;border:1px solid #334155;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:11px;">
-              Minimizar HUD
-            </button>
-          </div>
-        `;
-        document.body.appendChild(hud);
-        document.getElementById('fab-btn-fill').onclick = () => tentarAutoAcoes();
-        document.getElementById('fab-btn-min').onclick = () => {{
-          hud.style.top = 'auto';
-          hud.style.bottom = '10px';
-          hud.style.width = '340px';
-        }};
+      try {{
+        if (!document.getElementById('fabrica-api-anything-hud') && document.body) {{
+          const hud = document.createElement('div');
+          hud.id = 'fabrica-api-anything-hud';
+          hud.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0D1017;color:#F3F5F8;border:2px solid #FF4D2D;border-radius:12px;padding:12px 18px;font-family:system-ui,sans-serif;font-size:12px;box-shadow:0 12px 32px rgba(0,0,0,0.85);display:flex;flex-direction:column;gap:6px;max-width:94vw;width:640px;';
+          
+          const rawHtml = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="color:#FF4D2D;font-size:13px;">🤖 API-Anything + Reverse-API · Fábrica de Afiliados (Cena {cena_num})</strong>
+              <span style="background:rgba(16,185,129,0.18);color:#10B981;border:1px solid #10B981;padding:2px 8px;border-radius:99px;font-weight:700;font-size:11px;">
+                🟢 Interceptador MP4 & Tempo Ativo
+              </span>
+            </div>
+            <div style="color:#CBD5E1;font-size:12px;">
+              Produto: <strong>${{window.__FABRICA_PRODUTO}}</strong> | Foto: <code>${{window.__FABRICA_FOTO}}</code>
+            </div>
+            <div id="fab-hud-status" style="color:#38BDF8;font-weight:600;font-size:12px;">
+              ⏳ Conectando e automatizando o Google Flow...
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:2px;">
+              <button id="fab-btn-fill" style="background:#FF4D2D;color:#FFF;border:none;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer;font-size:12px;">
+                ⚡ Re-executar Injeção de Prompt (ou Ctrl+V)
+              </button>
+              <button id="fab-btn-min" style="background:#1E2430;color:#CBD5E1;border:1px solid #334155;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:11px;">
+                Minimizar HUD
+              </button>
+            </div>
+          `;
+
+          // Suporte a Trusted Types / CSP da Google
+          let atribuido = false;
+          if (window.trustedTypes && window.trustedTypes.createPolicy) {{
+            try {{
+              if (!window.__fabricaPolicy) {{
+                window.__fabricaPolicy = window.trustedTypes.createPolicy('fabricaPolicy', {{ createHTML: s => s }});
+              }}
+              hud.innerHTML = window.__fabricaPolicy.createHTML(rawHtml);
+              atribuido = true;
+            }} catch (_) {{}}
+          }}
+          if (!atribuido) {{
+            try {{
+              hud.innerHTML = rawHtml;
+            }} catch (_) {{
+              hud.textContent = '🤖 Fábrica de Afiliados: Robô API-Anything Conectado ao Google Flow!';
+            }}
+          }}
+
+          document.body.appendChild(hud);
+          const btnF = document.getElementById('fab-btn-fill');
+          if (btnF) btnF.onclick = () => tentarAutoAcoes();
+          const btnM = document.getElementById('fab-btn-min');
+          if (btnM) btnM.onclick = () => {{
+            hud.style.top = 'auto';
+            hud.style.bottom = '10px';
+            hud.style.width = '340px';
+          }};
+        }}
+      }} catch (err) {{
+        console.warn('HUD Fábrica ignorado por política de segurança:', err);
       }}
 
       setTimeout(tentarAutoAcoes, 1000);

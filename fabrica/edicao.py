@@ -8,7 +8,7 @@ import subprocess
 import textwrap
 from pathlib import Path
 
-from fabrica import locucao
+from fabrica import capas, locucao, trilhas
 
 
 def _run(cmd: list, cwd: Path | None = None) -> str:
@@ -198,9 +198,12 @@ def montar(
     h: int,
     saida: str = "video_final.mp4",
     falas: list[str] | None = None,
+    trilha_id: str | None = None,
+    volume_trilha: float = 0.08,
 ) -> Path:
     """Junta os clipes (já normalizados, dentro de `pasta`) e queima gancho limpo (sem caixa cinza),
-    legendas .ASS na zona segura, CTA e selo discreto.
+    legendas .ASS na zona segura, CTA, selo discreto e trilha sonora viral com auto-ducking.
+    Também gera automaticamente a Capa 9:16 de Alto CTR para TikTok e Shopee!
     """
     shutil.copyfile(fonte, pasta / "fonte.ttf")
     (pasta / "txt_gancho.txt").write_text(_quebrar(gancho, 18), encoding="utf-8")
@@ -245,14 +248,68 @@ def montar(
             f"drawtext=textfile=txt_ia.txt:fontfile=fonte.ttf:expansion=none:fontcolor=white@0.45:"
             f"borderw=1:bordercolor=black@0.4:fontsize={int(h * 0.015)}:x=w-tw-20:y=24"
         )
-    filtro = f"{entradas}concat=n={n}:v=1:a=1[cv][ca];[cv]{','.join(filtros_v)}[v]"
+
+    # Configuração de Trilha Sonora com Auto-Ducking
+    if trilha_id is None:
+        try:
+            from fabrica import config as cfgmod
+            prefs_p = cfgmod.RAIZ / "saida" / "preferencias_usuario.json"
+            if prefs_p.exists():
+                prefs_d = json.loads(prefs_p.read_text(encoding="utf-8"))
+                trilha_id = prefs_d.get("trilhaFundo", "01_ritmo_curiosidade_uptempo")
+            else:
+                trilha_id = "01_ritmo_curiosidade_uptempo"
+        except Exception:
+            trilha_id = "01_ritmo_curiosidade_uptempo"
+
+    caminho_trilha = trilhas.obter_caminho_trilha(trilha_id) if trilha_id and trilha_id != "sem_musica" else None
 
     cmd: list = ["ffmpeg", "-y"]
     for c in clipes:
         cmd += ["-i", c]
-    cmd += ["-filter_complex", filtro, "-map", "[v]", "-map", "[ca]",
+
+    if caminho_trilha and caminho_trilha.exists():
+        # Adiciona a música como entrada adicional [n]
+        cmd += ["-i", str(caminho_trilha.resolve())]
+        filtro_audio = (
+            f"[{n}:a]aloop=loop=-1:size=2e+09,volume={volume_trilha:.3f}[bg_raw];"
+            f"[bg_raw][ca]sidechaincompress=threshold=0.06:ratio=7:attack=35:release=280[bg_ducked];"
+            f"[ca][bg_ducked]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+        )
+        filtro = f"{entradas}concat=n={n}:v=1:a=1[cv][ca];[cv]{','.join(filtros_v)}[v];{filtro_audio}"
+        mapa_audio = "[aout]"
+    else:
+        filtro = f"{entradas}concat=n={n}:v=1:a=1[cv][ca];[cv]{','.join(filtros_v)}[v]"
+        mapa_audio = "[ca]"
+
+    cmd += ["-filter_complex", filtro, "-map", "[v]", "-map", mapa_audio,
             "-map_metadata", "-1",
             "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", saida]
     _run(cmd, cwd=pasta)
+
+    # Gera automaticamente a Capa 9:16 de Alto CTR para TikTok e Shopee
+    try:
+        fotos = list(pasta.glob("foto_produto.*"))
+        if fotos:
+            nome_prod_amigavel = pasta.name.replace("-", " ").title()
+            preco_prod = "39,90"
+            if (pasta / "produto.json").exists():
+                try:
+                    pjson = json.loads((pasta / "produto.json").read_text(encoding="utf-8"))
+                    nome_prod_amigavel = pjson.get("produto", nome_prod_amigavel)
+                    preco_prod = str(pjson.get("preco", preco_prod))
+                except Exception:
+                    pass
+            capas.gerar_capa_9x16(
+                foto_produto_path=fotos[0],
+                caminho_saida_png=pasta / "capa_9x16.png",
+                gancho=gancho,
+                nome_produto=nome_prod_amigavel,
+                preco=preco_prod,
+                estilo_id="curiosidade",
+            )
+    except Exception:
+        pass
+
     return pasta / saida

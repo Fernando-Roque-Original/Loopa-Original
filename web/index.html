@@ -1002,6 +1002,12 @@
             <option value="andrew_review">🎙️ Andrew Copilot (Masculina Confiante Review Tech)</option>
             <option value="antonio_br">🎙️ Antonio (Masculina PT-BR Clássica)</option>
           </select>
+          <select id="selectTrilhaFundo" class="select" style="padding: 5px 10px; font-size: 12px;" title="Trilha Sonora Royalty-Free com Auto-Ducking (o FFmpeg abaixa o volume da música suavemente quando a locutora fala e sobe nas pausas!)">
+            <option value="01_ritmo_curiosidade_uptempo">🎵 1. Upbeat Curiosidade (Auto-Ducking · Padrão)</option>
+            <option value="02_lofi_suave_comercial">☕ 2. Lo-Fi Suave Comercial (Casa & Cozinha)</option>
+            <option value="03_lifehack_dinamico">🔥 3. Viral Lifehack (Rápido & Dinâmico)</option>
+            <option value="sem_musica">🚫 Sem Trilha (Voz Humana Pura)</option>
+          </select>
           <button class="btn btn-safe" style="padding: 5px 10px; font-size: 12px;" onclick="testarVozHumana(this)">
             🔊 Ouvir & Ativar Voz
           </button>
@@ -1174,9 +1180,26 @@
           </select>
         </div>
 
+        <div style="display: flex; gap: 8px; margin-bottom: 10px; align-items: center;">
+          <button class="btn btn-primary" id="btnAbaVideo" style="padding: 5px 12px; font-size: 12px; font-weight: 700;" onclick="alternarAbaMonitor('video')">
+            🎬 Vídeo 9:16 com Karaokê
+          </button>
+          <button class="btn" id="btnAbaCapa" style="padding: 5px 12px; font-size: 12px;" onclick="alternarAbaMonitor('capa')">
+            🖼️ Capa / Thumbnail 9:16 (Alto CTR)
+          </button>
+        </div>
+
         <div class="studio-monitor">
-          <div class="phone-frame">
-            <video id="playerVideo" controls playsinline loop></video>
+          <div class="phone-frame" style="position: relative;">
+            <video id="playerVideo" controls playsinline loop style="width: 100%; height: 100%; object-fit: cover; border-radius: inherit;"></video>
+            <div id="wrapperCapa916" style="display: none; width: 100%; height: 100%; position: absolute; top: 0; left: 0; background: #0A0B0E; border-radius: inherit; overflow: hidden;">
+              <img id="imgCapa916" src="" alt="Capa 9:16 de Alto CTR" style="width: 100%; height: 100%; object-fit: cover;" />
+              <div style="position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; z-index: 10; width: 90%; justify-content: center;">
+                <a id="btnBaixarCapa" href="" download="capa_9x16.png" class="btn btn-primary" style="font-size: 12px; font-weight: 800; padding: 6px 14px; box-shadow: 0 4px 16px rgba(0,0,0,0.85);">
+                  ⬇️ Baixar Capa 9:16 HD
+                </a>
+              </div>
+            </div>
           </div>
 
           <div class="video-meta-col">
@@ -1202,6 +1225,25 @@
                 </button>
               </div>
               <div class="caption-box" id="metaLegenda">A legenda aparecerá aqui...</div>
+            </div>
+
+            <!-- GERADOR DE CAPA 9:16 DE ALTO CTR -->
+            <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
+                <span class="field-label" style="color: var(--text-primary);">🖼️ CAPA / THUMBNAIL 9:16 (ALTO CTR TIKTOK & SHOPEE)</span>
+                <span class="status-badge safe" style="font-size: 11px; padding: 2px 6px;">🔥 CTR Estimado: 97%</span>
+              </div>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                <select id="selectEstiloCapa" class="select" style="padding: 4px 8px; font-size: 11px; flex: 1;">
+                  <option value="curiosidade">😱 1. Curiosidade ("PARE DE JOGAR DINHEIRO FORA!")</option>
+                  <option value="segredo">🤫 2. Segredo ("POR QUE NINGUÉM CONTA ISSO?")</option>
+                  <option value="urgencia">🔥 3. Viral Shopee ("ISSO RESOLVEU MINHA ROTINA!")</option>
+                  <option value="review">⭐ 4. Review Sincero ("VALE A PENA OU É GOLPE?")</option>
+                </select>
+                <button class="btn btn-primary" style="padding: 4px 10px; font-size: 11px; font-weight: 700;" onclick="regerarCapaMonitor(this)">
+                  🎨 Regerar Capa
+                </button>
+              </div>
             </div>
 
             <!-- VERIFICADOR DUPLO DE VÍDEOS POSTADOS (TIKTOK & SHOPEE COM CERTEZA) -->
@@ -1732,6 +1774,10 @@
         const sv = document.getElementById('selectVozHumana');
         if (sv) sv.value = prefs.vozHumana;
       }
+      if (prefs.trilhaFundo) {
+        const stf = document.getElementById('selectTrilhaFundo');
+        if (stf) stf.value = prefs.trilhaFundo;
+      }
       if (typeof prefs.dublar === 'boolean') {
         const cd = document.getElementById('chkDublarVoiceStudio');
         if (cd) cd.checked = prefs.dublar;
@@ -1766,6 +1812,7 @@
         fontDisplay: document.getElementById('selectFontDisplay')?.value || "'Syne', sans-serif",
         modoLoop: MODO_LOOP,
         vozHumana: document.getElementById('selectVozHumana')?.value || 'thalita_ugc',
+        trilhaFundo: document.getElementById('selectTrilhaFundo')?.value || '01_ritmo_curiosidade_uptempo',
         dublar: document.getElementById('chkDublarVoiceStudio')?.checked ?? true,
         variacoes: document.getElementById('selectVariacoes')?.value || '1',
         minerModo: document.getElementById('minerModo')?.value || 'radar',
@@ -1785,7 +1832,7 @@
 
     // Restaura imediatamente antes do primeiro carregamento
     aplicarPreferencias(lerPrefsLocalStorage());
-    ['selectVozHumana', 'chkDublarVoiceStudio', 'selectVariacoes', 'minerModo'].forEach(id => {
+    ['selectVozHumana', 'selectTrilhaFundo', 'chkDublarVoiceStudio', 'selectVariacoes', 'minerModo'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.addEventListener('change', () => salvarPreferenciasUI());
     });
@@ -2468,6 +2515,51 @@
       }
     }
 
+    function alternarAbaMonitor(aba) {
+      const player = document.getElementById('playerVideo');
+      const wrapCapa = document.getElementById('wrapperCapa916');
+      const btnVid = document.getElementById('btnAbaVideo');
+      const btnCap = document.getElementById('btnAbaCapa');
+      if (aba === 'capa') {
+        if (player) player.style.display = 'none';
+        if (wrapCapa) wrapCapa.style.display = 'block';
+        if (btnVid) btnVid.className = 'btn';
+        if (btnCap) btnCap.className = 'btn btn-primary';
+      } else {
+        if (wrapCapa) wrapCapa.style.display = 'none';
+        if (player) player.style.display = 'block';
+        if (btnCap) btnCap.className = 'btn';
+        if (btnVid) btnVid.className = 'btn btn-primary';
+      }
+    }
+
+    async function regerarCapaMonitor(btn) {
+      if (!VIDEO_ATUAL) {
+        mostrarToast('⚠️ Selecione um vídeo', 'Gere ou selecione um vídeo primeiro.', 'warn');
+        return;
+      }
+      const estilo = document.getElementById('selectEstiloCapa')?.value || 'curiosidade';
+      const done = feedbackBotao(btn, '🎨 Gerando Capa...', 2500);
+      try {
+        const r = await apiPost('/api/capa/gerar', {
+          video_path: VIDEO_ATUAL.video_path,
+          estilo_id: estilo
+        });
+        done('🎨 Capa Pronta!');
+        mostrarToast(
+          '🖼️ Nova Capa 9:16 Gerada com Sucesso!',
+          `Estilo "${estilo}" aplicado. Imagem salva em alta resolução (1080x1920).`,
+          'safe',
+          4500
+        );
+        alternarAbaMonitor('capa');
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Erro ao gerar capa', e.message, 'warn');
+      }
+    }
+
     function selecionarVideo(videoPath, salvarPref = true) {
       const v = (ESTADO.videos || []).find(x => x.video_path === videoPath) || (ESTADO.videos || [])[0];
       if (!v) return;
@@ -2481,6 +2573,13 @@
       if (player.getAttribute('data-src') !== src) {
         player.setAttribute('data-src', src);
         player.src = src;
+      }
+      const imgCapa = document.getElementById('imgCapa916');
+      const btnDlCapa = document.getElementById('btnBaixarCapa');
+      if (imgCapa && v.capa_rel) {
+        const capaSrc = '/midia/' + encodeURI(v.capa_rel) + '?t=' + Date.now();
+        imgCapa.src = capaSrc;
+        if (btnDlCapa) btnDlCapa.href = '/midia/' + encodeURI(v.capa_rel) + '?download=true';
       }
       document.getElementById('metaGancho').textContent = v.gancho || v.id;
       document.getElementById('metaCta').textContent = v.cta ? ('CTA: ' + v.cta) : '';

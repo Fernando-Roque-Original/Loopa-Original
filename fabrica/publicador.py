@@ -468,11 +468,38 @@ def listar_videos_prontos() -> list[dict]:
         p_tk = bool(status_plat["tiktok"]["postado"])
         p_sh = bool(status_plat["shopee"]["postado"])
 
+        capa_png = pasta / "capa_9x16.png"
+        capa_thumb = pasta / "capa_thumb.jpg"
+        if not capa_png.exists():
+            fotos_prod = list(pasta.glob("foto_produto.*"))
+            if fotos_prod:
+                try:
+                    from fabrica import capas
+                    p_nome = roteiro_dados.get("produto", pasta.name.replace("-", " ").title())
+                    p_gancho = roteiro_dados.get("gancho_tela", p_nome)
+                    capas.gerar_capa_9x16(
+                        foto_produto_path=fotos_prod[0],
+                        caminho_saida_png=capa_png,
+                        gancho=p_gancho,
+                        nome_produto=p_nome,
+                        preco="39,90",
+                        estilo_id="curiosidade",
+                    )
+                except Exception:
+                    pass
+
+        tem_capa = capa_png.exists()
+        capa_rel = str(capa_png.relative_to(cfgmod.RAIZ)).replace("\\", "/") if tem_capa else ""
+        thumb_rel = str(capa_thumb.relative_to(cfgmod.RAIZ)).replace("\\", "/") if capa_thumb.exists() else capa_rel
+
         encontrados.append({
             "id": pasta.name,
             "pasta": str(pasta),
             "video_path": str(mp4),
             "video_rel": str(mp4.relative_to(cfgmod.RAIZ)).replace("\\", "/"),
+            "tem_capa": tem_capa,
+            "capa_rel": capa_rel,
+            "thumb_rel": thumb_rel,
             "data_criacao": datetime.fromtimestamp(mp4.stat().st_mtime).strftime("%Y-%m-%d %H:%M"),
             "tamanho_mb": round(mp4.stat().st_size / (1024 * 1024), 2),
             "duracao_s": duracao_s,

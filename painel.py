@@ -24,7 +24,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from fabrica import agentes_virais, config as cfgmod, flow_api_anything, hypit_cloner, locucao, planilha, publicador, whatsapp
+from fabrica import agentes_virais, capas, config as cfgmod, flow_api_anything, hypit_cloner, locucao, planilha, publicador, trilhas, whatsapp
 
 RAIZ = cfgmod.RAIZ
 WEB_DIR = RAIZ / "web"
@@ -57,6 +57,8 @@ def _ler_preferencias() -> dict:
         "minerModo": "radar",
         "videoSelecionado": "",
         "checklists": [True, True, True, True],
+        "trilhaFundo": "01_ritmo_curiosidade_uptempo",
+        "estiloCapa": "curiosidade",
     }
     if not PREFS_PATH.exists():
         return padrao
@@ -464,6 +466,8 @@ class PainelHandler(BaseHTTPRequestHandler):
                 "escudo": escudo,
                 "env": env_atual,
                 "preferencias": _ler_preferencias(),
+                "trilhas": trilhas.listar_trilhas(),
+                "estilos_capa": capas.ESTILOS_HEADLINE,
                 "api_anything_flow": flow_api_anything.obter_status(),
                 "tarefa": tarefa,
                 "watcher_flow": {
@@ -640,7 +644,10 @@ class PainelHandler(BaseHTTPRequestHandler):
                     res = publicador.abrir_assistente_studio(video_path, legenda)
                     dl_mp4 = _colocar_no_topo_downloads(video_path, f"00_VIDEO_PRONTO_{video_path.parent.name}.mp4")
                     res["download_topo"] = dl_mp4
-                    _log(f"🚀 Assistente TikTok Studio PC aberto para {video_path.parent.name} (legenda no Ctrl+V + MP4 no topo dos Downloads).")
+                    capa_p = video_path.parent / "capa_9x16.png"
+                    if capa_p.exists():
+                        res["download_capa"] = _colocar_no_topo_downloads(capa_p, f"00_CAPA_9x16_{video_path.parent.name}.png")
+                    _log(f"🚀 Assistente TikTok Studio PC aberto para {video_path.parent.name} (legenda no Ctrl+V + MP4 e Capa no topo dos Downloads).")
                 elif canal == "shopee_pc":
                     res = publicador.abrir_assistente_shopee_pc(video_path, legenda)
                     dl_mp4 = _colocar_no_topo_downloads(video_path, f"00_VIDEO_PRONTO_{video_path.parent.name}.mp4")
@@ -959,6 +966,39 @@ class PainelHandler(BaseHTTPRequestHandler):
                     tmp_mp4.unlink(missing_ok=True)
                 except Exception:
                     pass
+                self._json(res)
+            except Exception as e:
+                self._json({"ok": False, "erro": str(e)}, 500)
+            return
+
+        if rota == "/api/capa/gerar":
+            video_path_raw = str(body.get("video_path") or body.get("pasta") or body.get("slug") or "").strip()
+            video_path = Path(video_path_raw)
+            if not video_path.exists() and video_path_raw:
+                cand1 = Path("saida/flow") / video_path_raw
+                cand2 = Path("saida/prontos") / video_path_raw
+                if cand1.exists():
+                    video_path = cand1
+                elif cand2.exists():
+                    video_path = cand2
+            estilo_id = (body.get("estilo_id") or body.get("estilo") or "curiosidade").strip()
+            gancho_custom = (body.get("gancho") or "").strip()
+            preco_custom = (body.get("preco") or "39,90").strip()
+            pasta = video_path.parent if video_path.is_file() else video_path
+            fotos = list(pasta.glob("foto_produto.*"))
+            if not fotos:
+                self._json({"ok": False, "erro": "Nenhuma foto de produto encontrada na pasta."}, 404)
+                return
+            try:
+                res = capas.gerar_capa_9x16(
+                    foto_produto_path=fotos[0],
+                    caminho_saida_png=pasta / "capa_9x16.png",
+                    gancho=gancho_custom or pasta.name.replace("-", " ").title(),
+                    nome_produto=pasta.name.replace("-", " ").title(),
+                    preco=preco_custom,
+                    estilo_id=estilo_id,
+                )
+                _log(f"🎨 Capa 9:16 gerada para {pasta.name} (Estilo: {estilo_id})!")
                 self._json(res)
             except Exception as e:
                 self._json({"ok": False, "erro": str(e)}, 500)
