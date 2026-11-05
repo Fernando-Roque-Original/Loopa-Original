@@ -1487,14 +1487,14 @@
                 </div>
               </div>
 
-              <!-- Módulo 1: Voz Neural & Trilha Sonora -->
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                <div>
-                  <div style="font-size: 11px; font-weight: 700; color: var(--text-secondary); margin-bottom: 3px;">
+              <!-- Módulo 1: Voz Neural & Trilha Sonora (Layout Responsivo Anti-Corte) -->
+              <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px;">
+                <div style="min-width: 0;">
+                  <div style="font-size: 11px; font-weight: 700; color: var(--text-secondary); margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                     🎙️ VOZ HUMANA NEURAL:
                   </div>
-                  <div style="display: flex; gap: 4px;">
-                    <select id="selectVozMonitor" class="select" style="padding: 4px 6px; font-size: 11px; flex: 1;" onchange="sincronizarPerfilVoz(this.value)">
+                  <div style="display: flex; gap: 4px; align-items: center; min-width: 0;">
+                    <select id="selectVozMonitor" class="select" style="padding: 4px 6px; font-size: 11px; flex: 1; min-width: 0; text-overflow: ellipsis;" onchange="sincronizarPerfilVoz(this.value)">
                       <option value="thalita_ugc">🎙️ Thalita (PT-BR Jovem UGC)</option>
                       <option value="brenda_persuasiva">💼 Brenda (PT-BR Vendas & CTA)</option>
                       <option value="leticia_suave">🌸 Letícia (PT-BR Suave & Bem-Estar)</option>
@@ -1504,24 +1504,24 @@
                       <option value="ava_copilot">🌎 Ava Copilot (Influencer)</option>
                       <option value="andrew_review">💻 Andrew (Tech Review)</option>
                     </select>
-                    <button class="btn btn-safe" style="padding: 3px 8px; font-size: 11px;" onclick="testarVozHumana(this)" title="Ouvir teste da voz selecionada">
+                    <button class="btn btn-safe" style="padding: 3px 8px; font-size: 11px; flex-shrink: 0; line-height: 1;" onclick="testarVozHumana(this)" title="Ouvir teste da voz selecionada">
                       ▶️
                     </button>
                   </div>
                 </div>
 
-                <div>
-                  <div style="font-size: 11px; font-weight: 700; color: var(--text-secondary); margin-bottom: 3px;">
-                    🎵 TRILHA SONORA & DUCKING:
+                <div style="min-width: 0;">
+                  <div style="font-size: 11px; font-weight: 700; color: var(--text-secondary); margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    🎵 TRILHA SONORA:
                   </div>
-                  <div style="display: flex; gap: 4px;">
-                    <select id="selectTrilhaMonitor" class="select" style="padding: 4px 6px; font-size: 11px; flex: 1;" onchange="sincronizarTrilha(this.value)">
+                  <div style="display: flex; gap: 4px; align-items: center; min-width: 0;">
+                    <select id="selectTrilhaMonitor" class="select" style="padding: 4px 6px; font-size: 11px; flex: 1; min-width: 0; text-overflow: ellipsis;" onchange="sincronizarTrilha(this.value)">
                       <option value="01_ritmo_curiosidade_uptempo">🎵 1. Upbeat Curiosidade</option>
                       <option value="02_lofi_suave_comercial">☕ 2. Lo-Fi Comercial</option>
                       <option value="03_lifehack_dinamico">🔥 3. Viral Lifehack</option>
                       <option value="sem_musica">🚫 Sem Trilha</option>
                     </select>
-                    <button class="btn btn-safe" style="padding: 3px 8px; font-size: 11px;" onclick="ouvirTrilhaSonora(this)" title="Ouvir amostra da trilha">
+                    <button class="btn btn-safe" style="padding: 3px 8px; font-size: 11px; flex-shrink: 0; line-height: 1;" onclick="ouvirTrilhaSonora(this)" title="Ouvir amostra da trilha">
                       ▶️
                     </button>
                   </div>
