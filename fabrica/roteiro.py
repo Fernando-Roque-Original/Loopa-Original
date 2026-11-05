@@ -17,7 +17,8 @@ class Roteiro(BaseModel):
     hashtags: list[str]
 
 
-PROMPT = """Você é roteirista de vídeos UGC que vendem muito no TikTok Shop e na Shopee Vídeo (Brasil).
+PROMPT = """Você é um dos maiores especialistas em roteiros UGC virais de alta conversão do TikTok Shop e Shopee Vídeo (Brasil).
+Sua missão é criar roteiros com ritmo hipnótico, linguagem 100% natural brasileira de criador de conteúdo (sem tom robótico ou publicitário formal) e ganchos nos primeiros 2 segundos que impedem o usuário de rolar o feed.
 
 Produto: {produto}
 Preço: R$ {preco}
@@ -172,14 +173,34 @@ def gerar_teste(produto: dict, n: int, variacao: int, modo_loop: bool = False) -
     detalhes = produto.get("detalhes", "prático, portátil e super resistente").strip()
     preco = produto.get("preco", "39,90").strip()
 
+    # Ganchos de alta curiosidade e retenção testados no TikTok Brasil
     ganchos_loop = [
-        "Pare de jogar dinheiro fora",
-        "Por que ninguém mostra isso?",
-        "Eu tinha vergonha disso até ver",
-        f"Testei o viral de R$ {preco}",
-        "O segredo que salvou minha casa",
+        f"NUNCA MAIS passe raiva com isso!",
+        f"Pare de jogar dinheiro fora!",
+        f"Por que ninguém me contou isso antes?",
+        f"O achadinho de R$ {preco} que salvou minha rotina!",
+        f"Testei o viral da Shopee de R$ {preco}!",
+        f"Eu tinha vergonha disso até descobrir essa solução!",
     ]
     gancho = ganchos_loop[(variacao - 1) % len(ganchos_loop)]
+
+    # Fórmulas de fala UGC altamente conversacionais por nicho
+    nome_l = nome.lower()
+    if "seladora" in nome_l or "saco" in nome_l:
+        fala_loop = f"...porque você também odeia abrir um salgadinho e ver que ele ficou murcho? Olha esse {nome} que lacra em 2 segundos e..."
+    elif "escova" in nome_l or "limpeza" in nome_l:
+        fala_loop = f"...porque cansaço de esfregar rejunte encardido na mão nunca mais! Essa {nome} tem 5 cabeças turbo que limpam tudo e..."
+    elif "pelo" in nome_l or "pet" in nome_l:
+        fala_loop = f"...porque quem tem cachorro ou gato sabe a luta com pelos no sofá! Esse {nome} autolimpante tira tudo na hora e..."
+    elif "pasta" in nome_l or "dente" in nome_l:
+        fala_loop = f"...porque pia bagunçada com pasta desperdiçada não dá mais! Esse {nome} dosa a quantidade certinha com um toque e..."
+    elif "lumin" in nome_l or "led" in nome_l:
+        fala_loop = f"...porque ninguém merece sofrer no escuro sem tomada por perto! Essa {nome} com sensor de presença gruda no ímã e..."
+    elif "alho" in nome_l or "triturador" in nome_l or "processador" in nome_l:
+        fala_loop = f"...porque mão com cheiro de alho e cebola nunca mais! Esse {nome} tritura o tempero inteiro em 5 segundos e..."
+    else:
+        fala_loop = f"...porque quem sofre com {dor} não imagina que o {nome} resolve em 3 segundos com {detalhes}, e o mais impressionante é..."
+
 
     if modo_loop:
         fala_loop = (

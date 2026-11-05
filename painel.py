@@ -1200,6 +1200,146 @@ class PainelHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if rota == "/api/flow/excluir_pacote":
+            import shutil
+            projeto_id = (body.get("projeto_id") or "").strip()
+            if not projeto_id:
+                self._json({"ok": False, "erro": "projeto_id é obrigatório."}, 400)
+                return
+            pasta_alvo = RAIZ / "saida" / "flow" / projeto_id
+            if pasta_alvo.exists() and pasta_alvo.is_dir():
+                try:
+                    shutil.rmtree(pasta_alvo)
+                    _log(f"🗑️ Pacote '{projeto_id}' excluído com sucesso do Estúdio de Vídeo.")
+                    self._json({"ok": True, "projeto_id": projeto_id})
+                except Exception as e:
+                    self._json({"ok": False, "erro": str(e)}, 500)
+            else:
+                self._json({"ok": False, "erro": "Pacote não encontrado."}, 404)
+            return
+
+        if rota == "/api/flow/limpar_repetidos":
+            import shutil
+            import re
+            pasta_flow = RAIZ / "saida" / "flow"
+            if not pasta_flow.exists():
+                self._json({"ok": True, "removidos": []})
+                return
+
+            grupos = {}
+            for p_dir in pasta_flow.iterdir():
+                if not p_dir.is_dir():
+                    continue
+                rot_arq = p_dir / "roteiro.json"
+                prod_nome = ""
+                if rot_arq.exists():
+                    try:
+                        rot = json.loads(rot_arq.read_text(encoding="utf-8"))
+                        prod_nome = rot.get("produto", "")
+                    except Exception:
+                        pass
+                if not prod_nome and (p_dir / "produto.json").exists():
+                    try:
+                        pj = json.loads((p_dir / "produto.json").read_text(encoding="utf-8"))
+                        prod_nome = pj.get("produto", "")
+                    except Exception:
+                        pass
+                chave = prod_nome.strip().lower() if prod_nome else re.sub(r"-v\d+$", "", p_dir.name).lower()
+                grupos.setdefault(chave, []).append(p_dir)
+
+            removidos = []
+            for chave, pastas in grupos.items():
+                if len(pastas) <= 1:
+                    continue
+                # Dá prioridade absoluta para a pasta que possui video_final.mp4 montado
+                # Em seguida, ordena pelo mtime mais recente
+                pastas.sort(key=lambda x: (
+                    1 if (x / "video_final.mp4").exists() else 0,
+                    x.stat().st_mtime
+                ), reverse=True)
+
+                manter = pastas[0]
+                for p_antiga in pastas[1:]:
+                    try:
+                        shutil.rmtree(p_antiga)
+                        removidos.append(p_antiga.name)
+                        _log(f"🧹 Card duplicado '{p_antiga.name}' removido (mantido '{manter.name}').")
+                    except Exception as e:
+                        _log(f"Erro ao remover {p_antiga.name}: {e}")
+
+            self._json({"ok": True, "removidos": removidos, "total_removidos": len(removidos)})
+            return
+
+        if rota == "/api/tendencia/proxima_para_estudio":
+            from fabrica import radar_virais, planilha, config as cfgmod
+            import fabrica as fabmod
+            cfg = cfgmod.carregar()
+
+            linhas = planilha.ler(PLANILHA) if PLANILHA.exists() else []
+            nomes_existentes = {l["produto"].strip().lower() for l in linhas if l.get("produto")}
+
+            # Descobre produto com score alto
+            proximos = radar_virais.descobrir_produtos_em_alta(
+                nicho="todos",
+                quantidade=1,
+                existentes=nomes_existentes
+            )
+            if not proximos:
+                proximos = radar_virais.CATALOGO_DAILY_VIRALS_BR[:1]
+
+            prod_alvo = proximos[0]
+            prod_nome = prod_alvo["produto"]
+
+            # Atualiza ou adiciona na planilha
+            idx_existente = next((i for i, l in enumerate(linhas) if l["produto"].strip().lower() == prod_nome.strip().lower()), None)
+            if idx_existente is not None:
+                linhas[idx_existente]["status"] = "novo"
+            else:
+                novo_reg = {k: prod_alvo.get(k, "") for k in planilha.COLUNAS}
+                novo_reg["status"] = "novo"
+                novo_reg["data"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+                linhas.insert(0, novo_reg)
+            planilha.salvar(PLANILHA, linhas)
+
+            # Cria pacote no Estúdio Flow via subprocesso confiavel
+            res = subprocess.run([py, "fabrica.py", "--flow", "--limite", "1"], capture_output=True, text=True, cwd=RAIZ)
+            _log(f"🚀 Próxima tendência '{prod_nome}' minerada e enviada para o Estúdio!")
+            self._json({
+                "ok": True,
+                "produto": prod_nome,
+                "preco": prod_alvo.get("preco", "39,90"),
+                "log": res.stdout[:200]
+            })
+            return
+
+        if rota == "/api/produto/criar_card_estudio":
+            from fabrica import planilha
+            linhas = planilha.ler(PLANILHA) if PLANILHA.exists() else []
+            idx = int(body.get("indice", -1))
+            prod_nome = (body.get("produto_nome") or "").strip()
+
+            alvo = None
+            if 0 <= idx < len(linhas):
+                alvo = linhas[idx]
+            elif prod_nome:
+                alvo = next((l for l in linhas if l["produto"].strip().lower() == prod_nome.lower()), None)
+
+            if not alvo:
+                self._json({"ok": False, "erro": "Produto não encontrado na planilha."}, 404)
+                return
+
+            alvo["status"] = "novo"
+            planilha.salvar(PLANILHA, linhas)
+
+            res = subprocess.run([py, "fabrica.py", "--flow", "--limite", "1"], capture_output=True, text=True, cwd=RAIZ)
+            _log(f"🎬 Card do produto '{alvo['produto']}' criado com sucesso no Estúdio!")
+            self._json({
+                "ok": True,
+                "produto": alvo["produto"],
+                "log": res.stdout[:200]
+            })
+            return
+
         if rota == "/api/preferencias":
             salvas = _salvar_preferencias(body)
             self._json({"ok": True, "preferencias": salvas})

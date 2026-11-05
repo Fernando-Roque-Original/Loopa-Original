@@ -1027,6 +1027,22 @@
           </button>
         </div>
       </div>
+      <!-- BARRA INTELIGENTE DO ESTÚDIO: BUSCAR PRÓXIMA TENDÊNCIA & LIMPAR REPETIDOS -->
+      <div style="padding: 10px 20px; background: var(--surface-1); border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-weight: 800; font-size: 13px; color: var(--accent);">📦 CARDS ATIVOS NO ESTÚDIO DE VÍDEO:</span>
+          <span style="font-size: 12px; color: var(--text-secondary);">Cada card abaixo é um produto pronto para gerar no Flow ou montar na Central.</span>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+          <button class="btn btn-primary" style="font-size: 12px; font-weight: 800;" onclick="buscarProximaTendenciaEstudio(this)" title="Minera a próxima tendência de alto Score do radar e já cria o Card com foto e prompt no Estúdio!">
+            🚀 Buscar Próxima Tendência & Criar Card Aqui
+          </button>
+          <button class="btn" style="font-size: 11px;" onclick="limparPacotesRepetidos(this)" title="Detecta versões repetidas do mesmo produto e remove as antigas, mantendo apenas a versão mais recente/montada!">
+            🧹 Limpar Cards Repetidos
+          </button>
+        </div>
+      </div>
+
       <div style="padding: 10px 20px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-secondary); display: flex; flex-wrap: wrap; gap: 14px; align-items: center;">
         <strong style="color: var(--accent); font-family: var(--font-mono);">COMO USAR O GOOGLE FLOW (4 PASSOS):</strong>
         <span><strong>1️⃣</strong> Clique em <strong>"🤖 1A. Conectar Flow API-Anything (Auto)"</strong> no card abaixo.</span>
@@ -2819,6 +2835,91 @@
       }
     }
 
+    async function excluirPacoteFlow(projetoId, btn) {
+      if (!confirm(`Deseja realmente excluir o pacote "${projetoId}" do Estúdio de Vídeo?`)) return;
+      const done = feedbackBotao(btn, '🗑️ Excluindo...');
+      try {
+        const res = await apiPost('/api/flow/excluir_pacote', { projeto_id: projetoId });
+        if (res.ok) {
+          mostrarToast('🗑️ Card Excluído', `O card "${projetoId}" foi removido do Estúdio!`, 'info');
+          HASH_FLOW_ANTERIOR = '';
+          await atualizarEstado();
+        } else {
+          done();
+          mostrarToast('Erro', res.erro || 'Falha ao excluir pacote', 'warn');
+        }
+      } catch (e) {
+        done();
+        mostrarToast('Erro', e.message, 'warn');
+      }
+    }
+
+    async function limparPacotesRepetidos(btn) {
+      const done = feedbackBotao(btn, '🧹 Limpando...');
+      try {
+        const res = await apiPost('/api/flow/limpar_repetidos', {});
+        if (res.ok) {
+          const q = res.total_removidos || 0;
+          if (q > 0) {
+            mostrarToast('🧹 Limpeza Concluída', `${q} card(s) repetido(s) foram removidos com sucesso!`, 'safe');
+          } else {
+            mostrarToast('Estúdio Limpo', 'Nenhum card duplicado encontrado. Todos os produtos já são únicos!', 'info');
+          }
+          HASH_FLOW_ANTERIOR = '';
+          await atualizarEstado();
+          done();
+        } else {
+          done();
+          mostrarToast('Erro', res.erro || 'Falha na limpeza', 'warn');
+        }
+      } catch (e) {
+        done();
+        mostrarToast('Erro', e.message, 'warn');
+      }
+    }
+
+    async function buscarProximaTendenciaEstudio(btn) {
+      const done = feedbackBotao(btn, '🔍 Buscando tendência...');
+      try {
+        const res = await apiPost('/api/tendencia/proxima_para_estudio', {});
+        if (res.ok) {
+          mostrarToast('🚀 Nova Tendência no Estúdio!', `Produto "${res.produto}" adicionado com sucesso!`, 'safe', 6000);
+          HASH_FLOW_ANTERIOR = '';
+          HASH_PRODUTOS_ANTERIOR = '';
+          await atualizarEstado();
+          done();
+          document.getElementById('secEstudioFlow')?.scrollIntoView({ behavior: 'smooth' });
+        } else {
+          done();
+          mostrarToast('Aviso', res.erro || 'Falha ao buscar tendência', 'warn');
+        }
+      } catch (e) {
+        done();
+        mostrarToast('Erro', e.message, 'warn');
+      }
+    }
+
+    async function enviarProdutoParaEstudio(idx, btn) {
+      const done = feedbackBotao(btn, '🎬 Criando card...');
+      try {
+        const res = await apiPost('/api/produto/criar_card_estudio', { indice: idx });
+        if (res.ok) {
+          mostrarToast('🎬 Card Criado no Estúdio!', `Produto "${res.produto}" enviado para o Estúdio de Vídeo!`, 'safe', 6000);
+          HASH_FLOW_ANTERIOR = '';
+          HASH_PRODUTOS_ANTERIOR = '';
+          await atualizarEstado();
+          done();
+          document.getElementById('secEstudioFlow')?.scrollIntoView({ behavior: 'smooth' });
+        } else {
+          done();
+          mostrarToast('Aviso', res.erro || 'Falha ao criar card', 'warn');
+        }
+      } catch (e) {
+        done();
+        mostrarToast('Erro', e.message, 'warn');
+      }
+    }
+
     async function regerarCapaMonitor(btn) {
       if (!VIDEO_ATUAL) {
         mostrarToast('⚠️ Selecione um vídeo', 'Gere ou selecione um vídeo primeiro.', 'warn');
@@ -3184,9 +3285,14 @@
                       </div>
                       <div style="font-size: 12px; color: var(--text-secondary);">Gancho na tela: <strong>${pf.gancho}</strong></div>
                     </div>
-                    <span class="tag-status ${pf.pronto ? 'pronto' : (pf.clipes_baixados > 0 ? 'novo' : 'aguardando_flow')}">
-                      ${pf.pronto ? '✅ Vídeo Montado' : `📥 ${pf.clipes_baixados}/${pf.total_cenas} clipes`}
-                    </span>
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                      <span class="tag-status ${pf.pronto ? 'pronto' : (pf.clipes_baixados > 0 ? 'novo' : 'aguardando_flow')}">
+                        ${pf.pronto ? '✅ Vídeo Montado' : `📥 ${pf.clipes_baixados}/${pf.total_cenas} clipes`}
+                      </span>
+                      <button class="btn" style="padding: 3px 8px; font-size: 11px; color: #EF4444; border-color: rgba(239,68,68,0.35); background: transparent;" onclick="excluirPacoteFlow('${pf.id}', this)" title="Excluir este card do Estúdio de Vídeo">
+                        🗑️ Excluir
+                      </button>
+                    </div>
                   </div>
                   ${fotoBoxHtml}
                   ${svmlHtml}
@@ -3256,10 +3362,15 @@
               </td>
               <td><span class="tag-status ${st}">${st}</span></td>
               <td>
-                ${st !== 'novo'
-                  ? `<button class="btn" style="padding: 4px 8px; font-size: 12px;" onclick="mudarStatusProduto(${idx}, 'novo')">Ativar (novo)</button>`
-                  : `<button class="btn" style="padding: 4px 8px; font-size: 12px;" onclick="mudarStatusProduto(${idx}, 'pausado')">Pausar</button>`
-                }
+                <div style="display: flex; gap: 4px; align-items: center; flex-wrap: wrap;">
+                  ${st !== 'novo'
+                    ? `<button class="btn" style="padding: 3px 7px; font-size: 11px;" onclick="mudarStatusProduto(${idx}, 'novo')">Ativar</button>`
+                    : `<button class="btn" style="padding: 3px 7px; font-size: 11px;" onclick="mudarStatusProduto(${idx}, 'pausado')">Pausar</button>`
+                  }
+                  <button class="btn btn-primary" style="padding: 3px 8px; font-size: 11px;" onclick="enviarProdutoParaEstudio(${idx}, this)" title="Cria um Card com foto de referência e prompt Veo 3.1 direto no Estúdio de Vídeo">
+                    🎬 Criar Card no Estúdio
+                  </button>
+                </div>
               </td>
             `;
             tb.appendChild(tr);
