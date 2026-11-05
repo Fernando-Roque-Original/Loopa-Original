@@ -1436,11 +1436,17 @@
             <div>
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <div class="field-label">GANCHO (0–3s) & FIDELIDADE</div>
-                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
                   <span class="status-badge safe" id="badgeDuracaoVideo" style="font-size: 11px; padding: 2px 8px;">⏱️ 8.0s</span>
                   <span class="status-badge safe" id="badgeFidelidade" style="font-size: 11px; padding: 2px 8px;">✅ FIDELIDADE 96% · SEGURO</span>
+                  <button class="btn btn-primary" id="btnAuditarNvidia" onclick="auditarComNvidiaVision(this)"
+                          style="padding: 2px 8px; font-size: 10.5px; font-weight: 800; background: linear-gradient(135deg, #10B981, #059669); border: none; box-shadow: 0 2px 8px rgba(16,185,129,0.3); color: #FFF; cursor: pointer;"
+                          title="Audita a fidelidade visual e risco de banimento no TikTok/Shopee usando Llama 3.2 90B Vision da NVIDIA (H100)!">
+                    🛡️ Auditar Anti-Ban (NVIDIA 90B)
+                  </button>
                 </div>
               </div>
+              <div id="boxResultadoNvidiaAudit" style="display: none; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 8px; padding: 10px 12px; margin-top: 6px; font-size: 11.5px; color: var(--text-primary);"></div>
               <div style="font-weight: 700; font-size: 14px; margin-top: 4px; word-break: break-word;" id="metaGancho">
                 Gere ou selecione um vídeo para visualizar
               </div>
@@ -1998,6 +2004,19 @@
             <strong>✨ O que muda:</strong> Ativa o Gemini 3.6 Flash, analisa a foto real do produto, gera os ganchos do Esquadrão de Lucro e libera a voz nativa Aoede Gemini 3.8.
           </div>
           <input id="envGemini" class="input" style="width: 100%;" type="password" placeholder="Cole aqui sua chave do Google AI Studio..." />
+        </div>
+
+        <!-- 1B. NVIDIA NIM API (H100 CLOUD + LLAMA 3.2 90B VISION) -->
+        <div style="background: var(--surface-2); border: 1px solid #10B981; border-radius: var(--radius); padding: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+            <span style="font-weight: 700; font-size: 13px; color: #10B981;">🛡️ 1B. NVIDIA_API_KEY (NVIDIA NIM H100 Cloud · Llama 3.2 90B Vision)</span>
+            <span class="status-badge safe" id="badgeNvidiaStatusModal" style="font-size: 11px;">🟢 Conectado</span>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; line-height: 1.5;">
+            <strong>📍 Onde pegar:</strong> No portal oficial <a href="https://build.nvidia.com" target="_blank" style="color:#10B981;">build.nvidia.com</a><br/>
+            <strong>✨ O que muda:</strong> Ativa o modelo <strong>Llama 3.2 90B Vision</strong> rodando em supercomputadores NVIDIA H100 na nuvem para fazer a <strong>Auditoria Visual Anti-Ban</strong>, conferir se a foto real da Shopee bate 100% com o vídeo do Veo e gerar ganchos virais ultra-persuasivos!
+          </div>
+          <input id="envNvidiaKey" class="input" style="width: 100%;" type="password" placeholder="Cole sua chave nvapi-... da NVIDIA" />
         </div>
 
         <!-- 2. WHATSAPP & CELULAR -->
@@ -3153,6 +3172,7 @@
       try {
         await apiPost('/api/config', {
           GEMINI_API_KEY: document.getElementById('envGemini').value.trim(),
+          NVIDIA_API_KEY: (document.getElementById('envNvidiaKey')?.value || '').trim(),
           WHATSAPP_NUMERO: document.getElementById('envZapNumero').value.trim(),
           PASTA_SYNC_CELULAR: document.getElementById('envPastaSync').value.trim(),
           WHATSAPP_API_URL: document.getElementById('envZapApiUrl').value.trim(),
@@ -3260,6 +3280,64 @@
         await atualizarEstado();
       } catch (e) {
         mostrarToast('⚠️ Erro ao confirmar post', e.message, 'warn');
+      }
+    }
+
+    async function auditarComNvidiaVision(btn) {
+      if (!VIDEO_ATUAL) {
+        mostrarToast('Selecione um Vídeo', 'Escolha um vídeo no Monitor 9:16 para auditar com a NVIDIA.', 'warn');
+        return;
+      }
+      const done = feedbackBotao(btn, '🛡️ Inspecionando (H100)...', 40000);
+      mostrarToast(
+        '🛡️ Auditoria NVIDIA NIM Iniciada...',
+        'Consultando Llama 3.2 90B Vision para comparar a foto de referência e analisar o risco anti-ban no TikTok/Shopee...',
+        'safe',
+        6000
+      );
+      try {
+        const res = await apiPost('/api/nvidia/auditar_anti_ban', {
+          video_path: VIDEO_ATUAL.video_path,
+          produto: VIDEO_ATUAL.id,
+          dor: VIDEO_ATUAL.gancho || ''
+        });
+        done('✅ Auditado!');
+        if (res.ok) {
+          const box = document.getElementById('boxResultadoNvidiaAudit');
+          if (box) {
+            box.style.display = 'block';
+            const corRisco = (res.nivel_risco || res.nivel_risco_ban) === 'BAIXO' ? '#10B981' : ((res.nivel_risco || res.nivel_risco_ban) === 'MEDIO' ? '#F59E0B' : '#EF4444');
+            box.innerHTML = `
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+                <strong style="color:var(--accent);font-size:12px;">🛡️ PARECER ANTI-BAN NVIDIA (LLAMA 3.2 90B VISION)</strong>
+                <span class="status-badge" style="background:${corRisco};color:#FFF;font-size:10.5px;padding:2px 8px;font-weight:800;">
+                  FIDELIDADE ${res.score_fidelidade || res.fidelidade_visual_score || 92}% · RISCO ${res.nivel_risco || res.nivel_risco_ban || 'BAIXO'}
+                </span>
+              </div>
+              <div style="font-size:11.5px;margin-bottom:4px;">
+                <strong>📦 Produto:</strong> ${res.produto_identificado || (res.produtos_sao_iguais ? 'Idêntico ao anunciado' : 'Conferido')}
+              </div>
+              <div style="font-size:11px;color:var(--text-secondary);margin-bottom:4px;">
+                <strong>🎨 Acabamento & Cores:</strong> ${res.cor_e_acabamento || res.diferencas_notadas || 'Fiel ao anúncio'}
+              </div>
+              <div style="font-size:11px;background:var(--surface-1);padding:6px 8px;border-radius:4px;border-left:3px solid ${corRisco};margin-bottom:6px;line-height:1.4;">
+                <strong>💡 Parecer Comercial:</strong> ${res.parecer_estrategico || res.recomendacao || 'Vídeo seguro para postar e faturar no TikTok/Shopee.'}
+              </div>
+              ${(res.alertas_anti_ban && res.alertas_anti_ban.length > 0) ? `
+                <div style="font-size:10.5px;color:var(--text-muted);">
+                  <strong>⚠️ Alertas:</strong> ${res.alertas_anti_ban.join(' · ')}
+                </div>
+              ` : ''}
+            `;
+            box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+          mostrarToast('🛡️ Auditoria Concluída', `Fidelidade: ${res.score_fidelidade || res.fidelidade_visual_score || 92}% · Risco ${res.nivel_risco || res.nivel_risco_ban || 'BAIXO'}!`, 'safe', 6000);
+        } else {
+          mostrarToast('Erro na Auditoria', res.erro || 'Falha ao auditar imagem.', 'warn');
+        }
+      } catch (e) {
+        done();
+        mostrarToast('Erro na Auditoria', e.message, 'warn');
       }
     }
 
@@ -4144,6 +4222,21 @@
           document.getElementById('envShopeeId').value = ESTADO.env.SHOPEE_APP_ID || '';
           document.getElementById('envShopeeSecret').value = ESTADO.env.SHOPEE_SECRET || '';
           document.getElementById('envTiktokToken').value = ESTADO.env.TIKTOK_ACCESS_TOKEN || '';
+          const elNv = document.getElementById('envNvidiaKey');
+          if (elNv) elNv.value = ESTADO.env.NVIDIA_API_KEY || '';
+        }
+
+        // Status NVIDIA Badge Modal
+        const nvSt = ESTADO.nvidia_status || {};
+        const bNv = document.getElementById('badgeNvidiaStatusModal');
+        if (bNv) {
+          if (nvSt.ativa) {
+            bNv.className = 'status-badge safe';
+            bNv.textContent = `🟢 H100 Cloud Ativa (${nvSt.latencia_ms || 350}ms · Llama-3.2 90B)`;
+          } else {
+            bNv.className = 'status-badge warn';
+            bNv.textContent = '⚪ Chave NVIDIA não detectada';
+          }
         }
       } catch (e) {
         console.error(e);

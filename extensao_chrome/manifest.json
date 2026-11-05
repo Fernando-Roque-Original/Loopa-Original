@@ -22,11 +22,16 @@
   ],
   "host_permissions": [
     "https://flow.google.com/*",
+    "https://labs.google/*",
     "http://127.0.0.1:8765/*"
   ],
   "content_scripts": [
     {
-      "matches": ["https://flow.google.com/*"],
+      "matches": [
+        "https://flow.google.com/*",
+        "https://labs.google/flow*",
+        "https://labs.google/fx/tools/flow*"
+      ],
       "js": ["content.js"],
       "run_at": "document_idle"
     }

@@ -158,7 +158,8 @@
     if (salva) {
       try {
         const { top, left } = JSON.parse(salva);
-        if (typeof top === 'number' && typeof left === 'number') {
+        // Garante que não fique grudado no rodapé cobrindo a caixa e a setinha
+        if (typeof top === 'number' && typeof left === 'number' && top < (window.innerHeight - 260)) {
           hudElement.style.top = `${Math.max(10, Math.min(window.innerHeight - 200, top))}px`;
           hudElement.style.left = `${Math.max(10, Math.min(window.innerWidth - 400, left))}px`;
           hudElement.style.right = 'auto';
@@ -167,7 +168,7 @@
         }
       } catch (_) {}
     }
-    // Posição padrão: TOPO DIREITO (longe da caixa de texto e da setinha no rodapé!)
+    // Posição padrão: TOPO DIREITO (completamente livre da caixa de texto e da setinha no rodapé!)
     hudElement.style.top = '24px';
     hudElement.style.right = '28px';
     hudElement.style.left = 'auto';

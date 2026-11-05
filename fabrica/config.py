@@ -49,6 +49,8 @@ class Config:
     whatsapp_api_token: str
     whatsapp_instancia: str
     pasta_sync_celular: str
+    nvidia_api_key: str
+    nvidia_modelo_vision: str
 
     @property
     def largura_altura(self) -> tuple[int, int]:
@@ -83,4 +85,6 @@ def carregar() -> Config:
         whatsapp_api_token=_txt("WHATSAPP_API_TOKEN"),
         whatsapp_instancia=_txt("WHATSAPP_INSTANCIA", "fabrica"),
         pasta_sync_celular=_txt("PASTA_SYNC_CELULAR"),
+        nvidia_api_key=_txt("NVIDIA_API_KEY"),
+        nvidia_modelo_vision=_txt("NVIDIA_MODELO_VISION", "meta/llama-3.2-90b-vision-instruct"),
     )

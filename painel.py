@@ -25,7 +25,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from fabrica import agentes_virais, capas, config as cfgmod, edicao, flow_api_anything, hypit_cloner, locucao, planilha, publicador, trilhas, whatsapp
+from fabrica import agentes_virais, capas, config as cfgmod, edicao, flow_api_anything, hypit_cloner, locucao, nvidia_engine, planilha, publicador, trilhas, whatsapp
 
 RAIZ = cfgmod.RAIZ
 WEB_DIR = RAIZ / "web"
@@ -583,6 +583,7 @@ class PainelHandler(BaseHTTPRequestHandler):
                 "projetos_flow": _listar_projetos_flow(),
                 "voicestudio": locucao.status_voicestudio(),
                 "gemini_status": agentes_virais.verificar_status_gemini(),
+                "nvidia_status": nvidia_engine.status_nvidia(),
                 "memoria_agentes": agentes_virais.ler_memoria(),
                 "escudo": escudo,
                 "env": env_atual,
@@ -1364,6 +1365,60 @@ class PainelHandler(BaseHTTPRequestHandler):
             try:
                 res = hypit_cloner.atualizar_radar_crescimento(forcar=True)
                 _log(f"🚀 Radar de Previsão de Crescimento (Canais Famosos) atualizado com sucesso ({res.get('total', 0)} produtos Oceano Azul).")
+                self._json(res)
+            except Exception as e:
+                self._json({"ok": False, "erro": str(e)}, 500)
+            return
+
+        if rota == "/api/nvidia/auditar_anti_ban":
+            video_path_str = (body.get("video_path") or "").strip()
+            foto_path_str = (body.get("foto_path") or "").strip()
+            nome_prod = (body.get("produto") or "").strip()
+            dor_prod = (body.get("dor") or "").strip()
+
+            foto_alvo = None
+            if foto_path_str:
+                p_f = Path(foto_path_str)
+                foto_alvo = p_f if p_f.is_absolute() else (RAIZ / p_f)
+
+            if not foto_alvo and video_path_str:
+                p_v = Path(video_path_str)
+                if not p_v.is_absolute():
+                    p_v = RAIZ / p_v
+                pasta_vid = p_v.parent if p_v.is_file() else p_v
+                fotos = list(pasta_vid.glob("foto_produto.*")) or list(pasta_vid.glob("*.jpg"))
+                if fotos:
+                    foto_alvo = fotos[0]
+
+            if not foto_alvo or not foto_alvo.exists():
+                disp = list((RAIZ / "fotos").glob("*.*"))
+                if disp:
+                    foto_alvo = disp[0]
+
+            if not foto_alvo or not foto_alvo.exists():
+                self._json({"ok": False, "erro": "Nenhuma imagem de referência encontrada para auditar."}, 404)
+                return
+
+            try:
+                p_vid_check = Path(video_path_str) if video_path_str else None
+                if p_vid_check and not p_vid_check.is_absolute():
+                    p_vid_check = RAIZ / p_vid_check
+                if p_vid_check and p_vid_check.exists() and p_vid_check.is_file():
+                    res = nvidia_engine.comparar_produto_vs_video(foto_alvo, p_vid_check)
+                else:
+                    res = nvidia_engine.auditar_fidelidade_anti_ban(foto_alvo, nome_prod, dor_prod)
+                _log(f"🛡️ Auditoria Anti-Ban NVIDIA 90B concluída para '{foto_alvo.name}'.")
+                self._json(res)
+            except Exception as e:
+                self._json({"ok": False, "erro": str(e)}, 500)
+            return
+
+        if rota == "/api/nvidia/gerar_ganchos":
+            prod = (body.get("produto") or "Achadinho").strip()
+            dor = (body.get("dor") or "praticidade").strip()
+            cat = (body.get("categoria") or "").strip()
+            try:
+                res = nvidia_engine.gerar_ganchos_nvidia(prod, dor, cat)
                 self._json(res)
             except Exception as e:
                 self._json({"ok": False, "erro": str(e)}, 500)
