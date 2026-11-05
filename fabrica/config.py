@@ -1,0 +1,86 @@
+"""Carrega as configurações do arquivo .env."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(RAIZ / ".env")
+except ImportError:  # python-dotenv ausente: usa só variáveis de ambiente
+    pass
+
+
+def _txt(nome: str, padrao: str = "") -> str:
+    return os.getenv(nome, padrao).strip()
+
+
+def _bool(nome: str, padrao: bool) -> bool:
+    return _txt(nome, str(padrao)).lower() in ("1", "true", "sim", "yes", "s")
+
+
+@dataclass
+class Config:
+    gemini_api_key: str
+    modelo_texto: str
+    modelo_video: str
+    resolucao: str
+    clipes_por_video: int
+    preco_usd_por_segundo: float
+    max_videos_por_execucao: int
+    voz: str
+    shopee_app_id: str
+    shopee_secret: str
+    telegram_token: str
+    telegram_chat_id: str
+    rotulo_ia_na_tela: bool
+    fonte: str
+    auto_minerar: bool
+    nichos_mineracao: list[str]
+    quantidade_minerar: int
+    modo_loop: bool
+    tiktok_access_token: str
+    whatsapp_numero: str
+    whatsapp_api_url: str
+    whatsapp_api_token: str
+    whatsapp_instancia: str
+    pasta_sync_celular: str
+
+    @property
+    def largura_altura(self) -> tuple[int, int]:
+        return (1080, 1920) if self.resolucao == "1080p" else (720, 1280)
+
+
+def carregar() -> Config:
+    nichos_raw = _txt("NICHOS_MINERACAO", "cozinha, utilidades, organizador, casa")
+    nichos = [n.strip() for n in nichos_raw.split(",") if n.strip()]
+    return Config(
+        gemini_api_key=_txt("GEMINI_API_KEY"),
+        modelo_texto=_txt("MODELO_TEXTO", "gemini-3.6-flash"),
+        modelo_video=_txt("MODELO_VIDEO", "veo-3.1-fast-generate-preview"),
+        resolucao=_txt("RESOLUCAO", "720p"),
+        clipes_por_video=max(1, int(_txt("CLIPES_POR_VIDEO", "2"))),
+        preco_usd_por_segundo=float(_txt("PRECO_USD_POR_SEGUNDO", "0.10")),
+        max_videos_por_execucao=max(1, int(_txt("MAX_VIDEOS_POR_EXECUCAO", "3"))),
+        voz=_txt("VOZ", "a friendly young Brazilian woman"),
+        shopee_app_id=_txt("SHOPEE_APP_ID"),
+        shopee_secret=_txt("SHOPEE_SECRET"),
+        telegram_token=_txt("TELEGRAM_BOT_TOKEN"),
+        telegram_chat_id=_txt("TELEGRAM_CHAT_ID"),
+        rotulo_ia_na_tela=_bool("ROTULO_IA_NA_TELA", True),
+        fonte=_txt("FONTE", "C:/Windows/Fonts/arialbd.ttf"),
+        auto_minerar=_bool("AUTO_MINERAR", True),
+        nichos_mineracao=nichos or ["cozinha", "utilidades"],
+        quantidade_minerar=max(1, int(_txt("QUANTIDADE_MINERAR", "3"))),
+        modo_loop=_bool("MODO_LOOP", False),
+        tiktok_access_token=_txt("TIKTOK_ACCESS_TOKEN"),
+        whatsapp_numero=_txt("WHATSAPP_NUMERO"),
+        whatsapp_api_url=_txt("WHATSAPP_API_URL"),
+        whatsapp_api_token=_txt("WHATSAPP_API_TOKEN"),
+        whatsapp_instancia=_txt("WHATSAPP_INSTANCIA", "fabrica"),
+        pasta_sync_celular=_txt("PASTA_SYNC_CELULAR"),
+    )

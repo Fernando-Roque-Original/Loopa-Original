@@ -1,0 +1,59 @@
+# ============================================================
+# .gitignore - FabricaAfiliados (Segurança & Repositório Privado)
+# ============================================================
+
+# --- Segredos e Credenciais Locais (NUNCA SUBIR) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.cert
+*.token
+
+# --- Pastas de Saída e Mídias Geradas ---
+saida/
+saida/*
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.mp3
+*.wav
+*.aac
+
+# --- Ambientes Virtuais e Dependências ---
+.venv/
+venv/
+env/
+ENV/
+node_modules/
+
+# --- Binários Pesados e Instaladores (limite GitHub 100MB) ---
+*.exe
+VoiceStudio-Setup.exe
+*.dll
+*.so
+*.dylib
+*.iso
+*.zip
+*.tar.gz
+*.7z
+
+# --- Caches do Python e Compilados ---
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+
+# --- Logs e Arquivos Temporários ---
+*.log
+*.tmp
+*.temp
+*.har
+
+# --- Sistema Operacional ---
+.DS_Store
+Thumbs.db
+desktop.ini

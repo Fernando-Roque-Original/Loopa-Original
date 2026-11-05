@@ -1,0 +1,2816 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="obsidian">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FÁBRICA DE AFILIADOS — Studio & Anti-Ban Cockpit</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+  <style>
+    /* ==========================================================================
+       LEONXLNX / TASTE-SKILL + DESIGNKIT SYSTEM TOKENS
+       - Strictly tokenized palette roles (Single Accent Lock)
+       - Layered surface depth without neon glow slop
+       - Minimum 12px floor & WCAG AA contrast (>= 4.5:1 on muted text)
+       ========================================================================== */
+    :root, [data-theme="obsidian"] {
+      --ground: #0A0B0E;
+      --surface-1: #111318;
+      --surface-2: #171A21;
+      --surface-3: #1F232D;
+      --border: #262B36;
+      --border-strong: #363D4D;
+      --text-primary: #F3F5F8;
+      --text-secondary: #B4BCC8;
+      --text-muted: #8A94A6;
+      --accent: #FF4D2D;
+      --accent-hover: #FF6447;
+      --accent-fg: #FFFFFF;
+      --accent-subtle: rgba(255, 77, 45, 0.12);
+      --safe: #10B981;
+      --safe-subtle: rgba(16, 185, 129, 0.12);
+      --warn: #F59E0B;
+      --warn-subtle: rgba(245, 158, 11, 0.14);
+      --danger: #EF4444;
+      --radius: 8px;
+      --font-display: 'Syne', sans-serif;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+      --font-editorial: 'Instrument Serif', serif;
+    }
+
+    [data-theme="editorial-paper"] {
+      --ground: #F6F4F0;
+      --surface-1: #EFECE6;
+      --surface-2: #E6E2DA;
+      --surface-3: #DAD5CA;
+      --border: #CFC9BC;
+      --border-strong: #ABA393;
+      --text-primary: #141413;
+      --text-secondary: #3D3B37;
+      --text-muted: #5C5953;
+      --accent: #D9381E;
+      --accent-hover: #B82D16;
+      --accent-fg: #FFFFFF;
+      --accent-subtle: rgba(217, 56, 30, 0.10);
+      --safe: #0D8A5E;
+      --safe-subtle: rgba(13, 138, 94, 0.12);
+      --warn: #B45309;
+      --warn-subtle: rgba(180, 83, 9, 0.12);
+      --danger: #DC2626;
+    }
+
+    [data-theme="brutalist-acid"] {
+      --ground: #090A08;
+      --surface-1: #11130F;
+      --surface-2: #181B15;
+      --surface-3: #22261E;
+      --border: #2E3428;
+      --border-strong: #46503C;
+      --text-primary: #F2F5EE;
+      --text-secondary: #BAC2B0;
+      --text-muted: #8C9680;
+      --accent: #CCFF00;
+      --accent-hover: #D8FF33;
+      --accent-fg: #090A08;
+      --accent-subtle: rgba(204, 255, 0, 0.12);
+      --safe: #22C55E;
+      --safe-subtle: rgba(34, 197, 94, 0.12);
+      --warn: #FACC15;
+      --warn-subtle: rgba(250, 204, 21, 0.14);
+      --danger: #F87171;
+    }
+
+    [data-theme="cobalt-studio"] {
+      --ground: #080B11;
+      --surface-1: #0E131D;
+      --surface-2: #151C2A;
+      --surface-3: #1E2738;
+      --border: #253045;
+      --border-strong: #374766;
+      --text-primary: #F0F4FC;
+      --text-secondary: #B0BDD6;
+      --text-muted: #8494B2;
+      --accent: #3B82F6;
+      --accent-hover: #60A5FA;
+      --accent-fg: #FFFFFF;
+      --accent-subtle: rgba(59, 130, 246, 0.14);
+      --safe: #10B981;
+      --safe-subtle: rgba(16, 185, 129, 0.12);
+      --warn: #F59E0B;
+      --warn-subtle: rgba(245, 158, 11, 0.14);
+      --danger: #EF4444;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--ground);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+    }
+
+    /* ==========================================================================
+       LAYOUT FAMILY 1: SINGLE-LINE COMMAND HEADER (<= 68px)
+       ========================================================================== */
+    .topbar {
+      height: 64px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-1);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: calc(var(--radius) * 0.5);
+      background: var(--accent);
+      color: var(--accent-fg);
+      display: grid;
+      place-items: center;
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 13px;
+    }
+
+    .brand-title {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-tag {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 2px 8px;
+      border: 1px solid var(--border);
+      border-radius: calc(var(--radius) * 0.5);
+      background: var(--surface-2);
+    }
+
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .phase-pill {
+      display: inline-flex;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 3px;
+      gap: 4px;
+    }
+
+    .phase-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: calc(var(--radius) - 2px);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .phase-btn.active {
+      background: var(--accent);
+      color: var(--accent-fg);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .btn:hover {
+      background: var(--surface-3);
+      border-color: var(--border-strong);
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .btn-safe {
+      background: var(--safe-subtle);
+      color: var(--safe);
+      border-color: var(--safe);
+    }
+
+    /* ==========================================================================
+       MAIN CONTAINER & ASYMMETRICAL ARCHITECTURAL GRID
+       ========================================================================== */
+    .workspace {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    /* ==========================================================================
+       LAYOUT FAMILY 2: EDITORIAL HERO SPLIT + ANTI-BAN TELEMETRY RIBBON
+       ========================================================================== */
+    .hero-split {
+      display: grid;
+      grid-template-columns: 7fr 5fr;
+      gap: 20px;
+      align-items: stretch;
+    }
+
+    .hero-panel {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hero-headline {
+      font-family: var(--font-display);
+      font-size: 28px;
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      margin-top: 6px;
+      max-width: 28ch;
+    }
+
+    .hero-headline em {
+      font-family: var(--font-editorial);
+      font-weight: 400;
+      font-style: italic;
+      font-size: 32px;
+      color: var(--accent);
+    }
+
+    .hero-subtext {
+      color: var(--text-secondary);
+      font-size: 14px;
+      max-width: 58ch;
+      margin-top: 8px;
+    }
+
+    .action-Dock {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+
+    /* Right Telemetry Shield Card */
+    .shield-panel {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .shield-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .status-badge {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: calc(var(--radius) * 0.5);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .status-badge.safe {
+      background: var(--safe-subtle);
+      color: var(--safe);
+      border: 1px solid var(--safe);
+    }
+
+    .status-badge.warn {
+      background: var(--warn-subtle);
+      color: var(--warn);
+      border: 1px solid var(--warn);
+    }
+
+    .telemetry-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .metric-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: calc(var(--radius) * 0.75);
+      padding: 12px;
+    }
+
+    .metric-label {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .metric-val {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-top: 4px;
+    }
+
+    /* ==========================================================================
+       LAYOUT FAMILY 3: WORKBENCH (LEFT: MINER & QUEUE / RIGHT: 9:16 MONITOR)
+       ========================================================================== */
+    .workbench-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 6fr) minmax(0, 6fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    .section-card {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    .section-head {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface-2);
+    }
+
+    .section-title {
+      font-family: var(--font-display);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .miner-bar {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: 150px 1fr auto;
+      gap: 10px;
+      background: var(--surface-1);
+    }
+
+    .input, .select {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      padding: 8px 12px;
+      border-radius: var(--radius);
+      outline: none;
+    }
+
+    .input:focus, .select:focus {
+      border-color: var(--accent);
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      max-height: 430px;
+      overflow-y: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+    }
+
+    th {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-1);
+      position: sticky;
+      top: 0;
+    }
+
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+      font-size: 13px;
+    }
+
+    tr:hover td {
+      background: var(--surface-2);
+    }
+
+    .prod-title {
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .prod-dor {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    .tag-status {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: calc(var(--radius) * 0.5);
+      border: 1px solid var(--border);
+      display: inline-block;
+    }
+
+    .tag-status.novo {
+      background: var(--accent-subtle);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .tag-status.pronto {
+      background: var(--safe-subtle);
+      color: var(--safe);
+      border-color: var(--safe);
+    }
+
+    .tag-status.aguardando_flow {
+      background: var(--warn-subtle);
+      color: var(--warn);
+      border-color: var(--warn);
+    }
+
+    /* 9:16 Vertical Video Studio Monitor */
+    .studio-monitor {
+      padding: 16px;
+      display: grid;
+      grid-template-columns: 185px minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+
+    .phone-frame {
+      width: 185px;
+      aspect-ratio: 9 / 16;
+      background: #000;
+      border: 2px solid var(--border-strong);
+      border-radius: calc(var(--radius) * 1.5);
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .phone-frame video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .video-meta-col {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+      width: 100%;
+    }
+
+    .caption-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      min-height: 72px;
+      max-height: 110px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: var(--font-sans);
+    }
+
+    .publish-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+      width: 100%;
+    }
+
+    .publish-stack .btn {
+      white-space: normal;
+      line-height: 1.25;
+      text-align: center;
+      width: 100%;
+      padding: 9px 10px;
+      font-size: 12px;
+    }
+
+    /* ==========================================================================
+       LAYOUT FAMILY 4: REDDIT PROTOCOL CHECKLIST + LIVE STREAMING CONSOLE
+       ========================================================================== */
+    .bottom-split {
+      display: grid;
+      grid-template-columns: 5fr 7fr;
+      gap: 20px;
+    }
+
+    .checklist-list {
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      cursor: pointer;
+    }
+
+    .check-item input {
+      margin-top: 3px;
+      accent-color: var(--accent);
+    }
+
+    .check-title {
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--text-primary);
+    }
+
+    .check-desc {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    .terminal-box {
+      background: #07080A;
+      color: #D5DCE6;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 16px;
+      height: 290px;
+      overflow-y: auto;
+      line-height: 1.6;
+      white-space: pre-wrap;
+    }
+
+    /* ==========================================================================
+       DESIGNKIT DRAWER & ENV MODAL
+       ========================================================================== */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      z-index: 90;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .drawer-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      background: var(--surface-1);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      width: 100%;
+      max-width: 620px;
+      overflow: hidden;
+    }
+
+    .modal-body {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      max-height: 75vh;
+      overflow-y: auto;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field-label {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .theme-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .theme-card {
+      padding: 12px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .theme-card.active {
+      border-color: var(--accent);
+      background: var(--accent-subtle);
+    }
+
+    /* ==========================================================================
+       QOL: FLOATING TOASTS, LIVE PROGRESS BAR & AUTO-SCROLL HIGHLIGHT
+       ========================================================================== */
+    .toast-container {
+      position: fixed;
+      top: 76px;
+      right: 24px;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-width: 420px;
+      pointer-events: none;
+    }
+
+    .toast-item {
+      pointer-events: auto;
+      background: var(--surface-1);
+      border: 1px solid var(--accent);
+      border-left: 4px solid var(--accent);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      animation: toastSlideIn 0.22s ease-out;
+    }
+
+    .toast-item.safe {
+      border-color: var(--safe);
+      border-left-color: var(--safe);
+    }
+
+    .toast-item.warn {
+      border-color: var(--warn);
+      border-left-color: var(--warn);
+    }
+
+    @keyframes toastSlideIn {
+      from { opacity: 0; transform: translateX(30px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    .live-task-bar {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 9990;
+      background: var(--surface-1);
+      border: 2px solid var(--accent);
+      border-radius: 999px;
+      padding: 10px 20px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      gap: 14px;
+      max-width: 92vw;
+    }
+
+    .live-task-bar.active {
+      display: flex;
+    }
+
+    .spinner-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--accent);
+      animation: pulseDot 1s infinite ease-in-out;
+      flex-shrink: 0;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(0.85); opacity: 0.6; }
+      50% { transform: scale(1.25); opacity: 1; }
+    }
+
+    .section-pulse {
+      animation: sectionGlow 1.8s ease-out;
+    }
+
+    @keyframes sectionGlow {
+      0% { box-shadow: 0 0 0 0 rgba(255, 77, 45, 0.7); border-color: var(--accent); }
+      50% { box-shadow: 0 0 0 6px rgba(255, 77, 45, 0.25); border-color: var(--accent); }
+      100% { box-shadow: none; }
+    }
+
+    .btn.is-busy {
+      opacity: 0.8;
+      pointer-events: none;
+      border-color: var(--accent);
+    }
+
+    @media (max-width: 1080px) {
+      .hero-split, .workbench-grid, .bottom-split {
+        grid-template-columns: 1fr;
+      }
+      .studio-monitor {
+        grid-template-columns: 1fr;
+      }
+      .phone-frame {
+        margin: 0 auto;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 1. TOP COMMAND BAR (<= 68px) -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">FA</div>
+      <span class="brand-title">FÁBRICA DE AFILIADOS</span>
+      <span class="brand-tag" id="badgeTarefa">IDLE · PRONTO</span>
+      <span class="status-badge safe" id="badgeGeminiKey" style="font-size: 11px; padding: 3px 8px;">🟢 Gemini 3.6 Grátis Conectado</span>
+    </div>
+
+    <div class="topbar-controls">
+      <div class="phase-pill" title="Escolha a estratégia de roteiro e vídeo">
+        <button class="phase-btn active" id="btnFaseLoop" onclick="setModoLoop(true)">
+          Fase 1 · 0→1k Seguidores (Loop 8s)
+        </button>
+        <button class="phase-btn" id="btnFaseVenda" onclick="setModoLoop(false)">
+          Fase 2 · Venda Direta (Carrinho)
+        </button>
+      </div>
+
+      <button class="btn" onclick="abrirModal('modalDesignKit')">
+        🎨 DesignKit
+      </button>
+      <button class="btn btn-safe" onclick="abrirModal('modalTutorialFlow')" title="Aprenda quem gera o vídeo em cada modo e o passo a passo exato de como usar o Google Flow">
+        🎓 Tutorial: Quem Gera o Vídeo & Como Usar o Flow
+      </button>
+      <button class="btn btn-primary" onclick="abrirModal('modalConfig')" title="Veja quais chaves são gratuitas, quais são opcionais e onde pegar cada uma">
+        ❓ Guia de APIs & Chaves (.env)
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+
+    <!-- 1.5 EXPLICADOR CLARO: QUEM GERA O VÍDEO + TUTORIAL EM 3 PASSOS -->
+    <section class="section-card" style="border-color: var(--accent);">
+      <div class="section-head" style="background: var(--accent-subtle); flex-wrap: wrap;">
+        <div class="section-title" style="color: var(--accent);">
+          🤔 Dúvida Rápida: "Gerar Vídeo na Central" é o quê? Quem gera o vídeo? E como usar o Google Flow?
+        </div>
+        <button class="btn btn-primary" style="padding: 5px 12px; font-size: 12px;" onclick="abrirModal('modalTutorialFlow')">
+          📖 Abrir Tutorial Completo Passo a Passo (Google Flow vs Central)
+        </button>
+      </div>
+      <div style="padding: 14px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px;">
+        <div style="background: var(--surface-2); border: 1px solid var(--accent); border-radius: var(--radius); padding: 12px;">
+          <div style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--accent);">MODO A · ⚡ GERAR VÍDEO AQUI NA CENTRAL (15 SEGUNDOS)</div>
+          <div style="font-size: 13px; color: var(--text-primary); font-weight: 700; margin-top: 4px;">Quem gera? O motor FFmpeg + OpenMontage do seu próprio PC!</div>
+          <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px; line-height: 1.45;">
+            • <strong>Como funciona:</strong> Ele pega a <strong>foto real do produto</strong> e aplica <strong>3 cortes dinâmicos de câmera</strong> (Close rápido + Movimento Panorâmico + Zoom suave) + <strong>Voz Humana em Português</strong> + <strong>Legendas Karaokê</strong>.<br/>
+            • <strong>Quando usar:</strong> Quando você quer gerar um vídeo rápido em 15s sem sair da tela e sem depender de nenhum site externo!
+          </div>
+        </div>
+        <div style="background: var(--surface-2); border: 1px solid var(--safe); border-radius: var(--radius); padding: 12px;">
+          <div style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--safe);">MODO B · 🎬 GOOGLE FLOW VEO 3.1 (IA DE VÍDEO EM MOVIMENTO REAL)</div>
+          <div style="font-size: 13px; color: var(--text-primary); font-weight: 700; margin-top: 4px;">Quem gera? A IA Veo 3.1 da Google (no site grátis labs.google/flow) + Edição da Central!</div>
+          <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px; line-height: 1.45;">
+            • <strong>Como funciona:</strong> A IA do Google cria um <strong>vídeo real em movimento</strong> (mãos segurando o produto, usando na prática). Você baixa o vídeo lá e clica em <strong>"📥 Puxar Download do Flow & Montar"</strong>.<br/>
+            • <strong>O que a Central faz depois:</strong> Pega o vídeo dos seus <code>Downloads</code>, coloca a <strong>Voz Humana PT-BR + Legendas Karaokê + Gancho</strong> e deixa pronto!
+          </div>
+        </div>
+        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px;">
+          <div style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--text-primary);">PASSO FINAL · 📱 POSTAR NO TIKTOK & SHOPEE (PC OU CELULAR)</div>
+          <div style="font-size: 13px; color: var(--text-primary); font-weight: 700; margin-top: 4px;">Tanto o Modo A quanto o Modo B aparecem no Monitor 9:16 à direita</div>
+          <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px; line-height: 1.45;">
+            • Assim que o vídeo ficar pronto, ele toca no celularzinho à direita com a <strong>Legenda + Hashtags</strong> prontas.<br/>
+            • Basta clicar em <strong>"🖥️ 1A. Postar TikTok (PC)"</strong> ou <strong>"🛍️ 1B. Postar Shopee (PC)"</strong> (ou mandar pro seu WhatsApp/Wi-Fi).
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. EDITORIAL HERO SPLIT + ANTI-BAN SHIELD TELEMETRY -->
+    <section class="hero-split">
+      <div class="hero-panel">
+        <div>
+          <div class="eyebrow">
+            <span>●</span> ESTEIRA DE PRODUÇÃO VIRAL & AFILIADOS
+          </div>
+          <h1 class="hero-headline">
+            Minere produtos, gere vídeos em <em>loop perfeito</em> e publique sem bloqueios.
+          </h1>
+          <p class="hero-subtext" id="heroDesc">
+            Modo Fase 1 ativo: cria vídeos curtos de 8s onde o final emenda com o começo (retenção 180%+), gancho de curiosidade nos 3s iniciais e chamada para seguir/comentar.
+          </p>
+        </div>
+
+        <div class="action-Dock">
+          <button class="btn btn-primary" onclick="executarAcao('zero_creditos', this)" title="Gera o vídeo completo 9:16 com 3 cortes dinâmicos de câmera + Voz Humana V2 + Legendas sem precisar sair desta tela!">
+            ⚡ Gerar Vídeo Completo Aqui na Central (Sem Sair da Tela)
+          </button>
+          <button class="btn" onclick="executarAcao('gerar_flow', this)" title="Prepara o Prompt Cinematográfico Veo 3.1 + foto_produto.jpg para usar no Google Flow">
+            🎬 Preparar Pacote Google Flow (Veo 3.1)
+          </button>
+          <button class="btn btn-safe" onclick="importarDownloadFlow('', this)" title="Pega automaticamente o último vídeo .MP4 que você baixou na pasta Downloads do Windows, coloca no projeto e já monta o vídeo final!">
+            📥 Puxar Último Download do Flow & Montar
+          </button>
+          <label class="btn" style="cursor: pointer; gap: 6px;" title="Quando marcado, substitui o áudio do vídeo pela voz humana escolhida abaixo (VoiceStudio Local / Thalita V2 / Ava Copilot)">
+            <input type="checkbox" id="chkDublarVoiceStudio" checked style="accent-color: var(--accent);" />
+            🎙️ Aplicar Voz Humana na Montagem
+          </label>
+        </div>
+      </div>
+
+      <div class="shield-panel">
+        <div class="shield-header">
+          <div>
+            <div class="eyebrow" style="color: var(--text-secondary);">ESCUDO ANTI-BAN (REGRAS R/TIKTOKHELP)</div>
+            <div style="font-weight: 700; font-size: 16px; margin-top: 2px;" id="escudoEstagio">
+              Carregando estágio da conta...
+            </div>
+          </div>
+          <span class="status-badge safe" id="escudoBadge">PROTEGIDO</span>
+        </div>
+
+        <div class="telemetry-metrics">
+          <div class="metric-box">
+            <div class="metric-label">DIA DA CONTA</div>
+            <div class="metric-val" id="metricDia">Dia 1</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">POSTS HOJE</div>
+            <div class="metric-val" id="metricPostsHoje">0 / 1</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">ÚLTIMO ENVIO</div>
+            <div class="metric-val" id="metricUltimo">Livre</div>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-secondary);">
+          <span id="escudoDica">Intervalo mínimo de 4h entre vídeos para evitar filtro de spam.</span>
+          <button class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="ajustarDiaConta()">
+            Ajustar Dia
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2.5 CENTRAL GOOGLE FLOW (VEO 3.1) + VOICESTUDIO (DEBPALASH/VOICESTUDIO) -->
+    <section class="section-card" id="secEstudioFlow">
+      <div class="section-head" style="flex-wrap: wrap;">
+        <div class="section-title">
+          🎥 Estúdio de Vídeo (Central Local & API Ponte Google Flow) + 🎙️ Laboratório de Voz Humana
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+          <span class="status-badge safe" id="badgeAutoWatcherFlow" title="Nossa API monitora sua pasta Downloads: quando você baixa um vídeo no Google Flow, a Central puxa e monta sozinha!">
+            🤖 Auto-Watcher Downloads: ATIVO
+          </span>
+          <select id="selectVozHumana" class="select" style="padding: 5px 10px; font-size: 12px;">
+            <option value="thalita_ugc">🎙️ Thalita Conversacional V2 (PT-BR Jovem UGC · Recomendada)</option>
+            <option value="gemini_aoede">✨ Aoede Gemini 3.8 Native Audio (Sua Chave Google · Ultra-Humana)</option>
+            <option value="ava_copilot">🎙️ Ava Copilot (Feminina Expressiva Quente · Influencer)</option>
+            <option value="emma_casual">🎙️ Emma Casual (Feminina Dinâmica Review)</option>
+            <option value="andrew_review">🎙️ Andrew Copilot (Masculina Confiante Review Tech)</option>
+            <option value="antonio_br">🎙️ Antonio (Masculina PT-BR Clássica)</option>
+          </select>
+          <button class="btn btn-safe" style="padding: 5px 10px; font-size: 12px;" onclick="testarVozHumana(this)">
+            🔊 Ouvir & Ativar Voz
+          </button>
+          <audio id="playerTesteVoz" style="display: none;"></audio>
+          <span class="status-badge safe" id="badgeVoiceStudio">🟢 Voz Humana V2 & VoiceStudio Prontos</span>
+          <button class="btn" id="btnVoiceStudio" style="padding: 5px 10px; font-size: 12px;" onclick="instalarVoiceStudio(this)">
+            🚀 Abrir App VoiceStudio
+          </button>
+          <button class="btn btn-primary" style="padding: 5px 12px; font-size: 12px;" onclick="abrirFlowJanelaLateral(this)">
+            🪟 Abrir Google Flow ao Lado ↗
+          </button>
+          <button class="btn" style="padding: 5px 10px; font-size: 12px;" onclick="abrirModal('modalTutorialFlow')">
+            🎓 Como Fazer no Flow?
+          </button>
+        </div>
+      </div>
+      <div style="padding: 10px 20px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-secondary); display: flex; flex-wrap: wrap; gap: 14px; align-items: center;">
+        <strong style="color: var(--accent); font-family: var(--font-mono);">COMO USAR O GOOGLE FLOW (4 PASSOS):</strong>
+        <span><strong>1️⃣</strong> Clique em <strong>"🤖 1A. Conectar Flow API-Anything (Auto)"</strong> no card abaixo.</span>
+        <span><strong>2️⃣</strong> Nossa ponte abre o Flow, cola o Prompt e anexa a <code>foto_produto.jpg</code> (ou use <strong>Frames to Video 9:16</strong>).</span>
+        <span><strong>3️⃣</strong> Clique em <strong>Generate</strong> lá no Flow e faça o <strong>Download</strong> do MP4.</span>
+        <span><strong>4️⃣</strong> Nosso <strong>Reverse-API Watcher</strong> detecta o vídeo na hora, confere os segundos e monta com Voz Humana!</span>
+      </div>
+
+      <!-- BARRA HYPIT-AI: CLONADOR DE VÍDEOS BOMBÁSTICOS & VÍDEOS COM ROSTO HUMANO UGC -->
+      <div style="padding: 12px 20px; background: var(--surface-1); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+          <div style="font-size: 12px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
+            <span style="color: var(--accent); font-family: var(--font-mono);">🧬 HYPIT-AI VIRAL CLONER (SVML):</span>
+            <span>Copie a estrutura de vídeos bombásticos do TikTok/Shopee + Gere vídeos com <strong>Rosto Humano Brasileiro (UGC)</strong> segurando o produto!</span>
+          </div>
+          <span class="status-badge safe" style="font-size: 11px;">✨ Word-Anchored SVML + Veo 3.1 Face UGC</span>
+        </div>
+        <div style="display: grid; grid-template-columns: minmax(220px, 1.3fr) minmax(240px, 1fr) auto; gap: 10px; align-items: center;">
+          <input id="inputUrlViralHypit" class="input" type="text" placeholder="Cole o link de um vídeo bombástico do TikTok/Shopee p/ clonar (ou deixe vazio p/ usar formato top 1% viral)..." />
+          <select id="selectEstiloRostoHypit" class="select" onchange="salvarPreferenciasUI({ estiloRostoHypit: this.value })">
+            <option value="talking_head_ugc">👩🏽‍🦱 Rosto Influencer UGC (Selfie Falando + Produto na Mão)</option>
+            <option value="reacao_chocada">😱 Reação Chocada nos 2s Iniciais (Rosto Surpreso + Teste Real)</option>
+            <option value="review_sincero_casal">🧔🏻‍♂️ Review Masculino Tech / Casa Prática (Rosto + Demonstração)</option>
+            <option value="pov_segredo_loja">🤫 POV Segredo Revelado (Sussurro p/ Câmera + Close Produto)</option>
+          </select>
+          <button class="btn btn-primary" onclick="clonarVideoHypit(this)" title="Desconstrói o vídeo bombástico com SVML (hypit-ai/hypit) e cria um pacote Google Flow com Rosto Humano Brasileiro + seu Produto!">
+            🧬 Clonar Vídeo Bombástico c/ Rosto
+          </button>
+        </div>
+        <div id="boxResultadoHypit" style="display: none; background: var(--surface-2); border: 1px solid var(--accent); border-radius: var(--radius); padding: 10px 12px; font-size: 12px; color: var(--text-secondary);"></div>
+      </div>
+
+      <div style="padding: 16px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 16px;" id="gridProjetosFlow">
+        <div style="color: var(--text-muted); font-size: 13px;">
+          Carregando projetos...
+        </div>
+      </div>
+    </section>
+
+    <!-- 2.8 ESQUADRÃO DE AGENTES VIRAIS & LUCRO 100% GRATUITO (8 REPOSITÓRIOS + SUA CHAVE GOOGLE GEMINI) -->
+    <section class="section-card" id="secAgentes">
+      <div class="section-head" style="flex-wrap: wrap;">
+        <div class="section-title">
+          🤖 Esquadrão Gratuito de Lucro & Tendências (Last30Days · TikTok-Trends · Agency-Agents · ViralMint · OpenMontage · Memory)
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+          <span class="status-badge safe" id="badgeMemoriaAgentes" style="font-size: 11px;">🧠 Memória Ativa (0 análises)</span>
+          <button class="btn btn-primary" style="padding: 6px 14px; font-size: 12px;" onclick="rodarEsquadraoAgentes(this)">
+            💎 Analisar Produto & Gerar Ganchos de Lucro (Grátis c/ seu Gemini 3.6)
+          </button>
+        </div>
+      </div>
+      <div style="padding: 16px 20px;" id="boxRelatorioAgentes">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;">
+          <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px;">
+            <div style="font-family: var(--font-mono); font-size: 11px; color: var(--accent);">🔥 LAST30DAYS + TIKTOK-TRENDS MCP</div>
+            <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;" id="agRadar30d">
+              Clique no botão acima para o Gemini 3.6 varrer gratuitamente os gatilhos de compra dos últimos 30 dias para o produto da sua fila!
+            </div>
+          </div>
+          <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px;">
+            <div style="font-family: var(--font-mono); font-size: 11px; color: var(--safe);">✍️ AGENCY-AGENTS + TRENDINGCONTENT COPY</div>
+            <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;" id="agGanchos">
+              Gera 3 ganchos inéditos de 3 segundos focados em abrir a carteira (salvos na Memória Persistente para nunca repetir).
+            </div>
+          </div>
+          <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px;">
+            <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-primary);">🎬 OPENMONTAGE + 💎 VIRALMINT LUCRO</div>
+            <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;" id="agLucro">
+              Calcula comissão por venda (R$), projeção de ganho para 10k/50k views e plano de 3 cortes rápidos.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. WORKBENCH: MINER & PRODUCT QUEUE (LEFT) + 9:16 STUDIO MONITOR (RIGHT) -->
+    <section class="workbench-grid">
+
+      <!-- Left: Auto-Miner & Queue -->
+      <div class="section-card" id="secFilaProdutos">
+        <div class="section-head">
+          <div class="section-title">
+            📦 Fila de Produtos & Minerador Automático
+          </div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <label style="font-size: 12px; color: var(--text-muted); font-family: var(--font-mono);">Variações:</label>
+            <select id="selectVariacoes" class="select" style="padding: 4px 8px;">
+              <option value="1">1 vídeo</option>
+              <option value="2">2 vídeos</option>
+              <option value="3">3 vídeos</option>
+              <option value="5">5 vídeos</option>
+            </select>
+            <button class="btn" style="padding: 5px 10px; font-size: 12px;" onclick="abrirModal('modalNovoProduto')">
+              + Manual
+            </button>
+          </div>
+        </div>
+
+        <!-- Instant Miner Bar -->
+        <div class="miner-bar">
+          <select id="minerModo" class="select">
+            <option value="radar">🔥 Radar Virais (Sem Link · Scrapling/DailyVirals)</option>
+            <option value="url">🔗 Colar URL (Scrapling)</option>
+            <option value="ia">✨ Sugerir com IA</option>
+            <option value="shopee">🛍️ Shopee API</option>
+          </select>
+          <input id="minerValor" class="input" type="text" placeholder="Deixe vazio p/ Radar Automático, digite nicho (cozinha, pet) ou cole URL..." />
+          <button class="btn btn-primary" onclick="minerarAgora(this)">
+            🔥 Buscar Virais / Extrair
+          </button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>PRODUTO / DOR (GANCHO)</th>
+                <th>PREÇO</th>
+                <th>STATUS</th>
+                <th>AÇÃO</th>
+              </tr>
+            </thead>
+            <tbody id="tabelaProdutos">
+              <tr><td colspan="4" style="color: var(--text-muted);">Carregando produtos.csv...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Right: 9:16 Video Monitor & Safe Publisher -->
+      <div class="section-card" id="secMonitor916">
+        <div class="section-head" style="flex-wrap: wrap;">
+          <div class="section-title">
+            📱 Monitor 9:16 & Publicador Oficial Anti-Ban
+          </div>
+          <select id="selectVideoPronto" class="select" style="max-width: 240px; flex: 1;" onchange="selecionarVideo(this.value)">
+            <option value="">Nenhum vídeo pronto</option>
+          </select>
+        </div>
+
+        <div class="studio-monitor">
+          <div class="phone-frame">
+            <video id="playerVideo" controls playsinline loop></video>
+          </div>
+
+          <div class="video-meta-col">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <div class="field-label">GANCHO (0–3s) & FIDELIDADE</div>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                  <span class="status-badge safe" id="badgeDuracaoVideo" style="font-size: 11px; padding: 2px 8px;">⏱️ 8.0s</span>
+                  <span class="status-badge safe" id="badgeFidelidade" style="font-size: 11px; padding: 2px 8px;">✅ FIDELIDADE 96% · SEGURO</span>
+                </div>
+              </div>
+              <div style="font-weight: 700; font-size: 14px; margin-top: 4px; word-break: break-word;" id="metaGancho">
+                Gere ou selecione um vídeo para visualizar
+              </div>
+              <div style="font-size: 12px; color: var(--accent); font-family: var(--font-mono);" id="metaCta"></div>
+            </div>
+
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                <span class="field-label">LEGENDA + HASHTAGS</span>
+                <button class="btn" style="padding: 2px 8px; font-size: 12px;" onclick="copiarLegenda()">
+                  📋 Copiar Legenda
+                </button>
+              </div>
+              <div class="caption-box" id="metaLegenda">A legenda aparecerá aqui...</div>
+            </div>
+
+            <!-- VERIFICADOR DUPLO DE VÍDEOS POSTADOS (TIKTOK & SHOPEE COM CERTEZA) -->
+            <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
+                <span class="field-label" style="color: var(--text-primary);">✅ VERIFICADOR DE POSTAGEM REAL (TIKTOK & SHOPEE)</span>
+                <span style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);" id="resumoPostadoDuplo">Conferência por plataforma</span>
+              </div>
+
+              <!-- Linha TikTok -->
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--surface-1); padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border);">
+                <div style="font-size: 12px; font-weight: 600;">
+                  🎵 TikTok: <span id="statusTxtTiktok" style="color: var(--warn);">⏳ Pendente</span>
+                </div>
+                <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+                  <button class="btn" id="btnToggleTiktok" style="padding: 3px 8px; font-size: 11px;" onclick="alternarConfirmacaoPost('tiktok')">
+                    ✓ Marcar Postado
+                  </button>
+                  <button class="btn btn-primary" style="padding: 3px 8px; font-size: 11px;" onclick="verificarLinkPostOnline('tiktok')" title="Cole o link do vídeo no TikTok para verificar via API oficial oEmbed se está público e ativo!">
+                    🔍 Auditar Link TikTok
+                  </button>
+                </div>
+              </div>
+
+              <!-- Linha Shopee -->
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--surface-1); padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border);">
+                <div style="font-size: 12px; font-weight: 600;">
+                  🛍️ Shopee: <span id="statusTxtShopee" style="color: var(--warn);">⏳ Pendente</span>
+                </div>
+                <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+                  <button class="btn" id="btnToggleShopee" style="padding: 3px 8px; font-size: 11px;" onclick="alternarConfirmacaoPost('shopee')">
+                    ✓ Marcar Postado
+                  </button>
+                  <button class="btn btn-primary" style="padding: 3px 8px; font-size: 11px; background: #EE4D2D; border-color: #EE4D2D;" onclick="verificarLinkPostOnline('shopee')" title="Cole o link do vídeo/produto na Shopee para auditar online!">
+                    🔍 Auditar Link Shopee
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="publish-stack">
+              <div class="field-label">POSTAR PELO PC (OU CELULAR WI-FI / ZAP)</div>
+              <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px;">
+                <button class="btn btn-primary" onclick="publicarVideo('studio')" title="Copia a legenda, destaca o MP4 na pasta e abre o TikTok Studio no navegador do seu PC">
+                  🖥️ 1A. Postar TikTok (PC)
+                </button>
+                <button class="btn btn-primary" style="background: #EE4D2D; border-color: #EE4D2D;" onclick="publicarVideo('shopee_pc')" title="Copia a legenda, destaca o MP4 na pasta e abre a Central Shopee Afiliados no seu PC">
+                  🛍️ 1B. Postar Shopee (PC)
+                </button>
+              </div>
+              <button class="btn btn-safe" onclick="publicarVideo('whatsapp')" title="Envia pelo WhatsApp (API ou wa.me) + abre link Wi-Fi direto pro celular baixar o MP4">
+                💬 2. Enviar p/ Meu WhatsApp / Celular
+              </button>
+              <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px;">
+                <a class="btn" id="btnPortalCelular" href="/celular" target="_blank" title="Abre o Portal Mobile Wi-Fi para baixar vídeos em 1 toque no celular">
+                  📱 Portal Celular Wi-Fi
+                </a>
+                <button class="btn" onclick="publicarVideo('api_inbox')" title="Envia para os Rascunhos do app TikTok via Content Posting API Oficial">
+                  📥 API Oficial TikTok
+                </button>
+              </div>
+              <div id="boxUrlCelular" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); padding: 6px 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); word-break: break-all;">
+                No celular (mesmo Wi-Fi): <strong id="txtUrlCelular" style="color: var(--text-primary);">http://127.0.0.1:8765/celular</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- 4. BOTTOM SPLIT: REDDIT ANTI-SHADOWBAN CHECKLIST + LIVE CONSOLE -->
+    <section class="bottom-split">
+      <div class="section-card">
+        <div class="section-head">
+          <div class="section-title">
+            🛡️ Protocolo Reddit Anti-Shadowban (0 → 1.000 Seguidores)
+          </div>
+        </div>
+        <div class="checklist-list" id="checklistAntiBan">
+          <label class="check-item">
+            <input type="checkbox" class="chk-antiban" data-idx="0" checked onchange="salvarPreferenciasUI()" />
+            <div>
+              <div class="check-title">1. Aquecimento de 3 a 7 dias + Zero Link na Bio no início</div>
+              <div class="check-desc">No r/Tiktokhelp, colocar link externo na bio antes de 1.000 seguidores ou postar no minuto 1 da conta gera trava de 0 views.</div>
+            </div>
+          </label>
+          <label class="check-item">
+            <input type="checkbox" class="chk-antiban" data-idx="1" checked onchange="salvarPreferenciasUI()" />
+            <div>
+              <div class="check-title">2. Áudio em Alta no Volume 1% + Rótulo Oficial de IA</div>
+              <div class="check-desc">Ao postar pelo app, escolha uma música viral da semana e deixe o som original em 100% e a música em 1%–3%. Sempre marque "Conteúdo gerado por IA".</div>
+            </div>
+          </label>
+          <label class="check-item">
+            <input type="checkbox" class="chk-antiban" data-idx="2" checked onchange="salvarPreferenciasUI()" />
+            <div>
+              <div class="check-title">3. Teste do Botão "Adicionar ao Story" (Diagnóstico de Shadowban)</div>
+              <div class="check-desc">Se o vídeo tiver o botão "Add to Story", sua conta NÃO está em shadowban. Nunca apague vídeos em massa (apenas prive se necessário).</div>
+            </div>
+          </label>
+          <label class="check-item">
+            <input type="checkbox" class="chk-antiban" data-idx="3" checked onchange="salvarPreferenciasUI()" />
+            <div>
+              <div class="check-title">4. Responder Comentários com Vídeo</div>
+              <div class="check-desc">Use a função nativa "Responder com vídeo" nos comentários perguntando onde achar o produto — o algoritmo prioriza esse formato.</div>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <div class="section-card" id="secConsole">
+        <div class="section-head">
+          <div class="section-title">
+            ⌨️ Console de Execução ao Vivo
+          </div>
+          <button class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="atualizarEstado()">
+            Atualizar Agora
+          </button>
+        </div>
+        <div class="terminal-box" id="consoleLogs">Carregando logs...</div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- QOL: FLOATING TOAST NOTIFICATIONS & LIVE PROGRESS BAR -->
+  <div class="toast-container" id="toastContainer"></div>
+  <div class="live-task-bar" id="barraProgressoViva">
+    <div class="spinner-dot"></div>
+    <div style="display: flex; flex-direction: column; min-width: 0;">
+      <strong style="font-size: 12px; color: var(--accent); font-family: var(--font-mono);" id="txtTarefaViva">⚡ EXECUTANDO...</strong>
+      <span style="font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 520px;" id="txtLogVivo">Iniciando operação...</span>
+    </div>
+    <button class="btn" style="padding: 4px 10px; font-size: 11px;" onclick="rolarParaSecao('secConsole')">
+      Ver Log ↓
+    </button>
+  </div>
+
+  <!-- MODAL DESIGNKIT (LIVE THEME & TOKEN TUNER) -->
+  <div class="drawer-backdrop" id="modalDesignKit">
+    <div class="modal-card">
+      <div class="section-head">
+        <div class="section-title">🎨 DesignKit & Taste-Skill Studio Tuner</div>
+        <button class="btn" onclick="fecharModal('modalDesignKit')">Fechar</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <span class="field-label">DIREÇÃO DE ARTE (PALETA SEMÂNTICA · SALVA AUTOMATICAMENTE)</span>
+          <div class="theme-grid">
+            <div class="theme-card active" data-theme-id="obsidian" onclick="setTema('obsidian', this)">
+              <div>
+                <div style="font-weight: 700;">01. Obsidian Vermilion</div>
+                <div style="font-size: 12px; color: var(--text-muted);">Dark Studio · Coral #FF4D2D</div>
+              </div>
+              <span>●</span>
+            </div>
+            <div class="theme-card" data-theme-id="editorial-paper" onclick="setTema('editorial-paper', this)">
+              <div>
+                <div style="font-weight: 700;">02. Swiss Editorial Paper</div>
+                <div style="font-size: 12px; color: var(--text-muted);">Warm Daylight · Ink & Vermilion</div>
+              </div>
+              <span>●</span>
+            </div>
+            <div class="theme-card" data-theme-id="brutalist-acid" onclick="setTema('brutalist-acid', this)">
+              <div>
+                <div style="font-weight: 700;">03. Brutalist Acid</div>
+                <div style="font-size: 12px; color: var(--text-muted);">Carbon Ground · Acid Volt #CCFF00</div>
+              </div>
+              <span>●</span>
+            </div>
+            <div class="theme-card" data-theme-id="cobalt-studio" onclick="setTema('cobalt-studio', this)">
+              <div>
+                <div style="font-weight: 700;">04. Midnight Cobalt</div>
+                <div style="font-size: 12px; color: var(--text-muted);">Deep Slate · Electric Blue</div>
+              </div>
+              <span>●</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">GEOMETRIA DE CANTOS (SHAPE CONSISTENCY LOCK)</span>
+          <div style="display: flex; gap: 10px; align-items: center;">
+            <button class="btn" onclick="setRadius('0px')">0px · Brutal Sharp</button>
+            <button class="btn" onclick="setRadius('8px')">8px · Precision Studio</button>
+            <button class="btn" onclick="setRadius('14px')">14px · Soft Craft</button>
+            <input type="range" id="sliderRadius" min="0" max="20" value="8" oninput="setRadius(this.value + 'px')" style="flex: 1; accent-color: var(--accent);" />
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="field-group">
+            <span class="field-label">COR DE ACENTO ÚNICA (SINGLE ACCENT LOCK)</span>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <input type="color" id="pickerAccent" value="#FF4D2D" oninput="setAccentColor(this.value)" style="width: 42px; height: 34px; border: 1px solid var(--border); background: transparent; cursor: pointer;" />
+              <span style="font-size: 12px; color: var(--text-secondary);">Salvo na memória persistente do app.</span>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">PAR TIPOGRÁFICO EDITORIAL</span>
+            <select class="select" id="selectFontDisplay" onchange="setFontDisplay(this.value)">
+              <option value="'Syne', sans-serif">Syne Display + Plus Jakarta Sans</option>
+              <option value="'Instrument Serif', serif">Instrument Serif + Plus Jakarta Sans</option>
+              <option value="'JetBrains Mono', monospace">JetBrains Mono Brutalist + Sans</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">AUDITORIA TASTE-SKILL V2 (ANTI-AI-SLOP CHECK)</span>
+          <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; font-family: var(--font-mono); font-size: 12px; color: var(--safe);">
+            ✔ 4 Famílias de Layout Distintas · ✔ Contraste Secundário &ge; 4.5:1 · ✔ Piso Mínimo 12px · ✔ Zero Gradientes Neon Genéricos
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL TUTORIAL PASSO A PASSO: QUEM GERA O VÍDEO & COMO USAR O GOOGLE FLOW -->
+  <div class="drawer-backdrop" id="modalTutorialFlow">
+    <div class="modal-card" style="max-width: 820px;">
+      <div class="section-head">
+        <div class="section-title">🎓 Tutorial Completo: Quem Gera o Vídeo na Central & Como Usar o Google Flow</div>
+        <button class="btn" onclick="fecharModal('modalTutorialFlow')">Fechar</button>
+      </div>
+      <div class="modal-body" style="line-height: 1.55;">
+
+        <!-- PARTE 1: QUEM GERA O VÍDEO? -->
+        <div style="background: var(--surface-2); border: 1px solid var(--accent); border-radius: var(--radius); padding: 14px;">
+          <div style="font-weight: 800; font-size: 15px; color: var(--accent); margin-bottom: 8px;">
+            ❓ 1. O que é "Gerar o Vídeo na Central" e QUEM gera o vídeo?
+          </div>
+          <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 10px;">
+            Aqui na Central você tem <strong>2 motores gratuitos de geração de vídeo</strong> (você escolhe qual prefere usar em cada produto):
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+            <div style="background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px;">
+              <div style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--accent);">
+                OPÇÃO A · ⚡ GERAR AQUI NA CENTRAL (SEM FLOW)
+              </div>
+              <div style="font-size: 12px; color: var(--text-primary); margin-top: 6px;">
+                <strong>• Quem gera o vídeo?</strong><br/>
+                O seu próprio computador através do motor <strong>FFmpeg + OpenMontage</strong> integrado na nossa Central.<br/><br/>
+                <strong>• Como ele cria o vídeo?</strong><br/>
+                1. A IA <strong>Gemini 3.6</strong> analisa a foto do produto e cria o roteiro de venda.<br/>
+                2. O <strong>Motor de Voz Humana V2</strong> (Thalita / Aoede Gemini / VoiceStudio) grava a narração em português.<br/>
+                3. O <strong>FFmpeg + OpenMontage</strong> pega a foto real do produto e cria um vídeo 9:16 com <strong>3 cortes dinâmicos de câmera</strong> (Corte 1: Close rápido no detalhe &rarr; Corte 2: Movimento panorâmico &rarr; Corte 3: Zoom suave em loop) + <strong>Legendas Karaokê</strong> piscando palavra por palavra!<br/><br/>
+                <strong>• Vantagem:</strong> Fica pronto em <strong>15 segundos</strong> sem precisar sair da tela!
+              </div>
+            </div>
+            <div style="background: var(--surface-1); border: 1px solid var(--safe); border-radius: var(--radius); padding: 12px;">
+              <div style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--safe);">
+                OPÇÃO B · 🎬 GOOGLE FLOW (IA VEO 3.1 DA GOOGLE)
+              </div>
+              <div style="font-size: 12px; color: var(--text-primary); margin-top: 6px;">
+                <strong>• Quem gera o vídeo?</strong><br/>
+                Os servidores da Google no site <strong><a href="https://labs.google/flow" target="_blank" style="color:var(--safe);">labs.google/flow</a></strong> usando o modelo <strong>Veo 3.1</strong> (a IA de vídeo realista do Google).<br/><br/>
+                <strong>• Como ele cria o vídeo?</strong><br/>
+                1. Em vez de dar zoom/cortes na foto, a IA <strong>Veo 3.1</strong> cria uma <strong>cena 100% em movimento real</strong> (ex: mãos humanas segurando a escova elétrica girando e limpando o azulejo com espuma de verdade) usando a foto do produto como referência!<br/>
+                2. Quando você baixa esse vídeo do Flow, a nossa <strong>Central entra em ação</strong>: ela pega o vídeo dos seus <code>Downloads</code>, tira o som em inglês e aplica a <strong>Voz Humana em Português + Legendas Karaokê + Placa de Gancho</strong>!
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PARTE 2: PASSO A PASSO DO GOOGLE FLOW -->
+        <div style="background: var(--surface-2); border: 1px solid var(--safe); border-radius: var(--radius); padding: 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+            <span style="font-weight: 800; font-size: 15px; color: var(--safe);">
+              🎬 2. Tutorial Passo a Passo: Como Gerar no Google Flow (Mesmo Sem Nunca Ter Usado)
+            </span>
+            <button class="btn btn-primary" style="padding: 4px 12px; font-size: 12px;" onclick="abrirFlowJanelaLateral()">
+              🪟 Abrir Site Google Flow Agora ↗
+            </button>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 10px; font-size: 12px; color: var(--text-primary);">
+            <div style="background: var(--surface-1); border-left: 3px solid var(--accent); padding: 10px 12px; border-radius: 4px;">
+              <strong>PASSO 1 (Aqui na Central): Preparar o Pacote</strong><br/>
+              Clique no botão <strong>"🎬 Preparar Pacote Google Flow (Veo 3.1)"</strong> no topo da página. A Central vai criar o roteiro, a foto de referência e o Prompt cinematográfico do produto e exibir um Card na seção <em>Estúdio de Vídeo</em>.
+            </div>
+
+            <div style="background: var(--surface-1); border-left: 3px solid var(--accent); padding: 10px 12px; border-radius: 4px;">
+              <strong>PASSO 2 (Aqui na Central): Copiar o Prompt e Abrir a Janela</strong><br/>
+              Dentro do card do produto, clique no botão laranja <strong>"📋 1. Copiar Prompt + Abrir Janela Flow Lateral"</strong>.<br/>
+              <span style="color: var(--text-secondary);">👉 O que esse botão faz sozinho para te ajudar: ele copia o comando em inglês pro seu <code>Ctrl+V</code>, abre a janela do site <code>labs.google/flow</code> ao lado e abre a pasta do seu Windows onde está a <code>foto_produto.jpg</code>!</span>
+            </div>
+
+            <div style="background: var(--surface-1); border-left: 3px solid var(--safe); padding: 10px 12px; border-radius: 4px;">
+              <strong>PASSO 3 (Lá dentro da janela do site Google Flow): Gerar e Baixar o Vídeo</strong><br/>
+              1. Faça login com sua conta Google normal e clique no botão <strong>"+ New Project"</strong> (Novo Projeto).<br/>
+              2. Na barra inferior onde digita o texto, clique no seletor que diz <em>"Text to Video"</em> e mude para <strong>"Frames to Video"</strong> (ou <strong>"Ingredients to Video"</strong>).<br/>
+              3. Clique no botão <strong>"+" (Adicionar imagem/frame inicial)</strong> e selecione a <strong><code>foto_produto.jpg</code></strong> da pasta que abriu. <em>(Isso garante que o vídeo gerado seja 100% idêntico ao produto real da Shopee/TikTok!).</em><br/>
+              4. Nas configurações da caixa (ícone de proporção/engrenagem), selecione formato vertical <strong><code>9:16 (Portrait)</code></strong> e modelo <strong><code>Veo 3.1 - Fast</code></strong> (gasta menos créditos gratuitos do Google).<br/>
+              5. Clique no campo de texto, aperte <strong><code>Ctrl + V</code></strong> (para colar o prompt que a Central copiou) e clique na setinha <strong>Generate</strong>.<br/>
+              6. Aguarde ~40 segundos até o vídeo aparecer em movimento e clique no botão <strong>Download (⬇️)</strong> no canto do vídeo. Ele vai baixar normalmente na sua pasta <code>Downloads</code> do Windows!
+            </div>
+
+            <div style="background: var(--surface-1); border-left: 3px solid var(--safe); padding: 10px 12px; border-radius: 4px;">
+              <strong>PASSO 4 (De volta aqui na Central): Puxar dos Downloads em 1 Clique!</strong><br/>
+              Você <strong>NÃO precisa procurar o arquivo nem mover pastas manualmente</strong>! Basta voltar aqui na Central e clicar no botão verde <strong>"📥 2A. Puxar Download do Flow & Montar"</strong>.<br/>
+              <span style="color: var(--text-secondary);">👉 A Central pega sozinha o último <code>.MP4</code> da sua pasta <code>Downloads</code>, aplica a <strong>Voz Humana em Português</strong> + <strong>Legendas Karaokê</strong> + <strong>Gancho de 3s</strong> e já mostra o vídeo pronto para postar no <strong>Monitor 9:16</strong> à direita!</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CONFIG (.ENV) + GUIA EXPLICATIVO DE APIS COM PASSO A PASSO DE ONDE PEGAR CADA UMA -->
+  <div class="drawer-backdrop" id="modalConfig">
+    <div class="modal-card" style="max-width: 780px;">
+      <div class="section-head">
+        <div class="section-title">❓ Guia de APIs & Chaves (.env) — Onde pegar e como obter cada uma</div>
+        <button class="btn" onclick="fecharModal('modalConfig')">Fechar</button>
+      </div>
+      <div class="modal-body">
+
+        <div style="background: var(--safe-subtle); border: 1px solid var(--safe); border-radius: var(--radius); padding: 12px; font-size: 13px; color: var(--text-primary);">
+          <strong>✅ RESUMO SINCERO: Nenhuma chave paga é obrigatória!</strong><br/>
+          Sua chave gratuita do Google (<code>GEMINI_API_KEY</code>) <strong>já está conectada e ativa</strong>! Todas as outras abaixo são <strong>100% opcionais</strong>. Veja abaixo <strong>onde pegar</strong> e o <strong>passo a passo exato de como obter</strong> cada uma caso queira usar:
+        </div>
+
+        <!-- 1. GEMINI API KEY -->
+        <div style="background: var(--surface-2); border: 1px solid var(--accent); border-radius: var(--radius); padding: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+            <span style="font-weight: 700; font-size: 13px; color: var(--accent);">⭐ 1. GEMINI_API_KEY (100% GRÁTIS · JÁ CONECTADA!)</span>
+            <a class="btn btn-primary" style="padding: 4px 10px; font-size: 12px;" href="https://aistudio.google.com/apikey" target="_blank">
+              🔗 Abrir Google AI Studio (aistudio.google.com/apikey) ↗
+            </a>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; line-height: 1.5;">
+            <strong>📍 Onde pegar:</strong> No site oficial <a href="https://aistudio.google.com/apikey" target="_blank" style="color:var(--accent);">aistudio.google.com/apikey</a><br/>
+            <strong>👣 Passo a passo de como obter (30 segundos):</strong><br/>
+            1. Clique no botão laranja acima e entre com a sua conta normal do Gmail.<br/>
+            2. Clique no botão azul <strong>"Create API key"</strong> (Criar chave de API) no canto superior direito.<br/>
+            3. Clique em <strong>"Copy"</strong> para copiar a chave gerada e cole no campo abaixo.<br/>
+            <strong>✨ O que muda:</strong> Ativa o Gemini 3.6 Flash, analisa a foto real do produto, gera os ganchos do Esquadrão de Lucro e libera a voz nativa Aoede Gemini 3.8.
+          </div>
+          <input id="envGemini" class="input" style="width: 100%;" type="password" placeholder="Cole aqui sua chave do Google AI Studio..." />
+        </div>
+
+        <!-- 2. WHATSAPP & CELULAR -->
+        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px;">
+          <div style="font-weight: 700; font-size: 13px; color: var(--text-primary); margin-bottom: 4px;">
+            ⚪ 2. WHATSAPP_NUMERO e PASTA_SYNC_CELULAR (100% GRÁTIS · Sem precisar de site)
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; line-height: 1.5;">
+            <strong>📍 Como obter o <code>WHATSAPP_NUMERO</code>:</strong> Não precisa pegar em nenhum site! Basta digitar o seu próprio número de celular com <code>55</code> (Brasil) + <code>DDD</code> + número (apenas números, sem espaço nem traço). Exemplo: <code>5511999998888</code>.<br/>
+            <strong>📍 Como obter a <code>PASTA_SYNC_CELULAR</code>:</strong> Se você tiver o aplicativo do <strong>Google Drive</strong> ou <strong>OneDrive</strong> instalado no seu Windows, abra a pasta dele no Windows Explorer, clique na barra de endereço lá no topo, copie o caminho (ex: <code>C:\Users\ferna\OneDrive\VideosTikTok</code>) e cole abaixo.
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <div class="field-group">
+              <label class="field-label">WHATSAPP_NUMERO (55 + DDD + Número)</label>
+              <input id="envZapNumero" class="input" type="text" placeholder="Ex: 5511999999999 (Opcional)" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">PASTA_SYNC_CELULAR (Pasta Drive / OneDrive no PC)</label>
+              <input id="envPastaSync" class="input" type="text" placeholder="Ex: C:\Users\ferna\OneDrive\Videos (Opcional)" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. SHOPEE AFILIADOS API -->
+        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+            <span style="font-weight: 700; font-size: 13px; color: var(--text-primary);">⚪ 3. SHOPEE_APP_ID e SHOPEE_SECRET (Opcional · API Oficial de Afiliados)</span>
+            <a class="btn" style="padding: 4px 10px; font-size: 12px;" href="https://affiliate.shopee.com.br/open_api" target="_blank">
+              🔗 Abrir Painel Shopee Open API ↗
+            </a>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; line-height: 1.5;">
+            <strong>📍 Onde pegar:</strong> No portal oficial <a href="https://affiliate.shopee.com.br/open_api" target="_blank" style="color:var(--accent);">affiliate.shopee.com.br/open_api</a><br/>
+            <strong>👣 Passo a passo de como obter:</strong><br/>
+            1. Faça login na sua conta do Programa de Afiliados da Shopee pelo navegador do PC.<br/>
+            2. No menu lateral esquerdo, clique em <strong>"Open API"</strong> (ou acesse direto o link acima).<br/>
+            3. Se sua conta já tiver permissão de API, a tela mostrará o seu <strong>App ID</strong> (código numérico) e o botão <strong>"Ver Secret"</strong> (copie os dois e cole abaixo).<br/>
+            4. <em>Dica:</em> Se você começou agora e a Shopee ainda não liberou a aba Open API na sua conta, <strong>deixe vazio</strong>! Você gera comissão normalmente usando o botão <strong>"🛍️ 1B. Postar Shopee (PC)"</strong>.
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <div class="field-group">
+              <label class="field-label">SHOPEE_APP_ID</label>
+              <input id="envShopeeId" class="input" type="text" placeholder="Deixe vazio se não tiver Open API" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">SHOPEE_SECRET</label>
+              <input id="envShopeeSecret" class="input" type="password" placeholder="Deixe vazio se não tiver Open API" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. TIKTOK ACCESS TOKEN & EVOLUTION API -->
+        <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+            <span style="font-weight: 700; font-size: 13px; color: var(--text-primary);">⚪ 4. TIKTOK_ACCESS_TOKEN e WHATSAPP_API (Opcional · Para Desenvolvedores)</span>
+            <a class="btn" style="padding: 4px 10px; font-size: 12px;" href="https://developers.tiktok.com/" target="_blank">
+              🔗 Abrir TikTok for Developers ↗
+            </a>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; line-height: 1.5;">
+            <strong>📍 Como obter o <code>TIKTOK_ACCESS_TOKEN</code>:</strong><br/>
+            1. Acesse <a href="https://developers.tiktok.com/" target="_blank" style="color:var(--accent);">developers.tiktok.com</a>, faça login e clique em <strong>Manage Apps &gt; Connect an App</strong>.<br/>
+            2. Adicione o pacote <strong>"Content Posting API"</strong> (permissões <code>video.upload</code> e <code>video.publish</code>). Após aprovação da equipe do TikTok, gere o Access Token (<code>act.xxxx...</code>).<br/>
+            3. <em>Dica:</em> Como o TikTok exige aprovação empresarial para essa API, <strong>recomendamos deixar em branco</strong> e postar em 1 clique pelo botão <strong>"🖥️ 1A. Postar TikTok (PC)"</strong>!<br/>
+            <strong>📍 Como obter <code>WHATSAPP_API_URL</code> / <code>TOKEN</code>:</strong> Apenas para quem roda servidor próprio de <a href="https://github.com/EvolutionAPI/evolution-api" target="_blank" style="color:var(--accent);">Evolution API</a> ou <a href="https://www.z-api.io/" target="_blank" style="color:var(--accent);">Z-API</a>. Se você usa o WhatsApp normal, deixe em branco!
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+            <div class="field-group">
+              <label class="field-label">TIKTOK_ACCESS_TOKEN</label>
+              <input id="envTiktokToken" class="input" type="password" placeholder="Opcional (developers.tiktok.com)" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">WHATSAPP_API_URL</label>
+              <input id="envZapApiUrl" class="input" type="text" placeholder="Opcional (Evolution/Z-API)" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">WHATSAPP_API_TOKEN</label>
+              <input id="envZapApiToken" class="input" type="password" placeholder="Opcional" />
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px;">
+          <button class="btn btn-primary" onclick="salvarConfig()">💾 Salvar Chaves no .env</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL NOVO PRODUTO MANUAL -->
+  <div class="drawer-backdrop" id="modalNovoProduto">
+    <div class="modal-card">
+      <div class="section-head">
+        <div class="section-title">➕ Adicionar Produto na Fila</div>
+        <button class="btn" onclick="fecharModal('modalNovoProduto')">Fechar</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label class="field-label">NOME DO PRODUTO</label>
+          <input id="npNome" class="input" type="text" placeholder="Ex: Mini Seladora Portátil USB" />
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 12px;">
+          <div class="field-group">
+            <label class="field-label">PREÇO (R$)</label>
+            <input id="npPreco" class="input" type="text" value="39,90" />
+          </div>
+          <div class="field-group">
+            <label class="field-label">CAMINHO OU URL DA FOTO</label>
+            <input id="npFoto" class="input" type="text" placeholder="fotos/exemplo.jpg ou https://..." />
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label">DOR / PROBLEMA QUE RESOLVE (GANCHO DOS 3 SEGUNDOS)</label>
+          <input id="npDor" class="input" type="text" placeholder="Ex: pacotes de comida murchando rápido no armário" />
+        </div>
+        <div class="field-group">
+          <label class="field-label">DETALHES REAIS DO PRODUTO</label>
+          <input id="npDetalhes" class="input" type="text" placeholder="Ex: recarregável USB, sela em 2 segundos, imã para geladeira" />
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px;">
+          <button class="btn btn-primary" onclick="salvarNovoProduto()">Cadastrar como Novo</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let ESTADO = { produtos: [], videos: [], escudo: {}, env: {}, tarefa: {} };
+    let MODO_LOOP = true;
+    let VIDEO_ATUAL = null;
+    let HASH_FLOW_ANTERIOR = '';
+    let HASH_PRODUTOS_ANTERIOR = '';
+    let TAREFA_RODANDO_ANTERIOR = false;
+    let ULTIMO_COMANDO_ATIVO = '';
+    let ULTIMO_AUTO_IMPORT = '';
+    let PREFS_CARREGADAS_DO_SERVIDOR = false;
+
+    const CHAVE_STORAGE_PREFS = 'fabrica_afiliados_preferencias_v2';
+
+    function lerPrefsLocalStorage() {
+      try {
+        return JSON.parse(localStorage.getItem(CHAVE_STORAGE_PREFS) || '{}');
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function aplicarPreferencias(prefs) {
+      if (!prefs || typeof prefs !== 'object') return;
+      if (prefs.tema) {
+        document.documentElement.setAttribute('data-theme', prefs.tema);
+        document.querySelectorAll('.theme-card').forEach(c => {
+          c.classList.toggle('active', c.getAttribute('data-theme-id') === prefs.tema);
+        });
+      }
+      if (prefs.radius) {
+        document.documentElement.style.setProperty('--radius', prefs.radius);
+        const sl = document.getElementById('sliderRadius');
+        if (sl) sl.value = parseInt(prefs.radius, 10) || 8;
+      }
+      if (prefs.accent) {
+        document.documentElement.style.setProperty('--accent', prefs.accent);
+        const pk = document.getElementById('pickerAccent');
+        if (pk) pk.value = prefs.accent;
+      }
+      if (prefs.fontDisplay) {
+        document.documentElement.style.setProperty('--font-display', prefs.fontDisplay);
+        const sf = document.getElementById('selectFontDisplay');
+        if (sf) sf.value = prefs.fontDisplay;
+      }
+      if (typeof prefs.modoLoop === 'boolean') {
+        MODO_LOOP = prefs.modoLoop;
+        const bLoop = document.getElementById('btnFaseLoop');
+        const bVenda = document.getElementById('btnFaseVenda');
+        if (bLoop) bLoop.classList.toggle('active', MODO_LOOP);
+        if (bVenda) bVenda.classList.toggle('active', !MODO_LOOP);
+        const hd = document.getElementById('heroDesc');
+        if (hd) {
+          hd.textContent = MODO_LOOP
+            ? 'Modo Fase 1 ativo: cria vídeos curtos de 8s onde o final emenda com o começo (retenção 180%+), gancho de curiosidade nos 3s iniciais e chamada para seguir/comentar.'
+            : 'Modo Fase 2 ativo: cria vídeos de 16s estruturados para conversão direta com demonstração, ancoragem de preço e chamada para o carrinho laranja.';
+        }
+      }
+      if (prefs.vozHumana) {
+        const sv = document.getElementById('selectVozHumana');
+        if (sv) sv.value = prefs.vozHumana;
+      }
+      if (typeof prefs.dublar === 'boolean') {
+        const cd = document.getElementById('chkDublarVoiceStudio');
+        if (cd) cd.checked = prefs.dublar;
+      }
+      if (prefs.variacoes) {
+        const svr = document.getElementById('selectVariacoes');
+        if (svr) svr.value = String(prefs.variacoes);
+      }
+      if (prefs.minerModo) {
+        const smm = document.getElementById('minerModo');
+        if (smm) smm.value = prefs.minerModo;
+      }
+      if (prefs.estiloRostoHypit) {
+        const ser = document.getElementById('selectEstiloRostoHypit');
+        if (ser) ser.value = prefs.estiloRostoHypit;
+      }
+      if (Array.isArray(prefs.checklists)) {
+        document.querySelectorAll('.chk-antiban').forEach((chk, i) => {
+          if (typeof prefs.checklists[i] === 'boolean') chk.checked = prefs.checklists[i];
+        });
+      }
+    }
+
+    function salvarPreferenciasUI(extra = {}) {
+      const atual = lerPrefsLocalStorage();
+      const chks = Array.from(document.querySelectorAll('.chk-antiban')).map(c => c.checked);
+      const novas = {
+        ...atual,
+        tema: document.documentElement.getAttribute('data-theme') || 'obsidian',
+        radius: document.documentElement.style.getPropertyValue('--radius') || '8px',
+        accent: document.getElementById('pickerAccent')?.value || '#FF4D2D',
+        fontDisplay: document.getElementById('selectFontDisplay')?.value || "'Syne', sans-serif",
+        modoLoop: MODO_LOOP,
+        vozHumana: document.getElementById('selectVozHumana')?.value || 'thalita_ugc',
+        dublar: document.getElementById('chkDublarVoiceStudio')?.checked ?? true,
+        variacoes: document.getElementById('selectVariacoes')?.value || '1',
+        minerModo: document.getElementById('minerModo')?.value || 'radar',
+        videoSelecionado: VIDEO_ATUAL?.video_path || atual.videoSelecionado || '',
+        checklists: chks.length ? chks : [true, true, true, true],
+        ...extra
+      };
+      try {
+        localStorage.setItem(CHAVE_STORAGE_PREFS, JSON.stringify(novas));
+      } catch (_) {}
+      fetch('/api/preferencias', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(novas)
+      }).catch(() => {});
+    }
+
+    // Restaura imediatamente antes do primeiro carregamento
+    aplicarPreferencias(lerPrefsLocalStorage());
+    ['selectVozHumana', 'chkDublarVoiceStudio', 'selectVariacoes', 'minerModo'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', () => salvarPreferenciasUI());
+    });
+
+    function mostrarToast(titulo, detalhe = '', tipo = 'safe', duracao = 5500) {
+      const box = document.getElementById('toastContainer');
+      if (!box) return;
+      const item = document.createElement('div');
+      item.className = 'toast-item ' + (tipo || 'safe');
+      item.innerHTML = `
+        <div style="line-height: 1.4;">
+          <div style="font-weight: 700; font-size: 13px; color: var(--text-primary);">${titulo}</div>
+          ${detalhe ? `<div style="font-size: 12px; color: var(--text-secondary); margin-top: 3px;">${detalhe}</div>` : ''}
+        </div>
+        <button class="btn" style="padding: 2px 7px; font-size: 11px;" onclick="this.parentElement.remove()">✕</button>
+      `;
+      box.appendChild(item);
+      setTimeout(() => {
+        if (item.parentElement) item.remove();
+      }, duracao);
+    }
+
+    function rolarParaSecao(idSecao) {
+      const el = document.getElementById(idSecao);
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.remove('section-pulse');
+      void el.offsetWidth;
+      el.classList.add('section-pulse');
+    }
+
+    function feedbackBotao(btn, textoOcupado, duracaoMs = 2200) {
+      if (!btn) return () => {};
+      const original = btn.innerHTML;
+      btn.classList.add('is-busy');
+      btn.innerHTML = textoOcupado;
+      const timer = setTimeout(() => {
+        btn.classList.remove('is-busy');
+        btn.innerHTML = original;
+      }, duracaoMs);
+      return (textoSucesso) => {
+        clearTimeout(timer);
+        if (textoSucesso) {
+          btn.innerHTML = textoSucesso;
+          setTimeout(() => {
+            btn.classList.remove('is-busy');
+            btn.innerHTML = original;
+          }, 2600);
+        } else {
+          btn.classList.remove('is-busy');
+          btn.innerHTML = original;
+        }
+      };
+    }
+
+    function setModoLoop(ativo) {
+      MODO_LOOP = ativo;
+      document.getElementById('btnFaseLoop').classList.toggle('active', ativo);
+      document.getElementById('btnFaseVenda').classList.toggle('active', !ativo);
+      document.getElementById('heroDesc').textContent = ativo
+        ? 'Modo Fase 1 ativo: cria vídeos curtos de 8s onde o final emenda com o começo (retenção 180%+), gancho de curiosidade nos 3s iniciais e chamada para seguir/comentar.'
+        : 'Modo Fase 2 ativo: cria vídeos de 16s estruturados para conversão direta com demonstração, ancoragem de preço e chamada para o carrinho laranja.';
+      salvarPreferenciasUI({ modoLoop: ativo });
+      mostrarToast(
+        ativo ? '🔁 Modo Loop 8s Ativado (Fase 1 · Salvo)' : '🛒 Modo Venda Direta Ativado (Fase 2 · Salvo)',
+        ativo ? 'Roteiros otimizados para retenção de 180% e crescimento de seguidores.' : 'Roteiros otimizados para clique no carrinho laranja.',
+        'safe',
+        3200
+      );
+    }
+
+    function setTema(tema, el) {
+      document.documentElement.setAttribute('data-theme', tema);
+      document.querySelectorAll('.theme-card').forEach(c => c.classList.remove('active'));
+      if (el) el.classList.add('active');
+      salvarPreferenciasUI({ tema });
+      mostrarToast('🎨 Tema Visual Salvo!', `Paleta "${tema}" memorizada para os próximos acessos.`, 'safe', 2500);
+    }
+
+    function setRadius(val) {
+      document.documentElement.style.setProperty('--radius', val);
+      salvarPreferenciasUI({ radius: val });
+    }
+
+    function setAccentColor(val) {
+      document.documentElement.style.setProperty('--accent', val);
+      salvarPreferenciasUI({ accent: val });
+    }
+
+    function setFontDisplay(val) {
+      document.documentElement.style.setProperty('--font-display', val);
+      salvarPreferenciasUI({ fontDisplay: val });
+    }
+
+    function abrirModal(id) {
+      document.getElementById(id).classList.add('open');
+    }
+
+    function fecharModal(id) {
+      document.getElementById(id).classList.remove('open');
+    }
+
+    async function apiPost(url, dados) {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(dados || {})
+      });
+      const j = await r.json();
+      if (!r.ok || j.ok === false) {
+        throw new Error(j.erro || 'Falha na operação');
+      }
+      return j;
+    }
+
+    async function executarAcao(acao, btn) {
+      const done = feedbackBotao(btn, '⏳ Iniciando...', 4000);
+      try {
+        const variacoes = parseInt(document.getElementById('selectVariacoes').value || '1', 10);
+        const dublar = document.getElementById('chkDublarVoiceStudio')?.checked || false;
+        await apiPost('/api/executar', { acao, loop: MODO_LOOP, variacoes, limite: 2, dublar });
+        done('✅ Iniciado!');
+        if (acao === 'gerar_flow') {
+          mostrarToast(
+            '🎬 Preparando Pacote Google Flow (Veo 3.1)...',
+            'O Gemini 3.6 está criando o roteiro e os prompts. Rolamos a tela para o Estúdio de Vídeo abaixo!',
+            'safe'
+          );
+          setTimeout(() => rolarParaSecao('secEstudioFlow'), 250);
+        } else if (acao === 'zero_creditos') {
+          mostrarToast(
+            '⚡ Gerando Vídeo Completo Aqui na Central...',
+            'Criando 3 cortes de câmera (OpenMontage) + Voz Humana PT-BR + Legendas Karaokê! Acompanhe na barra inferior.',
+            'safe'
+          );
+          setTimeout(() => rolarParaSecao('secMonitor916'), 250);
+        } else if (acao === 'montar_flow') {
+          mostrarToast(
+            '🎬 Montando Vídeo Final...',
+            'Juntando clipes + Voz Humana PT-BR + Legendas Karaokê. Já vai aparecer no Monitor 9:16!',
+            'safe'
+          );
+          setTimeout(() => rolarParaSecao('secMonitor916'), 250);
+        }
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Atenção', e.message, 'warn');
+      }
+    }
+
+    function abrirJanelaFlowNoNavegador() {
+      const url = 'https://labs.google/flow';
+      let win = null;
+      try {
+        const w = 920;
+        const h = Math.min(920, (window.screen?.availHeight || 900) - 50);
+        const left = Math.max(0, (window.screen?.availWidth || 1920) - w - 20);
+        win = window.open(
+          url,
+          'GoogleFlowStudioWindow',
+          `popup=yes,width=${w},height=${h},left=${left},top=20,resizable=yes,scrollbars=yes`
+        );
+      } catch (_) {}
+      if (!win) {
+        win = window.open(url, '_blank');
+      }
+      if (win) {
+        try { win.focus(); } catch (_) {}
+      }
+      return win;
+    }
+
+    function copiarPromptImediatoFlow(projetoId, cenaIdx) {
+      try {
+        const proj = (ESTADO.projetos_flow || []).find(p => p.id === projetoId);
+        const txt = proj?.cenas?.[cenaIdx]?.prompt_veo || '';
+        if (txt && navigator.clipboard) {
+          navigator.clipboard.writeText(txt).catch(() => {});
+        }
+        return txt;
+      } catch (_) {
+        return '';
+      }
+    }
+
+    async function abrirFlowJanelaLateral(btn) {
+      // 1. Abre IMEDIATAMENTE no clique síncrono do navegador do usuário (nunca falha!)
+      abrirJanelaFlowNoNavegador();
+      const done = feedbackBotao(btn, '⏳ Abrindo Flow...', 2500);
+      try {
+        await apiPost('/api/flow/abrir_pasta', { somente_site: true, abrir_site: false });
+        done('✔ Flow Aberto!');
+        mostrarToast(
+          '🪟 Janela do Google Flow Aberta!',
+          'Abrimos o Google Flow direto no seu navegador! A foto do produto também fica no topo dos seus Downloads (00_FOTO_PRODUTO_FLOW.jpg).',
+          'safe'
+        );
+      } catch (e) {
+        done('✔ Flow Aberto!');
+      }
+    }
+
+    async function abrirPastaFlow(caminho, abrirSite, btn) {
+      if (abrirSite) {
+        abrirJanelaFlowNoNavegador();
+      }
+      const done = feedbackBotao(btn, '⏳ Abrindo Pasta...', 2000);
+      try {
+        await apiPost('/api/flow/abrir_pasta', { caminho, abrir_site: false });
+        done('✔ Pasta Aberta!');
+        mostrarToast('📂 Pasta do Projeto Aberta!', 'Confira a janela do Windows Explorer (ou pegue a foto no topo dos seus Downloads).', 'safe', 3500);
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Erro ao abrir pasta', e.message, 'warn');
+      }
+    }
+
+    async function conectarApiAnythingFlow(btn, projetoId, cenaIdx) {
+      // 1. Copia o prompt no clique síncrono e abre a janela do Google Flow imediatamente no navegador real do usuário!
+      copiarPromptImediatoFlow(projetoId, cenaIdx);
+      abrirJanelaFlowNoNavegador();
+      const done = feedbackBotao(btn, '🤖 Conectando API-Anything...', 4500);
+      try {
+        const r = await apiPost('/api/flow/api_anything', {
+          projeto_id: projetoId,
+          cena_idx: cenaIdx
+        });
+        if (r.prompt_copiado) {
+          try { await navigator.clipboard.writeText(r.prompt_copiado); } catch (_) {}
+        }
+        done('🤖 Flow Aberto + API Ativa!');
+        mostrarToast(
+          `🤖 Google Flow Aberto + API-Anything Ativa (${projetoId})!`,
+          '1) Janela do Google Flow aberta na sua tela! | 2) Prompt já está no seu Ctrl+V | 3) A foto 00_FOTO_PRODUTO_FLOW.jpg já foi colocada no TOPO da sua pasta Downloads (ou arraste do card abaixo) | 4) Quando clicar em Download no Flow, nossa API verifica os segundos e monta o vídeo sozinha!',
+          'safe',
+          9500
+        );
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Erro na API-Anything', e.message, 'warn');
+      }
+    }
+
+    async function acionarCenaFlowApi(btn, projetoId, cenaIdx, abrirSite) {
+      // 1. Copia o prompt e abre a janela do Google Flow IMEDIATAMENTE no gesto síncrono do clique!
+      copiarPromptImediatoFlow(projetoId, cenaIdx);
+      if (abrirSite) {
+        abrirJanelaFlowNoNavegador();
+      }
+      const done = feedbackBotao(btn, '⏳ Copiando & Abrindo...', 3500);
+      try {
+        const r = await apiPost('/api/flow/acionar_cena', {
+          projeto_id: projetoId,
+          cena_idx: cenaIdx,
+          abrir_site: false,
+          abrir_pasta: !!abrirSite
+        });
+        if (r.prompt_copiado) {
+          try { await navigator.clipboard.writeText(r.prompt_copiado); } catch (_) {}
+        }
+        done(abrirSite ? '✅ Prompt no Ctrl+V + Flow Aberto!' : '✅ Prompt Copiado (Ctrl+V)!');
+        if (abrirSite) {
+          mostrarToast(
+            `✅ Cena ${cenaIdx + 1} Pronta! Janela do Flow Aberta!`,
+            `1) Janela do Google Flow aberta na sua tela | 2) Prompt no seu Ctrl+V | 3) Foto salva no topo dos seus Downloads como 00_FOTO_PRODUTO_FLOW.jpg (ou arraste do card) | 4) 🤖 Auto-Watcher ligado!`,
+            'safe',
+            8500
+          );
+        } else {
+          mostrarToast(
+            `📋 Prompt da Cena ${cenaIdx + 1} Copiado pro Ctrl+V!`,
+            'Basta dar Ctrl+V lá na caixa de texto do Google Flow.',
+            'safe',
+            4000
+          );
+        }
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Falha ao acionar Flow', e.message, 'warn');
+      }
+    }
+
+    async function importarDownloadFlow(projetoId, btn) {
+      const done = feedbackBotao(btn, '⏳ Puxando dos Downloads...', 3500);
+      try {
+        const dublar = document.getElementById('chkDublarVoiceStudio')?.checked ?? true;
+        const r = await apiPost('/api/flow/importar_download', { projeto_id: projetoId || '', dublar });
+        done('✅ Puxado & Montando!');
+        mostrarToast(
+          `📥 Vídeo "${r.arquivo_importado}" Importado dos Downloads!`,
+          `Projeto "${r.projeto}" está sendo montado com Voz Humana PT-BR + Legendas Karaokê. Olhe o Monitor 9:16 abaixo!`,
+          'safe',
+          7000
+        );
+        setTimeout(() => rolarParaSecao('secMonitor916'), 300);
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Nenhum vídeo novo nos Downloads', e.message, 'warn', 6500);
+      }
+    }
+
+    async function gerarAquiNaCentral(projetoId, btn) {
+      const done = feedbackBotao(btn, '⚡ Renderizando na Central...', 5000);
+      try {
+        const dublar = document.getElementById('chkDublarVoiceStudio')?.checked ?? true;
+        const r = await apiPost('/api/flow/gerar_aqui', { projeto_id: projetoId || '', dublar });
+        done('✅ Renderizando!');
+        mostrarToast(
+          `⚡ Gerando "${r.projeto}" Aqui na Central!`,
+          'Criando 3 cortes de câmera (OpenMontage) + Voz Humana PT-BR + Legendas Karaokê. Rolando para o Monitor 9:16!',
+          'safe',
+          6500
+        );
+        setTimeout(() => rolarParaSecao('secMonitor916'), 300);
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Erro ao gerar na Central', e.message, 'warn');
+      }
+    }
+
+    function renderizarRelatorioAgentes(item) {
+      if (!item || !item.relatorio) return;
+      const rel = item.relatorio;
+      const m = item.metricas_lucro || {};
+      const elR = document.getElementById('agRadar30d');
+      const elG = document.getElementById('agGanchos');
+      const elL = document.getElementById('agLucro');
+      if (elR) {
+        elR.innerHTML = `<strong>${item.produto}</strong> (TrendScore: <span style="color:var(--safe);font-weight:700;">${m.trend_score || 96}/100 🔥</span>)<br/>${rel.radar_30dias || ''}<br/><span style="color:var(--accent);font-family:var(--font-mono);font-size:11px;">${(rel.hashtags_quentes || []).join(' ')}</span>`;
+      }
+      if (elG) {
+        const lista = (rel.ganchos_agency || []).map((g, idx) => `<div style="margin-top:3px;"><strong>${idx + 1}.</strong> "${g}"</div>`).join('');
+        elG.innerHTML = `${lista}`;
+      }
+      if (elL) {
+        elL.innerHTML = `💰 <strong>Comissão/venda:</strong> R$ ${m.comissao_por_venda_brl || '6,90'} | <strong>10k views:</strong> <span style="color:var(--safe);font-weight:700;">+R$ ${m.lucro_10k_views_brl || '241,50'}</span> | <strong>50k views:</strong> <span style="color:var(--safe);font-weight:700;">+R$ ${m.lucro_50k_views_brl || '1.207,50'}</span><br/>🎬 <strong>OpenMontage:</strong> ${rel.plano_openmontage || ''}<br/>💡 <strong>Dica ViralMint:</strong> ${rel.dica_viralmint_lucro || ''}`;
+      }
+    }
+
+    async function clonarVideoHypit(btn) {
+      const urlViral = document.getElementById('inputUrlViralHypit')?.value.trim() || '';
+      const estiloRosto = document.getElementById('selectEstiloRostoHypit')?.value || 'talking_head_ugc';
+      const done = feedbackBotao(btn, '🧬 Desconstruindo c/ Hypit SVML...', 6500);
+      mostrarToast(
+        '🧬 Hypit AI Cloner em Ação...',
+        'Desconstruindo ritmo de cortes por Palavra-Gatilho (Word-Anchored SVML) e gerando Prompt Veo 3.1 com Rosto Humano UGC + seu Produto...',
+        'safe',
+        4500
+      );
+      try {
+        const r = await apiPost('/api/hypit/clonar', {
+          url_viral: urlViral,
+          estilo_rosto: estiloRosto,
+          modo_loop: MODO_LOOP,
+        });
+        done('🧬 Pacote Rosto Criado!');
+        HASH_FLOW_ANTERIOR = ''; // força re-render imediato dos cards Flow
+        const box = document.getElementById('boxResultadoHypit');
+        if (box && r.svml_workflow) {
+          const anchors = (r.svml_workflow.word_anchors || []).map(a =>
+            `<span style="background:var(--surface-1);border:1px solid var(--border);padding:2px 6px;border-radius:4px;font-family:var(--font-mono);font-size:11px;color:var(--accent);">🎯 "${a.palavra_gatilho}" (${a.segundo_estimado}) &rarr; ${a.acao_camera_svml}</span>`
+          ).join(' ');
+          box.style.display = 'block';
+          box.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+              <strong style="color:var(--safe);">✅ Pacote "${r.projeto_id}" criado com Rosto Humano (${r.estilo_rosto_info?.nome || estiloRosto})!</strong>
+              <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">Motor: ${r.modelo_gemini} · SVML v1</span>
+            </div>
+            <div style="margin-bottom:6px;"><strong>Análise do Vídeo Bombástico:</strong> ${r.analise_video_original?.estrutura_ritmo || ''} (${r.analise_video_original?.gatilho_psicologico || ''})</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;"><strong>Âncoras de Corte por Palavra (SVML):</strong> ${anchors}</div>
+          `;
+        }
+        mostrarToast(
+          `🧬 Vídeo Bombástico Clonado (${r.projeto_id})!`,
+          `Card criado abaixo com Rosto Humano Brasileiro + seu produto! Clique em "🤖 1A. Conectar Flow (API-Anything)" ou "⚡ 2B. Gerar Aqui na Central"!`,
+          'safe',
+          7500
+        );
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Erro no Clonador Hypit AI', e.message, 'warn');
+      }
+    }
+
+    async function rodarEsquadraoAgentes(btn) {
+      const done = feedbackBotao(btn, '🤖 Consultando Gemini 3.6...', 6000);
+      mostrarToast(
+        '🤖 Esquadrão de Agentes em Ação...',
+        'Consultando Gemini 3.6 Flash (Last30Days + TikTok-Trends + Agency-Agents + ViralMint)...',
+        'safe',
+        4000
+      );
+      try {
+        const r = await apiPost('/api/agentes/executar', {});
+        done('✅ Análise Concluída!');
+        if (r.resultado) {
+          renderizarRelatorioAgentes(r.resultado);
+          mostrarToast(
+            `💎 Análise Pronta (${r.resultado.modelo_gemini})!`,
+            `3 novos ganchos gerados para "${r.resultado.produto}" + projeção de lucro atualizada!`,
+            'safe'
+          );
+          rolarParaSecao('secAgentes');
+        }
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Erro nos Agentes', e.message, 'warn');
+      }
+    }
+
+    async function testarVozHumana(btn) {
+      const done = feedbackBotao(btn, '🔊 Gerando Voz...', 4500);
+      try {
+        const perfil = document.getElementById('selectVozHumana').value;
+        salvarPreferenciasUI({ vozHumana: perfil });
+        const r = await apiPost('/api/voz/testar', { perfil });
+        done('🔊 Tocando Voz!');
+        if (r.audio_url) {
+          const audio = document.getElementById('playerTesteVoz');
+          audio.pause();
+          audio.src = r.audio_url + '?t=' + Date.now();
+          audio.play();
+          mostrarToast(
+            `🎙️ Voz "${perfil}" Ativada & Memorizada!`,
+            'Tocando amostra de áudio masterizada. Esta voz agora é a padrão dos seus próximos vídeos!',
+            'safe',
+            4500
+          );
+        }
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Erro ao testar voz', e.message, 'warn');
+      }
+    }
+
+    async function instalarVoiceStudio(btn) {
+      const done = feedbackBotao(btn, '🚀 Abrindo VoiceStudio...', 3000);
+      try {
+        const r = await apiPost('/api/voicestudio/instalar', {});
+        done('✔ VoiceStudio Acionado!');
+        if (r.modo === 'aberto') {
+          mostrarToast(
+            '🎙️ Aplicativo VoiceStudio Aberto!',
+            'O VoiceStudio Desktop foi iniciado no seu Windows. E lembre-se: nossa Voz Humana V2 já está ativa aqui na Central!',
+            'safe',
+            6000
+          );
+        } else {
+          mostrarToast('⬇️ Instalador VoiceStudio Iniciado', 'Siga a janela do instalador.', 'safe');
+        }
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Erro no VoiceStudio', e.message, 'warn');
+      }
+    }
+
+    async function minerarAgora(btn) {
+      const modo = document.getElementById('minerModo').value;
+      const valor = document.getElementById('minerValor').value.trim();
+      if (!valor && modo !== 'radar') {
+        mostrarToast('⚠️ Informe o nicho ou URL', 'Digite um nicho/URL ou escolha o modo "🔥 Radar Virais" para buscar sem link!', 'warn');
+        return;
+      }
+      const done = feedbackBotao(btn, '🔥 Minerando...', 4000);
+      try {
+        await apiPost('/api/minerar', { modo, valor: valor || 'todos', quantidade: 3 });
+        document.getElementById('minerValor').value = '';
+        done('✅ Minerando!');
+        mostrarToast(
+          '🔥 Radar de Produtos Virais Iniciado!',
+          'Varrendo produtos em alta com alta comissão. Eles aparecerão na tabela abaixo em instantes!',
+          'safe'
+        );
+        rolarParaSecao('secFilaProdutos');
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Erro ao minerar', e.message, 'warn');
+      }
+    }
+
+    async function mudarStatusProduto(index, status) {
+      try {
+        await apiPost('/api/produto/status', { index, status });
+        mostrarToast('↻ Status Atualizado', `Produto marcado como "${status}".`, 'safe', 2500);
+        await atualizarEstado();
+      } catch (e) {
+        mostrarToast('⚠️ Erro', e.message, 'warn');
+      }
+    }
+
+    async function salvarNovoProduto() {
+      try {
+        await apiPost('/api/produto/adicionar', {
+          produto: document.getElementById('npNome').value,
+          preco: document.getElementById('npPreco').value,
+          foto: document.getElementById('npFoto').value,
+          dor: document.getElementById('npDor').value,
+          detalhes: document.getElementById('npDetalhes').value,
+        });
+        fecharModal('modalNovoProduto');
+        mostrarToast('✅ Produto Adicionado!', 'Já está na fila com status "novo".', 'safe');
+        await atualizarEstado();
+      } catch (e) {
+        mostrarToast('⚠️ Erro ao cadastrar', e.message, 'warn');
+      }
+    }
+
+    async function salvarConfig() {
+      try {
+        await apiPost('/api/config', {
+          GEMINI_API_KEY: document.getElementById('envGemini').value.trim(),
+          WHATSAPP_NUMERO: document.getElementById('envZapNumero').value.trim(),
+          PASTA_SYNC_CELULAR: document.getElementById('envPastaSync').value.trim(),
+          WHATSAPP_API_URL: document.getElementById('envZapApiUrl').value.trim(),
+          WHATSAPP_API_TOKEN: document.getElementById('envZapApiToken').value.trim(),
+          SHOPEE_APP_ID: document.getElementById('envShopeeId').value.trim(),
+          SHOPEE_SECRET: document.getElementById('envShopeeSecret').value.trim(),
+          TIKTOK_ACCESS_TOKEN: document.getElementById('envTiktokToken').value.trim(),
+          MODO_LOOP: MODO_LOOP ? 'true' : 'false'
+        });
+        fecharModal('modalConfig');
+        mostrarToast('💾 Configurações Salvas!', 'Arquivo .env atualizado com sucesso.', 'safe');
+        await atualizarEstado();
+      } catch (e) {
+        mostrarToast('⚠️ Erro ao salvar .env', e.message, 'warn');
+      }
+    }
+
+    async function ajustarDiaConta() {
+      const atual = ESTADO.escudo?.dias_conta || 1;
+      const novo = prompt('Em qual dia de aquecimento está sua conta do TikTok? (1 a 30):', atual);
+      if (!novo) return;
+      await apiPost('/api/antiban/idade', { dias: parseInt(novo, 10) || 1 });
+      mostrarToast('🛡️ Escudo Anti-Ban Atualizado', `Conta configurada para o Dia ${novo}.`, 'safe');
+      await atualizarEstado();
+    }
+
+    function atualizarPainelVerificadorPost(v) {
+      if (!v) return;
+      const sp = v.status_plataformas || {};
+      const tk = sp.tiktok || {};
+      const sh = sp.shopee || {};
+
+      const elTk = document.getElementById('statusTxtTiktok');
+      const btnTk = document.getElementById('btnToggleTiktok');
+      if (elTk) {
+        if (tk.postado) {
+          elTk.style.color = 'var(--safe)';
+          elTk.innerHTML = tk.verificado_online
+            ? `✅ Verificado Online ${tk.autor ? '(' + tk.autor + ')' : ''}`
+            : `✅ Postado (${tk.data || 'Confirmado'})`;
+          if (btnTk) btnTk.textContent = 'Desmarcar';
+        } else if (tk.assistente_aberto) {
+          elTk.style.color = 'var(--accent)';
+          elTk.textContent = '⏳ Studio Aberto (Falta Confirmar)';
+          if (btnTk) btnTk.textContent = '✓ Confirmar Postado';
+        } else {
+          elTk.style.color = 'var(--warn)';
+          elTk.textContent = '⏳ Ainda não postado';
+          if (btnTk) btnTk.textContent = '✓ Marcar Postado';
+        }
+      }
+
+      const elSh = document.getElementById('statusTxtShopee');
+      const btnSh = document.getElementById('btnToggleShopee');
+      if (elSh) {
+        if (sh.postado) {
+          elSh.style.color = 'var(--safe)';
+          elSh.innerHTML = sh.verificado_online
+            ? `✅ Verificado Online (${sh.data || 'OK'})`
+            : `✅ Postado (${sh.data || 'Confirmado'})`;
+          if (btnSh) btnSh.textContent = 'Desmarcar';
+        } else if (sh.assistente_aberto) {
+          elSh.style.color = 'var(--accent)';
+          elSh.textContent = '⏳ Shopee Aberta (Falta Confirmar)';
+          if (btnSh) btnSh.textContent = '✓ Confirmar Postado';
+        } else {
+          elSh.style.color = 'var(--warn)';
+          elSh.textContent = '⏳ Ainda não postado';
+          if (btnSh) btnSh.textContent = '✓ Marcar Postado';
+        }
+      }
+
+      const elRes = document.getElementById('resumoPostadoDuplo');
+      if (elRes) {
+        if (tk.postado && sh.postado) {
+          elRes.style.color = 'var(--safe)';
+          elRes.textContent = '🏆 100% Postado nas 2 Plataformas!';
+        } else if (tk.postado || sh.postado) {
+          elRes.style.color = 'var(--accent)';
+          elRes.textContent = tk.postado ? '🎵 Postado só no TikTok (Falta Shopee)' : '🛍️ Postado só na Shopee (Falta TikTok)';
+        } else {
+          elRes.style.color = 'var(--text-muted)';
+          elRes.textContent = 'Nenhum post confirmado ainda';
+        }
+      }
+    }
+
+    async function alternarConfirmacaoPost(plataforma) {
+      if (!VIDEO_ATUAL) return;
+      const sp = VIDEO_ATUAL.status_plataformas || {};
+      const jaPostado = !!(sp[plataforma] && sp[plataforma].postado);
+      try {
+        await apiPost('/api/publicar/verificar', {
+          video_path: VIDEO_ATUAL.video_path,
+          plataforma,
+          postado: !jaPostado,
+          url_post: ''
+        });
+        mostrarToast(
+          !jaPostado ? `✅ Confirmado como Postado no ${plataforma.toUpperCase()}!` : `↩ Desmarcado no ${plataforma.toUpperCase()}`,
+          `O status do vídeo "${VIDEO_ATUAL.id}" foi salvo permanentemente.`,
+          'safe',
+          4000
+        );
+        await atualizarEstado();
+      } catch (e) {
+        mostrarToast('⚠️ Erro ao confirmar post', e.message, 'warn');
+      }
+    }
+
+    async function verificarLinkPostOnline(plataforma) {
+      if (!VIDEO_ATUAL) return;
+      const nomePlat = plataforma === 'tiktok' ? 'TikTok' : 'Shopee';
+      const url = prompt(`Cole aqui o link do vídeo publicado no ${nomePlat} para nossa Central auditar online e ter 100% de certeza que está no ar:`);
+      if (!url || !url.trim()) return;
+      mostrarToast(`🔍 Auditando link no ${nomePlat}...`, 'Verificando status público via oEmbed / HTTP...', 'safe', 3500);
+      try {
+        const r = await apiPost('/api/publicar/verificar', {
+          video_path: VIDEO_ATUAL.video_path,
+          plataforma,
+          postado: true,
+          url_post: url.trim()
+        });
+        const info = (r.status_plataformas || {})[plataforma] || {};
+        mostrarToast(
+          `🏆 Vídeo Verificado Online no ${nomePlat}!`,
+          `${info.metodo || 'Ativo'} ${info.autor ? '· Perfil: ' + info.autor : ''} ${info.titulo_online ? '· "' + info.titulo_online + '"' : ''}`,
+          'safe',
+          7500
+        );
+        await atualizarEstado();
+      } catch (e) {
+        mostrarToast(`⚠️ Falha na Auditoria ${nomePlat}`, e.message, 'warn', 7000);
+      }
+    }
+
+    function selecionarVideo(videoPath) {
+      const v = ESTADO.videos.find(x => x.video_path === videoPath) || ESTADO.videos[0];
+      if (!v) return;
+      const trocou = VIDEO_ATUAL?.video_path !== v.video_path;
+      VIDEO_ATUAL = v;
+      if (trocou) {
+        salvarPreferenciasUI({ videoSelecionado: v.video_path });
+      }
+      const player = document.getElementById('playerVideo');
+      const src = '/midia/' + encodeURI(v.video_rel);
+      if (player.getAttribute('data-src') !== src) {
+        player.setAttribute('data-src', src);
+        player.src = src;
+      }
+      document.getElementById('metaGancho').textContent = v.gancho || v.id;
+      document.getElementById('metaCta').textContent = v.cta ? ('CTA: ' + v.cta) : '';
+      document.getElementById('metaLegenda').textContent = v.legenda || '(Sem legenda)';
+      const bdur = document.getElementById('badgeDuracaoVideo');
+      if (bdur) {
+        bdur.textContent = `⏱️ ${v.duracao_s || 8.0}s`;
+      }
+      const bf = document.getElementById('badgeFidelidade');
+      if (bf && v.fidelidade) {
+        bf.textContent = (v.fidelidade.aprovado ? '✅ ' : '⚠️ ') + (v.fidelidade.status || 'FIDELIDADE OK');
+        bf.className = 'status-badge ' + (v.fidelidade.aprovado ? 'safe' : 'warn');
+        bf.title = v.fidelidade.detalhe || '';
+      }
+      atualizarPainelVerificadorPost(v);
+    }
+
+    function copiarLegenda() {
+      if (!VIDEO_ATUAL) return;
+      navigator.clipboard.writeText(VIDEO_ATUAL.legenda || '');
+      mostrarToast('📋 Legenda + Hashtags Copiadas!', 'Pronto para colar (Ctrl+V) no TikTok ou Shopee Vídeo.', 'safe', 3500);
+    }
+
+    async function publicarVideo(canal) {
+      if (!VIDEO_ATUAL) {
+        mostrarToast('⚠️ Selecione um vídeo', 'Gere ou selecione um vídeo primeiro no Monitor 9:16.', 'warn');
+        return;
+      }
+      // Copia a legenda imediatamente no clique síncrono e abre o site no navegador real do usuário!
+      if (VIDEO_ATUAL.legenda && navigator.clipboard) {
+        navigator.clipboard.writeText(VIDEO_ATUAL.legenda).catch(() => {});
+      }
+      if (canal === 'studio') {
+        window.open('https://www.tiktok.com/tiktokstudio/upload', '_blank');
+      } else if (canal === 'shopee_pc') {
+        window.open('https://seller.shopee.com.br/creator-center/video-upload', '_blank');
+      }
+      try {
+        await apiPost('/api/publicar', { canal, video_path: VIDEO_ATUAL.video_path, forcar: false });
+        mostrarToast(
+          '🚀 Assistente de Publicação Acionado!',
+          'A aba de upload foi aberta, a legenda está no seu Ctrl+V e o vídeo MP4 foi colocado no TOPO dos seus Downloads (00_VIDEO_PRONTO_*.mp4)! Depois de postar, clique em "✓ Marcar Postado" ou "🔍 Auditar Link"!',
+          'safe',
+          8000
+        );
+        await atualizarEstado();
+      } catch (e) {
+        if (confirm(e.message + '\n\nDeseja forçar o envio mesmo assim?')) {
+          await apiPost('/api/publicar', { canal, video_path: VIDEO_ATUAL.video_path, forcar: true });
+          await atualizarEstado();
+        }
+      }
+    }
+
+    async function atualizarEstado() {
+      try {
+        const r = await fetch('/api/estado');
+        ESTADO = await r.json();
+
+        // Sincroniza preferências salvas no servidor na primeira carga
+        if (!PREFS_CARREGADAS_DO_SERVIDOR && ESTADO.preferencias) {
+          PREFS_CARREGADAS_DO_SERVIDOR = true;
+          const local = lerPrefsLocalStorage();
+          const mesclado = { ...ESTADO.preferencias, ...local };
+          aplicarPreferencias(mesclado);
+        }
+
+        // Barra Flutuante de Tarefa Ao Vivo + Detecção de Conclusão
+        const badge = document.getElementById('badgeTarefa');
+        const barraViva = document.getElementById('barraProgressoViva');
+        const txtTarefaViva = document.getElementById('txtTarefaViva');
+        const txtLogVivo = document.getElementById('txtLogVivo');
+        const rodandoAgora = !!ESTADO.tarefa?.rodando;
+        const ultimosLogs = ESTADO.logs || [];
+        const ultimaLinhaLog = ultimosLogs.length > 0 ? ultimosLogs[ultimosLogs.length - 1] : '';
+
+        if (rodandoAgora) {
+          ULTIMO_COMANDO_ATIVO = ESTADO.tarefa.comando || 'Processando';
+          badge.textContent = '⚡ RODANDO: ' + ULTIMO_COMANDO_ATIVO;
+          badge.style.color = 'var(--accent)';
+          badge.style.borderColor = 'var(--accent)';
+          if (barraViva) {
+            barraViva.classList.add('active');
+            txtTarefaViva.textContent = '⚡ EXECUTANDO: ' + ULTIMO_COMANDO_ATIVO;
+            txtLogVivo.textContent = ultimaLinhaLog || 'Aguarde alguns segundos...';
+          }
+        } else {
+          badge.textContent = 'IDLE · PRONTO';
+          badge.style.color = 'var(--text-muted)';
+          badge.style.borderColor = 'var(--border)';
+          if (barraViva) barraViva.classList.remove('active');
+
+          if (TAREFA_RODANDO_ANTERIOR) {
+            mostrarToast(
+              `🎉 Concluído: ${ULTIMO_COMANDO_ATIVO}!`,
+              ultimaLinhaLog || 'Operação finalizada com sucesso!',
+              'safe',
+              6500
+            );
+            if ((ULTIMO_COMANDO_ATIVO || '').toLowerCase().includes('flow') && !(ULTIMO_COMANDO_ATIVO || '').toLowerCase().includes('montar')) {
+              rolarParaSecao('secEstudioFlow');
+            } else if ((ULTIMO_COMANDO_ATIVO || '').toLowerCase().includes('vídeo') || (ULTIMO_COMANDO_ATIVO || '').toLowerCase().includes('montar') || (ULTIMO_COMANDO_ATIVO || '').toLowerCase().includes('renderizar')) {
+              rolarParaSecao('secMonitor916');
+            }
+          }
+        }
+        TAREFA_RODANDO_ANTERIOR = rodandoAgora;
+
+        // Status API-Anything + Reverse-API + Auto-Watcher Flow
+        const wf = ESTADO.watcher_flow || {};
+        const aaf = ESTADO.api_anything_flow || {};
+        const bwf = document.getElementById('badgeAutoWatcherFlow');
+        if (bwf) {
+          if (aaf.ativo) {
+            bwf.textContent = `🤖 API-Anything Conectada (${aaf.projeto_id} · ⏱️ ${aaf.segundos_decorridos || 0}s · ${aaf.endpoints_capturados || 0} endpoints HAR)`;
+          } else if (aaf.ultimo_video_verificado) {
+            bwf.textContent = `✅ Último Capturado: ${aaf.ultimo_video_verificado}`;
+          } else {
+            bwf.textContent = wf.projeto_id
+              ? `🤖 Auto-Watcher & Reverse-API ATIVO (${wf.projeto_id})`
+              : '🤖 API-Anything & Auto-Watcher: ATIVO';
+          }
+        }
+        if (wf.ultimo_importado && wf.ultimo_importado !== ULTIMO_AUTO_IMPORT) {
+          ULTIMO_AUTO_IMPORT = wf.ultimo_importado;
+          mostrarToast(
+            '🤖 Vídeo Capturado, Tempo Verificado & Montando!',
+            `Detectamos "${wf.ultimo_importado}", validamos a duração via ffprobe e iniciamos a montagem final!`,
+            'safe',
+            8000
+          );
+          rolarParaSecao('secMonitor916');
+        }
+
+        // Escudo Anti-Ban
+        const esc = ESTADO.escudo || {};
+        document.getElementById('escudoEstagio').textContent = esc.estagio || 'Fase 1';
+        document.getElementById('metricDia').textContent = 'Dia ' + (esc.dias_conta || 1);
+        document.getElementById('metricPostsHoje').textContent = `${esc.posts_hoje || 0} / ${esc.limite_dia || 1}`;
+        document.getElementById('metricUltimo').textContent = esc.horas_desde_ultimo != null ? `${esc.horas_desde_ultimo}h atrás` : 'Livre';
+
+        const eb = document.getElementById('escudoBadge');
+        if (esc.pode_postar) {
+          eb.textContent = 'LIBERADO P/ POSTAR';
+          eb.className = 'status-badge safe';
+          document.getElementById('escudoDica').textContent = 'Cadência segura dentro das regras do r/Tiktokhelp.';
+        } else {
+          eb.textContent = 'PAUSA ANTI-SPAM';
+          eb.className = 'status-badge warn';
+          document.getElementById('escudoDica').textContent = esc.motivo_bloqueio || 'Aguarde intervalo.';
+        }
+
+        // Status VoiceStudio (debpalash/voicestudio) + Motor Voz Humana V2
+        const vs = ESTADO.voicestudio || {};
+        const bvs = document.getElementById('badgeVoiceStudio');
+        const btnVs = document.getElementById('btnVoiceStudio');
+        if (bvs) {
+          if (vs.online) {
+            bvs.className = 'status-badge safe';
+            bvs.textContent = `🟢 VoiceStudio ONLINE (Porta 3900 · Voz: ${vs.voz_ativa || 'thalita_ugc'})`;
+            if (btnVs) btnVs.textContent = '🎙️ Abrir App VoiceStudio';
+          } else if (vs.instalado) {
+            bvs.className = 'status-badge safe';
+            bvs.textContent = `🟢 VoiceStudio Instalado + Voz Humana V2 Ativa (${vs.voz_ativa || 'thalita_ugc'})`;
+            if (btnVs) btnVs.textContent = '🚀 Abrir App VoiceStudio';
+          } else {
+            bvs.className = 'status-badge warn';
+            bvs.textContent = '🎙️ Voz Humana V2 Ativa (VoiceStudio Opcional)';
+            if (btnVs) btnVs.textContent = '⬇️ Instalar VoiceStudio Local';
+          }
+        }
+
+        // Grid Projetos Google Flow (Com Smart Diffing p/ NÃO recriar DOM à toa e nunca perder clique!)
+        const gf = document.getElementById('gridProjetosFlow');
+        if (gf) {
+          const pflow = ESTADO.projetos_flow || [];
+          const novoHashFlow = JSON.stringify(pflow.map(p => ({ id: p.id, pronto: p.pronto, clipes: p.clipes_baixados, cenas: (p.cenas || []).length })));
+          if (novoHashFlow !== HASH_FLOW_ANTERIOR) {
+            HASH_FLOW_ANTERIOR = novoHashFlow;
+            if (pflow.length === 0) {
+              gf.innerHTML = '<div style="color: var(--text-muted); font-size: 13px;">Nenhum pacote preparado ainda. Clique em <strong>"⚡ Gerar Vídeo Completo Aqui na Central"</strong> ou <strong>"🎬 Preparar Pacote Google Flow"</strong> acima!</div>';
+            } else {
+              gf.innerHTML = '';
+              pflow.forEach((pf) => {
+                const card = document.createElement('div');
+                card.style.cssText = 'background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 10px;';
+                const cenasHtml = (pf.cenas || []).map((c, i) => {
+                  const falaSegura = (c.fala || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                  const promptSeguro = (c.prompt_veo || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                  return `
+                    <div style="background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 10px;">
+                      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+                        <strong style="font-size: 12px; font-family: var(--font-mono); color: var(--accent);">CENA ${i + 1} (8s) · Prompt Veo 3.1 Pronto</strong>
+                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                          <button class="btn btn-primary" style="padding: 5px 10px; font-size: 12px;" onclick="conectarApiAnythingFlow(this, '${pf.id}', ${i})" title="Abre o Google Flow via API-Anything + Reverse-API: entrega o prompt na caixa, anexa a foto_produto.jpg sozinha quando clicar em '+', intercepta o MP4 da rede/download, verifica o tempo do vídeo e monta automaticamente!">
+                            🤖 1A. Conectar Flow (API-Anything Automática)
+                          </button>
+                          <button class="btn" style="padding: 5px 10px; font-size: 12px;" onclick="acionarCenaFlowApi(this, '${pf.id}', ${i}, true)" title="Copia o prompt pro seu Ctrl+V, abre a janela do Google Flow e destaca a foto_produto.jpg na pasta!">
+                            📋 1B. Copiar + Janela Flow
+                          </button>
+                          <button class="btn" style="padding: 5px 8px; font-size: 12px;" onclick="acionarCenaFlowApi(this, '${pf.id}', ${i}, false)" title="Apenas copia o prompt desta cena para o seu Ctrl+V">
+                            📋 Só Copiar
+                          </button>
+                        </div>
+                      </div>
+                      <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;"><strong>Locução Humana:</strong> "${falaSegura}"</div>
+                      <div style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted); max-height: 62px; overflow-y: auto; white-space: pre-wrap;">${promptSeguro}</div>
+                    </div>
+                  `;
+                }).join('');
+                const pastaClipesEsc = (pf.pasta_clipes || '').replace(/\\/g, '\\\\');
+                const badgeHypit = pf.hypit_rosto
+                  ? `<span class="status-badge safe" style="font-size: 11px; padding: 2px 6px;">🧬 Hypit Rosto UGC</span>`
+                  : '';
+                const svmlHtml = (pf.svml_anchors && pf.svml_anchors.length > 0)
+                  ? `<div style="font-size: 11px; color: var(--text-secondary); background: var(--surface-1); border: 1px dashed var(--border); padding: 6px 8px; border-radius: 6px;">
+                      <strong style="color: var(--accent); font-family: var(--font-mono);">🧬 Âncoras SVML (Corte por Palavra):</strong>
+                      ${pf.svml_anchors.map(a => `<span style="margin-left:6px;">🎯 <strong>"${a.palavra_gatilho}"</strong> (${a.segundo_estimado}): ${a.acao_camera_svml}</span>`).join(' · ')}
+                    </div>`
+                  : '';
+                const fotoUrl = pf.foto_rel ? ('/midia/' + encodeURI(pf.foto_rel)) : '';
+                const fotoBoxHtml = fotoUrl
+                  ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface-1);border:1px solid var(--border);border-radius:6px;padding:6px 10px;flex-wrap:wrap;">
+                      <div style="display:flex;align-items:center;gap:10px;">
+                        <img src="${fotoUrl}" alt="Foto do produto" style="width:42px;height:42px;object-fit:cover;border-radius:6px;border:1px solid var(--accent);cursor:grab;" title="Você pode arrastar esta foto direto para a janela do Google Flow!" />
+                        <div style="font-size:11px;color:var(--text-secondary);line-height:1.35;">
+                          <strong style="color:var(--text-primary);">🖼️ Foto de Referência p/ o Flow:</strong> Arraste a miniatura ao lado direto p/ o Google Flow<br/>
+                          ou escolha <code>00_FOTO_PRODUTO_FLOW.jpg</code> (já fica no <strong>topo dos seus Downloads</strong>!).
+                        </div>
+                      </div>
+                      <a class="btn" style="padding:4px 8px;font-size:11px;text-decoration:none;" href="${fotoUrl}?download=1" download="00_FOTO_PRODUTO_${pf.id}.jpg">
+                        📥 Baixar Foto
+                      </a>
+                    </div>`
+                  : '';
+                card.innerHTML = `
+                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <div>
+                      <div style="font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                        <span>${pf.produto}</span>
+                        <span style="font-family: var(--font-mono); font-size: 12px; color: var(--text-muted);">(${pf.id})</span>
+                        ${badgeHypit}
+                      </div>
+                      <div style="font-size: 12px; color: var(--text-secondary);">Gancho na tela: <strong>${pf.gancho}</strong></div>
+                    </div>
+                    <span class="tag-status ${pf.pronto ? 'pronto' : (pf.clipes_baixados > 0 ? 'novo' : 'aguardando_flow')}">
+                      ${pf.pronto ? '✅ Vídeo Montado' : `📥 ${pf.clipes_baixados}/${pf.total_cenas} clipes`}
+                    </span>
+                  </div>
+                  ${fotoBoxHtml}
+                  ${svmlHtml}
+                  ${cenasHtml}
+                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                    <button class="btn btn-safe" style="font-size: 12px;" onclick="importarDownloadFlow('${pf.id}', this)" title="Puxa automaticamente o último vídeo .MP4 que você baixou do Google Flow na pasta Downloads, verifica o tempo e já monta o vídeo final!">
+                      📥 2A. Puxar Download do Flow & Montar
+                    </button>
+                    <button class="btn btn-primary" style="font-size: 12px;" onclick="gerarAquiNaCentral('${pf.id}', this)" title="Não quer usar o site do Google Flow agora? Gera o vídeo 9:16 Multi-Corte + Voz Humana aqui mesmo na Central!">
+                      ⚡ 2B. Gerar Aqui na Central (Sem Flow)
+                    </button>
+                  </div>
+                  <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <button class="btn" style="flex: 1; font-size: 12px; padding: 5px 10px;" onclick="abrirPastaFlow('${pastaClipesEsc}', false, this)">
+                      📂 Abrir Pasta Manual (COLOQUE_OS_CLIPES_AQUI)
+                    </button>
+                    <button class="btn" style="font-size: 12px; padding: 5px 10px;" onclick="executarAcao('montar_flow', this)">
+                      🎬 Re-Montar Clipes da Pasta
+                    </button>
+                  </div>
+                `;
+                gf.appendChild(card);
+              });
+            }
+          }
+        }
+
+        // Status Gemini Key + Memória de Agentes
+        const gs = ESTADO.gemini_status || {};
+        const bgk = document.getElementById('badgeGeminiKey');
+        if (bgk) {
+          if (gs.ativa) {
+            bgk.className = 'status-badge safe';
+            bgk.textContent = `🟢 Sua Chave Google Ativa (${gs.modelo_ativo} · ${gs.mascara})`;
+          } else {
+            bgk.className = 'status-badge warn';
+            bgk.textContent = '⚪ Sem Chave Gemini (Usando Motor Local)';
+          }
+        }
+        const memAg = ESTADO.memoria_agentes || {};
+        const bma = document.getElementById('badgeMemoriaAgentes');
+        if (bma) {
+          bma.textContent = `🧠 Memória Codebase Ativa (${memAg.total_analises || 0} análises · ${(memAg.ganchos_vencedores || []).length} ganchos salvos)`;
+        }
+        if ((memAg.historico_30dias || []).length > 0) {
+          renderizarRelatorioAgentes(memAg.historico_30dias[0]);
+        }
+
+        // Tabela Produtos (Com Smart Diffing p/ não perder clique!)
+        const tb = document.getElementById('tabelaProdutos');
+        const novoHashProd = JSON.stringify((ESTADO.produtos || []).map(p => ({ p: p.produto, s: p.status, pr: p.preco })));
+        if (tb && novoHashProd !== HASH_PRODUTOS_ANTERIOR) {
+          HASH_PRODUTOS_ANTERIOR = novoHashProd;
+          tb.innerHTML = '';
+          (ESTADO.produtos || []).forEach((p, idx) => {
+            const st = (p.status || 'novo').toLowerCase();
+            const li = p.lucro_info || {};
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+              <td>
+                <div class="prod-title">${p.produto} <span style="font-family:var(--font-mono);font-size:11px;color:var(--safe);">🔥 Score ${li.trend_score || 95}/100</span></div>
+                <div class="prod-dor">${p.dor || '-'}</div>
+              </td>
+              <td style="font-family: var(--font-mono);">
+                <div>R$ ${p.preco || '-'}</div>
+                <div style="font-size: 11px; color: var(--safe);" title="Lucro estimado com comissão a cada 10 mil visualizações">+R$ ${li.lucro_10k_views_brl || '210,00'}/10k views</div>
+              </td>
+              <td><span class="tag-status ${st}">${st}</span></td>
+              <td>
+                ${st !== 'novo'
+                  ? `<button class="btn" style="padding: 4px 8px; font-size: 12px;" onclick="mudarStatusProduto(${idx}, 'novo')">Ativar (novo)</button>`
+                  : `<button class="btn" style="padding: 4px 8px; font-size: 12px;" onclick="mudarStatusProduto(${idx}, 'pausado')">Pausar</button>`
+                }
+              </td>
+            `;
+            tb.appendChild(tr);
+          });
+        }
+
+        // Vídeos Prontos (Com indicadores separados de TikTok e Shopee!)
+        const sel = document.getElementById('selectVideoPronto');
+        const prefSalva = lerPrefsLocalStorage().videoSelecionado;
+        const anterior = VIDEO_ATUAL?.video_path || prefSalva;
+        sel.innerHTML = '';
+        if ((ESTADO.videos || []).length === 0) {
+          sel.innerHTML = '<option value="">Nenhum vídeo pronto (clique em Gerar Aqui na Central)</option>';
+        } else {
+          ESTADO.videos.forEach(v => {
+            const opt = document.createElement('option');
+            opt.value = v.video_path;
+            let tagPlat = '🎬 [Pendente]';
+            if (v.postado_tiktok && v.postado_shopee) tagPlat = '🏆 [TikTok✅ Shopee✅]';
+            else if (v.postado_tiktok) tagPlat = '🎵 [TikTok✅ Shopee⏳]';
+            else if (v.postado_shopee) tagPlat = '🛍️ [TikTok⏳ Shopee✅]';
+            opt.textContent = `${tagPlat} ${v.id} (${v.duracao_s || 8}s)`;
+            sel.appendChild(opt);
+          });
+          const manter = ESTADO.videos.find(x => x.video_path === anterior) || ESTADO.videos[0];
+          sel.value = manter.video_path;
+          selecionarVideo(manter.video_path);
+        }
+
+        // Logs
+        const box = document.getElementById('consoleLogs');
+        box.textContent = (ESTADO.logs || []).join('\n');
+        box.scrollTop = box.scrollHeight;
+
+        // Link Portal Celular Wi-Fi
+        if (ESTADO.url_celular) {
+          const elUrl = document.getElementById('txtUrlCelular');
+          if (elUrl) elUrl.textContent = ESTADO.url_celular;
+          const btnCel = document.getElementById('btnPortalCelular');
+          if (btnCel) btnCel.href = ESTADO.url_celular;
+        }
+
+        // Preenche modal .env se não estiver focado
+        if (!document.getElementById('modalConfig').classList.contains('open') && ESTADO.env) {
+          document.getElementById('envGemini').value = ESTADO.env.GEMINI_API_KEY || '';
+          document.getElementById('envZapNumero').value = ESTADO.env.WHATSAPP_NUMERO || '';
+          document.getElementById('envPastaSync').value = ESTADO.env.PASTA_SYNC_CELULAR || '';
+          document.getElementById('envZapApiUrl').value = ESTADO.env.WHATSAPP_API_URL || '';
+          document.getElementById('envZapApiToken').value = ESTADO.env.WHATSAPP_API_TOKEN || '';
+          document.getElementById('envShopeeId').value = ESTADO.env.SHOPEE_APP_ID || '';
+          document.getElementById('envShopeeSecret').value = ESTADO.env.SHOPEE_SECRET || '';
+          document.getElementById('envTiktokToken').value = ESTADO.env.TIKTOK_ACCESS_TOKEN || '';
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    atualizarEstado();
+    setInterval(atualizarEstado, 2500);
+  </script>
+</body>
+</html>

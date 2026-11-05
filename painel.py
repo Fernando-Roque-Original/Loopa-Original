@@ -1,0 +1,1010 @@
+"""Servidor Web Local do Painel Studio (FabricaAfiliados).
+
+Inicia um painel visual completo em http://127.0.0.1:8765 para controlar:
+- Mineração automática de produtos (URL, Shopee API, IA)
+- Geração de vídeos (Modo Loop Viral 0->1k seguidores, Modo Flow Grátis, Modo API Veo)
+- Galeria de vídeos 9:16 com player embutido
+- Escudo Anti-Ban (regras r/Tiktokhelp) e Publicador Oficial (Studio, Telegram, API TikTok)
+- Configurações do .env e DesignKit Token Tuner
+"""
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import webbrowser
+from datetime import datetime
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from fabrica import agentes_virais, config as cfgmod, flow_api_anything, hypit_cloner, locucao, planilha, publicador, whatsapp
+
+RAIZ = cfgmod.RAIZ
+WEB_DIR = RAIZ / "web"
+PLANILHA = RAIZ / "produtos.csv"
+ENV_PATH = RAIZ / ".env"
+PREFS_PATH = RAIZ / "saida" / "preferencias_usuario.json"
+
+_LOCK = threading.Lock()
+_LOGS: list[str] = [f"[{datetime.now().strftime('%H:%M:%S')}] Painel FabricaAfiliados iniciado e pronto."]
+_TAREFA_ATIVA: dict = {"rodando": False, "comando": "", "inicio": ""}
+_WATCHER_FLOW: dict = {
+    "ativo": True,
+    "projeto_id": "",
+    "desde": time.time(),
+    "ultimo_importado": "",
+    "arquivos_vistos": set(),
+}
+
+
+def _ler_preferencias() -> dict:
+    padrao = {
+        "tema": "obsidian",
+        "radius": "8px",
+        "accent": "#FF4D2D",
+        "fontDisplay": "'Syne', sans-serif",
+        "modoLoop": True,
+        "vozHumana": "thalita_ugc",
+        "dublar": True,
+        "variacoes": "1",
+        "minerModo": "radar",
+        "videoSelecionado": "",
+        "checklists": [True, True, True, True],
+    }
+    if not PREFS_PATH.exists():
+        return padrao
+    try:
+        lido = json.loads(PREFS_PATH.read_text(encoding="utf-8"))
+        if isinstance(lido, dict):
+            padrao.update(lido)
+        return padrao
+    except Exception:
+        return padrao
+
+
+def _salvar_preferencias(novas: dict) -> dict:
+    atual = _ler_preferencias()
+    atual.update(novas)
+    PREFS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    PREFS_PATH.write_text(json.dumps(atual, ensure_ascii=False, indent=2), encoding="utf-8")
+    return atual
+
+
+def _copiar_clipboard_windows(texto: str) -> bool:
+    """Copia texto diretamente para a Área de Transferência do Windows (Ctrl+V) via sistema."""
+    if not texto:
+        return False
+    try:
+        subprocess.run(
+            ["clip.exe"],
+            input=texto.encode("utf-16-le"),
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return True
+    except Exception:
+        return False
+
+
+def _colocar_no_topo_downloads(origem: Path, nome_destino: str) -> str:
+    """Copia um arquivo (ex: foto_produto.jpg ou video_final.mp4) para o topo da pasta Downloads do usuário."""
+    if not origem or not origem.exists():
+        return ""
+    try:
+        pasta_dl = Path.home() / "Downloads"
+        pasta_dl.mkdir(parents=True, exist_ok=True)
+        dest = pasta_dl / nome_destino
+        shutil.copy2(origem, dest)
+        os.utime(dest, None)
+        _WATCHER_FLOW.setdefault("arquivos_vistos", set()).add(str(dest))
+        return str(dest)
+    except Exception:
+        return ""
+
+
+def _abrir_janela_flow_nativa() -> str:
+    """Abre o Google Flow em janela dedicada estilo App (Chrome/Edge) sem bloqueio de pop-up."""
+    url_flow = "https://labs.google/flow"
+    candidatos_nav = [
+        Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+        Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
+        Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+        Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+    ]
+    for nav in candidatos_nav:
+        if nav.exists():
+            try:
+                subprocess.Popen([
+                    str(nav),
+                    f"--app={url_flow}",
+                    "--window-size=680,900",
+                    "--window-position=1180,30",
+                ])
+                return f"Janela App ({nav.stem})"
+            except Exception:
+                pass
+    webbrowser.open(url_flow)
+    return "Navegador Padrão"
+
+
+def _loop_auto_watcher_downloads() -> None:
+    """Monitora a pasta Downloads do Windows em tempo real para puxar vídeos baixados do Google Flow sozinho."""
+    pasta_downloads = Path.home() / "Downloads"
+    ext_v = {".mp4", ".mov", ".webm", ".mkv"}
+    while True:
+        time.sleep(2.5)
+        try:
+            if not _WATCHER_FLOW.get("ativo") or not pasta_downloads.exists():
+                continue
+            # Ignora se ainda houver download em andamento (.crdownload / .part)
+            if list(pasta_downloads.glob("*.crdownload")) or list(pasta_downloads.glob("*.part")):
+                continue
+            desde = float(_WATCHER_FLOW.get("desde") or 0)
+            vistos: set = _WATCHER_FLOW["arquivos_vistos"]
+            novos = [
+                p for p in pasta_downloads.glob("*")
+                if p.is_file()
+                and p.suffix.lower() in ext_v
+                and p.stat().st_mtime > desde
+                and p.stat().st_size > 20_000
+                and str(p) not in vistos
+            ]
+            if not novos:
+                continue
+            mais_novo = max(novos, key=lambda p: p.stat().st_mtime)
+            tam1 = mais_novo.stat().st_size
+            time.sleep(1.0)
+            if not mais_novo.exists() or mais_novo.stat().st_size != tam1:
+                continue
+            vistos.add(str(mais_novo))
+
+            pasta_flow = RAIZ / "saida" / "flow"
+            proj_id = (_WATCHER_FLOW.get("projeto_id") or "").strip()
+            if proj_id and (pasta_flow / proj_id).exists():
+                alvo_proj = pasta_flow / proj_id
+            else:
+                projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+                if not projs:
+                    continue
+                alvo_proj = projs[0]
+
+            res_ver = flow_api_anything.verificar_tempo_e_salvar_clipe(
+                mais_novo,
+                alvo_proj,
+                log_fn=_log,
+                disparar_montagem=False,
+            )
+            _WATCHER_FLOW["ultimo_importado"] = f"{mais_novo.name} ({res_ver['duracao_s']}s) -> {alvo_proj.name}"
+            _rodar_em_background(
+                f"Auto-Montagem Flow ({alvo_proj.name} · {res_ver['duracao_s']}s)",
+                [sys.executable, "fabrica.py", "--montar", "--dublar"],
+            )
+        except Exception:
+            pass
+
+
+def _log(msg: str) -> None:
+    ts = datetime.now().strftime("%H:%M:%S")
+    with _LOCK:
+        _LOGS.append(f"[{ts}] {msg}")
+        if len(_LOGS) > 400:
+            del _LOGS[:100]
+
+
+def _rodar_em_background(nome: str, cmd: list[str]) -> bool:
+    with _LOCK:
+        if _TAREFA_ATIVA["rodando"]:
+            return False
+        _TAREFA_ATIVA["rodando"] = True
+        _TAREFA_ATIVA["comando"] = nome
+        _TAREFA_ATIVA["inicio"] = datetime.now().strftime("%H:%M:%S")
+
+    def worker():
+        _log(f"▶ Iniciando: {nome} ({' '.join(cmd[1:])})")
+        try:
+            env = os.environ.copy()
+            env["PYTHONIOENCODING"] = "utf-8"
+            proc = subprocess.Popen(
+                cmd,
+                cwd=RAIZ,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+            )
+            assert proc.stdout is not None
+            for linha in proc.stdout:
+                txt = linha.rstrip()
+                if txt:
+                    _log(txt)
+            proc.wait()
+            if proc.returncode == 0:
+                _log(f"✔ Concluído com sucesso: {nome}")
+            else:
+                _log(f"✖ Finalizado com código {proc.returncode}: {nome}")
+        except Exception as e:
+            _log(f"✖ Erro ao executar {nome}: {e}")
+        finally:
+            with _LOCK:
+                _TAREFA_ATIVA["rodando"] = False
+                _TAREFA_ATIVA["comando"] = ""
+
+    threading.Thread(target=worker, daemon=True).start()
+    return True
+
+
+def _ler_env_dict() -> dict[str, str]:
+    res: dict[str, str] = {}
+    caminho = ENV_PATH if ENV_PATH.exists() else (RAIZ / ".env.example")
+    if not caminho.exists():
+        return res
+    for linha in caminho.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = linha.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        k, v = s.split("=", 1)
+        res[k.strip()] = v.strip()
+    return res
+
+
+def _salvar_env_dict(novos: dict[str, str]) -> None:
+    caminho_base = ENV_PATH if ENV_PATH.exists() else (RAIZ / ".env.example")
+    linhas = caminho_base.read_text(encoding="utf-8", errors="replace").splitlines() if caminho_base.exists() else []
+    chaves_vistas = set()
+    saida = []
+    for linha in linhas:
+        s = linha.strip()
+        if s and not s.startswith("#") and "=" in s:
+            k, _ = s.split("=", 1)
+            k = k.strip()
+            if k in novos:
+                saida.append(f"{k}={novos[k]}")
+                chaves_vistas.add(k)
+                continue
+        saida.append(linha)
+    for k, v in novos.items():
+        if k not in chaves_vistas:
+            saida.append(f"{k}={v}")
+    ENV_PATH.write_text("\n".join(saida) + "\n", encoding="utf-8")
+    for k, v in novos.items():
+        os.environ[k] = str(v)
+
+
+def _listar_projetos_flow() -> list[dict]:
+    saida_flow = RAIZ / "saida" / "flow"
+    if not saida_flow.exists():
+        return []
+    projetos: list[dict] = []
+    ext_video = {".mp4", ".mov", ".webm", ".mkv"}
+    for pasta in sorted((p for p in saida_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True):
+        rot_arq = pasta / "roteiro.json"
+        if not rot_arq.exists():
+            continue
+        try:
+            rot = json.loads(rot_arq.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        prod = {}
+        if (pasta / "produto.json").exists():
+            try:
+                prod = json.loads((pasta / "produto.json").read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        pasta_clipes = pasta / "COLOQUE_OS_CLIPES_AQUI"
+        clipes = [p.name for p in pasta_clipes.glob("*") if p.suffix.lower() in ext_video] if pasta_clipes.exists() else []
+        fotos = list(pasta.glob("foto_produto.*"))
+        foto_rel = str(fotos[0].relative_to(RAIZ)).replace("\\", "/") if fotos else ""
+        hypit_meta = {}
+        if (pasta / "hypit_svml_clone.json").exists():
+            try:
+                hypit_meta = json.loads((pasta / "hypit_svml_clone.json").read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        projetos.append({
+            "id": pasta.name,
+            "produto": prod.get("produto", pasta.name),
+            "gancho": rot.get("gancho_tela", ""),
+            "cta": rot.get("cta_tela", ""),
+            "cenas": rot.get("cenas", []),
+            "foto_rel": foto_rel,
+            "pasta": str(pasta),
+            "pasta_clipes": str(pasta_clipes),
+            "clipes_baixados": len(clipes),
+            "total_cenas": len(rot.get("cenas", [])),
+            "pronto": (pasta / "video_final.mp4").exists(),
+            "hypit_rosto": bool(rot.get("modo_hypit_rosto") or hypit_meta),
+            "estilo_rosto": rot.get("estilo_rosto", ""),
+            "svml_anchors": hypit_meta.get("svml_workflow", {}).get("word_anchors", []),
+            "analise_viral": hypit_meta.get("analise_video_original", {}),
+        })
+    return projetos
+
+
+def _gerar_html_celular(ip_local: str, porta: int) -> bytes:
+    videos = publicador.listar_videos_prontos()
+    cfg = cfgmod.carregar()
+    num = "".join(c for c in cfg.whatsapp_numero if c.isdigit())
+    cards_html = ""
+    for v in videos[:15]:
+        rel_url = "/midia/" + urllib.parse.quote(v["video_rel"])
+        dl_url = rel_url + "?download=1"
+        leg_js = json.dumps(v.get("legenda", ""), ensure_ascii=False)
+        wa_txt = urllib.parse.quote(f"*{v['id']}*\n\n{v.get('legenda', '')}")
+        wa_link = f"https://wa.me/{num}?text={wa_txt}" if num else f"https://wa.me/?text={wa_txt}"
+        cards_html += f"""
+        <div class="card">
+          <div class="card-head">
+            <strong>🎬 {v['id']}</strong>
+            <span class="badge">{v['data_criacao']}</span>
+          </div>
+          <video src="{rel_url}" controls playsinline preload="metadata"></video>
+          <div class="legenda">{v.get('legenda', '')}</div>
+          <div class="acoes">
+            <a class="btn btn-primary" href="{dl_url}" download="{v['id']}.mp4">📥 1. Baixar Vídeo MP4 no Celular</a>
+            <button class="btn" onclick='navigator.clipboard.writeText({leg_js}); this.textContent="✔ Legenda Copiada!";'>📋 2. Copiar Legenda + Hashtags</button>
+            <a class="btn btn-zap" href="{wa_link}" target="_blank">💬 3. Mandar Legenda pro Meu Zap</a>
+          </div>
+        </div>
+        """
+    if not cards_html:
+        cards_html = "<div class='card'><p>Nenhum vídeo pronto ainda. Gere um vídeo no PC primeiro!</p></div>"
+
+    html = f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portal Celular Wi-Fi — Fábrica de Afiliados</title>
+  <style>
+    body {{ background:#0A0B0E; color:#F3F5F8; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; margin:0; padding:16px; }}
+    h1 {{ font-size:18px; margin:0 0 4px 0; }}
+    .sub {{ color:#8A94A6; font-size:13px; margin-bottom:16px; }}
+    .card {{ background:#111318; border:1px solid #262B36; border-radius:12px; padding:14px; margin-bottom:16px; }}
+    .card-head {{ display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; font-size:14px; }}
+    .badge {{ font-size:12px; color:#8A94A6; background:#171A21; padding:3px 8px; border-radius:6px; }}
+    video {{ width:100%; max-height:420px; border-radius:8px; background:#000; margin-bottom:10px; }}
+    .legenda {{ background:#171A21; border:1px solid #262B36; border-radius:8px; padding:10px; font-size:12px; color:#B4BCC8; white-space:pre-wrap; margin-bottom:12px; }}
+    .acoes {{ display:flex; flex-direction:column; gap:8px; }}
+    .btn {{ display:block; text-align:center; padding:12px; border-radius:8px; font-weight:700; font-size:14px; text-decoration:none; border:1px solid #262B36; background:#1F232D; color:#F3F5F8; cursor:pointer; }}
+    .btn-primary {{ background:#FF4D2D; border-color:#FF4D2D; color:#FFF; }}
+    .btn-zap {{ background:rgba(16,185,129,0.15); border-color:#10B981; color:#10B981; }}
+  </style>
+</head>
+<body>
+  <h1>📱 Portal Celular Wi-Fi</h1>
+  <div class="sub">Baixe o vídeo direto na galeria do celular e cole a legenda no TikTok ou Shopee Vídeo (Sem Telegram).</div>
+  {cards_html}
+</body>
+</html>"""
+    return html.encode("utf-8")
+
+
+class PainelHandler(BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args) -> None:  # silencia log HTTP padrão
+        return
+
+    def _json(self, dados: dict, status: int = 200) -> None:
+        corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def _ler_body_json(self) -> dict:
+        tam = int(self.headers.get("Content-Length", "0"))
+        if tam <= 0:
+            return {}
+        raw = self.rfile.read(tam).decode("utf-8", errors="replace")
+        return json.loads(raw) if raw else {}
+
+    def do_GET(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        rota = parsed.path
+
+        if rota in ("/", "/index.html"):
+            arq = WEB_DIR / "index.html"
+            if not arq.exists():
+                self._json({"erro": "web/index.html não encontrado"}, 404)
+                return
+            conteudo = arq.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(conteudo)))
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+            self.send_header("Pragma", "no-cache")
+            self.end_headers()
+            self.wfile.write(conteudo)
+            return
+
+        if rota == "/celular":
+            porta = int(os.getenv("PORTA_PAINEL", "8765"))
+            ip_local = whatsapp.obter_ip_local()
+            conteudo = _gerar_html_celular(ip_local, porta)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(conteudo)))
+            self.end_headers()
+            self.wfile.write(conteudo)
+            return
+
+        if rota == "/api/estado":
+            produtos = planilha.ler(PLANILHA) if PLANILHA.exists() else []
+            for p in produtos:
+                p["lucro_info"] = agentes_virais.calcular_lucro_e_trendscore(p)
+            videos = publicador.listar_videos_prontos()
+            escudo = publicador.status_escudo_antiban()
+            env_atual = _ler_env_dict()
+            porta = int(os.getenv("PORTA_PAINEL", "8765"))
+            ip_local = whatsapp.obter_ip_local()
+            with _LOCK:
+                logs_copia = list(_LOGS[-120:])
+                tarefa = dict(_TAREFA_ATIVA)
+            self._json({
+                "produtos": produtos,
+                "videos": videos,
+                "projetos_flow": _listar_projetos_flow(),
+                "voicestudio": locucao.status_voicestudio(),
+                "gemini_status": agentes_virais.verificar_status_gemini(),
+                "memoria_agentes": agentes_virais.ler_memoria(),
+                "escudo": escudo,
+                "env": env_atual,
+                "preferencias": _ler_preferencias(),
+                "api_anything_flow": flow_api_anything.obter_status(),
+                "tarefa": tarefa,
+                "watcher_flow": {
+                    "ativo": _WATCHER_FLOW.get("ativo", True),
+                    "projeto_id": _WATCHER_FLOW.get("projeto_id", ""),
+                    "ultimo_importado": _WATCHER_FLOW.get("ultimo_importado", ""),
+                },
+                "logs": logs_copia,
+                "ip_local": ip_local,
+                "url_celular": f"http://{ip_local}:{porta}/celular",
+            })
+            return
+
+        if rota.startswith("/midia/"):
+            rel = urllib.parse.unquote(rota[len("/midia/"):]).lstrip("/\\")
+            alvo = (RAIZ / rel).resolve()
+            if not str(alvo).startswith(str(RAIZ.resolve())) or not alvo.exists() or not alvo.is_file():
+                self.send_error(HTTPStatus.NOT_FOUND, "Arquivo não encontrado")
+                return
+            mime = mimetypes.guess_type(alvo.name)[0] or "application/octet-stream"
+            dados = alvo.read_bytes()
+            qs = urllib.parse.parse_qs(parsed.query)
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            if "download" in qs:
+                nome_dl = f"{alvo.parent.name}.mp4" if alvo.suffix.lower() == ".mp4" else alvo.name
+                self.send_header("Content-Disposition", f'attachment; filename="{nome_dl}"')
+            self.send_header("Content-Length", str(len(dados)))
+            self.end_headers()
+            self.wfile.write(dados)
+            return
+
+        self.send_error(HTTPStatus.NOT_FOUND, "Rota não encontrada")
+
+    def do_POST(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        rota = parsed.path
+        try:
+            body = self._ler_body_json()
+        except Exception as e:
+            self._json({"ok": False, "erro": f"JSON inválido: {e}"}, 400)
+            return
+
+        py = sys.executable
+
+        if rota == "/api/executar":
+            acao = body.get("acao", "")
+            loop = bool(body.get("loop", False))
+            variacoes = max(1, int(body.get("variacoes", 1)))
+            limite = max(1, int(body.get("limite", 1)))
+
+            if acao == "teste_rapido":
+                cmd = [py, "fabrica.py", "--teste", "--variacoes", str(variacoes), "--limite", str(limite)]
+                if loop:
+                    cmd.append("--loop")
+                iniciou = _rodar_em_background("Simulação Rápida (--teste)", cmd)
+            elif acao == "zero_creditos":
+                cmd = [py, "fabrica.py", "--zero-creditos", "--variacoes", str(variacoes), "--limite", str(limite)]
+                if loop:
+                    cmd.append("--loop")
+                if not _ler_env_dict().get("GEMINI_API_KEY"):
+                    cmd.append("--teste")
+                iniciou = _rodar_em_background("Gerar Vídeo Zero Créditos (Foto + Voz Neural + Karaoke)", cmd)
+            elif acao == "gerar_flow":
+                cmd = [py, "fabrica.py", "--flow", "--variacoes", str(variacoes), "--limite", str(limite)]
+                if loop:
+                    cmd.append("--loop")
+                iniciou = _rodar_em_background("Gerar Roteiros + Prompts Flow", cmd)
+            elif acao == "montar_flow":
+                cmd = [py, "fabrica.py", "--montar"]
+                if body.get("dublar"):
+                    cmd.append("--dublar")
+                iniciou = _rodar_em_background("Montar Vídeos do Flow" + (" + Dublar VoiceStudio" if body.get("dublar") else ""), cmd)
+            elif acao == "gerar_api":
+                cmd = [py, "fabrica.py", "-y", "--variacoes", str(variacoes), "--limite", str(limite)]
+                if loop:
+                    cmd.append("--loop")
+                iniciou = _rodar_em_background("Gerar Vídeos via API Veo", cmd)
+            elif acao == "piloto_automatico":
+                cmd = [py, "automatico.py", "--limite", str(limite)]
+                if body.get("modo") == "flow":
+                    cmd.append("--flow")
+                if body.get("teste"):
+                    cmd.append("--teste")
+                iniciou = _rodar_em_background("Piloto Automático Completo", cmd)
+            else:
+                self._json({"ok": False, "erro": f"Ação desconhecida: {acao}"}, 400)
+                return
+
+            if not iniciou:
+                self._json({"ok": False, "erro": "Já existe uma tarefa rodando. Aguarde terminar."}, 409)
+                return
+            self._json({"ok": True})
+            return
+
+        if rota == "/api/minerar":
+            modo = body.get("modo", "radar")
+            valor = (body.get("valor") or "").strip()
+            qtd = max(1, int(body.get("quantidade", 3)))
+            if modo == "radar":
+                termo_radar = valor or "todos"
+                cmd = [py, "minerar.py", "--radar", termo_radar, "-n", str(qtd)]
+                nome = f"Radar Virais (Scrapling / TheDailyVirals: {termo_radar})"
+            elif not valor:
+                self._json({"ok": False, "erro": "Informe a URL ou o nicho/palavra-chave."}, 400)
+                return
+            elif modo == "url":
+                cmd = [py, "minerar.py", "--url", valor]
+                nome = f"Minerar URL c/ Scrapling ({valor[:35]}...)"
+            elif modo == "shopee":
+                cmd = [py, "minerar.py", "--shopee", valor, "-n", str(qtd)]
+                nome = f"Minerar Shopee API ({valor})"
+            else:
+                cmd = [py, "minerar.py", "--ia", valor, "-n", str(qtd)]
+                nome = f"Minerar Virais com IA ({valor})"
+            if not _rodar_em_background(nome, cmd):
+                self._json({"ok": False, "erro": "Já existe uma tarefa rodando."}, 409)
+                return
+            self._json({"ok": True})
+            return
+
+        if rota == "/api/produto/adicionar":
+            linhas = planilha.ler(PLANILHA) if PLANILHA.exists() else []
+            nova = {c: "" for c in planilha.COLUNAS}
+            nova.update({
+                "produto": (body.get("produto") or "").strip(),
+                "preco": (body.get("preco") or "39,90").strip(),
+                "dor": (body.get("dor") or "").strip(),
+                "detalhes": (body.get("detalhes") or "").strip(),
+                "foto": (body.get("foto") or "").strip(),
+                "link_shopee": (body.get("link_shopee") or "").strip(),
+                "status": "novo",
+                "variacoes_feitas": "0",
+                "data": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            })
+            if not nova["produto"]:
+                self._json({"ok": False, "erro": "Nome do produto é obrigatório."}, 400)
+                return
+            linhas.insert(0, nova)
+            planilha.salvar(PLANILHA, linhas)
+            _log(f"➕ Produto adicionado na fila: {nova['produto']}")
+            self._json({"ok": True})
+            return
+
+        if rota == "/api/produto/status":
+            idx = int(body.get("index", -1))
+            novo_status = (body.get("status") or "novo").strip()
+            linhas = planilha.ler(PLANILHA) if PLANILHA.exists() else []
+            if 0 <= idx < len(linhas):
+                linhas[idx]["status"] = novo_status
+                planilha.salvar(PLANILHA, linhas)
+                _log(f"↻ Status de '{linhas[idx]['produto']}' alterado para '{novo_status}'.")
+                self._json({"ok": True})
+                return
+            self._json({"ok": False, "erro": "Índice inválido."}, 400)
+            return
+
+        if rota == "/api/publicar":
+            canal = body.get("canal", "studio")
+            video_path = Path(body.get("video_path", ""))
+            forcar = bool(body.get("forcar", False))
+            escudo = publicador.status_escudo_antiban()
+            if not escudo["pode_postar"] and not forcar:
+                self._json({"ok": False, "erro": f"Escudo Anti-Ban ativo: {escudo['motivo_bloqueio']}"}, 429)
+                return
+            if not video_path.exists():
+                self._json({"ok": False, "erro": f"Vídeo não encontrado: {video_path}"}, 404)
+                return
+            legenda_arq = video_path.parent / "legenda.txt"
+            legenda = legenda_arq.read_text(encoding="utf-8") if legenda_arq.exists() else ""
+            cfg = cfgmod.carregar()
+            try:
+                if canal == "studio":
+                    res = publicador.abrir_assistente_studio(video_path, legenda)
+                    dl_mp4 = _colocar_no_topo_downloads(video_path, f"00_VIDEO_PRONTO_{video_path.parent.name}.mp4")
+                    res["download_topo"] = dl_mp4
+                    _log(f"🚀 Assistente TikTok Studio PC aberto para {video_path.parent.name} (legenda no Ctrl+V + MP4 no topo dos Downloads).")
+                elif canal == "shopee_pc":
+                    res = publicador.abrir_assistente_shopee_pc(video_path, legenda)
+                    dl_mp4 = _colocar_no_topo_downloads(video_path, f"00_VIDEO_PRONTO_{video_path.parent.name}.mp4")
+                    res["download_topo"] = dl_mp4
+                    _log(f"🛍️ Central Shopee Afiliados PC aberta para {video_path.parent.name} (legenda no Ctrl+V + MP4 no topo dos Downloads).")
+                elif canal in ("whatsapp", "zap"):
+                    res = publicador.enviar_video_whatsapp(cfg, video_path, legenda)
+                    _log(f"💬 Vídeo {video_path.parent.name} enviado/aberto no WhatsApp! Link Wi-Fi Celular: {res.get('url_celular', '')}")
+                elif canal == "telegram":
+                    res = publicador.enviar_video_telegram(cfg.telegram_token, cfg.telegram_chat_id, video_path, legenda)
+                    _log(f"📲 Vídeo {video_path.parent.name} enviado para o seu Telegram!")
+                elif canal == "api_inbox":
+                    res = publicador.enviar_tiktok_api_oficial(cfg.tiktok_access_token, video_path, legenda, modo_rascunho=True)
+                    _log(f"📥 Vídeo enviado para os Rascunhos (Inbox) do app TikTok! ID: {res['publish_id']}")
+                elif canal == "api_direto":
+                    res = publicador.enviar_tiktok_api_oficial(cfg.tiktok_access_token, video_path, legenda, modo_rascunho=False)
+                    _log(f"✅ Vídeo publicado via API Oficial TikTok (is_aigc=True)! ID: {res['publish_id']}")
+                else:
+                    self._json({"ok": False, "erro": "Canal desconhecido"}, 400)
+                    return
+                self._json({"ok": True, "resultado": res})
+            except Exception as e:
+                _log(f"✖ Erro ao publicar ({canal}): {e}")
+                self._json({"ok": False, "erro": str(e)}, 500)
+            return
+
+        if rota == "/api/flow/abrir_pasta":
+            caminho = Path(body.get("caminho", ""))
+            if not caminho.exists():
+                caminho = RAIZ / "saida" / "flow"
+                caminho.mkdir(parents=True, exist_ok=True)
+            if not body.get("somente_site"):
+                fotos = list(caminho.glob("foto_produto.*")) if caminho.is_dir() else []
+                if fotos:
+                    subprocess.Popen(["explorer.exe", f"/select,{fotos[0]}"])
+                else:
+                    subprocess.Popen(["explorer.exe", str(caminho)])
+            if body.get("abrir_site"):
+                _abrir_janela_flow_nativa()
+            _log(f"📂 Assistente Google Flow acionado: {caminho.name}")
+            self._json({"ok": True})
+            return
+
+        if rota == "/api/flow/acionar_cena":
+            projeto_id = (body.get("projeto_id") or "").strip()
+            cena_idx = max(0, int(body.get("cena_idx", 0)))
+            abrir_site = bool(body.get("abrir_site", True))
+            abrir_pasta = bool(body.get("abrir_pasta", True))
+
+            pasta_flow = RAIZ / "saida" / "flow"
+            alvo_proj = (pasta_flow / projeto_id) if projeto_id else None
+            if not alvo_proj or not alvo_proj.exists():
+                projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+                if not projs:
+                    self._json({"ok": False, "erro": "Nenhum pacote Google Flow encontrado. Clique primeiro em '🎬 Preparar Pacote Google Flow'."}, 404)
+                    return
+                alvo_proj = projs[0]
+
+            rot_arq = alvo_proj / "roteiro.json"
+            prompt_veo = ""
+            if rot_arq.exists():
+                try:
+                    rot = json.loads(rot_arq.read_text(encoding="utf-8"))
+                    cenas = rot.get("cenas", [])
+                    if 0 <= cena_idx < len(cenas):
+                        prompt_veo = cenas[cena_idx].get("prompt_veo", "")
+                    elif cenas:
+                        prompt_veo = cenas[0].get("prompt_veo", "")
+                except Exception:
+                    pass
+
+            copiou_os = _copiar_clipboard_windows(prompt_veo)
+            fotos = list(alvo_proj.glob("foto_produto.*"))
+            foto_str = str(fotos[0]) if fotos else str(alvo_proj)
+            foto_dl = ""
+            if fotos:
+                foto_dl = _colocar_no_topo_downloads(fotos[0], f"00_FOTO_PRODUTO_FLOW{fotos[0].suffix.lower()}")
+
+            if abrir_pasta:
+                if fotos:
+                    subprocess.Popen(["explorer.exe", f"/select,{fotos[0]}"])
+                else:
+                    subprocess.Popen(["explorer.exe", str(alvo_proj)])
+
+            modo_janela = ""
+            if abrir_site:
+                modo_janela = _abrir_janela_flow_nativa()
+
+            _WATCHER_FLOW["ativo"] = True
+            _WATCHER_FLOW["projeto_id"] = alvo_proj.name
+            _WATCHER_FLOW["desde"] = time.time()
+
+            _log(
+                f"🚀 [API Ponte Flow] Cena {cena_idx + 1} de '{alvo_proj.name}': "
+                f"Prompt copiado pro Ctrl+V ({'OS OK' if copiou_os else 'Web'}) + "
+                f"Foto 00_FOTO_PRODUTO_FLOW colocada no topo dos Downloads + Auto-Watcher ATIVO!"
+            )
+            self._json({
+                "ok": True,
+                "projeto_id": alvo_proj.name,
+                "cena_idx": cena_idx,
+                "prompt_copiado": prompt_veo,
+                "foto_path": foto_str,
+                "foto_download_topo": foto_dl,
+                "modo_janela": modo_janela,
+                "auto_watcher": True,
+            })
+            return
+
+        if rota == "/api/flow/importar_download":
+            import shutil
+            projeto_id = (body.get("projeto_id") or "").strip()
+            pasta_flow = RAIZ / "saida" / "flow"
+            if projeto_id and (pasta_flow / projeto_id).exists():
+                alvo_proj = pasta_flow / projeto_id
+            else:
+                projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+                if not projs:
+                    self._json({"ok": False, "erro": "Crie um pacote Flow primeiro clicando no Passo 1."}, 404)
+                    return
+                alvo_proj = projs[0]
+
+            pasta_downloads = Path.home() / "Downloads"
+            ext_v = {".mp4", ".mov", ".webm", ".mkv"}
+            candidatos = [
+                p for p in pasta_downloads.glob("*")
+                if p.is_file() and p.suffix.lower() in ext_v and p.stat().st_size > 15_000
+            ] if pasta_downloads.exists() else []
+            if not candidatos:
+                self._json({
+                    "ok": False,
+                    "erro": "Nenhum arquivo .MP4 encontrado na sua pasta Downloads do Windows. Baixe o vídeo no Google Flow ou clique em '⚡ Gerar Aqui na Central'!",
+                }, 404)
+                return
+
+            mais_recente = max(candidatos, key=lambda p: p.stat().st_mtime)
+            pasta_clipes = alvo_proj / "COLOQUE_OS_CLIPES_AQUI"
+            pasta_clipes.mkdir(parents=True, exist_ok=True)
+            existentes = [p for p in pasta_clipes.glob("*") if p.suffix.lower() in ext_v]
+            prox_num = len(existentes) + 1
+            destino = pasta_clipes / f"{prox_num}{mais_recente.suffix.lower()}"
+            shutil.copy2(mais_recente, destino)
+            _log(f"📥 Vídeo '{mais_recente.name}' puxado automaticamente da pasta Downloads -> {alvo_proj.name}/COLOQUE_OS_CLIPES_AQUI/{destino.name}!")
+
+            cmd = [py, "fabrica.py", "--montar"]
+            if body.get("dublar", True):
+                cmd.append("--dublar")
+            _rodar_em_background(f"Montar Vídeo Flow ({alvo_proj.name})", cmd)
+            self._json({"ok": True, "arquivo_importado": mais_recente.name, "projeto": alvo_proj.name})
+            return
+
+        if rota == "/api/flow/gerar_aqui":
+            from fabrica import edicao
+            projeto_id = (body.get("projeto_id") or "").strip()
+            pasta_flow = RAIZ / "saida" / "flow"
+            alvo_proj = pasta_flow / projeto_id if projeto_id else None
+            if not alvo_proj or not alvo_proj.exists():
+                projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+                if not projs:
+                    self._json({"ok": False, "erro": "Nenhum pacote Flow encontrado."}, 404)
+                    return
+                alvo_proj = projs[0]
+
+            def _gerar_e_montar():
+                try:
+                    _log(f"⚡ Gerando vídeo Multi-Corte 9:16 + Voz Humana direto na Central para {alvo_proj.name}...")
+                    rot = json.loads((alvo_proj / "roteiro.json").read_text(encoding="utf-8"))
+                    fotos = list(alvo_proj.glob("foto_produto.*"))
+                    img_tuple = (fotos[0].read_bytes(), "image/jpeg") if fotos else None
+                    pasta_clipes = alvo_proj / "COLOQUE_OS_CLIPES_AQUI"
+                    pasta_clipes.mkdir(parents=True, exist_ok=True)
+                    (alvo_proj / "video_final.mp4").unlink(missing_ok=True)
+                    cfg = cfgmod.carregar()
+                    w, h = cfg.largura_altura
+                    for idx, cena in enumerate(rot.get("cenas", []), start=1):
+                        dest_clipe = pasta_clipes / f"{idx}.mp4"
+                        edicao.clipe_foto_narrado(dest_clipe, img_tuple, cena.get("fala", ""), idx, w, h)
+                    _log(f"🎬 Clipes dinâmicos gerados para {alvo_proj.name}! Iniciando montagem final...")
+                except Exception as e:
+                    _log(f"✖ Erro ao gerar clipe local: {e}")
+
+            _gerar_e_montar()
+            cmd = [py, "fabrica.py", "--montar"]
+            if body.get("dublar", False):
+                cmd.append("--dublar")
+            _rodar_em_background(f"Renderizar & Montar na Central ({alvo_proj.name})", cmd)
+            self._json({"ok": True, "projeto": alvo_proj.name})
+            return
+
+        if rota == "/api/voz/testar":
+            perfil = (body.get("perfil") or "thalita_ugc").strip()
+            texto = (body.get("texto") or "Gente, olha esse achadinho que acabei de testar aqui em casa! Sela qualquer pacote em dois segundos e custa só vinte e nove e noventa!").strip()
+            _salvar_env_dict({"VOICESTUDIO_VOICE": perfil})
+            pasta_saida = RAIZ / "saida"
+            pasta_saida.mkdir(parents=True, exist_ok=True)
+            for antigo in pasta_saida.glob("amostra_voz_*.mp3"):
+                try:
+                    antigo.unlink()
+                except OSError:
+                    pass
+            ts = int(datetime.now().timestamp() * 1000)
+            arq_teste = pasta_saida / f"amostra_voz_{perfil}_{ts}.mp3"
+            try:
+                locucao.gerar_voz(texto, arq_teste, perfil=perfil)
+                _log(f"🔊 Amostra de voz humana gerada com perfil '{perfil}' (salvo como padrão).")
+                self._json({"ok": True, "audio_url": f"/midia/saida/{arq_teste.name}", "perfil": perfil})
+            except Exception as e:
+                self._json({"ok": False, "erro": str(e)}, 500)
+            return
+
+        if rota == "/api/voicestudio/instalar":
+            exe = locucao.encontrar_exe_voicestudio()
+            if exe and exe.exists():
+                subprocess.Popen([str(exe)], cwd=exe.parent)
+                _log(f"🎙️ Aplicativo VoiceStudio aberto ({exe})! Aguardando servidor local na porta 3900...")
+                self._json({"ok": True, "modo": "aberto", "exe": str(exe)})
+                return
+            setup_local = RAIZ / "VoiceStudio-Setup.exe"
+            if setup_local.exists() and setup_local.stat().st_size > 200_000_000:
+                subprocess.Popen([str(setup_local)], cwd=RAIZ)
+                _log("🎙️ Instalador local VoiceStudio-Setup.exe iniciado!")
+                self._json({"ok": True, "modo": "instalador_local"})
+                return
+            bat = RAIZ / "INSTALAR_VOICESTUDIO.bat"
+            subprocess.Popen(["cmd.exe", "/c", "start", "", str(bat)], cwd=RAIZ)
+            _log("🎙️ Instalador oficial do VoiceStudio (debpalash/VoiceStudio) iniciado em nova janela!")
+            self._json({"ok": True, "modo": "download"})
+            return
+
+        if rota == "/api/config":
+            _salvar_env_dict(body)
+            _log("⚙ Configurações do arquivo .env atualizadas.")
+            self._json({"ok": True})
+            return
+
+        if rota == "/api/antiban/idade":
+            dias = max(1, int(body.get("dias", 1)))
+            hist = publicador.ler_historico()
+            from datetime import timedelta
+            nova_data = (datetime.now() - timedelta(days=dias - 1)).strftime("%Y-%m-%d")
+            hist["data_inicio_conta"] = nova_data
+            publicador.salvar_historico(hist)
+            _log(f"🛡 Idade da conta no Escudo Anti-Ban ajustada para Dia {dias}.")
+            self._json({"ok": True})
+            return
+
+        if rota == "/api/agentes/executar":
+            produtos = planilha.ler(PLANILHA) if PLANILHA.exists() else []
+            prod_alvo = next((p for p in produtos if (p.get("status") or "").lower() == "novo"), produtos[0] if produtos else None)
+            nicho = (body.get("nicho") or "casa, cozinha e utilidades").strip()
+            _log(f"🤖 Acionando Esquadrão Gratuito (Last30Days + TikTok-Trends + Agency-Agents + ViralMint + OpenMontage) c/ Gemini 3.6...")
+            res = agentes_virais.executar_esquadrao_agentes(nicho=nicho, produto_alvo=prod_alvo)
+            _log(f"💎 Relatório ViralMint concluído ({res.get('modelo_gemini')}): Lucro estimado R$ {res['metricas_lucro']['lucro_10k_views_brl']} a cada 10k views!")
+            self._json({"ok": True, "resultado": res})
+            return
+
+        if rota == "/api/flow/api_anything":
+            projeto_id = (body.get("projeto_id") or "").strip()
+            cena_idx = max(0, int(body.get("cena_idx", 0)))
+            pasta_flow = RAIZ / "saida" / "flow"
+            alvo_proj = (pasta_flow / projeto_id) if projeto_id else None
+            if not alvo_proj or not alvo_proj.exists():
+                projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+                if not projs:
+                    self._json({"ok": False, "erro": "Nenhum pacote Google Flow encontrado. Clique primeiro em '🎬 Preparar Pacote Google Flow'."}, 404)
+                    return
+                alvo_proj = projs[0]
+
+            _WATCHER_FLOW["ativo"] = True
+            _WATCHER_FLOW["projeto_id"] = alvo_proj.name
+            _WATCHER_FLOW["desde"] = time.time()
+
+            fotos_ap = list(alvo_proj.glob("foto_produto.*"))
+            if fotos_ap:
+                _colocar_no_topo_downloads(fotos_ap[0], f"00_FOTO_PRODUTO_FLOW{fotos_ap[0].suffix.lower()}")
+
+            res = flow_api_anything.executar_ponte_api_anything(
+                pasta_projeto=alvo_proj,
+                cena_idx=cena_idx,
+                log_fn=_log,
+            )
+            self._json(res)
+            return
+
+        if rota == "/api/publicar/verificar":
+            video_path = Path(body.get("video_path", ""))
+            plataforma = (body.get("plataforma") or "tiktok").strip()
+            postado = bool(body.get("postado", True))
+            url_post = (body.get("url_post") or "").strip()
+            if not video_path.exists():
+                self._json({"ok": False, "erro": "Vídeo não encontrado."}, 404)
+                return
+            try:
+                st = publicador.verificar_e_confirmar_postagem(
+                    video_path=video_path,
+                    plataforma=plataforma,
+                    postado=postado,
+                    url_post=url_post,
+                )
+                plat_key = "shopee" if "shopee" in plataforma.lower() else "tiktok"
+                info_p = st[plat_key]
+                _log(
+                    f"✅ [Verificador de Postagem] {video_path.parent.name} -> {plat_key.upper()}: "
+                    f"{'POSTADO (' + (info_p.get('metodo') or 'OK') + ')' if info_p.get('postado') else 'Marcado como pendente'}"
+                )
+                self._json({"ok": True, "status_plataformas": st})
+            except Exception as e:
+                self._json({"ok": False, "erro": str(e)}, 400)
+            return
+
+        if rota == "/api/hypit/clonar":
+            url_viral = (body.get("url_viral") or "").strip()
+            estilo_rosto = (body.get("estilo_rosto") or "talking_head_ugc").strip()
+            modo_loop = bool(body.get("modo_loop", True))
+            produtos = planilha.ler(PLANILHA) if PLANILHA.exists() else []
+            prod_alvo = next((p for p in produtos if (p.get("status") or "").lower() == "novo"), produtos[0] if produtos else None)
+            _log(f"🧬 [Hypit AI Cloner] Desconstruindo vídeo bombástico e gerando pacote UGC com Rosto ({estilo_rosto})...")
+            try:
+                res = hypit_cloner.clonar_video_bombastico_hypit(
+                    url_viral=url_viral,
+                    estilo_rosto=estilo_rosto,
+                    produto_alvo=prod_alvo,
+                    modo_loop=modo_loop,
+                )
+                anchors_str = ", ".join(a.get("palavra_gatilho", "") for a in res.get("svml_workflow", {}).get("word_anchors", []))
+                _log(
+                    f"🧬 [Hypit AI Cloner] Pacote '{res['projeto_id']}' criado! "
+                    f"Âncoras SVML: [{anchors_str}] | Estilo: {res['estilo_rosto_info']['nome']}"
+                )
+                self._json(res)
+            except Exception as e:
+                _log(f"✖ Erro no Hypit AI Cloner: {e}")
+                self._json({"ok": False, "erro": str(e)}, 500)
+            return
+
+        if rota == "/api/preferencias":
+            salvas = _salvar_preferencias(body)
+            self._json({"ok": True, "preferencias": salvas})
+            return
+
+        self.send_error(HTTPStatus.NOT_FOUND, "Rota POST não encontrada")
+
+
+def main() -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+    porta = int(os.getenv("PORTA_PAINEL", "8765"))
+    ip_local = whatsapp.obter_ip_local()
+    threading.Thread(target=_loop_auto_watcher_downloads, daemon=True).start()
+    servidor = ThreadingHTTPServer(("0.0.0.0", porta), PainelHandler)
+    url = f"http://127.0.0.1:{porta}"
+    url_cel = f"http://{ip_local}:{porta}/celular"
+    print("=" * 65)
+    print(f"  STUDIO FABRICA DE AFILIADOS (PC):      {url}")
+    print(f"  PORTAL CELULAR WI-FI (SEM TELEGRAM):   {url_cel}")
+    print("  Pressione Ctrl+C para encerrar.")
+    print("=" * 65)
+    if "--sem-browser" not in sys.argv:
+        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    try:
+        servidor.serve_forever()
+    except KeyboardInterrupt:
+        print("\nEncerrando painel...")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
