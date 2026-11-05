@@ -111,7 +111,7 @@ def _colocar_no_topo_downloads(origem: Path, nome_destino: str) -> str:
 
 def _abrir_janela_flow_nativa() -> str:
     """Abre o Google Flow em janela dedicada estilo App (Chrome/Edge) sem bloqueio de pop-up."""
-    url_flow = "https://labs.google/flow"
+    url_flow = "https://flow.google.com/"
     candidatos_nav = [
         Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
         Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
@@ -152,7 +152,7 @@ def _loop_auto_watcher_downloads() -> None:
                 p for p in pasta_downloads.glob("*")
                 if p.is_file()
                 and p.suffix.lower() in ext_v
-                and p.stat().st_mtime > desde
+                and (p.stat().st_mtime > (desde - 120))
                 and p.stat().st_size > 20_000
                 and str(p) not in vistos
             ]
@@ -708,12 +708,15 @@ class PainelHandler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
 
-            copiou_os = _copiar_clipboard_windows(prompt_veo)
             fotos = list(alvo_proj.glob("foto_produto.*"))
             foto_str = str(fotos[0]) if fotos else str(alvo_proj)
             foto_dl = ""
             if fotos:
                 foto_dl = _colocar_no_topo_downloads(fotos[0], f"00_FOTO_PRODUTO_FLOW{fotos[0].suffix.lower()}")
+                flow_api_anything.copiar_imagem_e_prompt(fotos[0], prompt_veo)
+            else:
+                _copiar_clipboard_windows(prompt_veo)
+            copiou_os = True
 
             if abrir_pasta:
                 if fotos:

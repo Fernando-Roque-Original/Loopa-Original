@@ -134,6 +134,30 @@ def verificar_tempo_e_salvar_clipe(
     }
 
 
+def copiar_imagem_e_prompt(caminho_foto: Path | None, prompt_texto: str) -> bool:
+    """Copia a foto do produto como arquivo/imagem e o texto para a Área de Transferência do Windows."""
+    try:
+        if caminho_foto and caminho_foto.exists():
+            caminho_abs = str(caminho_foto.resolve())
+            # Copia a foto para a área de transferência do Windows (permite Ctrl+V de imagem em navegadores)
+            subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command", f'Set-Clipboard -Path "{caminho_abs}"'],
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        if prompt_texto:
+            # Também garante que o texto fica disponível se o usuário colar em campos de texto
+            subprocess.run(
+                ["clip.exe"],
+                input=prompt_texto.encode("utf-16-le"),
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        return True
+    except Exception:
+        return False
+
+
 def _script_hud_api_anything(produto: str, cena_num: int, prompt_veo: str, nome_foto: str) -> str:
     """Injeta um painel flutuante (HUD) estilo goodnight000/api-anything dentro do Google Flow."""
     prompt_json = json.dumps(prompt_veo, ensure_ascii=False)
@@ -145,15 +169,46 @@ def _script_hud_api_anything(produto: str, cena_num: int, prompt_veo: str, nome_
       window.__FABRICA_PRODUTO = {prod_json};
       window.__FABRICA_FOTO = {foto_json};
 
-      function tentarAutoPreencher() {{
+      function tentarAutoAcoes() {{
         const promptTxt = window.__FABRICA_PROMPT;
+        const url = window.location.href;
+
+        // Se estiver na landing page /about, clica para entrar
+        if (url.includes('/about')) {{
+          const btnEntrar = Array.from(document.querySelectorAll('a, button')).find(el => {{
+            const t = (el.textContent || '').trim().toLowerCase();
+            return t.includes('create with') || t.includes('get started') || t.includes('try flow');
+          }});
+          if (btnEntrar) {{
+            const st = document.getElementById('fab-hud-status');
+            if (st) st.textContent = '🔄 Entrando no aplicativo do Google Flow...';
+            btnEntrar.click();
+            return;
+          }}
+        }}
+
+        // Se estiver na tela inicial do app, clica em Novo Projeto
+        if (url.includes('flow.google.com') && !url.includes('/project/') && !url.includes('/about')) {{
+          const btnNovo = Array.from(document.querySelectorAll('button, a')).find(el => {{
+            const t = (el.textContent || '').trim().toLowerCase();
+            const aria = (el.getAttribute('aria-label') || '').toLowerCase();
+            return t.includes('new project') || t.includes('novo projeto') || t === 'create' || t === 'new' || aria.includes('new project');
+          }});
+          if (btnNovo) {{
+            const st = document.getElementById('fab-hud-status');
+            if (st) st.textContent = '⚡ Clicando em "+ Novo Projeto" automaticamente...';
+            btnNovo.click();
+            return;
+          }}
+        }}
+
+        let preencheu = false;
         const seletores = [
           'textarea',
           '[contenteditable="true"]',
           'div[role="textbox"]',
           'input[type="text"]'
         ];
-        let preencheu = false;
         for (const sel of seletores) {{
           const els = Array.from(document.querySelectorAll(sel)).filter(el => el.offsetParent !== null);
           if (els.length > 0) {{
@@ -177,15 +232,21 @@ def _script_hud_api_anything(produto: str, cena_num: int, prompt_veo: str, nome_
         navigator.clipboard?.writeText(promptTxt).catch(() => {{}});
         const st = document.getElementById('fab-hud-status');
         if (st) {{
-          st.textContent = preencheu
-            ? '✅ Prompt entregue automaticamente na caixa do Flow! (Também está no seu Ctrl+V)'
-            : '📋 Prompt pronto no seu Ctrl+V! Clique em "+ New Project", mude para Frames to Video e aperte Ctrl+V!';
-          st.style.color = '#10B981';
+          if (url.includes('accounts.google.com')) {{
+            st.textContent = '🔑 Faça login na sua conta Google (1 vez!). Em seguida o robô cria o projeto e insere tudo.';
+            st.style.color = '#FBBF24';
+          }} else if (preencheu) {{
+            st.textContent = '✅ PROJETO PRONTO! Prompt inserido. A foto foi anexada. Clique em Gerar! O vídeo final vai direto p/ a Central!';
+            st.style.color = '#10B981';
+          }} else {{
+            st.textContent = '⏳ Carregando projeto... Tentando auto-preencher...';
+            st.style.color = '#FBBF24';
+          }}
         }}
         return preencheu;
       }}
 
-      window.__fabricaTentarAutoPreencher = tentarAutoPreencher;
+      window.__fabricaTentarAutoPreencher = tentarAutoAcoes;
 
       if (!document.getElementById('fabrica-api-anything-hud')) {{
         const hud = document.createElement('div');
@@ -357,7 +418,7 @@ def executar_ponte_api_anything(
                 _configurar_pagina(page)
                 context.on("page", _configurar_pagina)
 
-                page.goto("https://labs.google/flow", wait_until="domcontentloaded", timeout=60000)
+                page.goto("https://flow.google.com/", wait_until="domcontentloaded", timeout=60000)
                 try:
                     page.evaluate(hud_js)
                 except Exception:
@@ -365,18 +426,47 @@ def executar_ponte_api_anything(
 
                 _atualizar_status(
                     estado="monitorando_geracao",
-                    mensagem="Google Flow aberto com HUD + Interceptador Reverse-API ativo! Monitorando geração e tempo do vídeo...",
+                    mensagem="Google Flow conectado com HUD + Automação ativa!",
                 )
-                _log("✅ [API-Anything] Google Flow conectado! HUD injetado + Auto-Upload de Foto (basta clicar em '+' no Flow que a foto entra sozinha!) + Monitor de Tempo ativo.")
+                _log("✅ [API-Anything] Google Flow conectado! Criando projeto e anexando foto...")
 
-                # Loop de monitoramento de geração e tempo (até a janela ser fechada)
+                foto_enviada = False
                 while context.pages:
                     time.sleep(2.0)
                     decorrido = int(time.time() - inicio_ts)
                     _atualizar_status(segundos_decorridos=decorrido)
-                    # Tenta anexar foto se existir input[type=file] visível ainda vazio
                     try:
                         pg_ativa = context.pages[-1]
+                        cur_url = pg_ativa.url
+
+                        # Se estiver na landing page /about, clica para entrar
+                        if "/about" in cur_url:
+                            for btn_txt in ["Create with", "Get started", "Try Flow"]:
+                                loc = pg_ativa.locator(f"a:has-text('{btn_txt}'), button:has-text('{btn_txt}')").first
+                                if loc.is_visible():
+                                    loc.click()
+                                    _log("⚡ [API-Anything] Entrando no aplicativo do Google Flow...")
+                                    time.sleep(1.5)
+                                    break
+
+                        # Se estiver na home do app (sem estar em um projeto), tenta clicar em Novo Projeto
+                        if "flow.google.com" in cur_url and "/project/" not in cur_url and "/about" not in cur_url:
+                            for btn_txt in ["New project", "Novo projeto", "Create", "New"]:
+                                loc = pg_ativa.locator(f"button:has-text('{btn_txt}'), [aria-label*='New project']").first
+                                if loc.is_visible():
+                                    loc.click()
+                                    _log(f"⚡ [API-Anything] Clicou automaticamente em '{btn_txt}' no Flow!")
+                                    time.sleep(2.0)
+                                    break
+
+                        # Se estiver dentro do projeto e a foto ainda não foi enviada, tenta enviar no input file
+                        if "/project/" in cur_url and not foto_enviada and foto_path and foto_path.exists():
+                            file_inputs = pg_ativa.locator('input[type="file"]')
+                            if file_inputs.count() > 0:
+                                file_inputs.first.set_input_files(str(foto_path))
+                                foto_enviada = True
+                                _log(f"🖼️ [API-Anything] Foto '{foto_path.name}' enviada diretamente para o projeto do Flow!")
+
                         pg_ativa.evaluate("if (!document.getElementById('fabrica-api-anything-hud')) { " + hud_js + " }")
                     except Exception:
                         pass

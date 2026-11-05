@@ -1912,7 +1912,7 @@
     }
 
     function abrirJanelaFlowNoNavegador() {
-      const url = 'https://labs.google/flow';
+      const url = 'https://flow.google.com/';
       let win = null;
       try {
         const w = 920;
@@ -1979,10 +1979,8 @@
     }
 
     async function conectarApiAnythingFlow(btn, projetoId, cenaIdx) {
-      // 1. Copia o prompt no clique síncrono e abre a janela do Google Flow imediatamente no navegador real do usuário!
       copiarPromptImediatoFlow(projetoId, cenaIdx);
-      abrirJanelaFlowNoNavegador();
-      const done = feedbackBotao(btn, '🤖 Conectando API-Anything...', 4500);
+      const done = feedbackBotao(btn, '🤖 Abrindo Flow com Robô...', 5000);
       try {
         const r = await apiPost('/api/flow/api_anything', {
           projeto_id: projetoId,
@@ -2628,7 +2626,7 @@
                             🤖 1A. Conectar Flow (API-Anything Automática)
                           </button>
                           <button class="btn" style="padding: 5px 10px; font-size: 12px;" onclick="acionarCenaFlowApi(this, '${pf.id}', ${i}, true)" title="Copia o prompt pro seu Ctrl+V, abre a janela do Google Flow e destaca a foto_produto.jpg na pasta!">
-                            📋 1B. Copiar + Janela Flow
+                            📋 1B. Copiar Foto + Janela Flow
                           </button>
                           <button class="btn" style="padding: 5px 8px; font-size: 12px;" onclick="acionarCenaFlowApi(this, '${pf.id}', ${i}, false)" title="Apenas copia o prompt desta cena para o seu Ctrl+V">
                             📋 Só Copiar
