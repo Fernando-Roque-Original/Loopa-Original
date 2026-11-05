@@ -1615,9 +1615,15 @@
                 <button class="btn btn-primary" onclick="publicarVideo('studio')" title="Copia a legenda, destaca o MP4 na pasta e abre o TikTok Studio no navegador do seu PC">
                   🖥️ 1A. Postar TikTok (PC)
                 </button>
-                <button class="btn btn-primary" style="background: #EE4D2D; border-color: #EE4D2D;" onclick="publicarVideo('shopee_pc')" title="Copia a legenda, destaca o MP4 na pasta e abre a Central Shopee Afiliados no seu PC">
+                <button class="btn btn-primary" style="background: #EE4D2D; border-color: #EE4D2D;" onclick="publicarVideo('shopee_pc')" title="Copia a legenda, destaca o MP4 na pasta e abre a Central de Vídeos Shopee no seu PC para agendamento e upload em lote!">
                   🛍️ 1B. Postar Shopee (PC)
                 </button>
+              </div>
+
+              <!-- DICA DE OURO: CONTA DE VENDEDOR FANTASMA PARA AFILIADOS -->
+              <div style="background: rgba(238, 77, 45, 0.08); border: 1px dashed rgba(238, 77, 45, 0.4); border-radius: 6px; padding: 7px 10px; font-size: 11px; color: var(--text-secondary); line-height: 1.45;">
+                <strong style="color: #EE4D2D;">💡 Dica de Ouro (Operar 100% pelo PC):</strong>
+                Ative o cadastro gratuito em <a href="https://seller.shopee.com.br" target="_blank" style="color: #EE4D2D; text-decoration: underline; font-weight: 700;">seller.shopee.com.br</a> na sua conta de afiliado (não precisa cadastrar produto, estoque nem pagar nada). Isso libera o <strong>Shopee Creator Center no PC</strong> para fazer upload do MP4, agendar publicações e colocar a sacolinha de comissão de afiliado direto pelo computador!
               </div>
               <button class="btn btn-safe" onclick="publicarVideo('whatsapp')" title="Envia pelo WhatsApp (API ou wa.me) + abre link Wi-Fi direto pro celular baixar o MP4">
                 💬 2. Enviar p/ Meu WhatsApp / Celular
@@ -3725,12 +3731,21 @@
       }
       try {
         await apiPost('/api/publicar', { canal, video_path: VIDEO_ATUAL.video_path, forcar: false });
-        mostrarToast(
-          '🚀 Assistente de Publicação Acionado!',
-          'A aba de upload foi aberta, a legenda está no seu Ctrl+V e o vídeo MP4 foi colocado no TOPO dos seus Downloads (00_VIDEO_PRONTO_*.mp4)! Depois de postar, clique em "✓ Marcar Postado" ou "🔍 Auditar Link"!',
-          'safe',
-          8000
-        );
+        if (canal === 'shopee_pc') {
+          mostrarToast(
+            '🛍️ Shopee Creator Center Aberto (PC)!',
+            'A aba de upload do Shopee Vídeo no PC foi aberta! O vídeo MP4 está no topo dos seus Downloads e a legenda no Ctrl+V. Arraste o arquivo, clique em "Adicionar Produto" para vincular a sacolinha do achadinho e agende a postagem!',
+            'safe',
+            10000
+          );
+        } else {
+          mostrarToast(
+            '🚀 Assistente de Publicação Acionado!',
+            'A aba de upload foi aberta, a legenda está no seu Ctrl+V e o vídeo MP4 foi colocado no TOPO dos seus Downloads (00_VIDEO_PRONTO_*.mp4)! Depois de postar, clique em "✓ Marcar Postado" ou "🔍 Auditar Link"!',
+            'safe',
+            8000
+          );
+        }
         await atualizarEstado();
       } catch (e) {
         if (confirm(e.message + '\n\nDeseja forçar o envio mesmo assim?')) {
