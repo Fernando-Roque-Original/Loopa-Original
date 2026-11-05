@@ -1207,17 +1207,24 @@
 
         <!-- ABA DE SUGESTÕES DOS VÍDEOS MAIS BOMBANDO NO TIKTOK SHOP & SHOPEE -->
         <div style="margin-top: 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
-            <div style="display: flex; align-items: center; gap: 8px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <span style="font-size: 15px;">🔥</span>
               <strong style="font-size: 12px; color: var(--accent); font-family: var(--font-mono);">
                 SUGESTÕES DOS VÍDEOS QUE MAIS ESTÃO BOMBANDO (TOP GMV TIKTOK SHOP & SHOPEE)
               </strong>
               <span class="status-badge safe" style="font-size: 10px; padding: 1px 6px;">⚡ 1-Clique p/ Clonar Tudo</span>
+              <span id="badgeInfoRadar" class="status-badge" style="font-size: 10px; background: rgba(255,255,255,0.06); color: var(--text-secondary); border: 1px solid var(--border);">
+                🕒 Auto-Radar: A cada 1 hora · Atualizado
+              </span>
             </div>
-            <span style="font-size: 11px; color: var(--text-muted);">
-              Não precisa procurar nem colar link — basta escolher um dos sucessos abaixo:
-            </span>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <button class="btn btn-primary" id="btnAtualizarTendencias" onclick="atualizarTendenciasViraisAoVivo(this)"
+                      style="padding: 5px 12px; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px; background: linear-gradient(135deg, #FF4D2D, #FF7A00); border: none; box-shadow: 0 2px 10px rgba(255,77,45,0.35); cursor: pointer;"
+                      title="Busca novas tendências virais ao vivo agora com Scrapling, TheDailyVirals e Radar de GMV">
+                🔄 Buscar Novas Tendências Virais (Ao Vivo)
+              </button>
+            </div>
           </div>
 
           <div id="gridSugestoesViraisHypit" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px;">
@@ -2693,6 +2700,12 @@
       const container = document.getElementById('gridSugestoesViraisHypit');
       if (!container) return;
       const sugestoes = ESTADO.sugestoes_hypit || [];
+      const badgeRadar = document.getElementById('badgeInfoRadar');
+      if (badgeRadar && ESTADO.radar_info) {
+        const inf = ESTADO.radar_info;
+        badgeRadar.innerHTML = `🕒 Auto-Radar: A cada 1 hora · Atualizado: <strong>${inf.ultima_atualizacao || 'Hoje'}</strong> (${sugestoes.length} tendências)`;
+      }
+
       if (sugestoes.length === 0) {
         container.innerHTML = '<div style="color:var(--text-muted);font-size:12px;">Carregando sugestões virais...</div>';
         return;
@@ -2725,6 +2738,35 @@
           </div>
         `;
       }).join('');
+    }
+
+    async function atualizarTendenciasViraisAoVivo(btn) {
+      const done = feedbackBotao(btn, '🔄 Minerando...');
+      mostrarToast(
+        '🔄 Minerando Tendências ao Vivo...',
+        'Consultando Scrapling + TheDailyVirals + Radar TikTok Shop BR em busca dos produtos campeões de GMV...',
+        'info',
+        4000
+      );
+      try {
+        const res = await apiPost('/api/hypit/atualizar_tendencias', {});
+        if (res.ok) {
+          mostrarToast(
+            '🔥 Novas Tendências Carregadas!',
+            `${res.total || 6} novos formatos e vídeos virais minerados com sucesso!`,
+            'safe',
+            5000
+          );
+          await atualizarEstado();
+          done('✅ Atualizado!');
+        } else {
+          done();
+          mostrarToast('Erro ao minerar', res.erro || 'Falha ao atualizar tendências.', 'warn');
+        }
+      } catch (e) {
+        done();
+        mostrarToast('Erro ao minerar', e.message, 'warn');
+      }
     }
 
     async function rodarEsquadraoAgentes(btn) {

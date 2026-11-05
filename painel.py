@@ -575,6 +575,7 @@ class PainelHandler(BaseHTTPRequestHandler):
                 "estilos_capa": capas.ESTILOS_HEADLINE,
                 "api_anything_flow": flow_api_anything.obter_status(),
                 "sugestoes_hypit": hypit_cloner.obter_sugestoes_virais(),
+                "radar_info": hypit_cloner.obter_info_radar(),
                 "tarefa": tarefa,
                 "watcher_flow": {
                     "ativo": _WATCHER_FLOW.get("ativo", True),
@@ -1329,6 +1330,15 @@ class PainelHandler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "erro": str(e)}, 500)
             return
 
+        if rota == "/api/hypit/atualizar_tendencias":
+            try:
+                res = hypit_cloner.atualizar_tendencias_virais_ao_vivo(forcar=True)
+                _log(f"🔄 Tendências virais mineradas ao vivo ({res.get('total', 0)} novos formatos de vídeo).")
+                self._json(res)
+            except Exception as e:
+                self._json({"ok": False, "erro": str(e)}, 500)
+            return
+
         if rota == "/api/video/remontar":
             body_vid = (body.get("video_path") or "").strip()
             modo_legenda = body.get("modo_legenda", "karaoke")
@@ -1642,6 +1652,17 @@ def main() -> int:
     porta = int(os.getenv("PORTA_PAINEL", "8765"))
     ip_local = whatsapp.obter_ip_local()
     threading.Thread(target=_loop_auto_watcher_downloads, daemon=True).start()
+
+    def _loop_auto_radar_horario():
+        while True:
+            try:
+                time.sleep(3600)  # A cada 1 hora
+                hypit_cloner.atualizar_tendencias_virais_ao_vivo(forcar=False)
+                _log("🕒 [Auto-Radar 1h] Radar horário atualizou tendências virais em segundo plano.")
+            except Exception as e:
+                _log(f"Aviso no auto-radar horário: {e}")
+
+    threading.Thread(target=_loop_auto_radar_horario, daemon=True).start()
     servidor = ThreadingHTTPServer(("0.0.0.0", porta), PainelHandler)
     url = f"http://127.0.0.1:{porta}"
     url_cel = f"http://{ip_local}:{porta}/celular"
