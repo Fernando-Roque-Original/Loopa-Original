@@ -292,11 +292,76 @@
     .workspace {
       max-width: 1440px;
       margin: 0 auto;
-      padding: 24px;
+      padding: 18px 24px 48px;
       display: flex;
       flex-direction: column;
-      gap: 24px;
+      gap: 18px;
     }
+
+    .workflow-rail {
+      position: sticky;
+      top: 64px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 10px 24px;
+      background: color-mix(in srgb, var(--ground) 92%, transparent);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+    }
+    .workflow-rail .workflow-step {
+      flex: 1 1 0;
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-1);
+      color: var(--text-secondary);
+      padding: 8px 10px;
+      font: 700 11px var(--font-mono);
+      cursor: pointer;
+      transition: border-color .2s, color .2s, background .2s;
+    }
+    .workflow-rail .workflow-step:hover,
+    .workflow-rail .workflow-step:focus-visible {
+      border-color: var(--accent);
+      color: var(--text-primary);
+      background: var(--accent-subtle);
+      outline: none;
+    }
+    .workflow-rail .workflow-mode {
+      flex: 0 0 auto;
+      border-color: var(--safe);
+      color: var(--safe);
+    }
+    .guided-mode #secAgentes,
+    .guided-mode #secConsole {
+      display: none;
+    }
+    .guided-mode .advanced-only { display: none !important; }
+    .photo-confirmation {
+      display: grid;
+      grid-template-columns: 76px minmax(0, 1fr);
+      gap: 10px;
+      align-items: center;
+      padding: 8px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-2);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .photo-confirmation img {
+      width: 76px;
+      height: 76px;
+      object-fit: contain;
+      border-radius: 6px;
+      background: #fff;
+      border: 1px solid var(--border);
+    }
+    .photo-confirmation.is-error { border-color: var(--warn); color: var(--warn); }
 
     /* ==========================================================================
        LAYOUT FAMILY 2: EDITORIAL HERO SPLIT + ANTI-BAN TELEMETRY RIBBON
@@ -968,6 +1033,9 @@
 
     @media (max-width: 720px) {
       .workspace { padding: 12px; gap: 14px; }
+      .workflow-rail { top: 0; padding: 8px 12px; overflow-x: auto; }
+      .workflow-rail .workflow-step { flex: 0 0 116px; }
+      .workflow-rail .workflow-mode { flex: 0 0 auto; }
       .section-head { padding: 12px 14px; align-items: flex-start; }
       .section-title { max-width: 100%; line-height: 1.25; }
       .action-Dock { padding: 12px; gap: 8px; }
@@ -992,7 +1060,7 @@
     }
   </style>
 </head>
-<body>
+<body class="guided-mode">
 
   <!-- 1. TOP COMMAND BAR (<= 68px) -->
   <header class="topbar">
@@ -1027,6 +1095,14 @@
       </button>
     </div>
   </header>
+
+  <nav class="workflow-rail" aria-label="Navegação do fluxo de publicação">
+    <button class="workflow-step" onclick="rolarParaSecao('secPrimeiroVideo')">01 · Produto</button>
+    <button class="workflow-step" onclick="rolarParaSecao('secEstudioFlow')">02 · Flow</button>
+    <button class="workflow-step" onclick="rolarParaSecao('secMonitor916')">03 · Revisar</button>
+    <button class="workflow-step" onclick="rolarParaSecao('secFilaProdutos')">04 · Publicar</button>
+    <button class="workflow-step workflow-mode" id="btnModoGuiado" onclick="alternarModoGuiado()">Modo guiado: ligado</button>
+  </nav>
 
   <main class="workspace">
 
@@ -1206,6 +1282,13 @@
           </div>
         </div>
         <div class="flow-session-empty" style="margin-top: 10px;">Nenhuma sessão ativa. O fluxo manual continua disponível nos botões abaixo.</div>
+      </div>
+
+      <div class="flow-quickstart" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:8px; padding:12px 20px; background:var(--accent-subtle); border-bottom:1px solid var(--border);">
+        <div><strong>1 · Pacote</strong><br><span style="font-size:11px;color:var(--text-secondary);">Prepare o pacote e inicie a fila.</span></div>
+        <div><strong>2 · Cena marcada</strong><br><span style="font-size:11px;color:var(--text-secondary);">Abra o Flow e use “Injetar &amp; Gerar Auto”.</span></div>
+        <div><strong>3 · Download</strong><br><span style="font-size:11px;color:var(--text-secondary);">Baixe cada clipe; a Central ordena a fila.</span></div>
+        <div><strong>4 · Montagem</strong><br><span style="font-size:11px;color:var(--text-secondary);">Ao terminar, voz, legenda e 9:16 entram sozinhas.</span></div>
       </div>
 
       <!-- DECK DEDICADO DO VOICE STUDIO INTEGRADO -->
@@ -2367,7 +2450,11 @@
           </div>
           <div class="field-group">
             <label class="field-label">CAMINHO OU URL DA FOTO</label>
-            <input id="npFoto" class="input" type="text" placeholder="fotos/exemplo.jpg ou https://..." />
+            <input id="npFoto" class="input" type="text" placeholder="fotos/produto.jpg ou https://..." />
+            <div class="photo-confirmation" id="npFotoPreview" style="display:none; margin-top:8px;">
+              <img id="npFotoPreviewImg" alt="Prévia da foto do produto" />
+              <div id="npFotoPreviewText">A foto será usada como referência no Google Flow.</div>
+            </div>
           </div>
         </div>
         <div class="field-group">
@@ -2546,6 +2633,7 @@
 
     // Restaura imediatamente antes do primeiro carregamento
     aplicarPreferencias(lerPrefsLocalStorage());
+    restaurarModoGuiado();
     ['vsSelectPerfil', 'vsSelectVelocidade', 'vsSelectPitch', 'vsSelectPresetMaster', 'selectVozMonitor', 'selectTrilhaMonitor', 'selectModoLegenda', 'chkDublarVoiceStudio', 'selectVariacoes', 'minerModo'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.addEventListener('change', () => salvarPreferenciasUI());
@@ -2569,10 +2657,50 @@
       }, duracao);
     }
 
+    function alternarModoGuiado() {
+      const body = document.body;
+      const ligado = !body.classList.contains('guided-mode');
+      body.classList.toggle('guided-mode', ligado);
+      const botao = document.getElementById('btnModoGuiado');
+      if (botao) botao.textContent = `Modo guiado: ${ligado ? 'ligado' : 'desligado'}`;
+      try { localStorage.setItem('fabrica_modo_guiado', ligado ? '1' : '0'); } catch (_) {}
+      mostrarToast(ligado ? '🧭 Modo guiado ativado' : '🧰 Recursos avançados exibidos', ligado ? 'A Central deixou apenas Produto, Flow, Revisão e Publicação no caminho principal.' : 'As seções avançadas voltaram para a tela.', 'safe', 3000);
+    }
+
+    function restaurarModoGuiado() {
+      let ligado = true;
+      try { ligado = localStorage.getItem('fabrica_modo_guiado') !== '0'; } catch (_) {}
+      document.body.classList.toggle('guided-mode', ligado);
+      const botao = document.getElementById('btnModoGuiado');
+      if (botao) botao.textContent = `Modo guiado: ${ligado ? 'ligado' : 'desligado'}`;
+    }
+
+    function atualizarPreviewFoto(valor) {
+      const box = document.getElementById('npFotoPreview');
+      const img = document.getElementById('npFotoPreviewImg');
+      const texto = document.getElementById('npFotoPreviewText');
+      if (!box || !img || !texto) return;
+      const caminho = String(valor || '').trim();
+      if (!caminho) { box.style.display = 'none'; return; }
+      img.src = /^https?:\/\//i.test(caminho) ? caminho : `/${caminho.replace(/^\/+/, '')}`;
+      img.onload = () => {
+        box.style.display = 'grid';
+        box.classList.remove('is-error');
+        texto.textContent = 'Foto carregada. Confira se ela mostra exatamente o produto do anúncio.';
+      };
+      img.onerror = () => {
+        box.style.display = 'grid';
+        box.classList.add('is-error');
+        texto.textContent = 'Não consegui abrir esta foto. Troque o caminho ou capture novamente no anúncio.';
+      };
+    }
+
     function rolarParaSecao(idSecao) {
       const el = document.getElementById(idSecao);
       if (!el) return;
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const rail = document.querySelector('.workflow-rail');
+      const topo = el.getBoundingClientRect().top + window.scrollY - (rail?.offsetHeight || 0) - 16;
+      window.scrollTo({ top: Math.max(0, topo), behavior: 'smooth' });
       el.classList.remove('section-pulse');
       void el.offsetWidth;
       el.classList.add('section-pulse');
@@ -2647,6 +2775,24 @@
 
     function fecharModal(id) {
       document.getElementById(id).classList.remove('open');
+      if (id === 'modalNovoProduto') {
+        ['npNome', 'npPreco', 'npDor', 'npDetalhes', 'npFoto', 'npLinkShopee'].forEach((campoId) => {
+          const campo = document.getElementById(campoId);
+          if (!campo) return;
+          campo.value = '';
+          delete campo.dataset.fabAuto;
+          delete campo.dataset.fabUserEdited;
+          delete campo.dataset.linkAnuncio;
+          delete campo.dataset.linkAfiliado;
+        });
+        const status = document.getElementById('npLinkStatus');
+        if (status) status.textContent = 'Cole um link Shopee e aguarde: a Central resolve o redirecionamento e preenche os campos vazios automaticamente.';
+        const resumo = document.getElementById('npLinkResumo');
+        if (resumo) resumo.style.display = 'none';
+        const capturar = document.getElementById('npCapturarShopee');
+        if (capturar) capturar.style.display = 'none';
+        atualizarPreviewFoto('');
+      }
     }
 
     async function apiPost(url, dados) {
@@ -3558,7 +3704,7 @@
     let NP_LINK_TIMER = null;
     let NP_LINK_REQUEST = 0;
     let NP_LINK_DADOS = null;
-    const CAPTURA_VERSAO_MINIMA = '2.4';
+    const CAPTURA_VERSAO_MINIMA = '2.5';
     function normalizarLinkShopee(valor) {
       let link = String(valor || '').trim();
       if (link.startsWith('//')) link = `https:${link}`;
@@ -3613,6 +3759,7 @@
           preencher('npPreco', dados.preco);
           preencher('npDetalhes', dados.detalhes);
           preencher('npFoto', dados.foto_url);
+          atualizarPreviewFoto(document.getElementById('npFoto')?.value || dados.foto_url);
           preencher('npDor', dados.dor || gerarGancho3s(dados.produto, dados.detalhes));
           const campos = (dados.campos_encontrados || []).join(', ');
           document.getElementById('npLinkStatus').innerHTML = `✅ Dados reais do anúncio preenchidos: <span style="color:var(--safe)">${escHtmlUI(campos || 'dados disponíveis')} + gancho de 3s.</span> Confira antes de cadastrar.`;
@@ -3671,6 +3818,7 @@
         preencher('npPreco', dados.preco);
         preencher('npDetalhes', dados.detalhes);
         preencher('npFoto', dados.foto_url);
+        atualizarPreviewFoto(document.getElementById('npFoto')?.value || dados.foto_url);
         preencher('npDor', dados.dor || gerarGancho3s(dados.produto, dados.detalhes));
         const campos = (dados.campos_encontrados || []).join(', ') || 'aguardando leitura da página Shopee';
         const idInfo = dados.item_id ? ` ID do anúncio: ${escHtmlUI(dados.item_id)}.` : '';
@@ -3684,6 +3832,16 @@
       clearTimeout(NP_LINK_TIMER);
       NP_LINK_REQUEST += 1;
       NP_LINK_DADOS = null;
+      // Nunca carregue a foto/preço do produto anterior para o novo link.
+      // Campos que o usuário editou manualmente continuam intactos.
+      ['npNome', 'npPreco', 'npDor', 'npDetalhes', 'npFoto'].forEach((id) => {
+        const campo = document.getElementById(id);
+        if (campo && !campo.dataset.fabUserEdited && campo.dataset.fabAuto) {
+          campo.value = '';
+          delete campo.dataset.fabAuto;
+          atualizarPreviewFoto('');
+        }
+      });
       document.getElementById('npCapturarShopee').style.display = 'none';
       document.getElementById('npLinkResumo').style.display = 'none';
       NP_LINK_TIMER = setTimeout(preencherProdutoPeloLink, 650);
@@ -3703,6 +3861,7 @@
         delete campo.dataset.fabAuto;
       });
     });
+    document.getElementById('npFoto')?.addEventListener('input', (event) => atualizarPreviewFoto(event.target.value));
 
     async function salvarConfig() {
       try {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-06 – v1.5 – Auditoria de captura Shopee, fila Flow e modo guiado
+
+- Corrigida a seleção de foto e preço para usar o anúncio PDP real, com rejeição de selos e recomendações.
+- URLs de fotos são copiadas para `fotos/` no cadastro e deixam de cair silenciosamente em `fotos/exemplo.jpg`.
+- Fila Google Flow passa a ignorar Downloads antigos, processar múltiplos clipes em ordem e deduplicar eventos repetidos.
+- Adicionada prévia da foto, barra fixa Produto → Flow → Revisar → Publicar e modo guiado com recursos avançados recolhíveis.
+- Novo guia em `docs/AUDITORIA_E_GUIA_FLOW.md` com tutorial, contornos e problemas frequentes.
+
 ↩ [[00 - Início]]
 
 Formato: data, versão e o que mudou. **Toda alteração no projeto deve ser registrada aqui.**

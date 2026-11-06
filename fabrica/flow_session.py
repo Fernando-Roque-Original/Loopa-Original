@@ -191,6 +191,13 @@ def registrar_evento(
         idx = sessao.get("current_scene", 0) if scene_idx is None else int(scene_idx)
         if tipo not in {"montagem_iniciada", "montagem_concluida", "montagem_erro", "sessao_erro"}:
             cena = _achar_cena(sessao, idx)
+            # A extensão observa a tela do Flow e pode reenviar o mesmo estado
+            # várias vezes enquanto o botão continua visível. Não transforme
+            # esses pulsos em dezenas de eventos nem faça a fila parecer presa.
+            if tipo == "geracao_iniciada" and cena.get("state") in {"gerando", "baixando"}:
+                return {"ok": True, "idempotente": True, "session": sessao}
+            if tipo == "download_iniciado" and cena.get("state") == "baixando":
+                return {"ok": True, "idempotente": True, "session": sessao}
         agora = _iso()
         if tipo == "geracao_iniciada":
             cena["state"] = "gerando"

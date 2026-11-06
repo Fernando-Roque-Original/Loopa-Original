@@ -36,6 +36,10 @@ Uma documentação técnica e estratégica detalhada em Markdown está disponív
 - `25 - Primeiro vídeo Shopee e TikTok.md` ⭐ (tutorial de primeira postagem)
 - `Changelog.md`
 
+### Auditoria e fluxo revisado
+
+- [`docs/AUDITORIA_E_GUIA_FLOW.md`](docs/AUDITORIA_E_GUIA_FLOW.md) — correções da captura de foto/preço, fila automática do Google Flow, modo guiado, problemas frequentes, contornos e checklist do primeiro vídeo.
+
 ---
 
 ## 🖥️ Painel Visual Studio Web (`ABRIR_PAINEL.bat`) + Portal Celular Wi-Fi ⭐

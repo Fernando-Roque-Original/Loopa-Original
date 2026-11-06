@@ -133,6 +133,12 @@ def preencher_produto_por_link(url: str) -> dict:
         preco = preco_meta.strip().replace(".", ",")
     imagem = (parser.meta.get("og:image") or parser.meta.get("twitter:image") or "").strip()
     canonica = f"https://shopee.com.br/product/{shop_id}/{item_id}" if shop_id and item_id else final_url.split("?", 1)[0]
+    # O HTML público do PDP costuma vir com dados genéricos ou de produtos
+    # relacionados. Quando há IDs do anúncio, a extensão é a fonte de verdade
+    # para preço e foto depois que a página termina de renderizar.
+    if item_id:
+        preco = ""
+        imagem = ""
     encontrados = [k for k, v in (("produto", titulo), ("preco", preco), ("detalhes", descricao), ("foto", imagem)) if v]
     return {
         "ok": True, "link_afiliado": original, "link_resolvido": final_url,
@@ -219,38 +225,44 @@ def _slug(txt: str) -> str:
     return re.sub(r"[^a-zA-Z0-9]+", "_", txt).strip("_").lower()[:35] or "produto"
 
 
+def baixar_foto_real(url_ou_caminho: str, slug: str) -> str:
+    """Baixa uma imagem real e retorna o caminho local; falha sem substituir por exemplo."""
+    valor = str(url_ou_caminho or "").strip()
+    if not valor:
+        return ""
+    local_p = RAIZ / valor
+    if local_p.exists() and local_p.is_file():
+        return valor.replace("\\", "/")
+    if not re.match(r"^https?://", valor, flags=re.I):
+        return ""
+    try:
+        PASTA_FOTOS.mkdir(parents=True, exist_ok=True)
+        resp = requests.get(
+            valor,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+            timeout=12,
+        )
+        content_type = (resp.headers.get("content-type") or "").lower()
+        if resp.status_code != 200 or len(resp.content) <= 1000:
+            return ""
+        if content_type and not content_type.startswith("image/"):
+            return ""
+        ext = ".png" if "png" in content_type or ".png" in valor.lower() else ".jpg"
+        dest = PASTA_FOTOS / f"{_slug(slug)[:30]}{ext}"
+        dest.write_bytes(resp.content)
+        return str(dest.relative_to(RAIZ)).replace("\\", "/")
+    except Exception as e:
+        print(f"   [aviso] Falha ao baixar foto real de {valor}: {e}")
+        return ""
+
+
 def baixar_ou_garantir_foto(url_ou_caminho: str, slug: str) -> str:
     """Garante que cada produto minerado tenha uma foto real de referência salva localmente.
     Se for uma URL web (http/https), baixa para fotos/{slug}.jpg com timeout e headers seguros.
     Se for caminho local existente, retorna ele.
     Proteção Anti-Ban: O TikTok Shop e a Shopee exigem que o produto do vídeo seja idêntico ao anúncio!
     """
-    if not url_ou_caminho:
-        return "fotos/exemplo.jpg"
-
-    # Já é arquivo local existente
-    local_p = RAIZ / url_ou_caminho
-    if local_p.exists() and local_p.is_file():
-        return url_ou_caminho
-
-    # Se for URL web
-    if url_ou_caminho.startswith("http://") or url_ou_caminho.startswith("https://"):
-        try:
-            PASTA_FOTOS.mkdir(parents=True, exist_ok=True)
-            ext = ".png" if ".png" in url_ou_caminho.lower() else ".jpg"
-            dest = PASTA_FOTOS / f"{slug[:30]}{ext}"
-            resp = requests.get(
-                url_ou_caminho,
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
-                timeout=12
-            )
-            if resp.status_code == 200 and len(resp.content) > 1000:
-                dest.write_bytes(resp.content)
-                return str(dest.relative_to(RAIZ)).replace("\\", "/")
-        except Exception as e:
-            print(f"   [aviso] Falha ao baixar foto real de {url_ou_caminho}: {e}")
-
-    return "fotos/exemplo.jpg"
+    return baixar_foto_real(url_ou_caminho, slug) or "fotos/exemplo.jpg"
 
 
 def extrair_url_com_scrapling(url: str) -> dict:

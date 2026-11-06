@@ -193,18 +193,21 @@ def _loop_auto_watcher_downloads() -> None:
             if not candidatos:
                 continue
             if len(candidatos) > 1:
-                nomes = ", ".join(p.name for p in sorted(candidatos, key=lambda p: p.name)[:4])
-                aviso = f"Vários downloads novos encontrados ({nomes}). Use o botão manual para escolher o clipe da cena."
+                # Se o Flow deixou mais de um arquivo na pasta, processamos o
+                # mais antigo primeiro. Assim a fila mantém a ordem das cenas
+                # e não fica travada esperando uma escolha manual.
+                nomes = ", ".join(p.name for p in sorted(candidatos, key=lambda p: p.stat().st_mtime)[:4])
+                aviso = f"{len(candidatos)} downloads novos; processando o mais antigo primeiro ({nomes})."
                 if _WATCHER_FLOW.get("ambiguidade") != aviso:
                     _WATCHER_FLOW["ambiguidade"] = aviso
-                    _log(f"⚠️ Auto-Watcher pausado: {aviso}")
-                continue
+                    _log(f"ℹ️ Auto-Watcher: {aviso}")
             _WATCHER_FLOW["ambiguidade"] = ""
-            mais_novo = max(candidatos, key=lambda p: p.stat().st_mtime)
-            if not _arquivo_estavel(mais_novo):
+            candidato_atual = min(candidatos, key=lambda p: p.stat().st_mtime)
+            if not _arquivo_estavel(candidato_atual):
                 continue
-            if str(mais_novo) in sessao.get("observed_files", []):
+            if str(candidato_atual) in sessao.get("observed_files", []):
                 continue
+            mais_novo = candidato_atual
 
             pasta_flow = RAIZ / "saida" / "flow"
             alvo_proj = pasta_flow / str(sessao.get("projeto_id", ""))
@@ -688,7 +691,7 @@ class PainelHandler(BaseHTTPRequestHandler):
 
         if rota == "/api/flow/sessao":
             sessao = flow_session.carregar()
-            if sessao and sessao.get("status") != "ativa":
+            if sessao and sessao.get("status") in {"encerrada", "concluida"}:
                 sessao = None
             self._json(flow_session.resumo(sessao))
             return
@@ -706,7 +709,7 @@ class PainelHandler(BaseHTTPRequestHandler):
                 logs_copia = list(_LOGS[-120:])
                 tarefa = dict(_TAREFA_ATIVA)
             sessao_flow = flow_session.carregar()
-            if sessao_flow and sessao_flow.get("status") != "ativa":
+            if sessao_flow and sessao_flow.get("status") in {"encerrada", "concluida"}:
                 sessao_flow = None
             self._json({
                 "produtos": produtos,
@@ -957,10 +960,22 @@ class PainelHandler(BaseHTTPRequestHandler):
             if not nova["produto"]:
                 self._json({"ok": False, "erro": "Nome do produto é obrigatório."}, 400)
                 return
+            if not nova["foto"]:
+                self._json({"ok": False, "erro": "Foto real do produto é obrigatória. Capture o anúncio ou informe uma imagem antes de cadastrar."}, 400)
+                return
             link_shopee = nova["link_shopee"]
             parsed_link = urllib.parse.urlparse(link_shopee)
             if not link_shopee or parsed_link.scheme not in ("http", "https") or not parsed_link.netloc:
                 self._json({"ok": False, "erro": "Cole o link http(s) do anúncio Shopee. O link afiliado será gerado pela sua conta."}, 400)
+                return
+            if re.match(r"^https?://", nova["foto"], flags=re.I):
+                foto_local = radar_virais.baixar_foto_real(nova["foto"], nova["produto"])
+                if not foto_local:
+                    self._json({"ok": False, "erro": "Não consegui baixar essa foto. Confirme que é a imagem do produto e tente capturar novamente."}, 422)
+                    return
+                nova["foto"] = foto_local
+            elif not (RAIZ / nova["foto"]).is_file():
+                self._json({"ok": False, "erro": "O caminho da foto não existe na pasta do projeto."}, 422)
                 return
             linhas.insert(0, nova)
             planilha.salvar(PLANILHA, linhas)
@@ -1249,7 +1264,7 @@ class PainelHandler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "erro": "Nenhum download novo válido encontrado. Baixe o vídeo no Google Flow e tente novamente."}, 404)
                 return
 
-            mais_recente = max(candidatos, key=lambda p: p.stat().st_mtime)
+            mais_recente = min(candidatos, key=lambda p: p.stat().st_mtime)
             if not _arquivo_estavel(mais_recente):
                 self._json({"ok": False, "erro": "O download ainda está sendo gravado. Tente novamente em alguns segundos."}, 409)
                 return
@@ -1496,13 +1511,23 @@ class PainelHandler(BaseHTTPRequestHandler):
             resultado = flow_session.iniciar(alvo_proj.name, scene_count, cenas)
             if resultado.get("ok"):
                 sessao = resultado["session"]
+                # Congela a linha de base da pasta Downloads no início da fila.
+                # Arquivos antigos ou sobras de outra geração nunca entram na
+                # cena atual por engano.
+                pasta_downloads = Path.home() / "Downloads"
+                ext_v = {".mp4", ".mov", ".webm", ".mkv"}
+                baseline = []
+                if pasta_downloads.exists():
+                    baseline = [str(p) for p in pasta_downloads.glob("*") if p.is_file() and p.suffix.lower() in ext_v]
+                for caminho in baseline:
+                    flow_session.marcar_arquivo_observado(sessao["session_id"], caminho)
                 _WATCHER_FLOW.update({
                     "ativo": True,
                     "projeto_id": alvo_proj.name,
                     "session_id": sessao["session_id"],
                     "desde": sessao["started_at_epoch"],
                     "cena_idx": sessao.get("current_scene", 0),
-                    "arquivos_vistos": set(),
+                    "arquivos_vistos": set(baseline),
                 })
                 fotos = list(alvo_proj.glob("foto_produto.*"))
                 if fotos:

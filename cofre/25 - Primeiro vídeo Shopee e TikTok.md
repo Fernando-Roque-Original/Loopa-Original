@@ -1,5 +1,7 @@
 # Primeiro vídeo afiliado: Shopee e TikTok
 
+> **Fluxo revisado:** a auditoria da captura, fila e responsividade está em [docs/AUDITORIA_E_GUIA_FLOW.md](../docs/AUDITORIA_E_GUIA_FLOW.md). Use a barra fixa da Central na ordem **Produto → Flow → Revisar → Publicar**.
+
 Este roteiro usa a Fábrica para preparar o arquivo e deixa a publicação final nas ferramentas oficiais das plataformas. O caminho principal é **Shopee Afiliado + crescimento do TikTok**; o modo vendedor fica como etapa posterior.
 
 ## 0. Estado inicial desta sessão

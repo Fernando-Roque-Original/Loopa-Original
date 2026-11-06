@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Fábrica de Afiliados · Auto-Pilot Google Flow",
-  "version": "2.4",
+  "version": "2.5",
   "description": "Assistente de afiliados: leitura de dados Shopee na página do anúncio e automação guiada do Google Flow.",
   "icons": {
     "16": "icons/icon16.png",

@@ -1,10 +1,10 @@
 // ==============================================================================
 // Fábrica de Afiliados · Extensão Chrome Oficial de Auto-Pilot do Google Flow
-// Versão 2.4: Captura confiável do anúncio Shopee + Fila de Cenas e Google Flow
+// Versão 2.5: Captura confiável do anúncio Shopee + Fila de Cenas e Google Flow
 // ==============================================================================
 
 (function() {
-  const CAPTURA_VERSAO = '2.4';
+  const CAPTURA_VERSAO = '2.5';
   if (/(^|\.)shopee\.com\.br$/i.test(location.hostname)) {
     iniciarLeituraProdutoShopee();
     return;
@@ -41,15 +41,19 @@
         .replace(/\s*[|·-]\s*Shopee(?: Brasil)?\s*$/i, '')
         .replace(/^Shopee Brasil\s*[-|·]\s*/i, '')
         .trim();
-      const blocoProduto = tituloVisivel?.closest('section') || tituloVisivel?.parentElement?.parentElement;
+      // O PDP atual da Shopee coloca recomendações e preços relacionados fora
+      // deste contêiner. Use o root visual do anúncio antes de procurar preço
+      // ou imagem para nunca capturar o card vizinho.
+      const blocoProduto = document.querySelector('.sll2-normal-pdp-main')
+        || tituloVisivel?.closest('main')
+        || tituloVisivel?.closest('section')
+        || tituloVisivel?.parentElement?.parentElement;
       const textoBlocoProduto = blocoProduto?.innerText || '';
       const precoRegex = /R\$\s*((?:\d{1,3}(?:\.\d{3})*|\d+),\d{2})/;
       // Primeiro leia o contêiner que contém o título do anúncio. A Shopee
       // também renderiza preços de produtos relacionados na mesma página.
-      const candidatosPreco = [
-        blocoProduto,
-        ...Array.from(document.querySelectorAll('section[aria-live="polite"], [class*="nt0EaI"], [class*="pw3J3G"]'))
-      ].filter((el, indice, lista) => el && (el.offsetParent !== null || el === blocoProduto) && lista.indexOf(el) === indice);
+      const candidatosPreco = [blocoProduto]
+        .filter(Boolean);
       const precoMatch = candidatosPreco
         .map((el) => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim())
         .map((texto) => texto.match(precoRegex))
@@ -67,21 +71,42 @@
         'meta[property="og:description"]',
         'meta[name="description"]'
       ])).slice(0, 1000);
-      let fotoUrl = primeiroTexto([
-        'meta[property="og:image"]',
-        'meta[name="twitter:image"]'
-      ]);
-      if (!fotoUrl && blocoProduto) {
-        const imagensDoProduto = Array.from(blocoProduto.querySelectorAll('img'))
-          .filter((img) => img.offsetParent !== null && (img.currentSrc || img.src))
-          .sort((a, b) => (b.naturalWidth * b.naturalHeight) - (a.naturalWidth * a.naturalHeight));
-        fotoUrl = imagensDoProduto[0]?.currentSrc || imagensDoProduto[0]?.src || '';
-      }
+      // A meta og:image frequentemente aponta para o selo “Indicado” ou para
+      // uma recomendação. A foto usada no vídeo precisa ser a maior imagem
+      // visível dentro do PDP do produto.
+      const imagemValida = (img) => {
+        const rect = img.getBoundingClientRect();
+        const src = img.currentSrc || img.src || img.dataset.src || img.dataset.original || '';
+        const texto = `${img.alt || ''} ${src}`.toLowerCase();
+        return img.offsetParent !== null
+          && rect.width >= 160 && rect.height >= 160
+          && src && !/logo|icon|badge|selo|voucher|avatar|sprite/.test(texto);
+      };
+      const imagensDoProduto = blocoProduto
+        ? Array.from(blocoProduto.querySelectorAll('img'))
+          .filter(imagemValida)
+          .sort((a, b) => {
+            const ra = a.getBoundingClientRect();
+            const rb = b.getBoundingClientRect();
+            return (rb.width * rb.height) - (ra.width * ra.height);
+          })
+        : [];
+      let fotoUrl = imagensDoProduto[0]?.currentSrc
+        || imagensDoProduto[0]?.src
+        || imagensDoProduto[0]?.dataset.src
+        || imagensDoProduto[0]?.dataset.original
+        || '';
       if (!fotoUrl) {
         const imagens = Array.from(document.images)
-          .filter((img) => img.naturalWidth >= 180 && img.naturalHeight >= 180 && img.src)
+          .filter(imagemValida)
           .sort((a, b) => (b.naturalWidth * b.naturalHeight) - (a.naturalWidth * a.naturalHeight));
-        fotoUrl = imagens[0]?.src || '';
+        fotoUrl = imagens[0]?.currentSrc || imagens[0]?.src || imagens[0]?.dataset.src || '';
+      }
+      if (!fotoUrl) {
+        fotoUrl = primeiroTexto([
+          'meta[property="og:image"]',
+          'meta[name="twitter:image"]'
+        ]);
       }
       if (fotoUrl && fotoUrl.startsWith('//')) fotoUrl = `${location.protocol}${fotoUrl}`;
 
