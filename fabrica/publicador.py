@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import urllib.parse
 import webbrowser
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -69,7 +70,8 @@ def status_escudo_antiban() -> dict:
         estagio = "Fase 3 (Dia 8+: Ritmo de Cruzeiro - máx 3 posts/dia)"
 
     hoje_str = datetime.now().strftime("%Y-%m-%d")
-    posts = hist.get("posts", [])
+    canais_reais = {"tiktok_api_inbox", "tiktok_api_direto", "confirmado_tiktok", "confirmado_shopee"}
+    posts = [p for p in hist.get("posts", []) if p.get("canal") in canais_reais]
     posts_hoje = [p for p in posts if p.get("data", "").startswith(hoje_str)]
 
     ultimo_post_dt = None
@@ -229,14 +231,12 @@ def enviar_tiktok_api_oficial(
     upload_url = init_data["data"]["upload_url"]
     publish_id = init_data["data"]["publish_id"]
 
-    with open(video_path, "rb") as vf:
-        video_bytes = vf.read()
-
     put_headers = {
         "Content-Range": f"bytes 0-{video_size - 1}/{video_size}",
         "Content-Type": "video/mp4",
     }
-    up_resp = requests.put(upload_url, headers=put_headers, data=video_bytes, timeout=180)
+    with open(video_path, "rb") as vf:
+        up_resp = requests.put(upload_url, headers=put_headers, data=vf, timeout=180)
     if up_resp.status_code not in (200, 201):
         raise RuntimeError(f"TikTok Upload erro ({up_resp.status_code}): {up_resp.text[:300]}")
 
@@ -264,7 +264,6 @@ def abrir_assistente_studio(video_path: Path, legenda: str) -> dict:
     st = ler_status_postagem_video(video_path.parent)
     st["tiktok"]["assistente_aberto"] = True
     salvar_status_postagem_video(video_path.parent, st)
-    registrar_post(video_path.parent, "tiktok_studio_pc", "TikTok Studio PC aberto + legenda no Ctrl+V")
     return {"ok": True, "video": str(video_path), "legenda_copiada": True, "plataforma": "TikTok Studio PC"}
 
 
@@ -292,7 +291,6 @@ def abrir_assistente_shopee_pc(video_path: Path, legenda: str, nome_produto: str
     st = ler_status_postagem_video(video_path.parent)
     st["shopee"]["assistente_aberto"] = True
     salvar_status_postagem_video(video_path.parent, st)
-    registrar_post(video_path.parent, "shopee_afiliados_pc", "Shopee Afiliados PC aberto + vídeo destacado + legenda no Ctrl+V")
     return {"ok": True, "video": str(video_path), "legenda_copiada": True, "plataforma": "Shopee Afiliados PC"}
 
 
@@ -398,7 +396,9 @@ def verificar_e_confirmar_postagem(
                     timeout=10,
                     allow_redirects=True,
                 )
-                if rs.status_code < 400:
+                host = (urllib.parse.urlparse(rs.url or url_limpa).hostname or "").lower()
+                host_valido = host == "shopee.com.br" or host.endswith(".shopee.com.br") or host == "shopee.com"
+                if rs.status_code < 400 and host_valido:
                     st["shopee"].update({
                         "postado": True,
                         "verificado_online": True,
@@ -470,6 +470,14 @@ def listar_videos_prontos() -> list[dict]:
         status_plat = ler_status_postagem_video(pasta)
         p_tk = bool(status_plat["tiktok"]["postado"])
         p_sh = bool(status_plat["shopee"]["postado"])
+        produto_dados = {}
+        produto_arq = pasta / "produto.json"
+        if produto_arq.exists():
+            try:
+                produto_dados = json.loads(produto_arq.read_text(encoding="utf-8"))
+            except Exception:
+                produto_dados = {}
+        link_afiliado = str(produto_dados.get("link_afiliado") or produto_dados.get("link_shopee") or "")
 
         capa_png = pasta / "capa_9x16.png"
         capa_thumb = pasta / "capa_thumb.jpg"
@@ -509,6 +517,8 @@ def listar_videos_prontos() -> list[dict]:
             "gancho": limpar_emojis(roteiro_dados.get("gancho_tela", "")),
             "cta": limpar_emojis(roteiro_dados.get("cta_tela", "")),
             "legenda": legenda,
+            "link_afiliado": link_afiliado,
+            "link_afiliado_configurado": bool(link_afiliado and "search?keyword=" not in link_afiliado),
             "fidelidade": fidelidade,
             "status_plataformas": status_plat,
             "postado_tiktok": p_tk,

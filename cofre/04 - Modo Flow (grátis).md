@@ -8,9 +8,9 @@ Usa os **créditos do Google Flow (`labs.google/flow`)** e a **API do Gemini gr�
 Agora você não precisa mais mover pastas manualmente! Pela Central Web você tem dois caminhos:
 1. **Sem sair da Central (`⚡ Gerar Vídeo Completo Aqui na Central`):** O próprio PC gera o vídeo 9:16 com **3 cortes dinâmicos de câmera (OpenMontage)** em cima da foto real do produto + **Voz Humana em Português** + **Legendas Karaokê `.ASS`** em 15 segundos.
 2. **Com Google Flow 1-Clique (`🎬 Preparar Pacote Google Flow`):**
-   - Clique em **`📋 1. Copiar Prompt + Abrir Janela Flow Lateral`** no card do produto;
-   - No site `labs.google/flow`, crie um projeto no modo **Frames to Video**, suba a `foto_produto.jpg`, escolha proporção **9:16** e modelo **Veo 3.1 - Fast**, cole o prompt (`Ctrl+V`) e clique em **Download**;
-   - Volte na Central e clique em **`📥 2A. Puxar Download do Flow & Montar`** — a Central pega o `.mp4` automaticamente da sua pasta `Downloads` do Windows e monta o vídeo final com Voz Humana PT-BR + Legendas!
+   - Clique em **`🎬 Preparar Pacote Google Flow`** e depois em **`▶ Iniciar fila Flow`**;
+   - No site `labs.google/flow`, abra a extensão, clique em **Injetar & Gerar Auto**, confira o modo **Frames to Video**, a proporção **9:16** e o modelo **Veo 3.1 - Fast**, e faça o **Download**;
+   - A fila reconhece o `.mp4` novo em `Downloads`, avança a cena e monta o vídeo final com Voz Humana PT-BR + Legendas. **`📥 Puxar Download do Flow & Montar`** continua como fallback manual.
 
 ## Passo a passo clássico (Pelos arquivos `.bat`)
 1. **Preencha a planilha** ([[03 - Planilha de produtos]]) com status `novo` e foto.

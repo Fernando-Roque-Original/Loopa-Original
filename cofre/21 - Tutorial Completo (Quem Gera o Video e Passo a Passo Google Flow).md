@@ -15,7 +15,7 @@ Na nossa Central existem **3 formas** de gerar o vídeo de um produto (sendo as 
 | Botão na Central | Quem gera a imagem/movimento? | Quem gera a Voz em Português e as Legendas? | Como fica o vídeo final? | Tempo e Custo |
 | :--- | :--- | :--- | :--- | :--- |
 | **1. `⚡ Gerar Vídeo Aqui na Central`** *(Modo Local / Sem Flow)* | **O seu próprio PC** usando o motor **FFmpeg + OpenMontage** em cima da foto real do produto (`fotos/*.jpg`). | **A própria Central** (Voz Humana V2 Thalita / Aoede Gemini 3.8 / VoiceStudio + Legendas Karaokê `.ASS`). | Vídeo vertical 9:16 com **3 cortes dinâmicos de câmera** (Close rápido no detalhe → Movimento panorâmico → Zoom suave em loop) + Voz Humana + Legendas piscando palavra por palavra. | **~15 segundos** · **100% Grátis** (não precisa abrir nenhum site externo). |
-| **2. `🎬 Google Flow (Veo 3.1)`** + **`📥 Puxar Download do Flow & Montar`** | **A Inteligência Artificial da Google (`Veo 3.1`)** dentro do site oficial `https://labs.google/flow`. | **A própria Central!** Quando você baixa o `.mp4` do Flow, a Central substitui o áudio em inglês pela **Voz Humana em Português** + **Legendas Karaokê `.ASS`** + **Gancho de 3s**. | Vídeo 100% em **movimento real gerado por IA** (ex: mãos humanas segurando a escova giratória, espuma saindo no azulejo, pessoa usando o produto de verdade). | **~1 minuto** · **Grátis** usando os créditos mensais do Google Flow. |
+| **2. `🎬 Google Flow (Veo 3.1)`** + **`▶ Iniciar fila Flow`** | **A Inteligência Artificial da Google (`Veo 3.1`)** dentro do site oficial `https://labs.google/flow`. | **A própria Central!** A fila reconhece cada `.mp4` novo baixado no Flow, mantém a ordem das cenas e depois substitui o áudio em inglês pela **Voz Humana em Português** + **Legendas Karaokê `.ASS`** + **Gancho de 3s**. | Vídeo 100% em **movimento real gerado por IA** (ex: mãos humanas segurando a escova giratória, espuma saindo no azulejo, pessoa usando o produto de verdade). | **~1 minuto por cena** · **Grátis** usando os créditos mensais do Google Flow. |
 | **3. `🤖 API Veo Direto`** *(Opcional)* | **Google Cloud / Gemini API Paga** (chama o modelo `veo-3.1-generate-preview` via código sem abrir navegador). | **A própria Central** (ou áudio nativo do Veo). | Mesmo vídeo em movimento real do Veo 3.1, porém gerado 100% via servidor sem precisar clicar no site do Flow. | **Pago por segundo gerado** no Google Cloud (não recomendado no início). |
 
 > [!TIP] Resumo Prático: Qual escolher?
@@ -57,7 +57,7 @@ Você nunca usou o Google Flow? Sem problema! Nós criamos a **Ponte Direta Sem 
 
 ### Passo 4 — De volta na Central: Puxar dos Downloads & Montar em 1 Clique!
 1. Volte para a janela da nossa Central (`http://127.0.0.1:8765`).
-2. Clique no botão verde **`📥 2A. Puxar Download do Flow & Montar`** (dentro do card do produto ou no topo da página).
+2. Clique em **`▶ Iniciar fila Flow`** no topo do Estúdio e acompanhe a cena destacada na timeline. O botão **`📥 2A. Puxar Download do Flow & Montar`** fica como fallback manual.
 3. **O que a Central faz sozinha nesse momento:**
    - Ela busca automaticamente o último arquivo `.mp4` que você acabou de baixar na sua pasta `Downloads` do Windows;
    - Copia o arquivo para dentro do projeto;
@@ -68,12 +68,12 @@ Você nunca usou o Google Flow? Sem problema! Nós criamos a **Ponte Direta Sem 
 
 ---
 
-## 📱 Parte 3: Como Postar o Vídeo Pronto (PC ou Celular)
+## 📱 Parte 3: Como Publicar o Vídeo Pronto (TikTok + Shopee afiliado)
 
 Assim que o vídeo (seja do Modo Central ou do Modo Google Flow) aparecer tocando no **Monitor 9:16** à direita:
 - **Para postar pelo próprio PC:**
-  - Clique em **`🖥️ 1A. Postar TikTok (PC)`** ou **`🛍️ 1B. Postar Shopee (PC)`**.
-  - A Central copia a legenda + hashtags para o seu `Ctrl+V`, abre o Windows Explorer já com o `video_final.mp4` selecionado e abre a página de upload do TikTok Studio / Shopee Afiliados. Basta arrastar o vídeo e apertar `Ctrl+V` na descrição!
+  - Clique em **Preparar TikTok** ou **Preparar Shopee afiliado**. O painel copia a legenda, prepara o MP4 e abre o Portal Celular; a publicação da Shopee é concluída no app com o produto vinculado.
+  - Para o TikTok, a aba do TikTok Studio é aberta. Para a Shopee, baixe o MP4 no Portal Celular e use **Live e Vídeo → + → adicionar produto** no app.
 - **Para postar pelo Celular (Sem Telegram):**
   - Clique em **`💬 2. Enviar p/ Meu WhatsApp / Celular`** ou acesse o endereço exibido em **`📱 Portal Celular Wi-Fi`** no navegador do seu celular para baixar o `.mp4` na galeria em 1 toque.
 

@@ -1,5 +1,7 @@
 google-genai>=1.30.0
 pydantic>=2.7
 requests>=2.31
+# Radar ao vivo (Scrapling + fetchers). Depois da instalação, execute `scrapling install`.
+scrapling[fetchers]>=0.5.1
 python-dotenv>=1.0
 edge-tts>=6.1.12

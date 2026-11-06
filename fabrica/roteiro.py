@@ -50,7 +50,7 @@ Para cada cena:
 - "fala": o que a narradora diz em PT-BR, no máximo 18 palavras (precisa caber em 8s).
 - "prompt_veo": prompt EM INGLÊS para o gerador de vídeo Veo. Vertical 9:16, UGC filmado com celular, realista,
   luz natural, cena concreta (mãos ou pessoa usando o produto exatamente como na imagem de referência),
-  movimento de câmera leve. SEM texto na tela, SEM legendas, SEM logotipos. O produto deve manter
+  movimento de câmera leve. Use a imagem anexada como referência principal e única do produto; não invente outro modelo. SEM texto na tela, SEM legendas, SEM logotipos. O produto deve manter
   exatamente a mesma aparência, cor e tamanho da referência. Termine SEMPRE com:
   Audio: {voz} says in Brazilian Portuguese: "<a fala da cena>". Natural ambient sound, no music.
 
@@ -84,7 +84,7 @@ REGRAS OBRIGATÓRIAS:
 
 Para cada cena:
 - "fala": o que a narradora diz em PT-BR, entre 14 e 18 palavras, construída em loop infinito.
-- "prompt_veo": prompt EM INGLÊS para o Veo. Vertical 9:16, UGC filmado com celular, realista, iluminação natural, mãos demonstrando o produto exatamente como na imagem de referência em ação contínua que favoreça visual loop. SEM texto na tela, SEM logotipos. Termine SEMPRE com:
+- "prompt_veo": prompt EM INGLÊS para o Veo. Vertical 9:16, UGC filmado com celular, realista, iluminação natural, mãos demonstrando o produto exatamente como na imagem de referência em ação contínua que favoreça visual loop. Use a imagem anexada como referência principal e única do produto; não invente outro modelo. SEM texto na tela, SEM logotipos. Termine SEMPRE com:
   Audio: {voz} says in Brazilian Portuguese: "<a fala da cena>". Natural ambient sound, no music.
 
 Também gere:
@@ -156,6 +156,11 @@ def gerar(
             )
             roteiro = resp.parsed if isinstance(resp.parsed, Roteiro) else Roteiro.model_validate_json(resp.text)
             if roteiro and roteiro.cenas:
+                if len(roteiro.cenas) < n:
+                    complemento = gerar_teste(produto, n, len(ganchos_evitar) + 1, modo_loop=modo_loop)
+                    roteiro.cenas.extend(complemento.cenas[len(roteiro.cenas):n])
+                while len(roteiro.cenas) < n:
+                    roteiro.cenas.append(roteiro.cenas[-1].model_copy(deep=True))
                 roteiro.cenas = roteiro.cenas[:n]
                 return roteiro
         except Exception as e:
@@ -270,6 +275,8 @@ def gerar_teste(produto: dict, n: int, variacao: int, modo_loop: bool = False) -
                 ),
             )
         ]
+    while len(cenas_venda) < n:
+        cenas_venda.append(cenas_venda[-1].model_copy(deep=True))
     return Roteiro(
         gancho_tela=gancho,
         cenas=cenas_venda[:n],

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Fábrica de Afiliados · Auto-Pilot Google Flow",
-  "version": "2.0",
-  "description": "Automação oficial do Google Flow para afiliados (Veo 3.1): HUD flutuante arrastável, seletor de produtos, injeção de prompts e anexação de foto de referência.",
+  "version": "2.3",
+  "description": "Assistente de afiliados: leitura de dados Shopee na página do anúncio e automação guiada do Google Flow.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -23,14 +23,29 @@
   "host_permissions": [
     "https://flow.google.com/*",
     "https://labs.google/*",
+    "https://shopee.com.br/*",
+    "https://*.shopee.com.br/*",
     "http://127.0.0.1:8765/*"
   ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
       "matches": [
         "https://flow.google.com/*",
         "https://labs.google/flow*",
         "https://labs.google/fx/tools/flow*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://shopee.com.br/product/*",
+        "https://shopee.com.br/opaanlp/*",
+        "https://*.shopee.com.br/product/*",
+        "https://*.shopee.com.br/opaanlp/*"
       ],
       "js": ["content.js"],
       "run_at": "document_idle"

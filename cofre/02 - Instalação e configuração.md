@@ -52,7 +52,7 @@ Sem essas chaves, o vídeo usa o link que estiver na coluna `link_shopee`. Para 
 ```powershell
 .\agendar_tarefa.ps1 -Hora "06:00"
 # remover:
-Unregister-ScheduledTask -TaskName FabricaAfiliados
+Unregister-ScheduledTask -TaskName FabricaAfiliados_PilotoAutomatico
 ```
 
 Próximo: [[03 - Planilha de produtos]]

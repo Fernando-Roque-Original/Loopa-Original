@@ -102,6 +102,10 @@ def verificar_tempo_e_salvar_clipe(
     pasta_projeto: Path,
     log_fn: Callable[[str], None] | None = None,
     disparar_montagem: bool = True,
+    destino_nome: str | None = None,
+    duracao_min_s: float = 1.0,
+    duracao_max_s: float = 60.0,
+    session_id: str | None = None,
 ) -> dict:
     """Verifica a duração real do vídeo via ffprobe, move para COLOQUE_OS_CLIPES_AQUI e monta."""
     def _log(m: str) -> None:
@@ -112,15 +116,28 @@ def verificar_tempo_e_salvar_clipe(
         raise RuntimeError(f"Arquivo de vídeo inválido ou incompleto: {origem_mp4}")
 
     duracao_s, tem_audio = edicao.info(origem_mp4)
-    if duracao_s < 1.5:
+    if duracao_s < duracao_min_s:
         raise RuntimeError(f"Vídeo muito curto ({duracao_s:.1f}s) — ignorando arquivo incompleto.")
+    if duracao_s > duracao_max_s:
+        raise RuntimeError(f"Vídeo acima do limite ({duracao_s:.1f}s) — selecione o clipe correto do Flow.")
+
+    sessao = None
+    cena_sessao = 0
+    if session_id:
+        try:
+            from fabrica import flow_session
+            sessao = flow_session.carregar(session_id)
+            cena_sessao = int(sessao.get("current_scene", 0)) if sessao else 0
+            destino_nome = destino_nome or f"{cena_sessao + 1}.mp4"
+        except Exception:
+            sessao = None
 
     pasta_clipes = pasta_projeto / "COLOQUE_OS_CLIPES_AQUI"
     pasta_clipes.mkdir(parents=True, exist_ok=True)
     ext_v = {".mp4", ".mov", ".webm", ".mkv"}
     existentes = [p for p in pasta_clipes.glob("*") if p.suffix.lower() in ext_v]
     prox_num = len(existentes) + 1
-    destino = pasta_clipes / f"{prox_num}.mp4"
+    destino = pasta_clipes / (destino_nome or f"{prox_num}.mp4")
     shutil.copy2(origem_mp4, destino)
 
     msg = (
@@ -136,7 +153,27 @@ def verificar_tempo_e_salvar_clipe(
         mensagem=msg,
     )
 
-    if disparar_montagem:
+    if sessao and session_id:
+        from fabrica import flow_session
+        flow_session.registrar_evento(
+            session_id,
+            "clip_capturado",
+            scene_idx=cena_sessao,
+            filename=destino.name,
+            duration_s=duracao_s,
+            detalhe="Clipe capturado pela ponte Playwright.",
+        )
+        sessao_atualizada = flow_session.carregar(session_id)
+        if flow_session.precisa_montagem(sessao_atualizada):
+            flow_session.registrar_evento(session_id, "montagem_iniciada")
+            _log("🎬 [API-Anything] Todas as cenas capturadas; montagem automática iniciada.")
+            subprocess.Popen(
+                [sys.executable, "fabrica.py", "--montar", "--dublar", "--projeto-flow", pasta_projeto.name],
+                cwd=RAIZ,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+
+    if disparar_montagem and not sessao:
         _log(f"🎬 [API-Anything] Disparando montagem automática com Voz Humana PT-BR + Legendas Karaokê para {pasta_projeto.name}...")
         subprocess.Popen(
             [sys.executable, "fabrica.py", "--montar", "--dublar"],
@@ -387,6 +424,7 @@ def executar_ponte_api_anything(
     pasta_projeto: Path,
     cena_idx: int = 0,
     log_fn: Callable[[str], None] | None = None,
+    session_id: str | None = None,
 ) -> dict:
     """Inicia a sessão persistente API-Anything + Reverse-API-Engineer para o projeto."""
     def _log(m: str) -> None:
@@ -470,7 +508,7 @@ def executar_ponte_api_anything(
                                 tmp_mp4 = pasta_projeto / f"captura_rede_{int(time.time())}.mp4"
                                 tmp_mp4.write_bytes(body)
                                 _log(f"📡 [Reverse-API-Engineer] Stream de vídeo MP4 interceptado direto da rede ({len(body) // 1024} KB)!")
-                                verificar_tempo_e_salvar_clipe(tmp_mp4, pasta_projeto, log_fn=_log, disparar_montagem=True)
+                                verificar_tempo_e_salvar_clipe(tmp_mp4, pasta_projeto, log_fn=_log, disparar_montagem=False, session_id=session_id)
                                 try:
                                     tmp_mp4.unlink(missing_ok=True)
                                 except Exception:
@@ -484,7 +522,7 @@ def executar_ponte_api_anything(
                         tmp_dl = pasta_projeto / f"download_flow_{int(time.time())}.mp4"
                         download.save_as(str(tmp_dl))
                         _log(f"📥 [API-Anything] Download do Google Flow capturado automaticamente ({download.suggested_filename})!")
-                        verificar_tempo_e_salvar_clipe(tmp_dl, pasta_projeto, log_fn=_log, disparar_montagem=True)
+                        verificar_tempo_e_salvar_clipe(tmp_dl, pasta_projeto, log_fn=_log, disparar_montagem=False, session_id=session_id)
                         try:
                             tmp_dl.unlink(missing_ok=True)
                         except Exception:

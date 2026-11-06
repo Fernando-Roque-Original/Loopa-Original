@@ -54,5 +54,5 @@ A partir desse momento:
 
 Para cancelar o agendamento a qualquer momento:
 ```powershell
-Unregister-ScheduledTask -TaskName FabricaAfiliados
+Unregister-ScheduledTask -TaskName FabricaAfiliados_PilotoAutomatico
 ```

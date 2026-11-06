@@ -13,12 +13,102 @@ from __future__ import annotations
 import os
 import re
 import unicodedata
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlparse
+import xml.etree.ElementTree as ET
 
 import requests
 
 RAIZ = Path(__file__).resolve().parent.parent
 PASTA_FOTOS = RAIZ / "fotos"
+
+
+class _MetaHeadingParser(HTMLParser):
+    """Parser pequeno e estável para o Response do Scrapling 0.5.x."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.meta: dict[str, str] = {}
+        self.title_parts: list[str] = []
+        self.headings: list[str] = []
+        self._title = False
+        self._heading = False
+        self._heading_parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        attrs_d = {str(k).lower(): str(v or "") for k, v in attrs}
+        tag = tag.lower()
+        if tag == "meta":
+            key = attrs_d.get("property") or attrs_d.get("name")
+            if key and attrs_d.get("content"):
+                self.meta[key.lower()] = attrs_d["content"].strip()
+        elif tag == "title":
+            self._title = True
+        elif tag in {"h2", "h3", "h4"}:
+            self._heading = True
+            self._heading_parts = []
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if tag == "title":
+            self._title = False
+        elif tag in {"h2", "h3", "h4"} and self._heading:
+            texto = " ".join("".join(self._heading_parts).split())
+            if texto:
+                self.headings.append(texto)
+            self._heading = False
+            self._heading_parts = []
+
+    def handle_data(self, data: str) -> None:
+        if self._title:
+            self.title_parts.append(data)
+        if self._heading:
+            self._heading_parts.append(data)
+
+
+def preencher_produto_por_link(url: str) -> dict:
+    """Resolve um link Shopee/afiliado e extrai somente dados públicos disponíveis."""
+    original = str(url or "").strip()
+    parsed = urlparse(original)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in {"http", "https"} or not (host == "shopee.com.br" or host.endswith(".shopee.com.br")):
+        raise ValueError("Cole um link da Shopee ou um link curto s.shopee.com.br.")
+    try:
+        resposta = requests.get(
+            original,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
+                "Accept-Language": "pt-BR,pt;q=0.9",
+            },
+            allow_redirects=True,
+            timeout=20,
+        )
+        final_url = str(resposta.url or original)
+        texto = resposta.text or ""
+    except requests.RequestException as exc:
+        raise ValueError(f"Não consegui consultar a Shopee agora: {str(exc)[:140]}") from exc
+
+    final = urlparse(final_url)
+    ids = re.search(r"/(?:product|opaanlp)/(\d+)/(\d+)", final.path)
+    shop_id, item_id = (ids.group(1), ids.group(2)) if ids else ("", "")
+    parser = _MetaHeadingParser()
+    parser.feed(texto)
+    titulo = (parser.meta.get("og:title") or parser.meta.get("twitter:title") or " ".join(parser.title_parts)).strip()
+    titulo = re.sub(r"\s*[|·-]\s*Shopee(?: Brasil)?\s*$", "", titulo, flags=re.I).strip()
+    descricao = (parser.meta.get("og:description") or parser.meta.get("description") or "").strip()
+    preco_match = re.search(r"R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2})", texto)
+    preco = preco_match.group(1) if preco_match else ""
+    imagem = (parser.meta.get("og:image") or parser.meta.get("twitter:image") or "").strip()
+    canonica = f"https://shopee.com.br/product/{shop_id}/{item_id}" if shop_id and item_id else final_url.split("?", 1)[0]
+    encontrados = [k for k, v in (("produto", titulo), ("preco", preco), ("detalhes", descricao), ("foto", imagem)) if v]
+    return {
+        "ok": True, "link_afiliado": original, "link_resolvido": final_url,
+        "link_shopee": canonica, "shop_id": shop_id, "item_id": item_id,
+        "produto": titulo, "preco": preco, "detalhes": descricao[:600],
+        "foto_url": imagem, "campos_encontrados": encontrados,
+        "mensagem": "Anúncio resolvido. Confira os campos antes de cadastrar." if encontrados else "Anúncio resolvido, mas a Shopee carregou os detalhes dinamicamente. Preencha os campos que ficaram vazios.",
+    }
 
 # Catálogo Inteligente inspirado nos Top GMV do TheDailyVirals / TikTok Shop / Shopee Brasil
 CATALOGO_DAILY_VIRALS_BR: list[dict] = [
@@ -31,7 +121,7 @@ CATALOGO_DAILY_VIRALS_BR: list[dict] = [
         "foto": "fotos/exemplo.jpg",
         "link_shopee": "https://shopee.com.br/search?keyword=mini%20seladora%20portatil%20usb",
         "comissao": "14",
-        "fonte": "TheDailyVirals · Top GMV Cozinha",
+        "fonte": "Catálogo local curado · hipótese de tendência (validar ao vivo)",
     },
     {
         "produto": "Escova de Limpeza Elétrica Giratória 5 em 1 Sem Fio",
@@ -42,7 +132,7 @@ CATALOGO_DAILY_VIRALS_BR: list[dict] = [
         "foto": "fotos/escova.jpg",
         "link_shopee": "https://shopee.com.br/search?keyword=escova%20eletrica%20giratoria%205%20em%201",
         "comissao": "15",
-        "fonte": "TheDailyVirals · Top 1 Casa & Limpeza",
+        "fonte": "Catálogo local curado · hipótese de tendência (validar ao vivo)",
     },
     {
         "produto": "Mini Processador e Triturador Elétrico de Alho USB 250ml",
@@ -53,7 +143,7 @@ CATALOGO_DAILY_VIRALS_BR: list[dict] = [
         "foto": "fotos/triturador_alho.jpg",
         "link_shopee": "https://shopee.com.br/search?keyword=mini%20processador%20triturador%20alho%20usb",
         "comissao": "14",
-        "fonte": "TikTok Shop Radar · +50k vendas",
+        "fonte": "Catálogo local curado · hipótese de tendência (validar ao vivo)",
     },
     {
         "produto": "Rolo Tira-Pelos Reutilizável Autolimpante para Sofá e Roupas",
@@ -64,7 +154,7 @@ CATALOGO_DAILY_VIRALS_BR: list[dict] = [
         "foto": "fotos/rolo_pet.jpg",
         "link_shopee": "https://shopee.com.br/search?keyword=rolo%20tira%20pelos%20reutilizavel%20pet",
         "comissao": "16",
-        "fonte": "TheDailyVirals · Viral Pet",
+        "fonte": "Catálogo local curado · hipótese de tendência (validar ao vivo)",
     },
     {
         "produto": "Dispenser Automático de Pasta de Dente com Suporte UV",
@@ -75,7 +165,7 @@ CATALOGO_DAILY_VIRALS_BR: list[dict] = [
         "foto": "fotos/dispenser.jpg",
         "link_shopee": "https://shopee.com.br/search?keyword=dispenser%20automatico%20pasta%20dente",
         "comissao": "13",
-        "fonte": "Shopee Top Tendências",
+        "fonte": "Catálogo local curado · hipótese de tendência (validar ao vivo)",
     },
     {
         "produto": "Luminária de Mesa LED Sem Fio com Sensor de Movimento Magnética",
@@ -86,7 +176,7 @@ CATALOGO_DAILY_VIRALS_BR: list[dict] = [
         "foto": "fotos/luminaria.jpg",
         "link_shopee": "https://shopee.com.br/search?keyword=luminaria%20led%20sensor%20movimento%20usb",
         "comissao": "15",
-        "fonte": "TheDailyVirals · Home Tech",
+        "fonte": "Catálogo local curado · hipótese de tendência (validar ao vivo)",
     },
 ]
 
@@ -136,22 +226,15 @@ def extrair_url_com_scrapling(url: str) -> dict:
         from scrapling.fetchers import Fetcher
 
         page = Fetcher.get(url, stealthy_headers=True, timeout=20)
+        parser = _MetaHeadingParser()
+        parser.feed(str(getattr(page, "html_content", "") or ""))
         titulo = (
-            page.css_first('meta[property="og:title"]::attr(content)')
-            or page.css_first('meta[name="twitter:title"]::attr(content)')
-            or page.css_first("title::text")
-            or ""
+            parser.meta.get("og:title")
+            or parser.meta.get("twitter:title")
+            or " ".join(parser.title_parts)
         )
-        imagem = (
-            page.css_first('meta[property="og:image"]::attr(content)')
-            or page.css_first('meta[name="twitter:image"]::attr(content)')
-            or ""
-        )
-        desc = (
-            page.css_first('meta[property="og:description"]::attr(content)')
-            or page.css_first('meta[name="description"]::attr(content)')
-            or ""
-        )
+        imagem = parser.meta.get("og:image") or parser.meta.get("twitter:image") or ""
+        desc = parser.meta.get("og:description") or parser.meta.get("description") or ""
         texto_corpo = page.get_all_text(ignore_tags=("script", "style", "noscript"))[:3500]
         return {
             "url": url,
@@ -161,7 +244,7 @@ def extrair_url_com_scrapling(url: str) -> dict:
             "motor": "Scrapling (D4Vinci/Scrapling)",
         }
     except Exception as e:
-        return {"url": url, "titulo_bruto": "", "imagem_url": "", "descricao_bruta": str(e), "motor": "Fallback"}
+        return {"url": url, "titulo_bruto": "", "imagem_url": "", "descricao_bruta": str(e), "motor": "Scrapling erro"}
 
 
 def raspar_thedailyvirals_scrapling(limite: int = 3) -> list[dict]:
@@ -171,7 +254,11 @@ def raspar_thedailyvirals_scrapling(limite: int = 3) -> list[dict]:
         from scrapling.fetchers import Fetcher
 
         page = Fetcher.get("https://www.thedailyvirals.com/", stealthy_headers=True, timeout=15)
-        textos = [t.strip() for t in page.css("h2::text, h3::text, h4::text") if len(t.strip()) > 12]
+        parser = _MetaHeadingParser()
+        parser.feed(str(getattr(page, "html_content", "") or ""))
+        textos = [t.strip() for t in parser.headings if len(t.strip()) > 12]
+        if not textos:
+            print("   [radar] TheDailyVirals respondeu uma página JavaScript sem produtos no HTML; fonte ao vivo ignorada.")
         for t in textos[:limite]:
             if any(w in t.lower() for w in ("sign in", "pricing", "faq", "feature", "tiktok", "viral", "policy")):
                 continue
@@ -185,8 +272,63 @@ def raspar_thedailyvirals_scrapling(limite: int = 3) -> list[dict]:
                 "comissao": "14",
                 "fonte": "TheDailyVirals (Live Scrapling)",
             })
-    except Exception:
+    except Exception as e:
+        print(f"   [radar] Scrapling/TheDailyVirals indisponível: {str(e)[:160]}")
         pass
+    return encontrados
+
+
+def buscar_google_trends_produtos(nicho: str = "todos", limite: int = 3) -> list[dict]:
+    """Usa o RSS público do Google Trends como fonte de descoberta, sem alegar vendas.
+
+    O RSS indica interesse de busca, não comissão nem vendas. Os itens retornados
+    entram como candidatos e precisam ser confirmados na Shopee Open API.
+    """
+    marcadores = {
+        "comprar", "preço", "preco", "promoção", "promocao", "cupom", "shopee",
+        "amazon", "celular", "iphone", "notebook", "fone", "air fryer", "perfume",
+        "maquiagem", "tênis", "tenis", "luminária", "luminaria", "escova", "seladora",
+        "organizador", "processador", "aspirador", "robô", "robo", "câmera", "camera",
+    }
+    nicho_tokens = set(re.findall(r"[a-záéíóúãõç]+", (nicho or "").lower()))
+    try:
+        resposta = requests.get(
+            "https://trends.google.com/trending/rss?geo=BR",
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=15,
+        )
+        resposta.raise_for_status()
+        raiz = ET.fromstring(resposta.text)
+    except Exception as e:  # noqa: BLE001
+        print(f"   [radar] Google Trends RSS indisponível: {str(e)[:140]}")
+        return []
+
+    encontrados: list[dict] = []
+    vistos: set[str] = set()
+    for item in raiz.findall("./channel/item"):
+        titulo = " ".join((item.findtext("title") or "").split())
+        titulo_lower = titulo.lower()
+        if not titulo or titulo_lower in vistos:
+            continue
+        vistos.add(titulo_lower)
+        se_produto = any(m in titulo_lower for m in marcadores)
+        se_nicho = bool(nicho_tokens and any(t in titulo_lower for t in nicho_tokens))
+        if nicho not in ("", "todos", "viral", "virais") and not (se_produto and se_nicho):
+            continue
+        if nicho in ("", "todos", "viral", "virais") and not se_produto:
+            continue
+        encontrados.append({
+            "produto": titulo[:90],
+            "preco": "",
+            "dor": "termo que ganhou interesse de busca no Brasil; validar a necessidade real",
+            "detalhes": "Candidato vindo do Google Trends, sem confirmação de vendas ou comissão",
+            "foto": "fotos/exemplo.jpg",
+            "link_shopee": f"https://shopee.com.br/search?keyword={requests.utils.quote(titulo)}",
+            "comissao": "",
+            "fonte": "Google Trends Brasil · interesse de busca (validar na Shopee)",
+        })
+        if len(encontrados) >= limite:
+            break
     return encontrados
 
 
@@ -259,7 +401,8 @@ def descobrir_produtos_em_alta(nicho: str = "todos", quantidade: int = 3, existe
     1. Tenta Bright Data (`gd_l1villgoiiidt09ci`) se `BRIGHTDATA_API_TOKEN` estiver no `.env`
     2. Tenta Apify se `APIFY_API_TOKEN` estiver no `.env`
     3. Tenta Scrapling ao vivo no `thedailyvirals.com`
-    4. Completa com o Catálogo Radar TheDailyVirals/Shopee Brasil filtrando produtos já cadastrados.
+    4. Consulta o RSS público do Google Trends para candidatos de interesse de busca.
+    5. Completa com o Catálogo local apenas quando o produto ainda não foi cadastrado.
     """
     existentes_norm = {e.lower().strip() for e in (existentes or set())}
     resultados: list[dict] = []
@@ -274,6 +417,14 @@ def descobrir_produtos_em_alta(nicho: str = "todos", quantidade: int = 3, existe
 
     if len(resultados) < quantidade:
         resultados.extend(raspar_thedailyvirals_scrapling(quantidade - len(resultados)))
+
+    if len(resultados) < quantidade:
+        resultados.extend(
+            buscar_google_trends_produtos(
+                nicho=nicho,
+                limite=quantidade - len(resultados),
+            )
+        )
 
     # Filtra do Catálogo Curado TheDailyVirals BR
     nicho_busca = (nicho or "todos").lower().strip()
@@ -290,16 +441,5 @@ def descobrir_produtos_em_alta(nicho: str = "todos", quantidade: int = 3, existe
             item = dict(item)
             item["foto"] = "fotos/exemplo.jpg" if "cozinha" in item["nicho"] else "fotos/escova.jpg"
         resultados.append(item)
-
-    # Se todos os filtrados por nicho já estavam na planilha, pega qualquer um inédito do catálogo
-    if not resultados:
-        for item in CATALOGO_DAILY_VIRALS_BR:
-            if item["produto"].lower().strip() not in existentes_norm:
-                copia = dict(item)
-                if not (RAIZ / copia["foto"]).exists():
-                    copia["foto"] = "fotos/escova.jpg"
-                resultados.append(copia)
-                if len(resultados) >= quantidade:
-                    break
 
     return resultados[:quantidade]

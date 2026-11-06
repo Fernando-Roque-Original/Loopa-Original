@@ -64,17 +64,21 @@ def carregar_imagem(ref: str) -> tuple[bytes, str] | None:
 
 
 def link_afiliado(cfg, produto: dict, teste: bool) -> str:
-    original = produto["link_shopee"]
-    if not original or teste or "s.shopee" in original:
-        return original
+    salvo = str(produto.get("link_afiliado") or "").strip()
+    if salvo and str(produto.get("link_afiliado_proprio", "")).lower() in {"1", "true", "sim", "yes"}:
+        return salvo
+    original = str(produto.get("link_shopee") or "").strip()
+    if not original or teste:
+        return ""
     if not (cfg.shopee_app_id and cfg.shopee_secret):
-        return original
+        print(f"   [aviso] Link afiliado seu não gerado para '{produto.get('produto', '')}': configure a Open API da Shopee.")
+        return ""
     try:
         return shopee.gerar_link(cfg.shopee_app_id, cfg.shopee_secret, original,
                                  ["fabrica", slug(produto["produto"]).replace("-", "")])
     except Exception as e:  # noqa: BLE001
         print(f"   [aviso] Não consegui gerar link Shopee: {e}")
-        return original
+        return ""
 
 
 def obter_roteiro(pasta: Path, client, cfg, produto: dict, variacao: int, ganchos: list[str],
@@ -148,7 +152,8 @@ def finalizar(pasta: Path, cfg, produto: dict, r: roteiro.Roteiro, link: str,
             pass
     if cfg.pasta_sync_celular:
         try:
-            dest = whatsapp.sincronizar_pasta_celular(final, pasta / "legenda.txt", cfg.pasta_sync_celular)
+            legenda_sync = (pasta / "legenda.txt").read_text(encoding="utf-8") if (pasta / "legenda.txt").exists() else ""
+            dest = whatsapp.sincronizar_pasta_celular(cfg.pasta_sync_celular, final, legenda_sync)
             print(f"   SYNC CELULAR: copiado para {dest}")
         except Exception as e:  # noqa: BLE001
             print(f"   [aviso] Falha ao sincronizar pasta celular: {e}")
@@ -212,10 +217,11 @@ Gancho deste vídeo: {gancho}
 OPÇÃO A - GOOGLE FLOW  (https://labs.google/flow)
  1. Novo projeto.
  2. Escolha o modo que usa IMAGEM como referência ("Frames to Video" / "Ingredients to Video")
-    e envie o arquivo  foto_produto{ext}  desta pasta. (Isso mantém o produto fiel = sem bloqueio.)
+    e envie o arquivo  foto_produto{ext}  desta pasta. Aguarde a miniatura/chip da imagem aparecer
+    dentro do Flow antes de colar o prompt. (Isso mantém o produto fiel e evita um prompt sem referência.)
  3. Configurações: proporção 9:16 (vertical/retrato) | modelo Veo 3.1 Fast (ou Lite para
     economizar créditos) | 1 resultado por prompt.
- 4. Cole o prompt da CENA 1, gere e confira se o produto ficou igual à foto.
+ 4. Cole o prompt da CENA 1 somente depois que a imagem estiver visível no projeto, gere e confira se o produto ficou igual à foto.
     Ficou bom? Baixe (Download) e salve dentro da pasta  {pasta_clipes}
  5. Repita para as próximas cenas, BAIXANDO NA ORDEM (cena 1, depois 2...).
     Dica: renomeie para 1.mp4, 2.mp4... para garantir a ordem.
@@ -257,6 +263,7 @@ def variacao_flow(client, cfg, produto: dict, variacao: int, ganchos: list[str],
     # dados para o --montar funcionar depois, sem planilha nem API
     dados = {k: produto.get(k, "") for k in planilha.COLUNAS}
     dados["link_afiliado"] = link
+    dados["link_afiliado_proprio"] = "true" if link and cfg.shopee_app_id and cfg.shopee_secret else "false"
     (pasta / "produto.json").write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
 
     if teste:  # simula o usuário baixando os clipes do Flow
@@ -278,11 +285,13 @@ def ordenar_clipes(arquivos: list[Path]) -> list[Path]:
     return sorted(arquivos, key=lambda p: p.stat().st_mtime)
 
 
-def montar_flow(cfg, linhas: list[dict], dublar: bool = False) -> tuple[list[str], list[str], list[str]]:
+def montar_flow(cfg, linhas: list[dict], dublar: bool = False, projeto_id: str | None = None) -> tuple[list[str], list[str], list[str]]:
     prontos, pendentes, erros = [], [], []
     if not SAIDA_FLOW.exists():
         return prontos, pendentes, erros
     for pasta in sorted(p for p in SAIDA_FLOW.iterdir() if p.is_dir()):
+        if projeto_id and pasta.name != projeto_id:
+            continue
         if not (pasta / "roteiro.json").exists():
             continue
         vf = pasta / "video_final.mp4"
@@ -332,12 +341,13 @@ def main() -> int:
     modo.add_argument("--montar", action="store_true",
                       help="monta os vídeos com os clipes baixados do Flow")
     modo.add_argument("--zero-creditos", action="store_true",
-                      help="100% GRÁTIS E AUTOMÁTICO NO PC: transforma a foto em vídeo com Zoom + Voz Neural PT-BR + Legendas Karaoke (0 créditos Flow)")
+                      help="100%% GRÁTIS E AUTOMÁTICO NO PC: transforma a foto em vídeo com Zoom + Voz Neural PT-BR + Legendas Karaoke (0 créditos Flow)")
     ap.add_argument("--teste", action="store_true", help="não usa APIs (vídeos falsos) - para testar")
     ap.add_argument("--loop", action="store_true",
                     help="Fase 0->1.000 seguidores: cria vídeo curto de 8s em Loop Perfeito focado em seguir/comentar")
     ap.add_argument("--dublar", action="store_true",
                     help="No --montar: substitui o áudio do clipe pela voz do VoiceStudio Local (debpalash/voicestudio) ou Gemini Native TTS")
+    ap.add_argument("--projeto-flow", default="", help="No --montar: limita a montagem ao projeto Flow informado")
     ap.add_argument("-y", "--sim", action="store_true", help="não pede confirmação de custo")
     ap.add_argument("--limite", type=int, default=None, help="máx. de produtos nesta execução")
     ap.add_argument("--variacoes", type=int, default=1, help="vídeos (ganchos diferentes) por produto")
@@ -356,7 +366,7 @@ def main() -> int:
 
     # ---- montar (sem API)
     if args.montar:
-        prontos, pendentes, erros = montar_flow(cfg, linhas, dublar=args.dublar)
+        prontos, pendentes, erros = montar_flow(cfg, linhas, dublar=args.dublar, projeto_id=args.projeto_flow.strip() or None)
         planilha.salvar(PLANILHA, linhas)
         print(f"\nMontados: {len(prontos)} | Aguardando clipes: {len(pendentes)} | Erros: {len(erros)}")
         for p in pendentes:
@@ -426,6 +436,7 @@ def main() -> int:
                 produto["variacoes_feitas"] = str(v)
                 planilha.salvar(PLANILHA, linhas)
             produto.update(status="aguardando_flow" if args.flow else "pronto", link_afiliado=link,
+                           link_afiliado_proprio="true" if link and cfg.shopee_app_id and cfg.shopee_secret else "false",
                            pasta=str(pasta.parent if pasta else ""),
                            data=datetime.now().strftime("%Y-%m-%d %H:%M"), obs="")
             prontos.append(produto["produto"])

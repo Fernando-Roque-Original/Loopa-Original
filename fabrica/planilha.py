@@ -6,11 +6,13 @@ from pathlib import Path
 
 COLUNAS = [
     "produto", "preco", "dor", "detalhes", "foto", "link_shopee", "id_tiktok_shop",
-    "comissao", "status", "variacoes_feitas", "link_afiliado", "pasta", "data", "obs",
+    "comissao", "status", "variacoes_feitas", "link_afiliado", "link_afiliado_proprio", "pasta", "data", "obs",
 ]
 
 
 def ler(caminho: Path) -> list[dict]:
+    if not caminho.exists():
+        return []
     with open(caminho, newline="", encoding="utf-8-sig") as f:
         linhas = list(csv.DictReader(f, delimiter=";"))
     for linha in linhas:

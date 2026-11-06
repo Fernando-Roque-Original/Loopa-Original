@@ -44,10 +44,10 @@ Ideal para produzir vídeos **todos os dias em 10 segundos**, sem gastar crédit
 
 Quando você quiser cenas geradas por IA de vídeo (Veo 3.1 no Google Flow usando os 1.000 créditos mensais da assinatura):
 
-1. Clique em **`⚡ 1. Prompts Google Flow`** no Painel (ou `1_gerar_prompts_flow.bat`).
-2. O sistema cria a pasta em `saida/flow/<produto>-v1/` com a `foto_produto.jpg` e o `PROMPTS_FLOW.txt`.
-3. Gere os clipes no [Google Flow](https://labs.google/flow) e salve em `COLOQUE_OS_CLIPES_AQUI`.
-4. Clique em **`🎬 2. Montar Clipes Flow`** (ou `2_montar_videos.bat`).
+1. Clique em **`🎬 Preparar Pacote Google Flow`** no Painel (ou `1_gerar_prompts_flow.bat`).
+2. Clique em **`▶ Iniciar fila Flow`**. A Central cria uma sessão persistente e destaca a cena atual.
+3. No [Google Flow](https://labs.google/flow), abra a extensão e clique em **`Injetar & Gerar Auto`**. Baixe cada cena; a Central valida o arquivo e avança automaticamente.
+4. A montagem começa ao final. O botão **`📥 Puxar Download do Flow & Montar`** e a pasta `COLOQUE_OS_CLIPES_AQUI` permanecem como fallback manual.
    - **Automação Inteligente:** se algum clipe baixado do Flow vier mudo, a Fábrica detecta automaticamente e injeta a locução neural PT-BR + legendas Karaoke `.ASS`!
 
 ---
@@ -60,7 +60,7 @@ Você pode deixar o Windows executar a mineração + criação de vídeos todos 
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\agendar_tarefa.ps1
    ```
-2. Isso cria a tarefa `FabricaAfiliados_PilotoAutomatico` no **Agendador de Tarefas do Windows** (`taskschd.msc`) para rodar diariamente às **06:00**.
+2. Isso cria a tarefa `FabricaAfiliados_PilotoAutomatico` no **Agendador de Tarefas do Windows** (`taskschd.msc`) para rodar diariamente às **06:00** no modo local seguro, com limite padrão de um vídeo.
 3. Quando você acordar, os vídeos do dia já estarão prontos na pasta `saida/`, sincronizados no seu Google Drive/OneDrive (`PASTA_SYNC_CELULAR`) e disponíveis no Portal Celular Wi-Fi (`http://SEU-IP:8765/celular`)!
 
 ---

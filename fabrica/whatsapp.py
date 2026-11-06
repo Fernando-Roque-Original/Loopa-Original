@@ -71,7 +71,6 @@ def enviar_whatsapp_api(
         )
         payload = {
             "number": num,
-            " phone": num,
             "mediatype": "video",
             "mimetype": "video/mp4",
             "caption": texto[:1000],

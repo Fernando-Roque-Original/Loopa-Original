@@ -23,6 +23,22 @@ def _bool(nome: str, padrao: bool) -> bool:
     return _txt(nome, str(padrao)).lower() in ("1", "true", "sim", "yes", "s")
 
 
+def _int(nome: str, padrao: int, minimo: int | None = None) -> int:
+    try:
+        valor = int(_txt(nome, str(padrao)))
+    except (TypeError, ValueError):
+        valor = padrao
+    return max(minimo, valor) if minimo is not None else valor
+
+
+def _float(nome: str, padrao: float, minimo: float | None = None) -> float:
+    try:
+        valor = float(_txt(nome, str(padrao)).replace(",", "."))
+    except (TypeError, ValueError):
+        valor = padrao
+    return max(minimo, valor) if minimo is not None else valor
+
+
 @dataclass
 class Config:
     gemini_api_key: str
@@ -60,14 +76,17 @@ class Config:
 def carregar() -> Config:
     nichos_raw = _txt("NICHOS_MINERACAO", "cozinha, utilidades, organizador, casa")
     nichos = [n.strip() for n in nichos_raw.split(",") if n.strip()]
+    resolucao = _txt("RESOLUCAO", "720p").lower()
+    if resolucao not in {"720p", "1080p"}:
+        resolucao = "720p"
     return Config(
         gemini_api_key=_txt("GEMINI_API_KEY"),
         modelo_texto=_txt("MODELO_TEXTO", "gemini-3.6-flash"),
         modelo_video=_txt("MODELO_VIDEO", "veo-3.1-fast-generate-preview"),
-        resolucao=_txt("RESOLUCAO", "720p"),
-        clipes_por_video=max(1, int(_txt("CLIPES_POR_VIDEO", "2"))),
-        preco_usd_por_segundo=float(_txt("PRECO_USD_POR_SEGUNDO", "0.10")),
-        max_videos_por_execucao=max(1, int(_txt("MAX_VIDEOS_POR_EXECUCAO", "3"))),
+        resolucao=resolucao,
+        clipes_por_video=_int("CLIPES_POR_VIDEO", 2, 1),
+        preco_usd_por_segundo=_float("PRECO_USD_POR_SEGUNDO", 0.10, 0.0),
+        max_videos_por_execucao=_int("MAX_VIDEOS_POR_EXECUCAO", 3, 1),
         voz=_txt("VOZ", "a friendly young Brazilian woman"),
         shopee_app_id=_txt("SHOPEE_APP_ID"),
         shopee_secret=_txt("SHOPEE_SECRET"),
@@ -77,7 +96,7 @@ def carregar() -> Config:
         fonte=_txt("FONTE", "C:/Windows/Fonts/arialbd.ttf"),
         auto_minerar=_bool("AUTO_MINERAR", True),
         nichos_mineracao=nichos or ["cozinha", "utilidades"],
-        quantidade_minerar=max(1, int(_txt("QUANTIDADE_MINERAR", "3"))),
+        quantidade_minerar=_int("QUANTIDADE_MINERAR", 3, 1),
         modo_loop=_bool("MODO_LOOP", False),
         tiktok_access_token=_txt("TIKTOK_ACCESS_TOKEN"),
         whatsapp_numero=_txt("WHATSAPP_NUMERO"),

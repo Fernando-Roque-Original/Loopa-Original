@@ -845,6 +845,86 @@
       animation: sectionGlow 1.8s ease-out;
     }
 
+    /* Fluxo afiliado: primeira tela objetiva e confortável para toque. */
+    .affiliate-guide {
+      background: linear-gradient(135deg, var(--surface-1), var(--surface-2));
+      border: 1px solid var(--accent);
+      border-radius: calc(var(--radius) + 4px);
+      padding: 20px;
+      display: grid;
+      gap: 18px;
+      box-shadow: 0 14px 36px rgba(0,0,0,.18);
+    }
+    .affiliate-guide-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .affiliate-guide-kicker {
+      color: var(--accent);
+      font: 700 11px/1.2 var(--font-mono);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .affiliate-guide-title {
+      font: 800 24px/1.12 var(--font-display);
+      margin-top: 5px;
+      max-width: 26ch;
+    }
+    .affiliate-guide-copy { color: var(--text-secondary); max-width: 70ch; margin-top: 7px; }
+    .affiliate-steps {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .affiliate-step {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 13px;
+      min-height: 118px;
+    }
+    .affiliate-step.is-active { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+    .affiliate-step-num { color: var(--accent); font: 700 12px var(--font-mono); }
+    .affiliate-step-title { font-weight: 800; margin-top: 5px; }
+    .affiliate-step-copy { color: var(--text-secondary); font-size: 12px; margin-top: 4px; }
+    .affiliate-guide-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .affiliate-guide .btn { min-height: 44px; }
+    .affiliate-note { color: var(--text-muted); font-size: 12px; }
+    .advanced-section { opacity: .92; }
+    .flow-session-card {
+      margin: 12px 20px 0;
+      padding: 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      background: linear-gradient(120deg, var(--surface-2), var(--surface-1));
+    }
+    .flow-session-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .flow-session-title { font-weight: 800; }
+    .flow-session-meta { color: var(--text-secondary); font-size: 12px; }
+    .flow-session-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .flow-scene-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 12px; }
+    .flow-scene-item { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; background: var(--surface-1); min-height: 82px; }
+    .flow-scene-item.is-current { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+    .flow-scene-item.is-error { border-color: var(--danger); }
+    .flow-scene-state { display: inline-flex; align-items: center; gap: 5px; font: 700 11px var(--font-mono); color: var(--text-secondary); }
+    .flow-scene-state[data-state="capturado"], .flow-scene-state[data-state="concluida"] { color: var(--safe); }
+    .flow-scene-state[data-state="erro"] { color: var(--danger); }
+    .flow-session-empty { color: var(--text-secondary); font-size: 12px; }
+    @media (max-width: 900px) {
+      .affiliate-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .affiliate-guide { padding: 16px; }
+      .affiliate-guide-title { font-size: 21px; }
+      .affiliate-steps { grid-template-columns: 1fr; }
+      .affiliate-step { min-height: auto; }
+      .affiliate-guide-actions .btn { width: 100%; }
+      .flow-session-card { margin-left: 12px; margin-right: 12px; }
+    }
+
     @keyframes sectionGlow {
       0% { box-shadow: 0 0 0 0 rgba(255, 77, 45, 0.7); border-color: var(--accent); }
       50% { box-shadow: 0 0 0 6px rgba(255, 77, 45, 0.25); border-color: var(--accent); }
@@ -868,6 +948,48 @@
         margin: 0 auto;
       }
     }
+
+    /* Layout estável quando a janela do Flow ocupa metade da tela. */
+    html, body { overflow-x: hidden; }
+    .workspace, .section-card, .hero-panel, .shield-panel, .flow-session-card,
+    .studio-monitor, .bottom-split, .table-wrap { min-width: 0; }
+    .topbar-controls { min-width: 0; }
+    .topbar-controls .btn, .phase-pill { max-width: 100%; }
+
+    @media (max-width: 1100px) {
+      .topbar { height: auto; min-height: 64px; padding: 12px 16px; gap: 10px; align-items: flex-start; }
+      .brand { min-width: 0; flex: 1 1 260px; flex-wrap: wrap; }
+      .topbar-controls { flex: 1 1 100%; justify-content: flex-start; flex-wrap: wrap; }
+      .topbar-controls .btn { white-space: normal; }
+      .miner-bar { grid-template-columns: 1fr; }
+      .studio-monitor { grid-template-columns: 1fr; }
+      .table-wrap { max-height: none; overflow-x: auto; }
+    }
+
+    @media (max-width: 720px) {
+      .workspace { padding: 12px; gap: 14px; }
+      .section-head { padding: 12px 14px; align-items: flex-start; }
+      .section-title { max-width: 100%; line-height: 1.25; }
+      .action-Dock { padding: 12px; gap: 8px; }
+      .action-Dock .btn, .affiliate-guide-actions .btn { width: 100%; white-space: normal; }
+      .telemetry-metrics { grid-template-columns: 1fr; }
+      .studio-monitor { padding: 12px; }
+      .phone-frame { width: min(185px, 100%); }
+      .miner-bar { padding: 12px 14px; }
+      .flow-session-card { margin-left: 12px; margin-right: 12px; }
+      .drawer-backdrop { padding: 12px; align-items: flex-start; }
+      .modal-card { max-height: calc(100vh - 24px); overflow: hidden; }
+      .modal-body [style*="grid-template-columns: 1fr 1fr"] { grid-template-columns: 1fr !important; }
+    }
+
+    @media (max-width: 480px) {
+      .brand-tag { display: none; }
+      .topbar-controls { width: 100%; }
+      .topbar-controls > * { flex: 1 1 100%; }
+      .phase-pill { width: 100%; }
+      .btn { min-height: 44px; white-space: normal; }
+      .modal-body { padding: 14px; }
+    }
   </style>
 </head>
 <body>
@@ -886,8 +1008,8 @@
         <button class="phase-btn active" id="btnFaseLoop" onclick="setModoLoop(true)">
           Fase 1 · 0→1k Seguidores (Loop 8s)
         </button>
-        <button class="phase-btn" id="btnFaseVenda" onclick="setModoLoop(false)">
-          Fase 2 · Venda Direta (Carrinho)
+        <button class="phase-btn" id="btnFaseVenda" onclick="setModoLoop(false)" title="Use depois que o canal afiliado estiver validado">
+          Avançado · Venda Direta
         </button>
       </div>
 
@@ -897,8 +1019,8 @@
       <button class="btn" onclick="abrirModal('modalExtensaoChrome')" style="font-weight: 800; font-size: 12px; background: #0D1017; border: 1px solid #38BDF8; color: #38BDF8; box-shadow: 0 0 10px rgba(56,189,248,0.25);" title="Ative o Auto-Pilot no Google Flow com a Extensão Oficial do Chrome!">
         🤖 Auto-Pilot Flow (Extensão Chrome)
       </button>
-      <button class="btn btn-primary" onclick="abrirModal('modalTutorialFlow')" style="font-weight: 800; font-size: 12px; box-shadow: 0 0 14px rgba(255,77,45,0.4);" title="Aprenda do zero como minerar, gerar, baixar do Flow, montar e postar!">
-        🎓 Tutorial Passo a Passo (Do Zero à Postagem)
+      <button class="btn btn-primary" onclick="abrirModal('modalAfiliadoTikTok')" style="font-weight: 800; font-size: 12px; box-shadow: 0 0 14px rgba(255,77,45,0.4);" title="Fluxo simples para Shopee afiliado e crescimento no TikTok">
+        🎓 Guia Afiliado + TikTok
       </button>
       <button class="btn btn-primary" onclick="abrirModal('modalConfig')" title="Veja quais chaves são gratuitas, quais são opcionais e onde pegar cada uma">
         ❓ Guia de APIs & Chaves (.env)
@@ -907,6 +1029,46 @@
   </header>
 
   <main class="workspace">
+
+    <!-- FLUXO PRINCIPAL: AFILIADO SHOPEE + CRESCIMENTO TIKTOK -->
+    <section class="affiliate-guide" id="secPrimeiroVideo" aria-labelledby="tituloPrimeiroVideo">
+      <div class="affiliate-guide-head">
+        <div>
+          <div class="affiliate-guide-kicker">Fluxo recomendado agora · Afiliado</div>
+          <h2 class="affiliate-guide-title" id="tituloPrimeiroVideo">Seu primeiro vídeo em quatro passos claros.</h2>
+          <p class="affiliate-guide-copy">Escolha um produto, gere um loop curto, revise o produto e leve o arquivo ao celular. O vendedor fica em segundo plano até a conta ganhar ritmo.</p>
+        </div>
+        <button class="btn" onclick="abrirModal('modalAfiliadoTikTok')">Abrir guia completo</button>
+      </div>
+      <div class="affiliate-steps" role="list" aria-label="Fluxo principal de publicação">
+        <div class="affiliate-step is-active" role="listitem">
+          <div class="affiliate-step-num">01 · PRODUTO</div>
+          <div class="affiliate-step-title">Escolha um achadinho</div>
+          <div class="affiliate-step-copy">Use foto real, preço e detalhes conferidos no anúncio.</div>
+        </div>
+        <div class="affiliate-step" role="listitem">
+          <div class="affiliate-step-num">02 · VÍDEO</div>
+          <div class="affiliate-step-title">Gere um loop de 8s</div>
+          <div class="affiliate-step-copy">Comece sem créditos para validar o formato.</div>
+        </div>
+        <div class="affiliate-step" role="listitem">
+          <div class="affiliate-step-num">03 · REVISÃO</div>
+          <div class="affiliate-step-title">Confira antes de postar</div>
+          <div class="affiliate-step-copy">Produto, texto, voz, rótulo de IA e CTA coerentes.</div>
+        </div>
+        <div class="affiliate-step" role="listitem">
+          <div class="affiliate-step-num">04 · PUBLICAÇÃO</div>
+          <div class="affiliate-step-title">Shopee afiliado + TikTok</div>
+          <div class="affiliate-step-copy">Baixe no celular, vincule o produto e acompanhe cliques.</div>
+        </div>
+      </div>
+      <div class="affiliate-guide-actions">
+        <button class="btn btn-primary" onclick="abrirModal('modalNovoProduto')">1. Cadastrar produto</button>
+        <button class="btn" onclick="executarAcao('zero_creditos', this)">2. Gerar vídeo sem créditos</button>
+        <button class="btn btn-safe" onclick="rolarParaSecao('secMonitor916')">3. Revisar e publicar</button>
+      </div>
+      <div class="affiliate-note">Método recomendado: 1 vídeo por dia na primeira semana, um único nicho e respostas aos comentários. Sem compra de seguidores ou automação de engajamento.</div>
+    </section>
 
     <!-- 1.5 EXPLICADOR CLARO: QUEM GERA O VÍDEO + TUTORIAL EM 3 PASSOS -->
     <section class="section-card" style="border-color: var(--accent);">
@@ -931,16 +1093,16 @@
           <div style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--safe);">MODO B · 🎬 GOOGLE FLOW VEO 3.1 (IA DE VÍDEO EM MOVIMENTO REAL)</div>
           <div style="font-size: 13px; color: var(--text-primary); font-weight: 700; margin-top: 4px;">Quem gera? A IA Veo 3.1 da Google (no site grátis labs.google/flow) + Edição da Central!</div>
           <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px; line-height: 1.45;">
-            • <strong>Como funciona:</strong> A IA do Google cria um <strong>vídeo real em movimento</strong> (mãos segurando o produto, usando na prática). Você baixa o vídeo lá e clica em <strong>"📥 Puxar Download do Flow & Montar"</strong>.<br/>
+            • <strong>Como funciona:</strong> A IA do Google cria um <strong>vídeo real em movimento</strong> (mãos segurando o produto, usando na prática). Com a fila ativa, a extensão baixa cada clipe novo e a Central avança sozinha.<br/>
             • <strong>O que a Central faz depois:</strong> Pega o vídeo dos seus <code>Downloads</code>, coloca a <strong>Voz Humana PT-BR + Legendas Karaokê + Gancho</strong> e deixa pronto!
           </div>
         </div>
         <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px;">
-          <div style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--text-primary);">PASSO FINAL · 📱 POSTAR NO TIKTOK & SHOPEE (PC OU CELULAR)</div>
+          <div style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--text-primary);">PASSO FINAL · 📱 PUBLICAR NO TIKTOK + SHOPEE AFILIADO</div>
           <div style="font-size: 13px; color: var(--text-primary); font-weight: 700; margin-top: 4px;">Tanto o Modo A quanto o Modo B aparecem no Monitor 9:16 à direita</div>
           <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px; line-height: 1.45;">
             • Assim que o vídeo ficar pronto, ele toca no celularzinho à direita com a <strong>Legenda + Hashtags</strong> prontas.<br/>
-            • Basta clicar em <strong>"🖥️ 1A. Postar TikTok (PC)"</strong> ou <strong>"🛍️ 1B. Postar Shopee (PC)"</strong> (ou mandar pro seu WhatsApp/Wi-Fi).
+            • Prepare o TikTok e a Shopee afiliado, baixe pelo Portal Celular Wi-Fi e vincule o produto no app da Shopee.
           </div>
         </div>
       </div>
@@ -1030,6 +1192,20 @@
             🎓 Como Fazer no Flow?
           </button>
         </div>
+      </div>
+
+      <div class="flow-session-card" id="flowSessionTimeline" aria-live="polite">
+        <div class="flow-session-head">
+          <div>
+            <div class="flow-session-title">Fila Flow pronta para acompanhar</div>
+            <div class="flow-session-meta">Prepare um pacote, inicie a fila e veja cada download chegar na cena certa.</div>
+          </div>
+          <div class="flow-session-actions">
+            <button class="btn btn-primary" onclick="iniciarFilaFlow('', this)">▶ Iniciar fila Flow</button>
+            <button class="btn" onclick="abrirFlowJanelaLateral(this)">Abrir Flow</button>
+          </div>
+        </div>
+        <div class="flow-session-empty" style="margin-top: 10px;">Nenhuma sessão ativa. O fluxo manual continua disponível nos botões abaixo.</div>
       </div>
 
       <!-- DECK DEDICADO DO VOICE STUDIO INTEGRADO -->
@@ -1175,11 +1351,11 @@
       </div>
 
       <div style="padding: 10px 20px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-secondary); display: flex; flex-wrap: wrap; gap: 14px; align-items: center;">
-        <strong style="color: var(--accent); font-family: var(--font-mono);">COMO USAR O GOOGLE FLOW (4 PASSOS):</strong>
-        <span><strong>1️⃣</strong> Clique em <strong>"🤖 1A. Conectar Flow API-Anything (Auto)"</strong> no card abaixo.</span>
-        <span><strong>2️⃣</strong> Nossa ponte abre o Flow, cola o Prompt e anexa a <code>foto_produto.jpg</code> (ou use <strong>Frames to Video 9:16</strong>).</span>
-        <span><strong>3️⃣</strong> Clique em <strong>Generate</strong> lá no Flow e faça o <strong>Download</strong> do MP4.</span>
-        <span><strong>4️⃣</strong> Nosso <strong>Reverse-API Watcher</strong> detecta o vídeo na hora, confere os segundos e monta com Voz Humana!</span>
+        <strong style="color: var(--accent); font-family: var(--font-mono);">COMO USAR O GOOGLE FLOW (FILA AUTOMÁTICA):</strong>
+        <span><strong>1.</strong> Clique em <strong>Preparar Pacote Google Flow</strong> e depois em <strong>Iniciar fila Flow</strong>.</span>
+        <span><strong>2.</strong> Abra a extensão no Flow e clique em <strong>Injetar &amp; Gerar Auto</strong> na cena destacada.</span>
+        <span><strong>3.</strong> O Flow renderiza, a extensão baixa o clipe novo e a Central avança para a próxima cena.</span>
+        <span><strong>4.</strong> Quando todas as cenas chegarem, a montagem com voz e legendas começa uma única vez.</span>
       </div>
 
       <!-- BARRA HYPIT-AI: CLONADOR DE VÍDEOS BOMBÁSTICOS & VÍDEOS COM ROSTO HUMANO UGC -->
@@ -1228,7 +1404,7 @@
               </span>
               <button class="btn btn-primary" id="btnAtualizarTendencias" onclick="atualizarTendenciasViraisAoVivo(this)"
                       style="padding: 5px 12px; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px; background: linear-gradient(135deg, #FF4D2D, #FF7A00); border: none; box-shadow: 0 2px 10px rgba(255,77,45,0.35); cursor: pointer;"
-                      title="Busca novas tendências virais ao vivo agora com Scrapling, TheDailyVirals e Radar de GMV">
+                      title="Atualiza as fontes de tendência configuradas e registra quando uma fonte não entregar dados">
                 🔄 Buscar Novas Tendências Virais
               </button>
             </div>
@@ -1346,21 +1522,45 @@
             <button class="btn" style="padding: 5px 10px; font-size: 12px;" onclick="abrirModal('modalNovoProduto')">
               + Manual
             </button>
+            <button class="btn btn-primary" style="padding: 5px 10px; font-size: 12px;" onclick="completarLinksShopee(this)" title="Busca anúncios e links de afiliado automaticamente pela Open API configurada">
+              🔗 Completar links
+            </button>
           </div>
+        </div>
+
+        <div style="margin: 0 20px 12px; padding: 12px; background: linear-gradient(135deg, rgba(255,77,45,0.10), rgba(16,185,129,0.08)); border: 1px solid var(--border); border-radius: var(--radius); display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <div style="flex: 1 1 260px; min-width: 220px;">
+            <div style="font-size: 12px; font-weight: 800; color: var(--text-primary);">⚙️ Piloto diário guiado</div>
+            <div style="font-size: 11px; color: var(--text-secondary); margin-top: 3px;">Escolha o motor e a quantidade. O padrão é seguro para conta nova: 1 loop sem API paga.</div>
+          </div>
+          <select id="selectModoAutomacao" class="select" style="padding: 6px 8px; min-width: 150px;" aria-label="Modo do piloto automático">
+            <option value="zero-creditos">Zero créditos · PC</option>
+            <option value="flow">Google Flow · fila</option>
+            <option value="api">API Veo · pode custar</option>
+          </select>
+          <select id="selectLimiteAutomacao" class="select" style="padding: 6px 8px; min-width: 86px;" aria-label="Quantidade de produtos do piloto">
+            <option value="1">1 vídeo</option>
+            <option value="2">2 vídeos</option>
+            <option value="3">3 vídeos</option>
+          </select>
+          <button class="btn btn-primary" style="padding: 7px 12px; font-weight: 800;" onclick="executarPilotoGuiado(this)">▶ Rodar piloto</button>
         </div>
 
         <!-- Instant Miner Bar -->
         <div class="miner-bar">
           <select id="minerModo" class="select">
-            <option value="radar">🔥 Radar Virais (Sem Link · Scrapling/DailyVirals)</option>
+            <option value="radar">🔥 Radar Virais (Scrapling + fontes públicas)</option>
             <option value="url">🔗 Colar URL (Scrapling)</option>
             <option value="ia">✨ Sugerir com IA</option>
             <option value="shopee">🛍️ Shopee API</option>
           </select>
-          <input id="minerValor" class="input" type="text" placeholder="Deixe vazio p/ Radar Automático, digite nicho (cozinha, pet) ou cole URL..." />
+          <input id="minerValor" class="input" type="text" placeholder="Digite um nicho (cozinha, pet) ou cole uma URL..." />
           <button class="btn btn-primary" onclick="minerarAgora(this)">
             🔥 Buscar Virais / Extrair
           </button>
+        </div>
+        <div id="minerLinkStatus" style="margin: 0 20px 12px; padding: 9px 12px; border-left: 3px solid var(--accent); background: var(--surface-2); color: var(--text-secondary); font-size: 11px; line-height: 1.45;">
+          <strong>Links automáticos:</strong> com as credenciais da Shopee Open API, o radar busca o anúncio e gera o link afiliado sozinho. Sem elas, ele salva apenas uma busca para revisão.
         </div>
 
         <div class="table-wrap">
@@ -1461,6 +1661,9 @@
                 </button>
               </div>
               <div class="caption-box" id="metaLegenda">A legenda aparecerá aqui...</div>
+              <div id="affiliateLinkStatus" style="margin-top: 6px; font-size: 11px; line-height: 1.35; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--border); color: var(--text-secondary); background: var(--surface-1);">
+                🔗 O status do link rastreável aparecerá ao selecionar um vídeo.
+              </div>
             </div>
 
             <!-- PAINEL MODULAR DE ÁUDIO & VÍDEO CONECTIVO -->
@@ -1616,20 +1819,20 @@
             </div>
 
             <div class="publish-stack">
-              <div class="field-label">POSTAR PELO PC (OU CELULAR WI-FI / ZAP)</div>
+              <div class="field-label">PUBLICAR COMO AFILIADO (CELULAR + TIKTOK)</div>
               <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px;">
                 <button class="btn btn-primary" onclick="publicarVideo('studio')" title="Copia a legenda, destaca o MP4 na pasta e abre o TikTok Studio no navegador do seu PC">
-                  🖥️ 1A. Postar TikTok (PC)
+                  🎵 1. Preparar TikTok
                 </button>
                 <button class="btn btn-primary" style="background: #EE4D2D; border-color: #EE4D2D;" onclick="publicarVideo('shopee_pc')" title="Copia a legenda, destaca o MP4 na pasta e abre a Central de Vídeos Shopee no seu PC para agendamento e upload em lote!">
-                  🛍️ 1B. Postar Shopee (PC)
+                  🛍️ 2. Preparar Shopee afiliado
                 </button>
               </div>
 
-              <!-- DICA DE OURO: CONTA DE VENDEDOR FANTASMA PARA AFILIADOS -->
+              <!-- DICA DE OURO: FLUXO AFILIADO PELO CELULAR -->
               <div style="background: rgba(238, 77, 45, 0.08); border: 1px dashed rgba(238, 77, 45, 0.4); border-radius: 6px; padding: 7px 10px; font-size: 11px; color: var(--text-secondary); line-height: 1.45;">
-                <strong style="color: #EE4D2D;">💡 Dica de Ouro (Operar 100% pelo PC):</strong>
-                Ative o cadastro gratuito em <a href="https://seller.shopee.com.br" target="_blank" style="color: #EE4D2D; text-decoration: underline; font-weight: 700;">seller.shopee.com.br</a> na sua conta de afiliado (não precisa cadastrar produto, estoque nem pagar nada). Isso libera o <strong>Shopee Creator Center no PC</strong> para fazer upload do MP4, agendar publicações e colocar a sacolinha de comissão de afiliado direto pelo computador!
+                <strong style="color: #EE4D2D;">💡 Fluxo recomendado para afiliado:</strong>
+                o botão prepara o MP4, copia a legenda e abre o portal para escolher o produto. O envio do Shopee Video é feito no aplicativo: <strong>Live e Vídeo → + → adicionar produto</strong>. O vendedor fica em Configurações avançadas.
               </div>
               <button class="btn btn-safe" onclick="publicarVideo('whatsapp')" title="Envia pelo WhatsApp (API ou wa.me) + abre link Wi-Fi direto pro celular baixar o MP4">
                 💬 2. Enviar p/ Meu WhatsApp / Celular
@@ -1718,6 +1921,45 @@
     <button class="btn" style="padding: 4px 10px; font-size: 11px;" onclick="rolarParaSecao('secConsole')">
       Ver Log ↓
     </button>
+  </div>
+
+  <!-- GUIA RÁPIDO: AFILIADO SHOPEE + CRESCIMENTO TIKTOK -->
+  <div class="drawer-backdrop" id="modalAfiliadoTikTok">
+    <div class="modal-card" style="max-width: 820px;">
+      <div class="section-head">
+        <div class="section-title">Guia do afiliado · Shopee + TikTok</div>
+        <button class="btn" onclick="fecharModal('modalAfiliadoTikTok')">Fechar</button>
+      </div>
+      <div class="modal-body" style="line-height: 1.55;">
+        <div style="background: var(--safe-subtle); border: 1px solid var(--safe); border-radius: var(--radius); padding: 12px;">
+          <strong>Fluxo atualizado:</strong> a Central fica parada no ponto em que você está. O painel não rola sozinho durante o acompanhamento e a fila começa vazia; avance pelos botões quando quiser.
+        </div>
+        <div class="affiliate-step is-active">
+          <div class="affiliate-step-num">PASSO 1 · ESCOLHA</div>
+          <div class="affiliate-step-title">Um produto, um nicho, uma promessa real</div>
+          <div class="affiliate-step-copy">Comece por utilidades de casa, cozinha ou organização. Confira foto, cor, tamanho, avaliação e comissão no anúncio. Não invente benefício.</div>
+        </div>
+        <div class="affiliate-step" style="margin-top: 10px;">
+          <div class="affiliate-step-num">PASSO 2 · PRODUÇÃO</div>
+          <div class="affiliate-step-title">Gere o loop de 8 segundos</div>
+          <div class="affiliate-step-copy">Use “Gerar vídeo sem créditos”, revise no Monitor 9:16 e mantenha o produto visível. Se a auditoria pedir revisão, compare o vídeo com a foto antes de continuar.</div>
+        </div>
+        <div class="affiliate-step" style="margin-top: 10px;">
+          <div class="affiliate-step-num">PASSO 3 · SHOPEE AFILIADO</div>
+          <div class="affiliate-step-title">Publique pelo app e vincule o produto</div>
+          <div class="affiliate-step-copy">No celular: Shopee → Live e Vídeo → + → escolha o MP4 → adicione o produto pelo seletor → publique. Link na legenda não substitui o produto vinculado.</div>
+        </div>
+        <div class="affiliate-step" style="margin-top: 10px;">
+          <div class="affiliate-step-num">PASSO 4 · TIKTOK</div>
+          <div class="affiliate-step-title">Construa a conta antes de vender forte</div>
+          <div class="affiliate-step-copy">Primeira semana: um vídeo por dia, mesmo nicho e respostas aos comentários. Ative Conteúdo gerado por IA e divulgação comercial quando aplicável. Use “Segue para mais achadinhos” como CTA.</div>
+        </div>
+        <div class="affiliate-guide-actions" style="margin-top: 14px;">
+          <button class="btn btn-primary" onclick="fecharModal('modalAfiliadoTikTok'); abrirModal('modalNovoProduto')">Cadastrar meu primeiro produto</button>
+          <a class="btn" href="/cofre/25%20-%20Primeiro%20v%C3%ADdeo%20Shopee%20e%20TikTok.md" target="_blank">Abrir tutorial completo</a>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- MODAL DESIGNKIT (LIVE THEME & TOKEN TUNER) -->
@@ -1942,13 +2184,13 @@
               2. Na barra inferior onde digita o texto, clique no seletor que diz <em>"Text to Video"</em> e mude para <strong>"Frames to Video"</strong> (ou <strong>"Ingredients to Video"</strong>).<br/>
               3. Clique no botão <strong>"+" (Adicionar imagem/frame inicial)</strong> e selecione a <strong><code>foto_produto.jpg</code></strong> da pasta que abriu. <em>(Isso garante que o vídeo gerado seja 100% idêntico ao produto real da Shopee/TikTok!).</em><br/>
               4. Nas configurações da caixa (ícone de proporção/engrenagem), selecione formato vertical <strong><code>9:16 (Portrait)</code></strong> e modelo <strong><code>Veo 3.1 - Fast</code></strong> (gasta menos créditos gratuitos do Google).<br/>
-              5. Clique no campo de texto, aperte <strong><code>Ctrl + V</code></strong> (para colar o prompt que a Central copiou) e clique na setinha <strong>Generate</strong>.<br/>
+              5. Clique no campo de texto, aperte <strong><code>Ctrl + V</code></strong> e clique na setinha <strong>Generate</strong> (em algumas contas ela aparece como <strong>Iniciar geração</strong>). Se o botão estiver desativado, você ainda está na tela de Personagem: volte e abra um projeto de vídeo <strong>Frames to Video</strong> ou <strong>Ingredients to Video</strong>.<br/>
               6. Aguarde ~40 segundos até o vídeo aparecer em movimento e clique no botão <strong>Download (⬇️)</strong> no canto do vídeo. Ele vai baixar normalmente na sua pasta <code>Downloads</code> do Windows!
             </div>
 
             <div style="background: var(--surface-1); border-left: 3px solid var(--safe); padding: 10px 12px; border-radius: 4px;">
               <strong>PASSO 4 (De volta aqui na Central): Puxar dos Downloads & Auto-Watcher</strong><br/>
-              Você <strong>NÃO precisa procurar o arquivo nem mover pastas manualmente</strong>! O <strong>Auto-Watcher</strong> monitora seus downloads sozinho. Ou basta clicar no botão verde <strong>"📥 2A. Puxar Download do Flow & Montar"</strong>.<br/>
+              Com a fila ativa, você só gera e baixa cada cena no Flow: o <strong>Auto-Watcher</strong> reconhece o arquivo novo, valida a duração e avança para a próxima cena. A Central não muda sua posição de leitura; se precisar, o botão verde <strong>"📥 2A. Puxar Download do Flow & Montar"</strong> continua disponível como fallback manual.<br/>
               <span style="color: var(--text-secondary);">👉 A Central pega o vídeo da pasta <code>Downloads</code>, aplica a <strong>Voz Humana em Português (Thalita UGC)</strong> + <strong>Trilha Sonora com Ducking</strong> (música abaixa quando ela fala) + <strong>Legendas Karaokê</strong> + <strong>Capa 9:16 de Alto CTR</strong>!</span>
             </div>
 
@@ -1961,7 +2203,7 @@
 
             <div style="background: var(--surface-1); border-left: 3px solid var(--safe); padding: 10px 12px; border-radius: 4px;">
               <strong>PASSO 6: Postagem Segura e Rotação Automática da Fila</strong><br/>
-              1. Clique em <strong>"🖥️ 1A. Postar TikTok (PC)"</strong> ou <strong>"🛍️ 1B. Postar Shopee (PC)"</strong>. O assistente abre a tela de upload oficial.<br/>
+              1. Clique em <strong>"🎵 Preparar TikTok"</strong> ou <strong>"🛍️ Preparar Shopee afiliado"</strong>. O assistente copia a legenda, deixa o MP4 no topo dos Downloads e abre o Portal Celular.<br/>
               2. <strong>A Legenda + Hashtags já ficam no seu Ctrl+V</strong> (basta colar).<br/>
               3. O vídeo e a capa são colocados automaticamente no <strong>topo dos seus Downloads</strong> como <code>00_VIDEO_PRONTO_...mp4</code> e <code>00_CAPA_9x16_...png</code> (fáceis de selecionar).<br/>
               4. Após postar, clique em <strong>"Confirmar Postagem"</strong>: o vídeo vai para a aba de postados e a esteira <strong>rotaciona automaticamente para o próximo produto inédito</strong> da lista!
@@ -2043,7 +2285,7 @@
         <!-- 3. SHOPEE AFILIADOS API -->
         <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
-            <span style="font-weight: 700; font-size: 13px; color: var(--text-primary);">⚪ 3. SHOPEE_APP_ID e SHOPEE_SECRET (Opcional · API Oficial de Afiliados)</span>
+            <span style="font-weight: 700; font-size: 13px; color: var(--text-primary);">⚪ 3. SHOPEE_APP_ID e SHOPEE_SECRET (Recomendado · links automáticos)</span>
             <a class="btn" style="padding: 4px 10px; font-size: 12px;" href="https://affiliate.shopee.com.br/open_api" target="_blank">
               🔗 Abrir Painel Shopee Open API ↗
             </a>
@@ -2054,7 +2296,7 @@
             1. Faça login na sua conta do Programa de Afiliados da Shopee pelo navegador do PC.<br/>
             2. No menu lateral esquerdo, clique em <strong>"Open API"</strong> (ou acesse direto o link acima).<br/>
             3. Se sua conta já tiver permissão de API, a tela mostrará o seu <strong>App ID</strong> (código numérico) e o botão <strong>"Ver Secret"</strong> (copie os dois e cole abaixo).<br/>
-            4. <em>Dica:</em> Se você começou agora e a Shopee ainda não liberou a aba Open API na sua conta, <strong>deixe vazio</strong>! Você gera comissão normalmente usando o botão <strong>"🛍️ 1B. Postar Shopee (PC)"</strong>.
+              4. Depois de salvar, o radar e o botão <strong>"🔗 Completar links"</strong> passam a buscar o anúncio e gerar o link afiliado sem copiar URL por URL. Se a Shopee ainda não liberou a Open API, o radar continua funcionando com links de busca marcados para revisão.
           </div>
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
             <div class="field-group">
@@ -2080,7 +2322,7 @@
             <strong>📍 Como obter o <code>TIKTOK_ACCESS_TOKEN</code>:</strong><br/>
             1. Acesse <a href="https://developers.tiktok.com/" target="_blank" style="color:var(--accent);">developers.tiktok.com</a>, faça login e clique em <strong>Manage Apps &gt; Connect an App</strong>.<br/>
             2. Adicione o pacote <strong>"Content Posting API"</strong> (permissões <code>video.upload</code> e <code>video.publish</code>). Após aprovação da equipe do TikTok, gere o Access Token (<code>act.xxxx...</code>).<br/>
-            3. <em>Dica:</em> Como o TikTok exige aprovação empresarial para essa API, <strong>recomendamos deixar em branco</strong> e postar em 1 clique pelo botão <strong>"🖥️ 1A. Postar TikTok (PC)"</strong>!<br/>
+            3. <em>Dica:</em> Como o TikTok exige aprovação para essa API, <strong>recomendamos deixar em branco</strong> e usar o botão <strong>"🎵 Preparar TikTok"</strong> para abrir o Studio e levar o arquivo ao app!<br/>
             <strong>📍 Como obter <code>WHATSAPP_API_URL</code> / <code>TOKEN</code>:</strong> Apenas para quem roda servidor próprio de <a href="https://github.com/EvolutionAPI/evolution-api" target="_blank" style="color:var(--accent);">Evolution API</a> ou <a href="https://www.z-api.io/" target="_blank" style="color:var(--accent);">Z-API</a>. Se você usa o WhatsApp normal, deixe em branco!
           </div>
           <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
@@ -2121,12 +2363,20 @@
         <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 12px;">
           <div class="field-group">
             <label class="field-label">PREÇO (R$)</label>
-            <input id="npPreco" class="input" type="text" value="39,90" />
+            <input id="npPreco" class="input" type="text" placeholder="Preenchido pelo anúncio, quando disponível" />
           </div>
           <div class="field-group">
             <label class="field-label">CAMINHO OU URL DA FOTO</label>
             <input id="npFoto" class="input" type="text" placeholder="fotos/exemplo.jpg ou https://..." />
           </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="npLinkShopee">LINK DO ANÚNCIO OU LINK DE AFILIADO</label>
+          <input id="npLinkShopee" class="input" type="url" required placeholder="https://shopee.com.br/... ou https://s.shopee.com.br/..." />
+          <div id="npLinkStatus" role="status" aria-live="polite" style="font-size: 11px; color: var(--text-secondary); margin-top: 5px; line-height: 1.45;">
+            Cole um link Shopee e aguarde: a Central resolve o redirecionamento e preenche os campos vazios automaticamente.
+          </div>
+          <button id="npCapturarShopee" class="btn" type="button" onclick="abrirAnuncioParaCaptura()" style="display:none; margin-top:8px;">🛍️ Abrir anúncio e preencher os dados</button>
         </div>
         <div class="field-group">
           <label class="field-label">DOR / PROBLEMA QUE RESOLVE (GANCHO DOS 3 SEGUNDOS)</label>
@@ -2148,6 +2398,9 @@
     let MODO_LOOP = true;
     let VIDEO_ATUAL = null;
     let HASH_FLOW_ANTERIOR = '';
+    // A linha do tempo só deve ser reconstruída quando a sessão mudou. Reescrever
+    // o innerHTML a cada polling roubava foco e posição de rolagem durante o uso.
+    let HASH_SESSAO_FLOW_ANTERIOR = '';
     let HASH_PRODUTOS_ANTERIOR = '';
     let TAREFA_RODANDO_ANTERIOR = false;
     let ULTIMO_COMANDO_ATIVO = '';
@@ -2401,7 +2654,12 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(dados || {})
       });
-      const j = await r.json();
+      let j = {};
+      try {
+        j = await r.json();
+      } catch (_) {
+        throw new Error(`O servidor respondeu sem JSON (${r.status}). Verifique se o painel ainda está aberto.`);
+      }
       if (!r.ok || j.ok === false) {
         throw new Error(j.erro || 'Falha na operação');
       }
@@ -2444,6 +2702,26 @@
       }
     }
 
+    async function executarPilotoGuiado(btn) {
+      const modo = document.getElementById('selectModoAutomacao')?.value || 'zero-creditos';
+      const limite = parseInt(document.getElementById('selectLimiteAutomacao')?.value || '1', 10);
+      const done = feedbackBotao(btn, '⏳ Iniciando...', 3500);
+      try {
+        await apiPost('/api/executar', { acao: 'piloto_automatico', modo, limite, loop: true });
+        done('✅ Piloto iniciado');
+        const mensagem = modo === 'flow'
+          ? 'O pacote Flow será preparado. Depois abra a fila e gere as cenas na extensão.'
+          : modo === 'api'
+            ? 'A API Veo foi selecionada. Confira a estimativa de custo antes de continuar.'
+            : 'O PC vai gerar um loop local sem consumir créditos do Google Flow.';
+        mostrarToast('Piloto automático iniciado', mensagem, modo === 'api' ? 'warn' : 'safe', 7000);
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Piloto não iniciado', e.message, 'warn', 7000);
+      }
+    }
+
     function abrirJanelaFlowNoNavegador() {
       const url = 'https://flow.google.com/';
       let win = null;
@@ -2479,6 +2757,92 @@
       }
     }
 
+    function escHtmlUI(valor) {
+      const el = document.createElement('span');
+      el.textContent = String(valor ?? '');
+      return el.innerHTML;
+    }
+
+    const FLOW_ESTADOS_LABEL = {
+      pendente: 'Pendente', preparando: 'Preparando', gerando: 'Gerando', pronto: 'Pronto',
+      baixando: 'Baixando', capturado: 'Capturado', erro: 'Erro'
+    };
+
+    function renderizarSessaoFlow(resumo) {
+      const el = document.getElementById('flowSessionTimeline');
+      if (!el) return;
+      const sessao = resumo?.session;
+      if (!sessao) {
+        if (HASH_SESSAO_FLOW_ANTERIOR === 'none') return;
+        HASH_SESSAO_FLOW_ANTERIOR = 'none';
+        el.innerHTML = `<div class="flow-session-head"><div><div class="flow-session-title">Fila Flow pronta para acompanhar</div><div class="flow-session-meta">Prepare um pacote, inicie a fila e veja cada download chegar na cena certa.</div></div><div class="flow-session-actions"><button class="btn btn-primary" onclick="iniciarFilaFlow('', this)">▶ Iniciar fila Flow</button><button class="btn" onclick="abrirFlowJanelaLateral(this)">Abrir Flow</button></div></div><div class="flow-session-empty" style="margin-top: 10px;">Nenhuma sessão ativa. O fluxo manual continua disponível nos botões abaixo.</div>`;
+        return;
+      }
+      const cenas = Array.isArray(sessao.scenes) ? sessao.scenes : [];
+      const assinatura = JSON.stringify({
+        id: sessao.session_id || '', status: sessao.status || '',
+        atual: sessao.current_scene ?? 0,
+        cenas: cenas.map(c => ({ idx: c.idx, state: c.state, filename: c.filename, duration_s: c.duration_s, error: c.error }))
+      });
+      if (assinatura === HASH_SESSAO_FLOW_ANTERIOR) return;
+      HASH_SESSAO_FLOW_ANTERIOR = assinatura;
+      const capturadas = cenas.filter(c => c.state === 'capturado').length;
+      const atual = Number(sessao.current_scene || 0);
+      const encerrada = ['encerrada', 'concluida'].includes(sessao.status);
+      const estado = escHtmlUI(sessao.status || 'ativa');
+      const projeto = escHtmlUI(sessao.projeto_id || 'Pacote Flow');
+      const itens = cenas.map((c, idx) => {
+        const state = c.state || 'pendente';
+        const label = FLOW_ESTADOS_LABEL[state] || state;
+        const erro = c.error ? `<div class="flow-session-meta" style="color:var(--danger); margin-top:4px;">${escHtmlUI(c.error)}</div>` : '';
+        return `<div class="flow-scene-item ${idx === atual ? 'is-current' : ''} ${state === 'erro' ? 'is-error' : ''}"><div class="flow-scene-state" data-state="${escHtmlUI(state)}">${idx === atual ? '●' : '○'} Cena ${idx + 1} · ${escHtmlUI(label)}</div><div class="flow-session-meta" style="margin-top:5px;">${escHtmlUI(c.filename || (idx === atual ? 'Aguardando geração' : 'Na fila'))}</div>${erro}${state === 'erro' ? `<button class="btn" style="margin-top:7px; padding:4px 8px; font-size:11px;" onclick="retryFilaFlow(${idx}, this)">Tentar novamente</button>` : ''}</div>`;
+      }).join('');
+      const actions = encerrada ? '<button class="btn btn-primary" onclick="iniciarFilaFlow(\'\', this)">▶ Iniciar nova fila</button>' : '<button class="btn" onclick="encerrarFilaFlow(this)">Encerrar fila</button>';
+      el.innerHTML = `<div class="flow-session-head"><div><div class="flow-session-title">Sessão Flow · ${projeto}</div><div class="flow-session-meta">${capturadas}/${cenas.length} cenas capturadas · Estado: ${estado} · sessão ${escHtmlUI(sessao.session_id)}</div></div><div class="flow-session-actions"><button class="btn" onclick="abrirFlowJanelaLateral(this)">Abrir Flow</button>${actions}</div></div><div class="flow-scene-list">${itens || '<div class="flow-session-empty">O roteiro ainda não tem cenas.</div>'}</div>`;
+    }
+
+    async function iniciarFilaFlow(projetoId, btn) {
+      const done = feedbackBotao(btn, '⏳ Iniciando fila...', 3500);
+      try {
+        const r = await apiPost('/api/flow/sessao/iniciar', { projeto_id: projetoId || '' });
+        done('✅ Fila iniciada');
+        mostrarToast('Fila Flow iniciada', `Projeto ${r.session?.projeto_id || 'ativo'} com ${r.session?.scene_count || 0} cenas.`, 'safe', 6000);
+        await atualizarEstado();
+        rolarParaSecao('secEstudioFlow');
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Não foi possível iniciar a fila', e.message, 'warn', 7000);
+      }
+    }
+
+    async function retryFilaFlow(sceneIdx, btn) {
+      const sessao = ESTADO?.flow_session?.session;
+      if (!sessao) return;
+      const done = feedbackBotao(btn, '⏳ Preparando...', 2500);
+      try {
+        await apiPost('/api/flow/sessao/retry', { session_id: sessao.session_id, scene_idx: sceneIdx });
+        done('✅ Cena liberada');
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Não foi possível liberar a cena', e.message, 'warn');
+      }
+    }
+
+    async function encerrarFilaFlow(btn) {
+      const sessao = ESTADO?.flow_session?.session;
+      if (!sessao) return;
+      const done = feedbackBotao(btn, '⏳ Encerrando...', 2200);
+      try {
+        await apiPost('/api/flow/sessao/encerrar', { session_id: sessao.session_id });
+        done('✅ Encerrada');
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Não foi possível encerrar', e.message, 'warn');
+      }
+    }
+
     async function abrirFlowJanelaLateral(btn) {
       // 1. Abre IMEDIATAMENTE no clique síncrono do navegador do usuário (nunca falha!)
       abrirJanelaFlowNoNavegador();
@@ -2492,7 +2856,8 @@
           'safe'
         );
       } catch (e) {
-        done('✔ Flow Aberto!');
+        done();
+        mostrarToast('⚠️ Não foi possível preparar o Flow', e.message, 'warn', 6500);
       }
     }
 
@@ -3141,6 +3506,19 @@
       }
     }
 
+    async function completarLinksShopee(btn) {
+      const done = feedbackBotao(btn, '🔗 Buscando...', 4000);
+      try {
+        const r = await apiPost('/api/produtos/enriquecer_links', { quantidade: 50 });
+        done('✅ Em andamento');
+        mostrarToast('🔗 Links em atualização', r.mensagem || 'A Central está buscando anúncios e links afiliados.', 'safe', 4500);
+        await atualizarEstado();
+      } catch (e) {
+        done();
+        mostrarToast('⚠️ Não foi possível completar os links', e.message, 'warn');
+      }
+    }
+
     async function mudarStatusProduto(index, status) {
       try {
         await apiPost('/api/produto/status', { index, status });
@@ -3153,10 +3531,18 @@
 
     async function salvarNovoProduto() {
       try {
+        const linkShopee = document.getElementById('npLinkShopee').value.trim();
+        if (!linkShopee) {
+          mostrarToast('⚠️ Link da Shopee obrigatório', 'Cole o anúncio exato ou seu link de afiliado antes de criar o card.', 'warn');
+          document.getElementById('npLinkShopee').focus();
+          return;
+        }
         await apiPost('/api/produto/adicionar', {
           produto: document.getElementById('npNome').value,
           preco: document.getElementById('npPreco').value,
           foto: document.getElementById('npFoto').value,
+          link_shopee: document.getElementById('npLinkShopee').dataset.linkAnuncio || linkShopee,
+          link_afiliado: document.getElementById('npLinkShopee').dataset.linkAfiliado || linkShopee,
           dor: document.getElementById('npDor').value,
           detalhes: document.getElementById('npDetalhes').value,
         });
@@ -3166,6 +3552,102 @@
       } catch (e) {
         mostrarToast('⚠️ Erro ao cadastrar', e.message, 'warn');
       }
+    }
+
+    let NP_LINK_TIMER = null;
+    let NP_LINK_REQUEST = 0;
+    let NP_LINK_DADOS = null;
+    async function esperarDadosDaExtensao(requestId, itemId) {
+      for (let tentativa = 0; tentativa < 40; tentativa++) {
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        if (requestId !== NP_LINK_REQUEST) return;
+        try {
+          const resposta = await fetch(`/api/produto/capturado?item_id=${encodeURIComponent(itemId)}`, { cache: 'no-store' });
+          if (!resposta.ok) continue;
+          const json = await resposta.json();
+          if (!json.produto) continue;
+          const dados = json.produto;
+          const preencher = (id, valor) => {
+            const campo = document.getElementById(id);
+            const valorAtual = campo?.value.trim() || '';
+            if (campo && valor && (!valorAtual || (id === 'npPreco' && valorAtual === '39,90'))) campo.value = valor;
+          };
+          preencher('npNome', dados.produto);
+          preencher('npPreco', dados.preco);
+          preencher('npDetalhes', dados.detalhes);
+          preencher('npFoto', dados.foto_url);
+          const campos = (dados.campos_encontrados || []).join(', ');
+          document.getElementById('npLinkStatus').innerHTML = `✅ Dados lidos da página do anúncio e preenchidos: <span style="color:var(--safe)">${escHtmlUI(campos || 'dados disponíveis')}.</span> Confira antes de cadastrar.`;
+          document.getElementById('npCapturarShopee').style.display = 'none';
+          return;
+        } catch (_) {}
+      }
+      if (requestId === NP_LINK_REQUEST) {
+        document.getElementById('npLinkStatus').textContent = 'Não consegui ler os dados nesta página. Confirme se o anúncio abriu sem verificação e se a extensão está ativa; você também pode preencher os campos manualmente.';
+      }
+    }
+    function abrirAnuncioParaCaptura() {
+      if (!NP_LINK_DADOS?.link_shopee || !NP_LINK_DADOS?.item_id) return;
+      const abriu = window.open(NP_LINK_DADOS.link_shopee, '_blank');
+      if (!abriu) {
+        document.getElementById('npLinkStatus').textContent = 'O navegador bloqueou a nova aba. Libere pop-ups para este painel e tente novamente.';
+        return;
+      }
+      abriu.opener = null;
+      const status = document.getElementById('npLinkStatus');
+      status.textContent = '🔎 Anúncio aberto. A extensão está lendo os dados exibidos; volte a esta aba em alguns segundos.';
+      esperarDadosDaExtensao(NP_LINK_REQUEST, NP_LINK_DADOS.item_id);
+    }
+    async function preencherProdutoPeloLink() {
+      const input = document.getElementById('npLinkShopee');
+      const status = document.getElementById('npLinkStatus');
+      if (!input || !status) return;
+      const url = input.value.trim();
+      if (!/^https?:\/\/(?:[^/]+\.)?shopee\.com\.br\//i.test(url)) {
+        if (url) status.textContent = 'Cole um link da Shopee ou s.shopee.com.br para buscar os dados.';
+        return;
+      }
+      const requestId = ++NP_LINK_REQUEST;
+      status.textContent = '🔎 Consultando o anúncio e resolvendo o link afiliado...';
+      try {
+        const dados = await apiPost('/api/produto/preencher', { url });
+        if (requestId !== NP_LINK_REQUEST) return;
+        input.dataset.linkAfiliado = dados.link_afiliado || url;
+        input.dataset.linkAnuncio = dados.link_shopee || url;
+        NP_LINK_DADOS = dados;
+        const btnCapturar = document.getElementById('npCapturarShopee');
+        btnCapturar.style.display = dados.item_id ? 'inline-flex' : 'none';
+        const preencher = (id, valor) => {
+          const campo = document.getElementById(id);
+          const valorAtual = campo?.value.trim() || '';
+          if (campo && valor && (!valorAtual || (id === 'npPreco' && valorAtual === '39,90'))) campo.value = valor;
+        };
+        preencher('npNome', dados.produto);
+        preencher('npPreco', dados.preco);
+        preencher('npDetalhes', dados.detalhes);
+        preencher('npFoto', dados.foto_url);
+        const campos = (dados.campos_encontrados || []).join(', ') || 'aguardando leitura da página Shopee';
+        const idInfo = dados.item_id ? ` ID do anúncio: ${escHtmlUI(dados.item_id)}.` : '';
+        status.innerHTML = `✅ ${escHtmlUI(dados.mensagem || 'Anúncio resolvido.')} <span style="color:var(--safe)">Campos encontrados: ${escHtmlUI(campos)}.${idInfo}</span>${dados.item_id ? ' Clique em “Abrir anúncio e preencher os dados” para a extensão ler a página.' : ''}`;
+      } catch (e) {
+        if (requestId !== NP_LINK_REQUEST) return;
+        status.textContent = `⚠️ ${e.message} Você pode preencher os campos manualmente.`;
+      }
+    }
+    function agendarPreenchimentoProduto() {
+      clearTimeout(NP_LINK_TIMER);
+      NP_LINK_REQUEST += 1;
+      NP_LINK_DADOS = null;
+      document.getElementById('npCapturarShopee').style.display = 'none';
+      NP_LINK_TIMER = setTimeout(preencherProdutoPeloLink, 650);
+    }
+    const npLinkInput = document.getElementById('npLinkShopee');
+    if (npLinkInput) {
+      npLinkInput.addEventListener('input', agendarPreenchimentoProduto);
+      npLinkInput.addEventListener('blur', () => {
+        clearTimeout(NP_LINK_TIMER);
+        preencherProdutoPeloLink();
+      });
     }
 
     async function salvarConfig() {
@@ -3773,6 +4255,16 @@
       document.getElementById('metaGancho').textContent = v.gancho || v.id;
       document.getElementById('metaCta').textContent = v.cta ? ('CTA: ' + v.cta) : '';
       document.getElementById('metaLegenda').textContent = v.legenda || '(Sem legenda)';
+      const affiliateStatus = document.getElementById('affiliateLinkStatus');
+      if (affiliateStatus) {
+        const configurado = !!v.link_afiliado_configurado;
+        affiliateStatus.style.borderColor = configurado ? 'rgba(16,185,129,0.4)' : 'rgba(245,158,11,0.45)';
+        affiliateStatus.style.color = configurado ? 'var(--safe)' : 'var(--warn)';
+        affiliateStatus.style.background = configurado ? 'rgba(16,185,129,0.08)' : 'rgba(245,158,11,0.08)';
+        affiliateStatus.textContent = configurado
+          ? '✅ Link de afiliado rastreável configurado. Na Shopee, ainda anexe o produto pelo seletor do vídeo.'
+          : '⚠️ Link rastreável externo ainda não configurado. Gere-o para compartilhar fora da Shopee; no Shopee Video, anexe o produto pelo seletor.';
+      }
       const bdur = document.getElementById('badgeDuracaoVideo');
       if (bdur) {
         bdur.textContent = `⏱️ ${v.duracao_s || 8.0}s`;
@@ -3803,16 +4295,18 @@
         navigator.clipboard.writeText(VIDEO_ATUAL.legenda).catch(() => {});
       }
       if (canal === 'studio') {
-        window.open('https://www.tiktok.com/tiktokstudio/upload', '_blank');
+        const janelaTikTok = window.open('https://www.tiktok.com/tiktokstudio/upload', '_blank');
+        if (!janelaTikTok) mostrarToast('⚠️ Pop-up bloqueado', 'Autorize pop-ups para abrir o TikTok Studio automaticamente.', 'warn');
       } else if (canal === 'shopee_pc') {
-        window.open('https://seller.shopee.com.br/creator-center/video-upload', '_blank');
+        const janelaCelular = window.open('/celular', '_blank');
+        if (!janelaCelular) mostrarToast('⚠️ Pop-up bloqueado', 'Abra manualmente o Portal Celular Wi-Fi no botão ao lado.', 'warn');
       }
       try {
         await apiPost('/api/publicar', { canal, video_path: VIDEO_ATUAL.video_path, forcar: false });
         if (canal === 'shopee_pc') {
           mostrarToast(
-            '🛍️ Shopee Creator Center Aberto (PC)!',
-            'A aba de upload do Shopee Vídeo no PC foi aberta! O vídeo MP4 está no topo dos seus Downloads e a legenda no Ctrl+V. Arraste o arquivo, clique em "Adicionar Produto" para vincular a sacolinha do achadinho e agende a postagem!',
+            'Preparacao Shopee afiliado pronta!',
+            'O Portal Celular foi aberto. Baixe o MP4, abra Shopee > Live e Video > +, adicione o produto afiliado e publique pelo app.',
             'safe',
             10000
           );
@@ -3827,8 +4321,13 @@
         await atualizarEstado();
       } catch (e) {
         if (confirm(e.message + '\n\nDeseja forçar o envio mesmo assim?')) {
-          await apiPost('/api/publicar', { canal, video_path: VIDEO_ATUAL.video_path, forcar: true });
-          await atualizarEstado();
+          try {
+            await apiPost('/api/publicar', { canal, video_path: VIDEO_ATUAL.video_path, forcar: true });
+            mostrarToast('✅ Preparação concluída', 'O arquivo está pronto no Portal Celular Wi-Fi.', 'safe');
+            await atualizarEstado();
+          } catch (erroForcado) {
+            mostrarToast('⚠️ Não foi possível preparar a publicação', erroForcado.message, 'warn', 7000);
+          }
         }
       }
     }
@@ -3837,13 +4336,16 @@
       try {
         const r = await fetch('/api/estado');
         ESTADO = await r.json();
+        renderizarSessaoFlow(ESTADO.flow_session);
 
         // Sincroniza preferências salvas no servidor na primeira carga
         if (!PREFS_CARREGADAS_DO_SERVIDOR && ESTADO.preferencias) {
           PREFS_CARREGADAS_DO_SERVIDOR = true;
           const local = lerPrefsLocalStorage();
-          const mesclado = { ...ESTADO.preferencias, ...local };
+          // O servidor é a fonte de verdade; o local só completa preferências antigas.
+          const mesclado = { ...local, ...ESTADO.preferencias };
           aplicarPreferencias(mesclado);
+          try { localStorage.setItem(CHAVE_STORAGE_PREFS, JSON.stringify(mesclado)); } catch (_) {}
         }
 
         // Barra Flutuante de Tarefa Ao Vivo + Detecção de Conclusão
@@ -3878,11 +4380,9 @@
               'safe',
               6500
             );
-            if ((ULTIMO_COMANDO_ATIVO || '').toLowerCase().includes('flow') && !(ULTIMO_COMANDO_ATIVO || '').toLowerCase().includes('montar')) {
-              rolarParaSecao('secEstudioFlow');
-            } else if ((ULTIMO_COMANDO_ATIVO || '').toLowerCase().includes('vídeo') || (ULTIMO_COMANDO_ATIVO || '').toLowerCase().includes('montar') || (ULTIMO_COMANDO_ATIVO || '').toLowerCase().includes('renderizar')) {
-              rolarParaSecao('secMonitor916');
-            }
+            // Atualizações de tarefas acontecem em background. Não reposicione a
+            // página enquanto o usuário lê o painel; a navegação continua nos
+            // botões acionados explicitamente.
           }
         }
         TAREFA_RODANDO_ANTERIOR = rodandoAgora;
@@ -3910,7 +4410,6 @@
             'safe',
             8000
           );
-          rolarParaSecao('secMonitor916');
         }
 
         // Escudo Anti-Ban
@@ -3955,7 +4454,7 @@
         const gf = document.getElementById('gridProjetosFlow');
         if (gf) {
           const pflow = ESTADO.projetos_flow || [];
-          const novoHashFlow = JSON.stringify(pflow.map(p => ({ id: p.id, pronto: p.pronto, clipes: p.clipes_baixados, cenas: (p.cenas || []).length })));
+          const novoHashFlow = JSON.stringify(pflow.map(p => ({ id: p.id, pronto: p.pronto, clipes: p.clipes_baixados, cenas: (p.cenas || []).length, afiliado: p.link_afiliado_configurado })));
           if (novoHashFlow !== HASH_FLOW_ANTERIOR) {
             HASH_FLOW_ANTERIOR = novoHashFlow;
             if (pflow.length === 0) {
@@ -4033,6 +4532,9 @@
                       </a>
                     </div>`
                   : '';
+                const afiliadoHtml = pf.link_afiliado_configurado
+                  ? `<div style="font-size:11px;color:var(--safe);margin-top:6px;">✅ Link de afiliado configurado para este pacote.</div>`
+                  : `<div style="font-size:11px;color:var(--warn);margin-top:6px;">⚠️ Link externo ainda não configurado. Gere-o no Shopee Afiliados para compartilhar fora da Shopee; no Shopee Video, anexe o produto pelo seletor.</div>`;
                 card.innerHTML = `
                   <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
                     <div style="flex: 1; min-width: 220px;">
@@ -4042,6 +4544,7 @@
                         ${badgeHypit}
                       </div>
                       <div style="font-size: 12px; color: var(--text-secondary); margin-top: 2px;">Gancho na tela: <strong style="color:var(--text-primary);">${pf.gancho}</strong></div>
+                      ${afiliadoHtml}
                     </div>
                     <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
                       <span class="tag-status ${pf.pronto ? 'pronto' : (pf.clipes_baixados > 0 ? 'novo' : 'aguardando_flow')}">
@@ -4115,11 +4618,14 @@
           (ESTADO.produtos || []).forEach((p, idx) => {
             const st = (p.status || 'novo').toLowerCase();
             const li = p.lucro_info || {};
+            const linkProprio = ['1', 'true', 'sim', 'yes'].includes(String(p.link_afiliado_proprio || '').toLowerCase());
             const tr = document.createElement('tr');
             tr.innerHTML = `
               <td>
-                <div class="prod-title">${p.produto} <span style="font-family:var(--font-mono);font-size:11px;color:var(--safe);">🔥 Score ${li.trend_score || 95}/100</span></div>
+                <div class="prod-title">${p.produto} <span style="font-family:var(--font-mono);font-size:11px;color:var(--safe);">${li.trend_score ? `🔥 Score estimado ${li.trend_score}/100` : '• Score ainda não validado'}</span></div>
                 <div class="prod-dor">${p.dor || '-'}</div>
+                <div style="font-size: 10px; color: ${linkProprio ? 'var(--safe)' : 'var(--warn)'}; margin-top: 4px;">${linkProprio ? '🔗 Seu link afiliado pronto' : '⚠ Link afiliado seu ainda não gerado'}</div>
+                <div style="font-size: 10px; color: var(--text-muted); margin-top: 2px;">${p.obs || 'Origem não informada — valide no anúncio'}</div>
               </td>
               <td style="font-family: var(--font-mono);">
                 <div>R$ ${p.preco || '-'}</div>
@@ -4210,6 +4716,15 @@
           if (elUrl) elUrl.textContent = ESTADO.url_celular;
           const btnCel = document.getElementById('btnPortalCelular');
           if (btnCel) btnCel.href = ESTADO.url_celular;
+        }
+
+        const minerLinkStatus = document.getElementById('minerLinkStatus');
+        if (minerLinkStatus && ESTADO.env) {
+          const apiAtiva = Boolean((ESTADO.env.SHOPEE_APP_ID || '').trim() && (ESTADO.env.SHOPEE_SECRET || '').trim());
+          minerLinkStatus.innerHTML = apiAtiva
+            ? '<strong>Links automáticos ativos:</strong> o radar tenta localizar o anúncio exato e gerar o link afiliado por produto.'
+            : '<strong>Falta ativar links automáticos:</strong> abra Configurações, informe SHOPEE_APP_ID e SHOPEE_SECRET uma vez e salve.';
+          minerLinkStatus.style.borderLeftColor = apiAtiva ? 'var(--safe)' : 'var(--warn)';
         }
 
         // Preenche modal .env se não estiver focado

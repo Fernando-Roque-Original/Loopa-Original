@@ -1,9 +1,101 @@
 // ==============================================================================
 // Fábrica de Afiliados · Extensão Chrome Oficial de Auto-Pilot do Google Flow
-// Versão 2.0: HUD Arrastável, Seletor de Produtos, Foto de Referência & Injeção Veo 3.1
+// Versão 2.2: Fila de Cenas, HUD Guiado, Anexo de Foto & Injeção Veo 3.1
 // ==============================================================================
 
 (function() {
+  if (/(^|\.)shopee\.com\.br$/i.test(location.hostname)) {
+    iniciarLeituraProdutoShopee();
+    return;
+  }
+
+  function iniciarLeituraProdutoShopee() {
+    const ids = location.pathname.match(/\/(?:product|opaanlp)\/(\d+)\/(\d+)/i);
+    if (!ids) return;
+    const [shopId, itemId] = [ids[1], ids[2]];
+    let tentativas = 0;
+    let ultimaAssinatura = '';
+
+    const textoVisivel = () => document.body?.innerText || '';
+    const primeiroTexto = (seletores) => {
+      for (const seletor of seletores) {
+        const no = document.querySelector(seletor);
+        const valor = (no?.getAttribute('content') || no?.textContent || '').trim();
+        if (valor && valor.length > 4) return valor;
+      }
+      return '';
+    };
+
+    const tentarCapturar = () => {
+      tentativas += 1;
+      const titulo = primeiroTexto([
+        'meta[property="og:title"]',
+        'meta[name="twitter:title"]',
+        'h1',
+        '[data-testid*="product-title"]'
+      ]) || document.title;
+      const produto = titulo
+        .replace(/\s*[|·-]\s*Shopee(?: Brasil)?\s*$/i, '')
+        .replace(/^Shopee Brasil\s*[-|·]\s*/i, '')
+        .trim();
+      const bodyText = textoVisivel();
+      const precoMatch = bodyText.match(/R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2})/);
+      const preco = precoMatch?.[1] || '';
+      const detalhes = primeiroTexto([
+        'meta[property="og:description"]',
+        'meta[name="description"]',
+        '[data-testid*="description"]'
+      ]);
+      let fotoUrl = primeiroTexto(['meta[property="og:image"]', 'meta[name="twitter:image"]']);
+      if (!fotoUrl) {
+        const imagens = Array.from(document.images)
+          .filter((img) => img.naturalWidth >= 180 && img.naturalHeight >= 180 && img.src)
+          .sort((a, b) => (b.naturalWidth * b.naturalHeight) - (a.naturalWidth * a.naturalHeight));
+        fotoUrl = imagens[0]?.src || '';
+      }
+      if (fotoUrl && fotoUrl.startsWith('//')) fotoUrl = `${location.protocol}${fotoUrl}`;
+
+      const campos = [];
+      if (produto && !/^shopee(?: brasil)?$/i.test(produto)) campos.push('produto');
+      if (preco) campos.push('preco');
+      if (detalhes) campos.push('detalhes');
+      if (fotoUrl) campos.push('foto');
+      const assinatura = `${produto}|${preco}|${detalhes}|${fotoUrl}`;
+      if (!campos.length || assinatura === ultimaAssinatura) return;
+      ultimaAssinatura = assinatura;
+
+      chrome.runtime.sendMessage({
+        type: 'FAB_SHOPEE_PRODUCT_DATA',
+        payload: {
+          shop_id: shopId,
+          item_id: itemId,
+          produto: campos.includes('produto') ? produto : '',
+          preco,
+          detalhes,
+          foto_url: fotoUrl,
+          campos_encontrados: campos
+        }
+      }, (resposta) => {
+        if (chrome.runtime.lastError) {
+          console.warn('[Fábrica Afiliados] Não consegui enviar dados à Central:', chrome.runtime.lastError.message);
+          return;
+        }
+        if (!resposta?.ok) console.info('[Fábrica Afiliados] Dados Shopee ainda não aceitos pela Central:', resposta?.erro || resposta?.data?.erro || resposta?.status);
+      });
+    };
+
+    const observer = new MutationObserver(() => tentarCapturar());
+    if (document.documentElement) observer.observe(document.documentElement, { childList: true, subtree: true });
+    const timer = setInterval(() => {
+      tentarCapturar();
+      if (tentativas >= 30) {
+        clearInterval(timer);
+        observer.disconnect();
+      }
+    }, 1500);
+    tentarCapturar();
+  }
+
   const API_CENTRAL = 'http://127.0.0.1:8765';
   let DADOS_TAREFA = null;
   let hudElement = null;
@@ -14,8 +106,21 @@
   let dragStartY = 0;
   let initialLeft = 0;
   let initialTop = 0;
+  let autoDownloadArmed = false;
+  let videoObserver = null;
+  const videosComDownloadAgendado = new WeakSet();
+  const videosComDownloadIniciado = new WeakSet();
+  let geracaoIniciadaEm = 0;
+  let fontesVideosAntesDaGeracao = new Set();
+  let ultimoEventoSessao = '';
 
-  console.log('[Fábrica de Afiliados] Auto-Pilot Extension 2.0 Ativa no Google Flow!');
+  console.log('[Fábrica de Afiliados] Auto-Pilot Extension 2.2 Ativa no Google Flow!');
+
+  function escapeHtml(valor) {
+    return String(valor ?? '').replace(/[&<>"']/g, (caractere) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[caractere]));
+  }
 
   async function obterTarefaAtiva(projetoId = '', cenaIdx = null) {
     try {
@@ -29,6 +134,40 @@
     } catch (e) {
       return null;
     }
+  }
+
+  async function registrarEventoSessao(tipo, extra = {}) {
+    const sessao = DADOS_TAREFA?.sessao;
+    if (!sessao?.session_id) return null;
+    const eventId = `${sessao.session_id}-${tipo}-${extra.scene_idx ?? sessao.current_scene ?? 0}-${Date.now()}`;
+    try {
+      const res = await fetch(`${API_CENTRAL}/api/flow/sessao/evento`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          session_id: sessao.session_id,
+          tipo,
+          event_id: eventId,
+          scene_idx: extra.scene_idx ?? DADOS_TAREFA.cena_idx ?? 0,
+          filename: extra.filename || '',
+          detalhe: extra.detalhe || ''
+        })
+      });
+      if (!res.ok) return null;
+      const json = await res.json();
+      ultimoEventoSessao = tipo;
+      return json;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function chaveVideo(video) {
+    return [video.currentSrc || video.src || '', video.poster || '', video.videoWidth || '', video.videoHeight || ''].join('|');
+  }
+
+  function registrarVideosExistentes() {
+    fontesVideosAntesDaGeracao = new Set(Array.from(document.querySelectorAll('video')).map(chaveVideo).filter(Boolean));
   }
 
   async function trocarProjetoAtivo(projetoId, cenaIdx = 0) {
@@ -77,6 +216,35 @@
     }
   }
 
+  function encontrarBotaoAnexarImagem() {
+    const candidatos = Array.from(document.querySelectorAll('button, [role="button"], [aria-label]'))
+      .filter((el) => el.offsetParent !== null && !el.disabled);
+    const rejeitar = /video|audio|music|voz|sound|microphone|mic|avatar|character|personagem|generate|gerar|send|enviar/i;
+    const termosImagem = /image|imagem|photo|foto|upload|attach|anexar|reference|referência|ingredient|frame/i;
+    return candidatos.find((el) => {
+      const texto = `${el.getAttribute('aria-label') || ''} ${el.getAttribute('title') || ''} ${el.textContent || ''}`.trim();
+      return termosImagem.test(texto) && !rejeitar.test(texto);
+    }) || null;
+  }
+
+  function aguardarInputArquivo(timeoutMs = 1800) {
+    return new Promise((resolve) => {
+      const inicio = Date.now();
+      const procurar = () => {
+        const input = Array.from(document.querySelectorAll('input[type="file"]'))
+          .find((el) => {
+            const accept = (el.accept || '').toLowerCase();
+            return (el.offsetParent !== null || accept.includes('image') || accept.includes('*'))
+              && !accept.includes('audio');
+          });
+        if (input) return resolve(input);
+        if (Date.now() - inicio >= timeoutMs) return resolve(null);
+        setTimeout(procurar, 120);
+      };
+      procurar();
+    });
+  }
+
   async function tentarAnexarImagemNoFlow(fotoUrlAbsoluta, elementoAlvo) {
     if (!fotoUrlAbsoluta) return false;
     try {
@@ -85,6 +253,25 @@
       const blob = await resp.blob();
       const ext = blob.type.includes('png') ? 'png' : 'jpg';
       const file = new File([blob], `00_FOTO_PRODUTO_FLOW.${ext}`, { type: blob.type || 'image/jpeg' });
+
+      // O Flow cria o input de arquivo depois que o botão de imagem é aberto.
+      const botaoImagem = encontrarBotaoAnexarImagem();
+      if (botaoImagem) {
+        botaoImagem.click();
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      const inputArquivo = await aguardarInputArquivo();
+      if (inputArquivo) {
+        try {
+          const dtArquivo = new DataTransfer();
+          dtArquivo.items.add(file);
+          inputArquivo.files = dtArquivo.files;
+          inputArquivo.dispatchEvent(new Event('input', { bubbles: true }));
+          inputArquivo.dispatchEvent(new Event('change', { bubbles: true }));
+          await new Promise((resolve) => setTimeout(resolve, 450));
+          if (inputArquivo.files && inputArquivo.files.length > 0) return true;
+        } catch (_) {}
+      }
 
       // 1. Tenta simular evento de Paste com DataTransfer no elemento ativo
       try {
@@ -127,12 +314,19 @@
 
   function encontrarBotaoGerar() {
     // 1. Botões com aria-label ou texto explícito
-    const botoes = Array.from(document.querySelectorAll('button, [role="button"]'));
+    const botoes = Array.from(document.querySelectorAll('button, [role="button"], input[type="submit"], [data-testid]'))
+      .filter((b) => b.offsetParent !== null && !b.disabled);
     let btn = botoes.find(b => {
       const aria = (b.getAttribute('aria-label') || b.title || '').toLowerCase();
       const txt = (b.innerText || '').toLowerCase();
-      return aria.includes('generate') || aria.includes('gerar') || aria.includes('submit') || 
-             aria.includes('send') || aria.includes('enviar') || txt.includes('gerar') || txt.includes('generate');
+      return aria.includes('generate') || aria.includes('gerar') || aria.includes('geração') || aria.includes('geracao') ||
+             aria.includes('iniciar geração') || aria.includes('iniciar geracao') || aria.includes('start generation') ||
+             aria.includes('submit') ||
+             aria.includes('send') || aria.includes('enviar') || aria.includes('create video') ||
+             aria.includes('render') || txt.includes('gerar') || txt.includes('geração') || txt.includes('geracao') ||
+             txt.includes('iniciar geração') || txt.includes('iniciar geracao') || txt.includes('start generation') ||
+             txt.includes('generate') ||
+             txt.includes('create video') || txt.includes('render');
     });
     if (btn) return btn;
 
@@ -141,7 +335,8 @@
     for (const cx of caixas) {
       const container = cx.closest('form') || cx.parentElement?.parentElement;
       if (container) {
-        const btnsNoContainer = Array.from(container.querySelectorAll('button, [role="button"]'));
+        const btnsNoContainer = Array.from(container.querySelectorAll('button, [role="button"], input[type="submit"]'))
+          .filter((b) => b.offsetParent !== null && !b.disabled);
         if (btnsNoContainer.length > 0) {
           // No Google Flow o botão de envio é o botão com a seta à direita
           return btnsNoContainer[btnsNoContainer.length - 1];
@@ -150,6 +345,75 @@
     }
 
     return null;
+  }
+
+  function encontrarBotaoDownload(video) {
+    const raizes = [
+      video?.closest('article, [role="article"], section, form'),
+      video?.parentElement,
+      video?.parentElement?.parentElement,
+    ].filter(Boolean);
+    const candidatos = raizes.flatMap((raiz) => Array.from(raiz.querySelectorAll('button, [role="button"], a')));
+    const visiveis = candidatos.filter((el) => {
+      const texto = `${el.getAttribute('aria-label') || ''} ${el.getAttribute('title') || ''} ${el.textContent || ''}`.toLowerCase();
+      return /download|baixar|salvar|save/.test(texto) && el.offsetParent !== null && !el.disabled;
+    });
+    return visiveis.sort((a, b) => {
+      const textoA = `${a.getAttribute('aria-label') || ''} ${a.getAttribute('title') || ''}`.toLowerCase();
+      const textoB = `${b.getAttribute('aria-label') || ''} ${b.getAttribute('title') || ''}`.toLowerCase();
+      return Number(/download|baixar/.test(textoB)) - Number(/download|baixar/.test(textoA));
+    })[0] || null;
+  }
+
+  function tentarDownloadAutomatico(video) {
+    if (!autoDownloadArmed || !video || videosComDownloadAgendado.has(video)) return;
+    if (Date.now() < geracaoIniciadaEm || fontesVideosAntesDaGeracao.has(chaveVideo(video))) return;
+    if (video.readyState < 3 || !Number.isFinite(video.duration) || video.duration <= 0) return;
+    videosComDownloadAgendado.add(video);
+    const status = document.getElementById('fab-hud-status');
+    const botao = encontrarBotaoDownload(video);
+    const marcarDownload = (detalhe) => {
+      if (videosComDownloadIniciado.has(video)) return;
+      videosComDownloadIniciado.add(video);
+      registrarEventoSessao('download_iniciado', { detalhe });
+    };
+    if (botao) {
+      botao.click();
+      marcarDownload('Botão de download acionado pela extensão.');
+      if (status) status.innerHTML = '📥 <strong>Download do Flow iniciado automaticamente.</strong> A Central vai montar o vídeo final.';
+      return;
+    }
+    videosComDownloadAgendado.delete(video);
+    setTimeout(() => {
+      if (!video.isConnected) return;
+      const botaoTardio = encontrarBotaoDownload(video);
+      if (botaoTardio) {
+        botaoTardio.click();
+        marcarDownload('Botão de download acionado após renderização.');
+        if (status) status.innerHTML = '📥 <strong>Download do Flow iniciado automaticamente.</strong> A Central vai montar o vídeo final.';
+      }
+    }, 1200);
+  }
+
+  function observarVideosParaDownload() {
+    if (videoObserver || !document.body) return;
+    const observar = (video) => {
+      if (!(video instanceof HTMLVideoElement) || video.dataset.fabDownloadObserved === '1') return;
+      video.dataset.fabDownloadObserved = '1';
+      ['loadedmetadata', 'canplay', 'durationchange'].forEach((evento) => {
+        video.addEventListener(evento, () => tentarDownloadAutomatico(video), { passive: true });
+      });
+      tentarDownloadAutomatico(video);
+    };
+    document.querySelectorAll('video').forEach(observar);
+    videoObserver = new MutationObserver((mutacoes) => {
+      mutacoes.forEach((mutacao) => mutacao.addedNodes.forEach((node) => {
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        if (node.matches?.('video')) observar(node);
+        node.querySelectorAll?.('video').forEach(observar);
+      }));
+    });
+    videoObserver.observe(document.body, { childList: true, subtree: true });
   }
 
   function inicializarPosicaoHud() {
@@ -335,10 +599,11 @@
     const totalCenas = tarefa.total_cenas || (tarefa.cenas ? tarefa.cenas.length : 1);
     const cenaAtual = tarefa.cena_idx || 0;
     const fotoUrlAbs = tarefa.foto_url ? `${API_CENTRAL}${tarefa.foto_url}` : '';
+    const fotoUrlHtml = escapeHtml(fotoUrlAbs);
 
     const opcoesProjetos = (tarefa.todos_projetos || []).map(p => {
       const sel = p.id === tarefa.projeto_id ? 'selected' : '';
-      return `<option value="${p.id}" ${sel}>${p.produto || p.id}</option>`;
+      return `<option value="${escapeHtml(p.id)}" ${sel}>${escapeHtml(p.produto || p.id)}</option>`;
     }).join('');
 
     const cenasHtml = (tarefa.cenas || []).map((c, i) => {
@@ -366,21 +631,21 @@
           <span style="color: #10B981; font-weight: 700;">● Sincronizado</span>
         </div>
         <select id="fab-hud-select-proj" style="background: #191E2B; border: 1px solid #334155; border-radius: 6px; color: #F3F5F8; padding: 5px 8px; font-size: 12px; width: 100%; outline: none; cursor: pointer;">
-          ${opcoesProjetos || `<option value="${tarefa.projeto_id}">${prodNome}</option>`}
+          ${opcoesProjetos || `<option value="${escapeHtml(tarefa.projeto_id)}">${escapeHtml(prodNome)}</option>`}
         </select>
       </div>
 
       <!-- FOTO DE REFERÊNCIA & GATILHOS -->
       <div style="display: flex; gap: 10px; align-items: center; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 6px 10px;">
         ${fotoUrlAbs ? `
-          <img id="fab-hud-thumb" src="${fotoUrlAbs}" draggable="true" alt="Foto Produto" style="width: 44px; height: 44px; object-fit: cover; border-radius: 6px; border: 1.5px solid #FF4D2D; cursor: grab; flex-shrink: 0;" title="Arraste esta imagem direto para o chat do Google Flow!" />
+          <img id="fab-hud-thumb" src="${fotoUrlHtml}" draggable="true" alt="Foto Produto" style="width: 44px; height: 44px; object-fit: cover; border-radius: 6px; border: 1.5px solid #FF4D2D; cursor: grab; flex-shrink: 0;" title="Arraste esta imagem direto para o chat do Google Flow!" />
         ` : ''}
         <div style="flex: 1; min-width: 0;">
           <div style="font-weight: 700; font-size: 12px; color: #FFFFFF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-            ${prodNome}
+            ${escapeHtml(prodNome)}
           </div>
           <div style="font-size: 11px; color: #FF8A65; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-            🎯 ${tarefa.gancho || 'Gancho Viral Ativo'}
+            🎯 ${escapeHtml(tarefa.gancho || 'Gancho Viral Ativo')}
           </div>
         </div>
       </div>
@@ -398,6 +663,11 @@
       <!-- STATUS AO VIVO -->
       <div id="fab-hud-status" style="font-size: 11.5px; color: #CBD5E1; line-height: 1.35; background: rgba(0,0,0,0.3); border-radius: 6px; padding: 6px 8px;">
         <span style="color: #34D399; font-weight: 700;">✓ Prompt Cena ${cenaAtual + 1}/${totalCenas} Pronto</span> · Clique em <strong>"Injetar & Gerar Auto"</strong> para colar o prompt, anexar a imagem e disparar o Veo 3.1!
+      </div>
+
+      <div style="font-size: 10.5px; color: #94A3B8; display: flex; justify-content: space-between; gap: 8px;">
+        <span>SESSÃO: ${escapeHtml(tarefa.sessao?.session_id || 'manual')}</span>
+        <span style="color: #10B981;">${escapeHtml(tarefa.sessao?.status || 'pronto')}</span>
       </div>
 
       <!-- BOTÕES DE AÇÃO ULTRA PODEROSOS -->
@@ -495,6 +765,7 @@
 
     if (elBtn) {
       elBtn.disabled = true;
+      autoDownloadArmed = false;
       elBtn.innerHTML = '⏳ Injetando Prompt & Imagem...';
     }
 
@@ -524,8 +795,9 @@
 
       // Anexa a imagem de referência
       const fotoUrlAbs = DADOS_TAREFA.foto_url ? `${API_CENTRAL}${DADOS_TAREFA.foto_url}` : '';
+      let imagemOk = false;
       if (fotoUrlAbs) {
-        await tentarAnexarImagemNoFlow(fotoUrlAbs, caixaVisivel);
+        imagemOk = await tentarAnexarImagemNoFlow(fotoUrlAbs, caixaVisivel);
       }
 
       if (elStatus) {
@@ -533,13 +805,23 @@
       }
 
       // 3. Localiza e aciona o botão de geração (setinha)
-      setTimeout(() => {
+      const tentarAcionarGeracao = (tentativa = 0) => {
         const btnGerar = encontrarBotaoGerar();
+        if (!btnGerar && tentativa < 3) {
+          if (elStatus) elStatus.innerHTML = `â³ <strong>Aguardando o editor do Flow...</strong> tentativa ${tentativa + 1}/3`;
+          setTimeout(() => tentarAcionarGeracao(tentativa + 1), 650);
+          return;
+        }
         if (btnGerar) {
           // Destaca o botão para o usuário ver
           btnGerar.style.boxShadow = '0 0 18px #FF4D2D';
           btnGerar.style.outline = '2px solid #FF4D2D';
+          registrarVideosExistentes();
+          geracaoIniciadaEm = Date.now();
           btnGerar.click();
+          autoDownloadArmed = true;
+          registrarEventoSessao('geracao_iniciada', { detalhe: 'Generate confirmado pela extensao.' });
+          observarVideosParaDownload();
           if (elStatus) {
             elStatus.innerHTML = `
               🎉 <strong style="color: #34D399;">Veo 3.1 Gerando com Sucesso!</strong><br>
@@ -552,6 +834,7 @@
             elBtn.innerHTML = '✅ Veo 3.1 Gerando!';
           }
         } else {
+          registrarEventoSessao('erro_cena', { detalhe: 'Botão Generate não encontrado no Google Flow. Abra o editor da cena e tente novamente.' });
           if (elStatus) {
             elStatus.innerHTML = `
               ✅ <strong>Prompt & Imagem prontos na caixa!</strong><br>
@@ -563,7 +846,8 @@
             elBtn.innerHTML = '👉 Clique na setinha ➔';
           }
         }
-      }, 750);
+      };
+      setTimeout(() => tentarAcionarGeracao(), 750);
     } else {
       if (elStatus) {
         elStatus.innerHTML = `

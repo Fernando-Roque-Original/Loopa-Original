@@ -8,13 +8,15 @@ Executa em um único comando sem intervenção manual:
 3. Envia notificação consolidada via Telegram.
 
 Uso:
-    python automatico.py          # Piloto automático completo (modo API Veo)
+    python automatico.py          # Piloto seguro local (zero créditos)
     python automatico.py --flow   # Piloto automático no modo Flow (Google AI Pro)
+    python automatico.py --modo api  # Piloto API Veo (pode gerar custo)
     python automatico.py --teste  # Simula todo o fluxo sem custos
 """
 from __future__ import annotations
 
 import argparse
+import os
 import random
 import subprocess
 import sys
@@ -73,7 +75,7 @@ def auto_abastecer_produtos(cfg, client, limite: int, teste: bool) -> int:
     # Radar Virais Automático (Scrapling / TheDailyVirals / Bright Data / Apify)
     try:
         print(f"[Automação] Acionando Radar Virais (Scrapling / TheDailyVirals) para '{nicho_escolhido}'...")
-        minerar.processar_radar_virais(nicho_escolhido, necessarios)
+        minerar.processar_radar_virais(nicho_escolhido, necessarios, cfg)
         return necessarios
     except Exception as e:
         print(f"[Automação] Falha no Radar Virais: {e}")
@@ -88,15 +90,33 @@ def main() -> int:
         pass
 
     ap = argparse.ArgumentParser(description="Piloto automático completo da Fábrica de Afiliados")
-    ap.add_argument("--flow", action="store_true", help="Gera os prompts para o Google Flow (AI Pro)")
-    ap.add_argument("--zero-creditos", action="store_true", help="Gera vídeos completos grátis no PC (Foto + Voz Neural + Karaoke .ASS)")
+    ap.add_argument("--flow", action="store_true", help="Atalho para --modo flow: prepara prompts para o Google Flow")
+    ap.add_argument("--zero-creditos", action="store_true", help="Atalho para --modo zero-creditos: gera vídeos completos no PC")
+    ap.add_argument("--api", action="store_true", help="Atalho para --modo api: usa a API Veo")
+    ap.add_argument(
+        "--modo",
+        choices=("zero-creditos", "flow", "api"),
+        default=os.getenv("AUTOMACAO_MODO", "zero-creditos").strip().lower() or "zero-creditos",
+        help="Modo principal da automação (padrão seguro: zero-creditos)",
+    )
     ap.add_argument("--loop", action="store_true", help="Modo Fase 1: vídeos curtos de 8s em Loop Perfeito (0->1k seguidores)")
     ap.add_argument("--teste", action="store_true", help="Modo teste simulado (custo zero)")
     ap.add_argument("--limite", type=int, default=None, help="Limite de produtos a processar hoje")
     args = ap.parse_args()
 
     cfg = cfgmod.carregar()
-    modo_label = "FLOW (Google AI Pro)" if args.flow else ("ZERO CRÉDITOS (PC + Voz Neural)" if args.zero_creditos else "API VEO (100% Autônomo)")
+    modo = args.modo
+    if args.flow:
+        modo = "flow"
+    elif args.zero_creditos:
+        modo = "zero-creditos"
+    elif args.api:
+        modo = "api"
+    modo_label = {
+        "flow": "FLOW (Google AI Pro)",
+        "zero-creditos": "ZERO CRÉDITOS (PC + Voz Neural)",
+        "api": "API VEO (pode gerar custo)",
+    }[modo]
     print("=" * 65)
     print("   FÁBRICA DE AFILIADOS - PILOTO AUTOMÁTICO")
     print(f"   Data: {datetime.now().strftime('%d/%m/%Y %H:%M')}")
@@ -116,9 +136,9 @@ def main() -> int:
     # 2. PRODUÇÃO DE VÍDEOS
     print("\n[Automação] Iniciando esteira de produção de vídeos...")
     cmd = [sys.executable, str(RAIZ / "fabrica.py"), "-y"]
-    if args.flow:
+    if modo == "flow":
         cmd.append("--flow")
-    elif args.zero_creditos:
+    elif modo == "zero-creditos":
         cmd.append("--zero-creditos")
     if args.loop or cfg.modo_loop:
         cmd.append("--loop")

@@ -31,13 +31,14 @@ O sistema agora possui **3 camadas de voz** + **Cadeia de Masterização Acústi
 Quando você não quiser procurar links manualmente, o módulo `fabrica/radar_virais.py` descobre os produtos mais quentes do momento combinando:
 
 1. **[Scrapling (`D4Vinci/Scrapling`)](https://github.com/D4Vinci/Scrapling)**:
-   - Framework Python adaptativo anti-bloqueio (`pip install scrapling`) integrado para raspar metadados de páginas de tendências como **[TheDailyVirals](https://www.thedailyvirals.com/)** e páginas de e-commerce.
+   - Framework Python adaptativo para extrair metadados de páginas públicas e anúncios.
+   - O TheDailyVirals atual entrega a lista por JavaScript e pode não expor produtos no HTML; nesse caso a Central registra a fonte como indisponível e consulta outras fontes, sem fingir que o catálogo local é uma tendência nova.
 2. **Bright Data TikTok Shop Scraper (`gd_l1villgoiiidt09ci`)**:
    - Basta preencher `BRIGHTDATA_API_TOKEN=` no `.env` para puxar automaticamente os produtos campeões de vendas do dataset `gd_l1villgoiiidt09ci`.
 3. **Apify TikTok Shop & Trends Scraper**:
    - Basta preencher `APIFY_API_TOKEN=` no `.env` para acionar os Actors de tendências do TikTok Shop.
 4. **Catálogo Radar TheDailyVirals / Shopee Brasil (Zero Configuração)**:
-   - Funciona imediatamente sem nenhuma chave paga, abastecendo sua fila com os produtos campeões de GMV (Cozinha, Limpeza, Pet, Casa, Gadgets).
+   - Funciona imediatamente sem nenhuma chave paga, usando candidatos locais e Google Trends para descoberta inicial. Esses candidatos devem ser validados na Shopee antes de gerar o vídeo.
 
 ### Como usar:
 - **No Painel Studio:** na barra do Minerador, deixe selecionado **`🔥 Radar Virais (Sem Link · Scrapling/DailyVirals)`** e clique em **`🔥 Buscar Virais / Extrair`**.

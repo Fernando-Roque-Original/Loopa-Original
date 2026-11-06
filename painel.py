@@ -21,28 +21,40 @@ import time
 import urllib.parse
 import webbrowser
 from datetime import datetime
+from html import escape
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from fabrica import agentes_virais, capas, config as cfgmod, edicao, flow_api_anything, hypit_cloner, locucao, nvidia_engine, planilha, publicador, trilhas, whatsapp
+from fabrica import agentes_virais, capas, config as cfgmod, edicao, flow_api_anything, flow_session, hypit_cloner, locucao, nvidia_engine, planilha, publicador, radar_virais, trilhas, whatsapp
 
 RAIZ = cfgmod.RAIZ
 WEB_DIR = RAIZ / "web"
 PLANILHA = RAIZ / "produtos.csv"
 ENV_PATH = RAIZ / ".env"
 PREFS_PATH = RAIZ / "saida" / "preferencias_usuario.json"
+MAX_BODY_BYTES = 64 * 1024 * 1024
 
 _LOCK = threading.Lock()
 _LOGS: list[str] = [f"[{datetime.now().strftime('%H:%M:%S')}] Painel FabricaAfiliados iniciado e pronto."]
 _TAREFA_ATIVA: dict = {"rodando": False, "comando": "", "inicio": ""}
+_PRODUTOS_CAPTURADOS: dict[str, dict] = {}
 _WATCHER_FLOW: dict = {
     "ativo": True,
     "projeto_id": "",
+    "session_id": "",
     "desde": time.time(),
     "ultimo_importado": "",
     "arquivos_vistos": set(),
 }
+
+
+def _dentro_de(caminho: Path, base: Path) -> bool:
+    try:
+        caminho.resolve().relative_to(base.resolve())
+        return True
+    except ValueError:
+        return False
 
 
 def _ler_preferencias() -> dict:
@@ -77,9 +89,7 @@ def _ler_preferencias() -> dict:
 def _salvar_preferencias(novas: dict) -> dict:
     atual = _ler_preferencias()
     for k, v in novas.items():
-        if v is not None and v != "":
-            atual[k] = v
-        elif k not in atual:
+        if v is not None:
             atual[k] = v
     PREFS_PATH.parent.mkdir(parents=True, exist_ok=True)
     PREFS_PATH.write_text(json.dumps(atual, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -122,7 +132,8 @@ def _abrir_janela_flow_nativa() -> str:
     """Abre o Google Flow diretamente no navegador principal do usuário sem bloqueio."""
     url_flow = "https://flow.google.com/"
     try:
-        webbrowser.open(url_flow)
+        if not webbrowser.open(url_flow, new=2):
+            raise RuntimeError("navegador nao abriu")
         return "Navegador Padrão (Aba Aberta)"
     except Exception:
         pass
@@ -142,60 +153,112 @@ def _abrir_janela_flow_nativa() -> str:
     return "Navegador"
 
 
+def _arquivo_estavel(caminho: Path, intervalo_s: float = 1.5) -> bool:
+    """Confirma que o download terminou sem depender apenas de .crdownload."""
+    try:
+        tamanho_a = caminho.stat().st_size
+        if tamanho_a < 30_000:
+            return False
+        time.sleep(intervalo_s)
+        tamanho_b = caminho.stat().st_size
+        return caminho.exists() and tamanho_a == tamanho_b and tamanho_b >= 30_000
+    except (FileNotFoundError, OSError):
+        return False
+
+
 def _loop_auto_watcher_downloads() -> None:
-    """Monitora a pasta Downloads do Windows em tempo real para puxar vídeos baixados do Google Flow sozinho."""
+    """Importa somente o clipe novo da sessão Flow ativa e monta uma vez."""
     pasta_downloads = Path.home() / "Downloads"
     ext_v = {".mp4", ".mov", ".webm", ".mkv"}
     while True:
         time.sleep(2.5)
         try:
-            if not _WATCHER_FLOW.get("ativo") or not pasta_downloads.exists():
+            sessao = flow_session.carregar()
+            if not _WATCHER_FLOW.get("ativo") or not sessao or not pasta_downloads.exists():
                 continue
-            # Ignora se ainda houver download em andamento (.crdownload / .part)
+            if sessao.get("status") in {"encerrada", "concluida", "montando"}:
+                continue
             if list(pasta_downloads.glob("*.crdownload")) or list(pasta_downloads.glob("*.part")):
                 continue
-            desde = float(_WATCHER_FLOW.get("desde") or 0)
-            vistos: set = _WATCHER_FLOW["arquivos_vistos"]
-            novos = [
-                p for p in pasta_downloads.glob("*")
-                if p.is_file()
-                and p.suffix.lower() in ext_v
-                and (p.stat().st_mtime > (desde - 120))
-                and p.stat().st_size > 20_000
-                and str(p) not in vistos
-            ]
-            if not novos:
+            desde = float(sessao.get("started_at_epoch") or _WATCHER_FLOW.get("desde") or 0)
+            vistos = set(sessao.get("observed_files", [])) | set(_WATCHER_FLOW.get("arquivos_vistos", set()))
+            candidatos = []
+            for p in pasta_downloads.glob("*"):
+                try:
+                    info = p.stat()
+                except OSError:
+                    continue
+                if p.is_file() and p.suffix.lower() in ext_v and info.st_mtime >= desde and info.st_size >= 30_000 and str(p) not in vistos:
+                    candidatos.append(p)
+            if not candidatos:
                 continue
-            mais_novo = max(novos, key=lambda p: p.stat().st_mtime)
-            tam1 = mais_novo.stat().st_size
-            time.sleep(1.0)
-            if not mais_novo.exists() or mais_novo.stat().st_size != tam1:
+            if len(candidatos) > 1:
+                nomes = ", ".join(p.name for p in sorted(candidatos, key=lambda p: p.name)[:4])
+                aviso = f"Vários downloads novos encontrados ({nomes}). Use o botão manual para escolher o clipe da cena."
+                if _WATCHER_FLOW.get("ambiguidade") != aviso:
+                    _WATCHER_FLOW["ambiguidade"] = aviso
+                    _log(f"⚠️ Auto-Watcher pausado: {aviso}")
                 continue
-            vistos.add(str(mais_novo))
+            _WATCHER_FLOW["ambiguidade"] = ""
+            mais_novo = max(candidatos, key=lambda p: p.stat().st_mtime)
+            if not _arquivo_estavel(mais_novo):
+                continue
+            if str(mais_novo) in sessao.get("observed_files", []):
+                continue
 
             pasta_flow = RAIZ / "saida" / "flow"
-            proj_id = (_WATCHER_FLOW.get("projeto_id") or "").strip()
-            if proj_id and (pasta_flow / proj_id).exists():
-                alvo_proj = pasta_flow / proj_id
-            else:
-                projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
-                if not projs:
-                    continue
-                alvo_proj = projs[0]
-
-            res_ver = flow_api_anything.verificar_tempo_e_salvar_clipe(
-                mais_novo,
-                alvo_proj,
-                log_fn=_log,
-                disparar_montagem=False,
+            alvo_proj = pasta_flow / str(sessao.get("projeto_id", ""))
+            if not _dentro_de(alvo_proj, pasta_flow) or not alvo_proj.exists():
+                flow_session.registrar_evento(sessao["session_id"], "sessao_erro", detalhe="Projeto Flow da sessão não existe mais.")
+                continue
+            cena_idx = int(sessao.get("current_scene", 0))
+            flow_session.registrar_evento(sessao["session_id"], "download_iniciado", cena_idx=cena_idx, filename=mais_novo.name)
+            destino_nome = f"{cena_idx + 1}.mp4"
+            try:
+                res_ver = flow_api_anything.verificar_tempo_e_salvar_clipe(
+                    mais_novo,
+                    alvo_proj,
+                    log_fn=_log,
+                    disparar_montagem=False,
+                    destino_nome=destino_nome,
+                    duracao_min_s=1.0,
+                    duracao_max_s=60.0,
+                )
+            except Exception as exc:
+                flow_session.marcar_arquivo_observado(sessao["session_id"], str(mais_novo))
+                flow_session.registrar_evento(
+                    sessao["session_id"],
+                    "erro_cena",
+                    scene_idx=cena_idx,
+                    filename=mais_novo.name,
+                    detalhe=str(exc),
+                )
+                _log(f"⚠️ Clipe rejeitado na cena {cena_idx + 1}: {exc}")
+                continue
+            flow_session.marcar_arquivo_observado(sessao["session_id"], str(mais_novo))
+            flow_session.registrar_evento(
+                sessao["session_id"],
+                "clip_capturado",
+                scene_idx=cena_idx,
+                filename=destino_nome,
+                duration_s=res_ver["duracao_s"],
+                detalhe=f"{mais_novo.name} capturado",
             )
-            _WATCHER_FLOW["ultimo_importado"] = f"{mais_novo.name} ({res_ver['duracao_s']}s) -> {alvo_proj.name}"
-            _rodar_em_background(
-                f"Auto-Montagem Flow ({alvo_proj.name} · {res_ver['duracao_s']}s)",
-                [sys.executable, "fabrica.py", "--montar", "--dublar"],
-            )
-        except Exception:
-            pass
+            _WATCHER_FLOW["ultimo_importado"] = f"{mais_novo.name} ({res_ver['duracao_s']}s) -> {alvo_proj.name}/{destino_nome}"
+            atualizada = flow_session.carregar(sessao["session_id"])
+            if atualizada:
+                _WATCHER_FLOW["cena_idx"] = atualizada.get("current_scene", cena_idx)
+            if flow_session.precisa_montagem(atualizada):
+                flow_session.registrar_evento(sessao["session_id"], "montagem_iniciada")
+                aceitou = _rodar_em_background(
+                    f"Auto-Montagem Flow ({alvo_proj.name})",
+                    [sys.executable, "fabrica.py", "--montar", "--dublar", "--projeto-flow", alvo_proj.name],
+                    on_finish=lambda ok, _code, sid=sessao["session_id"]: flow_session.registrar_evento(sid, "montagem_concluida" if ok else "montagem_erro", detalhe="Montagem finalizada" if ok else "A montagem retornou erro."),
+                )
+                if not aceitou:
+                    flow_session.registrar_evento(sessao["session_id"], "montagem_erro", detalhe="Outra tarefa já está em execução; tente montar novamente.")
+        except Exception as exc:
+            _log(f"⚠️ Auto-Watcher Flow aguardando recuperação: {exc}")
 
 
 def _log(msg: str) -> None:
@@ -206,7 +269,7 @@ def _log(msg: str) -> None:
             del _LOGS[:100]
 
 
-def _rodar_em_background(nome: str, cmd: list[str]) -> bool:
+def _rodar_em_background(nome: str, cmd: list[str], on_finish=None) -> bool:
     with _LOCK:
         if _TAREFA_ATIVA["rodando"]:
             return False
@@ -235,6 +298,11 @@ def _rodar_em_background(nome: str, cmd: list[str]) -> bool:
                 if txt:
                     _log(txt)
             proc.wait()
+            if on_finish:
+                try:
+                    on_finish(proc.returncode == 0, proc.returncode)
+                except Exception as callback_error:
+                    _log(f"Callback da tarefa ignorado: {callback_error}")
             if proc.returncode == 0:
                 _log(f"✔ Concluído com sucesso: {nome}")
             else:
@@ -322,6 +390,12 @@ def _listar_projetos_flow() -> list[dict]:
         projetos.append({
             "id": pasta.name,
             "produto": prod.get("produto", pasta.name),
+            "link_afiliado": prod.get("link_afiliado", ""),
+            "link_anuncio": prod.get("link_shopee", ""),
+            "link_afiliado_configurado": bool(
+                prod.get("link_afiliado")
+                and str(prod.get("link_afiliado_proprio", "")).lower() in {"1", "true", "sim", "yes"}
+            ),
             "gancho": rot.get("gancho_tela", ""),
             "cta": rot.get("cta_tela", ""),
             "cenas": rot.get("cenas", []),
@@ -339,6 +413,18 @@ def _listar_projetos_flow() -> list[dict]:
     return projetos
 
 
+def _pastas_flow_validas() -> list[Path]:
+    """Retorna somente pacotes Flow reais; ignora diretórios de sessão e temporários."""
+    pasta_flow = RAIZ / "saida" / "flow"
+    if not pasta_flow.exists():
+        return []
+    return sorted(
+        (p for p in pasta_flow.iterdir() if p.is_dir() and (p / "roteiro.json").exists()),
+        key=lambda x: x.stat().st_mtime,
+        reverse=True,
+    )
+
+
 def _gerar_html_celular(ip_local: str, porta: int) -> bytes:
     videos = publicador.listar_videos_prontos()
     cfg = cfgmod.carregar()
@@ -350,18 +436,25 @@ def _gerar_html_celular(ip_local: str, porta: int) -> bytes:
         leg_js = json.dumps(v.get("legenda", ""), ensure_ascii=False)
         wa_txt = urllib.parse.quote(f"*{v['id']}*\n\n{v.get('legenda', '')}")
         wa_link = f"https://wa.me/{num}?text={wa_txt}" if num else f"https://wa.me/?text={wa_txt}"
+        id_html = escape(str(v.get("id", "")))
+        data_html = escape(str(v.get("data_criacao", "")))
+        rel_html = escape(rel_url, quote=True)
+        dl_html = escape(dl_url, quote=True)
+        leg_html = escape(str(v.get("legenda", "")))
+        leg_js_html = escape(leg_js, quote=True)
+        wa_html = escape(wa_link, quote=True)
         cards_html += f"""
         <div class="card">
           <div class="card-head">
-            <strong>🎬 {v['id']}</strong>
-            <span class="badge">{v['data_criacao']}</span>
+            <strong>🎬 {id_html}</strong>
+            <span class="badge">{data_html}</span>
           </div>
-          <video src="{rel_url}" controls playsinline preload="metadata"></video>
-          <div class="legenda">{v.get('legenda', '')}</div>
+          <video src="{rel_html}" controls playsinline preload="metadata"></video>
+          <div class="legenda">{leg_html}</div>
           <div class="acoes">
-            <a class="btn btn-primary" href="{dl_url}" download="{v['id']}.mp4">📥 1. Baixar Vídeo MP4 no Celular</a>
-            <button class="btn" onclick='navigator.clipboard.writeText({leg_js}); this.textContent="✔ Legenda Copiada!";'>📋 2. Copiar Legenda + Hashtags</button>
-            <a class="btn btn-zap" href="{wa_link}" target="_blank">💬 3. Mandar Legenda pro Meu Zap</a>
+            <a class="btn btn-primary" href="{dl_html}" download="{id_html}.mp4">📥 1. Baixar Vídeo MP4 no Celular</a>
+            <button class="btn" onclick='navigator.clipboard.writeText({leg_js_html}); this.textContent="✔ Legenda Copiada!";'>📋 2. Copiar Legenda + Hashtags</button>
+            <a class="btn btn-zap" href="{wa_html}" target="_blank">💬 3. Mandar Legenda pro Meu Zap</a>
           </div>
         </div>
         """
@@ -422,7 +515,12 @@ class PainelHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _ler_body_json(self) -> dict:
-        tam = int(self.headers.get("Content-Length", "0"))
+        try:
+            tam = int(self.headers.get("Content-Length", "0"))
+        except ValueError as e:
+            raise ValueError("Content-Length invalido") from e
+        if tam > MAX_BODY_BYTES:
+            raise ValueError(f"Corpo excede o limite de {MAX_BODY_BYTES // (1024 * 1024)} MB")
         if tam <= 0:
             return {}
         raw = self.rfile.read(tam).decode("utf-8", errors="replace")
@@ -431,6 +529,16 @@ class PainelHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         rota = parsed.path
+
+        if rota == "/api/produto/capturado":
+            item_id = urllib.parse.parse_qs(parsed.query).get("item_id", [""])[0]
+            with _LOCK:
+                dados = _PRODUTOS_CAPTURADOS.get(str(item_id)) if item_id else None
+                if dados and time.time() - float(dados.get("capturado_em", 0)) > 900:
+                    _PRODUTOS_CAPTURADOS.pop(str(item_id), None)
+                    dados = None
+            self._json({"ok": True, "produto": dados})
+            return
 
         if rota in ("/", "/index.html"):
             arq = WEB_DIR / "index.html"
@@ -464,7 +572,7 @@ class PainelHandler(BaseHTTPRequestHandler):
             cena_req = qs.get("cena_idx", [None])[0]
 
             pasta_flow = RAIZ / "saida" / "flow"
-            projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+            projs = _pastas_flow_validas()
             if not projs:
                 self._json({"tem_tarefa": False, "todos_projetos": []})
                 return
@@ -478,6 +586,11 @@ class PainelHandler(BaseHTTPRequestHandler):
                 alvo = projs[0]
 
             cena_idx = int(cena_req) if cena_req is not None else int(_WATCHER_FLOW.get("cena_idx", 0))
+            sessao_ativa = flow_session.carregar()
+            if sessao_ativa and sessao_ativa.get("status") != "ativa":
+                sessao_ativa = None
+            if sessao_ativa and sessao_ativa.get("projeto_id") == alvo.name and cena_req is None:
+                cena_idx = int(sessao_ativa.get("current_scene", cena_idx))
 
             rot_arq = alvo / "roteiro.json"
             prod_nome = alvo.name
@@ -562,7 +675,15 @@ class PainelHandler(BaseHTTPRequestHandler):
                 "foto_rel": foto_rel,
                 "foto_url": foto_url,
                 "todos_projetos": todos,
+                "sessao": sessao_ativa,
             })
+            return
+
+        if rota == "/api/flow/sessao":
+            sessao = flow_session.carregar()
+            if sessao and sessao.get("status") != "ativa":
+                sessao = None
+            self._json(flow_session.resumo(sessao))
             return
 
         if rota == "/api/estado":
@@ -577,6 +698,9 @@ class PainelHandler(BaseHTTPRequestHandler):
             with _LOCK:
                 logs_copia = list(_LOGS[-120:])
                 tarefa = dict(_TAREFA_ATIVA)
+            sessao_flow = flow_session.carregar()
+            if sessao_flow and sessao_flow.get("status") != "ativa":
+                sessao_flow = None
             self._json({
                 "produtos": produtos,
                 "videos": videos,
@@ -599,18 +723,37 @@ class PainelHandler(BaseHTTPRequestHandler):
                 "watcher_flow": {
                     "ativo": _WATCHER_FLOW.get("ativo", True),
                     "projeto_id": _WATCHER_FLOW.get("projeto_id", ""),
+                    "session_id": _WATCHER_FLOW.get("session_id", ""),
                     "ultimo_importado": _WATCHER_FLOW.get("ultimo_importado", ""),
                 },
+                "flow_session": flow_session.resumo(sessao_flow),
                 "logs": logs_copia,
                 "ip_local": ip_local,
                 "url_celular": f"http://{ip_local}:{porta}/celular",
             })
             return
 
+        if rota.startswith("/cofre/"):
+            rel = urllib.parse.unquote(rota[len("/cofre/"):]).lstrip("/\\")
+            alvo = (RAIZ / "cofre" / rel).resolve()
+            cofre_raiz = (RAIZ / "cofre").resolve()
+            if not _dentro_de(alvo, cofre_raiz) or not alvo.exists() or not alvo.is_file():
+                self.send_error(HTTPStatus.NOT_FOUND, "Tutorial não encontrado")
+                return
+            dados = alvo.read_bytes()
+            mime = "text/markdown; charset=utf-8" if alvo.suffix.lower() == ".md" else (mimetypes.guess_type(alvo.name)[0] or "application/octet-stream")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(dados)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(dados)
+            return
+
         if rota.startswith("/midia/"):
             rel = urllib.parse.unquote(rota[len("/midia/"):]).lstrip("/\\")
             alvo = (RAIZ / rel).resolve()
-            if not str(alvo).startswith(str(RAIZ.resolve())) or not alvo.exists() or not alvo.is_file():
+            if not _dentro_de(alvo, RAIZ) or not alvo.exists() or not alvo.is_file():
                 self.send_error(HTTPStatus.NOT_FOUND, "Arquivo não encontrado")
                 return
             mime = mimetypes.guess_type(alvo.name)[0] or "application/octet-stream"
@@ -623,8 +766,19 @@ class PainelHandler(BaseHTTPRequestHandler):
                 try:
                     bytes_range = range_header[6:].strip()
                     partes = bytes_range.split("-")
-                    inicio = int(partes[0]) if partes[0] else 0
-                    fim = int(partes[1]) if len(partes) > 1 and partes[1] else tamanho_total - 1
+                    if len(partes) != 2 or (not partes[0] and not partes[1]):
+                        raise ValueError("Range invalido")
+                    if not partes[0]:
+                        sufixo = int(partes[1])
+                        if sufixo <= 0:
+                            raise ValueError("Range invalido")
+                        inicio = max(0, tamanho_total - sufixo)
+                        fim = tamanho_total - 1
+                    else:
+                        inicio = int(partes[0])
+                        fim = int(partes[1]) if partes[1] else tamanho_total - 1
+                    if inicio < 0 or inicio >= tamanho_total or fim < inicio:
+                        raise ValueError("Range invalido")
                     if fim >= tamanho_total:
                         fim = tamanho_total - 1
                     comprimento = (fim - inicio) + 1
@@ -634,6 +788,9 @@ class PainelHandler(BaseHTTPRequestHandler):
                     self.send_header("Content-Range", f"bytes {inicio}-{fim}/{tamanho_total}")
                     self.send_header("Content-Length", str(comprimento))
                     self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+                    self.send_header("Access-Control-Allow-Headers", "*")
                     self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
                     self.end_headers()
 
@@ -657,6 +814,9 @@ class PainelHandler(BaseHTTPRequestHandler):
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", mime)
             self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "*")
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
             if "download" in qs:
                 nome_dl = f"{alvo.parent.name}.mp4" if alvo.suffix.lower() == ".mp4" else alvo.name
@@ -717,12 +877,15 @@ class PainelHandler(BaseHTTPRequestHandler):
                     cmd.append("--loop")
                 iniciou = _rodar_em_background("Gerar Vídeos via API Veo", cmd)
             elif acao == "piloto_automatico":
-                cmd = [py, "automatico.py", "--limite", str(limite)]
-                if body.get("modo") == "flow":
-                    cmd.append("--flow")
+                modo_auto = str(body.get("modo") or "zero-creditos").strip().lower()
+                if modo_auto not in {"zero-creditos", "flow", "api"}:
+                    modo_auto = "zero-creditos"
+                cmd = [py, "automatico.py", "--modo", modo_auto, "--limite", str(limite)]
+                if loop:
+                    cmd.append("--loop")
                 if body.get("teste"):
                     cmd.append("--teste")
-                iniciou = _rodar_em_background("Piloto Automático Completo", cmd)
+                iniciou = _rodar_em_background(f"Piloto Automático ({modo_auto})", cmd)
             else:
                 self._json({"ok": False, "erro": f"Ação desconhecida: {acao}"}, 400)
                 return
@@ -740,7 +903,7 @@ class PainelHandler(BaseHTTPRequestHandler):
             if modo == "radar":
                 termo_radar = valor or "todos"
                 cmd = [py, "minerar.py", "--radar", termo_radar, "-n", str(qtd)]
-                nome = f"Radar Virais (Scrapling / TheDailyVirals: {termo_radar})"
+                nome = f"Radar Virais (Scrapling + fontes públicas: {termo_radar})"
             elif not valor:
                 self._json({"ok": False, "erro": "Informe a URL ou o nicho/palavra-chave."}, 400)
                 return
@@ -759,16 +922,27 @@ class PainelHandler(BaseHTTPRequestHandler):
             self._json({"ok": True})
             return
 
+        if rota == "/api/produtos/enriquecer_links":
+            limite = max(1, min(100, int(body.get("quantidade", 50))))
+            cmd = [py, "minerar.py", "--enriquecer-links", "-n", str(limite)]
+            if not _rodar_em_background("Completar links Shopee automaticamente", cmd):
+                self._json({"ok": False, "erro": "Já existe uma tarefa rodando. Aguarde terminar."}, 409)
+                return
+            self._json({"ok": True, "mensagem": "A Central está completando os links pela Open API da Shopee."})
+            return
+
         if rota == "/api/produto/adicionar":
             linhas = planilha.ler(PLANILHA) if PLANILHA.exists() else []
             nova = {c: "" for c in planilha.COLUNAS}
             nova.update({
                 "produto": (body.get("produto") or "").strip(),
-                "preco": (body.get("preco") or "39,90").strip(),
+                "preco": (body.get("preco") or "").strip(),
                 "dor": (body.get("dor") or "").strip(),
                 "detalhes": (body.get("detalhes") or "").strip(),
                 "foto": (body.get("foto") or "").strip(),
                 "link_shopee": (body.get("link_shopee") or "").strip(),
+                "link_afiliado": (body.get("link_afiliado") or "").strip(),
+                "link_afiliado_proprio": "1" if (body.get("link_afiliado") or "").strip() else "",
                 "status": "novo",
                 "variacoes_feitas": "0",
                 "data": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -776,10 +950,52 @@ class PainelHandler(BaseHTTPRequestHandler):
             if not nova["produto"]:
                 self._json({"ok": False, "erro": "Nome do produto é obrigatório."}, 400)
                 return
+            link_shopee = nova["link_shopee"]
+            parsed_link = urllib.parse.urlparse(link_shopee)
+            if not link_shopee or parsed_link.scheme not in ("http", "https") or not parsed_link.netloc:
+                self._json({"ok": False, "erro": "Cole o link http(s) do anúncio Shopee. O link afiliado será gerado pela sua conta."}, 400)
+                return
             linhas.insert(0, nova)
             planilha.salvar(PLANILHA, linhas)
             _log(f"➕ Produto adicionado na fila: {nova['produto']}")
             self._json({"ok": True})
+            return
+
+        if rota == "/api/produto/preencher":
+            try:
+                dados = radar_virais.preencher_produto_por_link(str(body.get("url") or ""))
+                self._json(dados)
+            except ValueError as exc:
+                self._json({"ok": False, "erro": str(exc)}, 400)
+            except Exception as exc:  # noqa: BLE001
+                self._json({"ok": False, "erro": f"Falha ao consultar o anúncio: {str(exc)[:180]}"}, 502)
+            return
+
+        if rota == "/api/produto/capturado":
+            shop_id = str(body.get("shop_id") or "").strip()
+            item_id = str(body.get("item_id") or "").strip()
+            if not (shop_id.isdigit() and item_id.isdigit()):
+                self._json({"ok": False, "erro": "IDs do anúncio Shopee inválidos."}, 400)
+                return
+            imagem = str(body.get("foto_url") or "").strip()
+            if imagem and urllib.parse.urlparse(imagem).scheme not in {"https", "http"}:
+                imagem = ""
+            dados_capturados = {
+                "shop_id": shop_id,
+                "item_id": item_id,
+                "produto": str(body.get("produto") or "").strip()[:240],
+                "preco": str(body.get("preco") or "").strip()[:32],
+                "detalhes": str(body.get("detalhes") or "").strip()[:1000],
+                "foto_url": imagem[:2000],
+                "campos_encontrados": [str(x)[:32] for x in body.get("campos_encontrados", []) if x][:8],
+                "capturado_em": time.time(),
+            }
+            if not (dados_capturados["produto"] or dados_capturados["preco"] or dados_capturados["foto_url"]):
+                self._json({"ok": False, "erro": "Não encontrei dados do produto renderizados nesta página. Verifique se o anúncio abriu sem tela de verificação."}, 422)
+                return
+            with _LOCK:
+                _PRODUTOS_CAPTURADOS[item_id] = dados_capturados
+            self._json({"ok": True, "produto": dados_capturados})
             return
 
         if rota == "/api/produto/status":
@@ -798,12 +1014,15 @@ class PainelHandler(BaseHTTPRequestHandler):
         if rota == "/api/publicar":
             canal = body.get("canal", "studio")
             video_path = Path(body.get("video_path", ""))
+            if not video_path.is_absolute():
+                video_path = RAIZ / video_path
+            video_path = video_path.resolve()
             forcar = bool(body.get("forcar", False))
             escudo = publicador.status_escudo_antiban()
             if not escudo["pode_postar"] and not forcar:
                 self._json({"ok": False, "erro": f"Escudo Anti-Ban ativo: {escudo['motivo_bloqueio']}"}, 429)
                 return
-            if not video_path.exists():
+            if not _dentro_de(video_path, RAIZ / "saida") or not video_path.is_file():
                 self._json({"ok": False, "erro": f"Vídeo não encontrado: {video_path}"}, 404)
                 return
             legenda_arq = video_path.parent / "legenda.txt"
@@ -819,7 +1038,14 @@ class PainelHandler(BaseHTTPRequestHandler):
                         res["download_capa"] = _colocar_no_topo_downloads(capa_p, f"00_CAPA_9x16_{video_path.parent.name}.png")
                     _log(f"🚀 Assistente TikTok Studio PC aberto para {video_path.parent.name} (legenda no Ctrl+V + MP4 e Capa no topo dos Downloads).")
                 elif canal == "shopee_pc":
-                    res = publicador.abrir_assistente_shopee_pc(video_path, legenda)
+                    nome_produto = ""
+                    produto_arq = video_path.parent / "produto.json"
+                    if produto_arq.exists():
+                        try:
+                            nome_produto = str(json.loads(produto_arq.read_text(encoding="utf-8")).get("produto") or "")
+                        except Exception:
+                            nome_produto = ""
+                    res = publicador.abrir_assistente_shopee_pc(video_path, legenda, nome_produto)
                     dl_mp4 = _colocar_no_topo_downloads(video_path, f"00_VIDEO_PRONTO_{video_path.parent.name}.mp4")
                     res["download_topo"] = dl_mp4
                     _log(f"🛍️ Central Shopee Afiliados PC aberta para {video_path.parent.name} (legenda no Ctrl+V + MP4 no topo dos Downloads).")
@@ -852,6 +1078,9 @@ class PainelHandler(BaseHTTPRequestHandler):
                     caminho = RAIZ / caminho
             else:
                 caminho = RAIZ / "saida" / "flow"
+            if not _dentro_de(caminho, RAIZ):
+                self._json({"ok": False, "erro": "Caminho fora da pasta do projeto."}, 403)
+                return
             if not caminho.exists():
                 caminho = RAIZ / "saida" / "flow"
             caminho.mkdir(parents=True, exist_ok=True)
@@ -872,10 +1101,18 @@ class PainelHandler(BaseHTTPRequestHandler):
             pasta_flow = RAIZ / "saida" / "flow"
             alvo = (pasta_flow / projeto_id) if projeto_id else None
             if alvo and alvo.exists():
+                sessao_atual = flow_session.carregar()
+                if not sessao_atual or sessao_atual.get("projeto_id") != alvo.name:
+                    try:
+                        rot = json.loads((alvo / "roteiro.json").read_text(encoding="utf-8")) if (alvo / "roteiro.json").exists() else {}
+                        sessao_atual = flow_session.iniciar(alvo.name, len(rot.get("cenas", [])) or 1, rot.get("cenas", []))["session"]
+                    except Exception:
+                        sessao_atual = None
                 _WATCHER_FLOW["ativo"] = True
                 _WATCHER_FLOW["projeto_id"] = alvo.name
+                _WATCHER_FLOW["session_id"] = (sessao_atual or {}).get("session_id", "")
                 _WATCHER_FLOW["cena_idx"] = cena_idx
-                _WATCHER_FLOW["desde"] = time.time()
+                _WATCHER_FLOW["desde"] = (sessao_atual or {}).get("started_at_epoch", time.time())
                 fotos = list(alvo.glob("foto_produto.*"))
                 if fotos:
                     _colocar_no_topo_downloads(fotos[0], f"00_FOTO_PRODUTO_FLOW{fotos[0].suffix.lower()}")
@@ -894,7 +1131,7 @@ class PainelHandler(BaseHTTPRequestHandler):
             pasta_flow = RAIZ / "saida" / "flow"
             alvo_proj = (pasta_flow / projeto_id) if projeto_id else None
             if not alvo_proj or not alvo_proj.exists():
-                projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+                projs = _pastas_flow_validas()
                 if not projs:
                     self._json({"ok": False, "erro": "Nenhum pacote Google Flow encontrado. Clique primeiro em '🎬 Preparar Pacote Google Flow'."}, 404)
                     return
@@ -935,7 +1172,15 @@ class PainelHandler(BaseHTTPRequestHandler):
 
             _WATCHER_FLOW["ativo"] = True
             _WATCHER_FLOW["projeto_id"] = alvo_proj.name
-            _WATCHER_FLOW["desde"] = time.time()
+            sessao_atual = flow_session.carregar()
+            if not sessao_atual or sessao_atual.get("projeto_id") != alvo_proj.name:
+                try:
+                    rot_sessao = json.loads((alvo_proj / "roteiro.json").read_text(encoding="utf-8")) if (alvo_proj / "roteiro.json").exists() else {}
+                    sessao_atual = flow_session.iniciar(alvo_proj.name, len(rot_sessao.get("cenas", [])) or 1, rot_sessao.get("cenas", []))["session"]
+                except Exception:
+                    sessao_atual = None
+            _WATCHER_FLOW["session_id"] = (sessao_atual or {}).get("session_id", "")
+            _WATCHER_FLOW["desde"] = (sessao_atual or {}).get("started_at_epoch", time.time())
 
             _log(
                 f"🚀 [API Ponte Flow] Cena {cena_idx + 1} de '{alvo_proj.name}': "
@@ -955,13 +1200,12 @@ class PainelHandler(BaseHTTPRequestHandler):
             return
 
         if rota == "/api/flow/importar_download":
-            import shutil
             projeto_id = (body.get("projeto_id") or "").strip()
             pasta_flow = RAIZ / "saida" / "flow"
             if projeto_id and (pasta_flow / projeto_id).exists():
                 alvo_proj = pasta_flow / projeto_id
             else:
-                projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+                projs = _pastas_flow_validas()
                 if not projs:
                     self._json({"ok": False, "erro": "Crie um pacote Flow primeiro clicando no Passo 1."}, 404)
                     return
@@ -969,31 +1213,60 @@ class PainelHandler(BaseHTTPRequestHandler):
 
             pasta_downloads = Path.home() / "Downloads"
             ext_v = {".mp4", ".mov", ".webm", ".mkv"}
-            candidatos = [
-                p for p in pasta_downloads.glob("*")
-                if p.is_file() and p.suffix.lower() in ext_v and p.stat().st_size > 15_000
-            ] if pasta_downloads.exists() else []
+            sessao = flow_session.carregar()
+            if sessao and sessao.get("status") in {"encerrada", "concluida"}:
+                sessao = None
+            desde = float(sessao.get("started_at_epoch") or 0) if sessao else 0
+            vistos = set(sessao.get("observed_files", [])) if sessao else set()
+            candidatos = []
+            if pasta_downloads.exists():
+                for p in pasta_downloads.glob("*"):
+                    try:
+                        info = p.stat()
+                    except OSError:
+                        continue
+                    if p.is_file() and p.suffix.lower() in ext_v and info.st_size >= 30_000 and (not sessao or info.st_mtime >= desde) and str(p) not in vistos:
+                        candidatos.append(p)
             if not candidatos:
-                self._json({
-                    "ok": False,
-                    "erro": "Nenhum arquivo .MP4 encontrado na sua pasta Downloads do Windows. Baixe o vídeo no Google Flow ou clique em '⚡ Gerar Aqui na Central'!",
-                }, 404)
+                self._json({"ok": False, "erro": "Nenhum download novo válido encontrado. Baixe o vídeo no Google Flow e tente novamente."}, 404)
                 return
 
             mais_recente = max(candidatos, key=lambda p: p.stat().st_mtime)
-            pasta_clipes = alvo_proj / "COLOQUE_OS_CLIPES_AQUI"
-            pasta_clipes.mkdir(parents=True, exist_ok=True)
-            existentes = [p for p in pasta_clipes.glob("*") if p.suffix.lower() in ext_v]
-            prox_num = len(existentes) + 1
-            destino = pasta_clipes / f"{prox_num}{mais_recente.suffix.lower()}"
-            shutil.copy2(mais_recente, destino)
-            _log(f"📥 Vídeo '{mais_recente.name}' puxado automaticamente da pasta Downloads -> {alvo_proj.name}/COLOQUE_OS_CLIPES_AQUI/{destino.name}!")
-
-            cmd = [py, "fabrica.py", "--montar"]
-            if body.get("dublar", True):
-                cmd.append("--dublar")
-            _rodar_em_background(f"Montar Vídeo Flow ({alvo_proj.name})", cmd)
-            self._json({"ok": True, "arquivo_importado": mais_recente.name, "projeto": alvo_proj.name})
+            if not _arquivo_estavel(mais_recente):
+                self._json({"ok": False, "erro": "O download ainda está sendo gravado. Tente novamente em alguns segundos."}, 409)
+                return
+            destino_nome = None
+            sessao_da_pasta = sessao and sessao.get("projeto_id") == alvo_proj.name
+            if sessao_da_pasta:
+                cena_idx = int(sessao.get("current_scene", 0))
+                destino_nome = f"{cena_idx + 1}.mp4"
+            res_ver = flow_api_anything.verificar_tempo_e_salvar_clipe(
+                mais_recente,
+                alvo_proj,
+                log_fn=_log,
+                disparar_montagem=False,
+                destino_nome=destino_nome,
+                duracao_min_s=1.0,
+                duracao_max_s=60.0,
+            )
+            if sessao_da_pasta:
+                flow_session.marcar_arquivo_observado(sessao["session_id"], str(mais_recente))
+                flow_session.registrar_evento(sessao["session_id"], "clip_capturado", scene_idx=int(sessao.get("current_scene", 0)), filename=destino_nome or "", duration_s=res_ver["duracao_s"], detalhe=f"{mais_recente.name} capturado manualmente")
+                atualizada = flow_session.carregar(sessao["session_id"])
+                if atualizada:
+                    _WATCHER_FLOW["cena_idx"] = atualizada.get("current_scene", 0)
+                if flow_session.precisa_montagem(atualizada):
+                    flow_session.registrar_evento(sessao["session_id"], "montagem_iniciada")
+                    cmd = [py, "fabrica.py", "--montar", "--projeto-flow", alvo_proj.name]
+                    if body.get("dublar", True):
+                        cmd.append("--dublar")
+                    _rodar_em_background(f"Montar Vídeo Flow ({alvo_proj.name})", cmd)
+            else:
+                cmd = [py, "fabrica.py", "--montar"]
+                if body.get("dublar", True):
+                    cmd.append("--dublar")
+                _rodar_em_background(f"Montar Vídeo Flow ({alvo_proj.name})", cmd)
+            self._json({"ok": True, "arquivo_importado": mais_recente.name, "projeto": alvo_proj.name, "sessao": flow_session.carregar(sessao["session_id"]) if sessao_da_pasta else None})
             return
 
         if rota == "/api/flow/gerar_aqui":
@@ -1001,7 +1274,7 @@ class PainelHandler(BaseHTTPRequestHandler):
             pasta_flow = RAIZ / "saida" / "flow"
             alvo_proj = pasta_flow / projeto_id if projeto_id else None
             if not alvo_proj or not alvo_proj.exists():
-                projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+                projs = _pastas_flow_validas()
                 if not projs:
                     self._json({"ok": False, "erro": "Nenhum pacote Flow encontrado."}, 404)
                     return
@@ -1181,6 +1454,89 @@ class PainelHandler(BaseHTTPRequestHandler):
             self._json({"ok": True, "resultado": res})
             return
 
+        if rota == "/api/flow/sessao/iniciar":
+            projeto_id = (body.get("projeto_id") or "").strip()
+            pasta_flow = RAIZ / "saida" / "flow"
+            if projeto_id:
+                alvo_proj = pasta_flow / projeto_id
+            else:
+                projs = _pastas_flow_validas()
+                alvo_proj = projs[0] if projs else None
+            if not alvo_proj or not _dentro_de(alvo_proj, pasta_flow) or not alvo_proj.exists():
+                self._json({"ok": False, "erro": "Nenhum pacote Google Flow encontrado."}, 404)
+                return
+            scene_count = 1
+            cenas = []
+            rot_arq = alvo_proj / "roteiro.json"
+            if rot_arq.exists():
+                try:
+                    rot = json.loads(rot_arq.read_text(encoding="utf-8"))
+                    cenas = rot.get("cenas", []) if isinstance(rot.get("cenas", []), list) else []
+                    scene_count = max(1, len(cenas))
+                except Exception:
+                    pass
+            resultado = flow_session.iniciar(alvo_proj.name, scene_count, cenas)
+            if resultado.get("ok"):
+                sessao = resultado["session"]
+                _WATCHER_FLOW.update({
+                    "ativo": True,
+                    "projeto_id": alvo_proj.name,
+                    "session_id": sessao["session_id"],
+                    "desde": sessao["started_at_epoch"],
+                    "cena_idx": sessao.get("current_scene", 0),
+                    "arquivos_vistos": set(),
+                })
+                fotos = list(alvo_proj.glob("foto_produto.*"))
+                if fotos:
+                    _colocar_no_topo_downloads(fotos[0], f"00_FOTO_PRODUTO_FLOW{fotos[0].suffix.lower()}")
+            self._json(resultado)
+            return
+
+        if rota == "/api/flow/sessao/evento":
+            session_id = (body.get("session_id") or "").strip()
+            try:
+                resultado = flow_session.registrar_evento(
+                    session_id=session_id,
+                    tipo=(body.get("tipo") or "").strip(),
+                    scene_idx=body.get("scene_idx"),
+                    event_id=body.get("event_id"),
+                    filename=(body.get("filename") or "").strip(),
+                    duration_s=body.get("duration_s", 0),
+                    detalhe=(body.get("detalhe") or "").strip(),
+                )
+                self._json(resultado)
+            except (ValueError, TypeError) as exc:
+                self._json({"ok": False, "erro": str(exc)}, 400)
+            return
+
+        if rota == "/api/flow/sessao/retry":
+            try:
+                resultado = flow_session.registrar_evento(
+                    session_id=(body.get("session_id") or "").strip(),
+                    tipo="retry_cena",
+                    scene_idx=body.get("scene_idx"),
+                    event_id=body.get("event_id"),
+                    detalhe="Retry solicitado no painel.",
+                )
+                self._json(resultado)
+            except (ValueError, TypeError) as exc:
+                self._json({"ok": False, "erro": str(exc)}, 400)
+            return
+
+        if rota == "/api/flow/sessao/avancar":
+            try:
+                resultado = flow_session.avancar((body.get("session_id") or "").strip(), body.get("scene_idx"))
+                self._json(resultado)
+            except (ValueError, TypeError) as exc:
+                self._json({"ok": False, "erro": str(exc)}, 400)
+            return
+
+        if rota == "/api/flow/sessao/encerrar":
+            resultado = flow_session.encerrar((body.get("session_id") or "").strip())
+            _WATCHER_FLOW.update({"ativo": False, "session_id": "", "projeto_id": ""})
+            self._json(resultado)
+            return
+
         if rota == "/api/flow/cancelar_robo":
             res = flow_api_anything.cancelar_robo()
             self._json({"ok": True, "status": res})
@@ -1192,7 +1548,7 @@ class PainelHandler(BaseHTTPRequestHandler):
             pasta_flow = RAIZ / "saida" / "flow"
             alvo_proj = (pasta_flow / projeto_id) if projeto_id else None
             if not alvo_proj or not alvo_proj.exists():
-                projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+                projs = _pastas_flow_validas()
                 if not projs:
                     self._json({"ok": False, "erro": "Nenhum pacote Google Flow encontrado. Clique primeiro em '🎬 Preparar Pacote Google Flow'."}, 404)
                     return
@@ -1200,7 +1556,12 @@ class PainelHandler(BaseHTTPRequestHandler):
 
             _WATCHER_FLOW["ativo"] = True
             _WATCHER_FLOW["projeto_id"] = alvo_proj.name
-            _WATCHER_FLOW["desde"] = time.time()
+            rot_ap = json.loads((alvo_proj / "roteiro.json").read_text(encoding="utf-8")) if (alvo_proj / "roteiro.json").exists() else {}
+            sessao_ap = flow_session.carregar()
+            if not sessao_ap or sessao_ap.get("projeto_id") != alvo_proj.name:
+                sessao_ap = flow_session.iniciar(alvo_proj.name, len(rot_ap.get("cenas", [])) or 1, rot_ap.get("cenas", []))["session"]
+            _WATCHER_FLOW["session_id"] = sessao_ap.get("session_id", "")
+            _WATCHER_FLOW["desde"] = sessao_ap.get("started_at_epoch", time.time())
 
             fotos_ap = list(alvo_proj.glob("foto_produto.*"))
             if fotos_ap:
@@ -1210,6 +1571,7 @@ class PainelHandler(BaseHTTPRequestHandler):
                 pasta_projeto=alvo_proj,
                 cena_idx=cena_idx,
                 log_fn=_log,
+                session_id=sessao_ap.get("session_id", "") if sessao_ap else None,
             )
             self._json(res)
             return
@@ -1221,7 +1583,7 @@ class PainelHandler(BaseHTTPRequestHandler):
             pasta_flow = RAIZ / "saida" / "flow"
             alvo_proj = (pasta_flow / projeto_id) if projeto_id else None
             if not alvo_proj or not alvo_proj.exists():
-                projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+                projs = _pastas_flow_validas()
                 if not projs:
                     self._json({"ok": False, "erro": "Nenhum projeto Google Flow encontrado."}, 404)
                     return
@@ -1437,12 +1799,16 @@ class PainelHandler(BaseHTTPRequestHandler):
                 body_vid = prefs.get("videoSelecionado", "")
 
             pasta_alvo = None
-            if body_vid and Path(body_vid).exists():
+            if body_vid:
                 p = Path(body_vid)
+                if not p.is_absolute():
+                    p = RAIZ / p
+                p = p.resolve()
+            if body_vid and _dentro_de(p, RAIZ / "saida") and p.exists():
                 pasta_alvo = p.parent if p.is_file() else p
             else:
                 pasta_flow = RAIZ / "saida" / "flow"
-                projs = sorted((p for p in pasta_flow.iterdir() if p.is_dir()), key=lambda x: x.stat().st_mtime, reverse=True) if pasta_flow.exists() else []
+                projs = _pastas_flow_validas()
                 if projs:
                     pasta_alvo = projs[0]
 
@@ -1560,7 +1926,8 @@ class PainelHandler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "erro": "projeto_id é obrigatório."}, 400)
                 return
             pasta_alvo = RAIZ / "saida" / "flow" / projeto_id
-            if pasta_alvo.exists() and pasta_alvo.is_dir():
+            pasta_flow = RAIZ / "saida" / "flow"
+            if _dentro_de(pasta_alvo, pasta_flow) and pasta_alvo.exists() and pasta_alvo.is_dir():
                 try:
                     shutil.rmtree(pasta_alvo)
                     _log(f"🗑️ Pacote '{projeto_id}' excluído com sucesso do Estúdio de Vídeo.")

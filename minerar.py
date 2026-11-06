@@ -63,16 +63,100 @@ def adicionar_produto_na_planilha(dados: dict) -> None:
         detalhes=dados.get("detalhes", ""),
         foto=dados.get("foto", ""),
         link_shopee=dados.get("link_shopee", ""),
+        link_afiliado=dados.get("link_afiliado", ""),
+        link_afiliado_proprio=str(dados.get("link_afiliado_proprio", bool(dados.get("link_afiliado")))).lower(),
         id_tiktok_shop=dados.get("id_tiktok_shop", ""),
         comissao=dados.get("comissao", ""),
         status="novo",
         variacoes_feitas="0",
         data=datetime.now().strftime("%Y-%m-%d %H:%M"),
-        obs="minerado automaticamente",
+        obs=dados.get("obs") or (
+            f"Fonte: {dados['fonte']}" if dados.get("fonte") else "minerado automaticamente"
+        ),
     )
     linhas.append(nova)
     planilha.salvar(PLANILHA, linhas)
     print(f"   [OK] Cadastrado no produtos.csv: {nova['produto']} (R$ {nova['preco']})")
+
+
+def _tokens_nome(valor: str) -> set[str]:
+    """Tokens úteis para escolher um anúncio exato entre as ofertas retornadas."""
+    texto = unicodedata.normalize("NFKD", str(valor or "")).encode("ascii", "ignore").decode().lower()
+    ignorar = {"de", "da", "do", "para", "com", "sem", "e", "um", "uma", "o", "a", "kit", "novo"}
+    return {t for t in re.findall(r"[a-z0-9]+", texto) if len(t) > 2 and t not in ignorar}
+
+
+def gerar_link_afiliado_seguro(cfg, origem: str, produto: str) -> str:
+    if not origem or not (cfg.shopee_app_id and cfg.shopee_secret):
+        return ""
+    try:
+        return shopee.gerar_link(
+            cfg.shopee_app_id,
+            cfg.shopee_secret,
+            origem,
+            ["fabrica", slug(produto).replace("_", "")],
+        )
+    except Exception as e:  # noqa: BLE001
+        print(f"   [aviso] Link afiliado não gerado para '{produto}': {str(e)[:120]}")
+        return ""
+
+
+def enriquecer_item_com_shopee(cfg, item: dict) -> dict:
+    """Troca link de busca por anúncio/link afiliado usando a Open API, quando configurada.
+
+    Sem credenciais, mantém o fallback de busca e marca a origem para revisão humana.
+    """
+    # O item pode ter vindo de uma fonte que já trazia um offerLink de outra conta.
+    # Limpe-o antes de qualquer tentativa para nunca atribuir comissão a terceiros.
+    item["link_afiliado"] = ""
+    item["link_afiliado_proprio"] = "false"
+    if not (cfg.shopee_app_id and cfg.shopee_secret):
+        item.setdefault("obs", "Link automático indisponível: configure SHOPEE_APP_ID e SHOPEE_SECRET.")
+        return item
+
+    nome = str(item.get("produto") or "").strip()
+    try:
+        candidatos = shopee.buscar_produtos_em_alta(
+            cfg.shopee_app_id, cfg.shopee_secret, nome, limite=8, ordenacao=5
+        )
+    except Exception as e:  # noqa: BLE001
+        item["obs"] = f"Radar sem link exato: erro na Open API Shopee ({str(e)[:120]})"
+        return item
+    if not candidatos:
+        item["obs"] = "Radar sem link exato: a Open API não retornou ofertas para este nome."
+        return item
+
+    alvo_tokens = _tokens_nome(nome)
+    def pontuar(c: dict) -> tuple[float, float, float]:
+        cand_tokens = _tokens_nome(c.get("productName", ""))
+        inter = len(alvo_tokens & cand_tokens)
+        cobertura = inter / max(1, len(alvo_tokens))
+        vendas = float(c.get("sales") or 0)
+        avaliacao = float(c.get("ratingStar") or 0)
+        return (cobertura, min(vendas, 1_000_000) / 1_000_000, avaliacao)
+
+    escolhido = max(candidatos, key=pontuar)
+    if pontuar(escolhido)[0] < 0.35:
+        item["obs"] = "Radar sem link exato: ofertas retornadas não parecem corresponder ao produto; validar manualmente."
+        return item
+
+    # Apenas o anúncio canônico entra como origem. offerLink pode ser de outro afiliado.
+    origem = str(escolhido.get("productLink") or "").strip()
+    if not origem:
+        item["obs"] = "Radar sem link exato: oferta não trouxe URL de produto."
+        return item
+    item["link_shopee"] = origem
+    # Nunca reutilize o offerLink da fonte: ele pode pertencer a outro afiliado.
+    item["link_afiliado"] = gerar_link_afiliado_seguro(cfg, origem, nome)
+    item["link_afiliado_proprio"] = "true" if item["link_afiliado"] else "false"
+    item["preco"] = str(escolhido.get("price") or item.get("preco") or "").replace(".", ",")
+    item["comissao"] = str(escolhido.get("commissionRate") or item.get("comissao") or "")
+    item["obs"] = (
+        ("Link afiliado seu gerado pela Shopee Open API; " if item["link_afiliado"] else "Anúncio encontrado pela Shopee Open API, mas link afiliado seu ainda não foi gerado; ")
+        + f"oferta={escolhido.get('productName', '')}; vendas={escolhido.get('sales', 'n/d')}; "
+        + f"avaliação={escolhido.get('ratingStar', 'n/d')}"
+    )
+    return item
 
 
 def processar_por_url(client, cfg, url: str) -> None:
@@ -165,18 +249,28 @@ def processar_shopee_api(client, cfg, termo: str, limite: int) -> None:
             except Exception as e:
                 print(f"   [aviso] Falha na análise de IA: {e}")
 
+        # productLink é o anúncio canônico; offerLink pode ser de outra conta e nunca é reutilizado.
+        origem_api = item.get("productLink", "")
+        link_seu = gerar_link_afiliado_seguro(cfg, origem_api, nome_limpo)
         adicionar_produto_na_planilha({
             "produto": nome_limpo,
             "preco": str(item.get("price", "39,90")).replace(".", ","),
             "dor": dor or "facilita sua rotina e economiza tempo",
             "detalhes": detalhes or "item mais vendido com ótimas avaliações",
             "foto": foto_relativa,
-            "link_shopee": item.get("offerLink") or item.get("productLink", ""),
+            "link_shopee": origem_api,
+            "link_afiliado": link_seu,
+            "link_afiliado_proprio": "true" if link_seu else "false",
             "comissao": str(item.get("commissionRate", "")),
+            "fonte": "Shopee Open API · Mais populares",
+            "obs": (
+                "Fonte: Shopee Open API · Mais populares; "
+                f"vendas={item.get('sales', 'n/d')}; avaliação={item.get('ratingStar', 'n/d')}"
+            ),
         })
 
 
-def processar_radar_virais(nicho: str = "todos", quantidade: int = 3) -> None:
+def processar_radar_virais(nicho: str = "todos", quantidade: int = 3, cfg=None) -> None:
     """Descobre e cadastra produtos em alta (TheDailyVirals / Scrapling / Bright Data / Apify) sem precisar colar link."""
     linhas = planilha.ler(PLANILHA) if PLANILHA.exists() else []
     existentes = {l["produto"] for l in linhas if l.get("produto")}
@@ -186,14 +280,35 @@ def processar_radar_virais(nicho: str = "todos", quantidade: int = 3) -> None:
         print("Nenhum novo produto encontrado no radar.")
         return
     for item in achados:
+        if cfg is not None:
+            item = enriquecer_item_com_shopee(cfg, item)
         print(f"   🔥 [{item.get('fonte', 'Radar')}] {item['produto']} (R$ {item['preco']})")
         adicionar_produto_na_planilha(item)
+
+
+def enriquecer_links_existentes(cfg, limite: int = 50) -> int:
+    """Completa links dos produtos já cadastrados, sem duplicar nem gerar vídeo."""
+    linhas = planilha.ler(PLANILHA) if PLANILHA.exists() else []
+    alterados = 0
+    for item in linhas[:max(1, limite)]:
+        link = str(item.get("link_shopee") or "")
+        proprio = str(item.get("link_afiliado_proprio", "")).lower() in {"1", "true", "sim", "yes"}
+        if not item.get("produto") or (link and "search?keyword=" not in link and proprio):
+            continue
+        antes = (item.get("link_shopee"), item.get("link_afiliado"), item.get("obs"))
+        atualizado = enriquecer_item_com_shopee(cfg, dict(item))
+        item.update({k: atualizado.get(k, item.get(k, "")) for k in ("link_shopee", "link_afiliado", "preco", "comissao", "obs")})
+        if antes != (item.get("link_shopee"), item.get("link_afiliado"), item.get("obs")):
+            alterados += 1
+    planilha.salvar(PLANILHA, linhas)
+    print(f"[Links] {alterados} produto(s) atualizado(s) automaticamente.")
+    return alterados
 
 
 def processar_ia_achadinhos(client, cfg, nicho: str, quantidade: int) -> None:
     if not client:
         print("\n[Info] Sem GEMINI_API_KEY ativa — acionando automaticamente o Radar Virais (Scrapling / TheDailyVirals)!")
-        processar_radar_virais(nicho, quantidade)
+        processar_radar_virais(nicho, quantidade, cfg)
         return
 
     print(f"\nConsultando IA sobre produtos bombando no nicho '{nicho}'...")
@@ -205,15 +320,18 @@ def processar_ia_achadinhos(client, cfg, nicho: str, quantidade: int) -> None:
     print(f"Recebidas {len(achados)} sugestões virais:")
     for a in achados:
         print(f"-> {a['produto']} (R$ {a.get('preco','49,90')})")
-        adicionar_produto_na_planilha({
+        item = {
             "produto": a["produto"],
             "preco": a.get("preco", "49,90"),
             "dor": a.get("dor", ""),
             "detalhes": a.get("detalhes", ""),
             "foto": "",  # Usuário ou busca coloca foto
             "link_shopee": f"https://shopee.com.br/search?keyword={slug(a['produto'])}",
-        })
-    print("\n[Dica] Dê uma olhada no produtos.csv para colar os links ou fotos reais.")
+            "fonte": "Sugestão Gemini · validar no anúncio antes de usar",
+        }
+        item = enriquecer_item_com_shopee(cfg, item)
+        adicionar_produto_na_planilha(item)
+    print("\n[Dica] A Central completou os links quando a Open API estava configurada; sem ela, revise os resultados marcados como busca.")
 
 
 def menu_interativo(client, cfg) -> None:
@@ -253,6 +371,7 @@ def main() -> int:
     ap.add_argument("--radar", nargs="?", const="todos", help="Radar automático sem link (TheDailyVirals / Scrapling / Bright Data / Apify)")
     ap.add_argument("--shopee", help="Palavra-chave para buscar na Shopee Afiliados")
     ap.add_argument("--ia", help="Nicho para a IA sugerir produtos virais do momento")
+    ap.add_argument("--enriquecer-links", action="store_true", help="Completa links Shopee dos produtos já cadastrados")
     ap.add_argument("-n", "--limite", type=int, default=3, help="Quantidade de produtos")
     args = ap.parse_args()
 
@@ -262,10 +381,12 @@ def main() -> int:
         from google import genai
         client = genai.Client(api_key=cfg.gemini_api_key)
 
-    if args.url:
+    if args.enriquecer_links:
+        enriquecer_links_existentes(cfg, args.limite)
+    elif args.url:
         processar_por_url(client, cfg, args.url)
     elif args.radar is not None:
-        processar_radar_virais(args.radar, args.limite)
+        processar_radar_virais(args.radar, args.limite, cfg)
     elif args.shopee:
         processar_shopee_api(client, cfg, args.shopee, args.limite)
     elif args.ia:

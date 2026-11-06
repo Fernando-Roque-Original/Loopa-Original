@@ -33,6 +33,7 @@ Uma documentação técnica e estratégica detalhada em Markdown está disponív
 - `20 - Guia Simplificado da Central e Quais APIs Usar.md` ⭐
 - `21 - Tutorial Completo (Quem Gera o Video e Passo a Passo Google Flow).md` ⭐
 - `22 - Clonador Hypit AI e Rosto Humano UGC.md` ⭐
+- `25 - Primeiro vídeo Shopee e TikTok.md` ⭐ (tutorial de primeira postagem)
 - `Changelog.md`
 
 ---
@@ -53,13 +54,13 @@ Para controlar tudo em uma interface visual completa (construída com **`Leonxln
 
 ---
 
-## 🚀 1 Clique: Piloto Automático Geral (`RODAR_TUDO_AUTOMATICO.bat`)
+## 🚀 1 Clique: Piloto Automático Seguro (`RODAR_TUDO_AUTOMATICO.bat`)
 
 Se você quer que o sistema faça **tudo sozinho de uma vez só**:
-- Dê dois cliques em **`RODAR_TUDO_AUTOMATICO.bat`** (ou agende pelo `agendar_tarefa.ps1`).
+- Dê dois cliques em **`RODAR_TUDO_AUTOMATICO.bat`** (ou agende pelo `agendar_tarefa.ps1`). O padrão gera **1 vídeo local em loop, sem API paga**, adequado para uma conta TikTok nova.
 - **O que ele faz sem intervenção:**
   1. Verifica se tem produtos na planilha. Se não tiver, busca produtos bombando na internet automaticamente, baixa as fotos e cria os ganchos.
-  2. Roda a IA para escrever os roteiros e o Veo para gerar os clipes de vídeo.
+  2. Roda o roteiro configurado e gera o vídeo no PC sem créditos. Para Google Flow, use explicitamente `python automatico.py --modo flow`.
   3. Edita com FFmpeg (coloca textos na tela, gancho nos 3s e chamada final).
   4. Deixa os vídeos prontos em `saida/` e envia aviso no Telegram.
 
@@ -73,6 +74,14 @@ Se você quer que o sistema faça **tudo sozinho de uma vez só**:
    - *(opcional)* `SHOPEE_APP_ID` / `SHOPEE_SECRET` → Shopee Afiliados → Open API
    - *(opcional)* `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` → aviso no celular quando os vídeos ficarem prontos
 3. Teste sem gastar nada: `rodar.bat --teste`
+
+Para escolher o motor explicitamente:
+
+```powershell
+python automatico.py --modo zero-creditos --loop --limite 1
+python automatico.py --modo flow --limite 1
+python automatico.py --modo api --limite 1  # pode gerar custo
+```
 
 ## 2. Minerar Produtos Bombando (100% Automático) ⚡
 
@@ -104,13 +113,11 @@ As demais colunas são preenchidas automaticamente.
 
 Só precisa da `GEMINI_API_KEY` **grátis** (não precisa ativar faturamento): o Gemini escreve os roteiros e os clipes são gerados com os créditos do Flow que já vêm na sua assinatura.
 
-1. Cadastre os produtos (status `novo`) e dê duplo clique em **`1_gerar_prompts_flow.bat`**
-   (ou `rodar.bat --flow --variacoes 3`).
-2. Para cada pasta em `saida/flow/<produto>-vN/`, abra o **`PROMPTS_FLOW.txt`**:
-   - no [Google Flow](https://labs.google/flow), envie a `foto_produto.jpg`, use 9:16 e Veo 3.1 Fast ou Lite
-   - cole o prompt de cada cena e baixe os clipes **na ordem** para `COLOQUE_OS_CLIPES_AQUI`
-     (melhor ainda: renomeie para `1.mp4`, `2.mp4`)
-3. Dê duplo clique em **`2_montar_videos.bat`** para gerar `video_final.mp4`, `legenda.txt` e `POSTAR.txt`.
+1. Cadastre os produtos (status `novo`) e clique em **`🎬 Preparar Pacote Google Flow`** no painel
+   (ou use `rodar.bat --flow --variacoes 3`).
+2. Clique em **`▶ Iniciar fila Flow`**. A Central cria a sessão, mostra a cena atual e coloca a foto de referência em `Downloads`.
+3. No [Google Flow](https://labs.google/flow), abra a extensão, clique em **`Injetar & Gerar Auto`**, use 9:16 e Veo 3.1 Fast ou Lite, e faça o Download. A Central identifica cada arquivo novo, valida a duração e avança a fila.
+4. Depois da última cena, a montagem gera `video_final.mp4`, `legenda.txt` e `POSTAR.txt` automaticamente. O botão **`📥 Puxar Download do Flow & Montar`** fica como fallback manual.
    Na planilha, o produto passa de `aguardando_flow` para `pronto`.
 
 **Quanto rende:** o AI Pro dá 1.000 créditos/mês. No Fast são uns 50 clipes (cerca de 25 vídeos de 16s); no Lite, uns 100 clipes (cerca de 50 vídeos).

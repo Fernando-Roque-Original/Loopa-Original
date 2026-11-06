@@ -20,9 +20,9 @@ Você não precisa mais ficar caçando pastas no computador:
   - O sistema gera um vídeo vertical 9:16 com **3 cortes dinâmicos de câmera (Jump-Cut + Movimento Handheld + Loop Perfeito)**, aplica a **Voz Humana V2 / VoiceStudio** e queima as legendas limpas automaticamente.
 
 - **Forma B — Usando o Google Flow (Veo 3.1) sem caçar pastas:**
-  1. No card do produto, clique em **`📋 1. Copiar Prompt + Abrir Janela Flow Lateral`**. O Google Flow abrirá numa janela ao lado da Central e o prompt já estará no seu `Ctrl+V`.
-  2. Gere o vídeo lá no Flow e clique no botão **Download** do navegador (que salva na sua pasta `Downloads`).
-  3. Volte na Central e clique em **`📥 2A. Puxar Download do Flow & Montar`**. A Central busca automaticamente o último `.mp4` baixado na sua pasta `Downloads`, coloca no projeto, aplica a voz humana e monta o vídeo final!
+  1. No card do produto, clique em **`🎬 Preparar Pacote Google Flow`** e depois em **`▶ Iniciar fila Flow`**.
+  2. No Flow, abra a extensão e clique em **`Injetar & Gerar Auto`**. Gere a cena e clique em **Download**.
+  3. A Central reconhece o `.mp4` novo em `Downloads`, avança a cena correta e monta automaticamente ao final. O botão **`📥 2A. Puxar Download do Flow & Montar`** fica como fallback manual.
 
 ### Passo 3 — Postar em 1 Clique pelo PC (ou Celular)
 No **Monitor 9:16** (celularzinho à direita da tela):

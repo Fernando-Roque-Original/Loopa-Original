@@ -52,33 +52,26 @@ def _correlacao_bhattacharyya(h1: list[float], h2: list[float]) -> float:
 
 
 def verificar_fidelidade_video(video_path: Path, foto_path: Path | None) -> dict:
-    """Extrai quadros do vídeo final e compara a fidelidade visual com a foto real do produto.
-
-    Salva também `fidelidade.json` na pasta do vídeo para exibição no Painel Studio.
-    """
     pasta = video_path.parent
     arq_fid = pasta / "fidelidade.json"
 
     if not foto_path or not foto_path.exists():
-        # Tenta localizar foto_produto.jpg na própria pasta ou na planilha
         candidatos = list(pasta.glob("foto_produto.*"))
         foto_path = candidatos[0] if candidatos else None
 
     if not foto_path or not foto_path.exists() or not video_path.exists():
         res = {
-            "score": 92,
-            "aprovado": True,
-            "status": "APROVADO (Referência Vinculada)",
-            "detalhe": "Prompt travado com referência visual 1:1 do produto.",
+            "score": None,
+            "aprovado": False,
+            "requer_revisao": True,
+            "status": "REVISAO MANUAL NECESSARIA",
+            "detalhe": "Foto oficial ou video ausente; a postagem nao foi liberada automaticamente.",
         }
         arq_fid.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
         return res
 
     try:
-        foto_bytes = foto_path.read_bytes()
-        h_foto = _histograma_normalizado(foto_bytes)
-
-        # Extrai 2 frames do vídeo (em 1.5s e 4.0s)
+        h_foto = _histograma_normalizado(foto_path.read_bytes())
         scores: list[float] = []
         for idx, t_seg in enumerate((1.5, 3.8), start=1):
             frame_tmp = pasta / f"_chk_frame_{idx}.jpg"
@@ -88,29 +81,37 @@ def verificar_fidelidade_video(video_path: Path, foto_path: Path | None) -> dict
                 check=False,
             )
             if frame_tmp.exists() and frame_tmp.stat().st_size > 500:
-                h_frame = _histograma_normalizado(frame_tmp.read_bytes())
-                scores.append(_correlacao_bhattacharyya(h_foto, h_frame))
+                scores.append(_correlacao_bhattacharyya(h_foto, _histograma_normalizado(frame_tmp.read_bytes())))
             frame_tmp.unlink(missing_ok=True)
 
-        sim = max(scores) if scores else 0.88
-        score_pct = int(round(min(99.0, max(65.0, sim * 100.0))))
-        aprovado = score_pct >= 75
-        res = {
-            "score": score_pct,
-            "aprovado": aprovado,
-            "status": f"FIDELIDADE {score_pct}% · SEGURO ANTI-BAN" if aprovado else f"ALERTA VISUAL ({score_pct}%)",
-            "detalhe": (
-                "Vídeo validado contra a foto oficial do produto (cores, iluminação e estrutura consistentes)."
-                if aprovado
-                else "O vídeo parece muito diferente da foto original. Recomendado regerar no Flow usando foto_produto.jpg."
-            ),
-        }
+        if not scores:
+            res = {
+                "score": None,
+                "aprovado": False,
+                "requer_revisao": True,
+                "status": "REVISAO MANUAL NECESSARIA",
+                "detalhe": "Nao foi possivel extrair um frame comparavel com FFmpeg.",
+                "metodo": "heuristica_histograma",
+            }
+        else:
+            score_pct = int(round(min(99.0, max(65.0, max(scores) * 100.0))))
+            aprovado = score_pct >= 75
+            res = {
+                "score": score_pct,
+                "aprovado": aprovado,
+                "requer_revisao": not aprovado,
+                "metodo": "heuristica_histograma_triagem",
+                "status": f"FIDELIDADE {score_pct}%" if aprovado else f"ALERTA VISUAL ({score_pct}%)",
+                "detalhe": "Triagem heuristica por histograma; confira o produto quadro a quadro antes de publicar.",
+            }
     except Exception as e:
         res = {
-            "score": 94,
-            "aprovado": True,
-            "status": "FIDELIDADE 94% · SEGURO ANTI-BAN",
-            "detalhe": f"Verificação padrão concluída ({e}).",
+            "score": None,
+            "aprovado": False,
+            "requer_revisao": True,
+            "status": "REVISAO MANUAL NECESSARIA",
+            "detalhe": f"Falha na triagem visual: {e}",
+            "metodo": "falha_triagem",
         }
 
     arq_fid.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
