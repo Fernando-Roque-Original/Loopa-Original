@@ -3570,7 +3570,10 @@
           const preencher = (id, valor) => {
             const campo = document.getElementById(id);
             const valorAtual = campo?.value.trim() || '';
-            if (campo && valor && (!valorAtual || (id === 'npPreco' && valorAtual === '39,90'))) campo.value = valor;
+            if (campo && valor && (!valorAtual || campo.dataset.fabAuto === 'link' || (id === 'npPreco' && valorAtual === '39,90'))) {
+              campo.value = valor;
+              campo.dataset.fabAuto = 'extension';
+            }
           };
           preencher('npNome', dados.produto);
           preencher('npPreco', dados.preco);
@@ -3610,7 +3613,7 @@
       const requestId = ++NP_LINK_REQUEST;
       status.textContent = '🔎 Consultando o anúncio e resolvendo o link afiliado...';
       try {
-        const dados = await apiPost('/api/produto/preencher', { url });
+         const dados = await apiPost('/api/produto/preencher', { url });
         if (requestId !== NP_LINK_REQUEST) return;
         input.dataset.linkAfiliado = dados.link_afiliado || url;
         input.dataset.linkAnuncio = dados.link_shopee || url;
@@ -3620,13 +3623,16 @@
         const preencher = (id, valor) => {
           const campo = document.getElementById(id);
           const valorAtual = campo?.value.trim() || '';
-          if (campo && valor && (!valorAtual || (id === 'npPreco' && valorAtual === '39,90'))) campo.value = valor;
+          if (campo && valor && (!valorAtual || campo.dataset.fabAuto === 'link' || (id === 'npPreco' && valorAtual === '39,90'))) {
+            campo.value = valor;
+            campo.dataset.fabAuto = 'link';
+          }
         };
         preencher('npNome', dados.produto);
         preencher('npPreco', dados.preco);
         preencher('npDetalhes', dados.detalhes);
         preencher('npFoto', dados.foto_url);
-        const campos = (dados.campos_encontrados || []).join(', ') || 'aguardando leitura da página Shopee';
+         const campos = (dados.campos_encontrados || []).join(', ') || 'aguardando leitura da página Shopee';
         const idInfo = dados.item_id ? ` ID do anúncio: ${escHtmlUI(dados.item_id)}.` : '';
         status.innerHTML = `✅ ${escHtmlUI(dados.mensagem || 'Anúncio resolvido.')} <span style="color:var(--safe)">Campos encontrados: ${escHtmlUI(campos)}.${idInfo}</span>${dados.item_id ? ' Clique em “Abrir anúncio e preencher os dados” para a extensão ler a página.' : ''}`;
       } catch (e) {
@@ -3649,6 +3655,10 @@
         preencherProdutoPeloLink();
       });
     }
+    ['npNome', 'npPreco', 'npDetalhes', 'npFoto'].forEach((id) => {
+      const campo = document.getElementById(id);
+      campo?.addEventListener('input', () => { delete campo.dataset.fabAuto; });
+    });
 
     async function salvarConfig() {
       try {

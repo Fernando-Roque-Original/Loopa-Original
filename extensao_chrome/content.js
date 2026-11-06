@@ -1,6 +1,6 @@
 // ==============================================================================
 // Fábrica de Afiliados · Extensão Chrome Oficial de Auto-Pilot do Google Flow
-// Versão 2.2: Fila de Cenas, HUD Guiado, Anexo de Foto & Injeção Veo 3.1
+// Versão 2.3: Captura confiável do anúncio Shopee + Fila de Cenas e Google Flow
 // ==============================================================================
 
 (function() {
@@ -20,7 +20,7 @@
     const primeiroTexto = (seletores) => {
       for (const seletor of seletores) {
         const no = document.querySelector(seletor);
-        const valor = (no?.getAttribute('content') || no?.textContent || '').trim();
+        const valor = (no?.getAttribute('content') || no?.getAttribute('src') || no?.currentSrc || no?.textContent || '').trim();
         if (valor && valor.length > 4) return valor;
       }
       return '';
@@ -28,25 +28,46 @@
 
     const tentarCapturar = () => {
       tentativas += 1;
-      const titulo = primeiroTexto([
+      // Os metadados da Shopee podem conter "Ofertas incríveis...". O h1
+      // visível do bloco PDP é a fonte de verdade para o nome do anúncio.
+      const tituloVisivel = Array.from(document.querySelectorAll('h1, [data-testid*="product-title"]'))
+        .find((el) => el.offsetParent !== null && (el.textContent || '').trim().length > 8);
+      const titulo = (tituloVisivel?.textContent || primeiroTexto([
         'meta[property="og:title"]',
-        'meta[name="twitter:title"]',
-        'h1',
-        '[data-testid*="product-title"]'
-      ]) || document.title;
+        'meta[name="twitter:title"]'
+      ]) || document.title).trim();
       const produto = titulo
         .replace(/\s*[|·-]\s*Shopee(?: Brasil)?\s*$/i, '')
         .replace(/^Shopee Brasil\s*[-|·]\s*/i, '')
         .trim();
-      const bodyText = textoVisivel();
-      const precoMatch = bodyText.match(/R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2})/);
-      const preco = precoMatch?.[1] || '';
-      const detalhes = primeiroTexto([
-        'meta[property="og:description"]',
-        'meta[name="description"]',
-        '[data-testid*="description"]'
+      const blocoProduto = tituloVisivel?.closest('section') || tituloVisivel?.parentElement?.parentElement;
+      const textoBlocoProduto = blocoProduto?.innerText || '';
+      const precoVisivel = primeiroTexto([
+        'section[aria-live="polite"]',
+        '[class*="nt0EaI"]',
+        '[class*="pw3J3G"]'
       ]);
-      let fotoUrl = primeiroTexto(['meta[property="og:image"]', 'meta[name="twitter:image"]']);
+      const precoMatch = (precoVisivel || textoBlocoProduto || textoVisivel())
+        .match(/R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2})/);
+      const preco = precoMatch?.[1] || '';
+      const tituloDescricao = Array.from(document.querySelectorAll('h2, h3, h4'))
+        .find((el) => /descri..o do produto/i.test((el.textContent || '').trim()));
+      const secaoDescricao = tituloDescricao?.closest('section');
+      const detalhesVisiveis = (secaoDescricao?.innerText || '')
+        .replace(/^descri..o do produto\s*/i, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const detalhes = (detalhesVisiveis || primeiroTexto([
+        '[data-testid*="description"]',
+        'meta[property="og:description"]',
+        'meta[name="description"]'
+      ])).slice(0, 1000);
+      let fotoUrl = primeiroTexto([
+        'img[alt*="Imagem do produto"]',
+        'img[alt*="imagem do produto"]',
+        'meta[property="og:image"]',
+        'meta[name="twitter:image"]'
+      ]);
       if (!fotoUrl) {
         const imagens = Array.from(document.images)
           .filter((img) => img.naturalWidth >= 180 && img.naturalHeight >= 180 && img.src)
