@@ -67,6 +67,30 @@ class _MetaHeadingParser(HTMLParser):
             self._heading_parts.append(data)
 
 
+def gerar_gancho_3s(produto: str = "", detalhes: str = "") -> str:
+    """Cria um gancho curto e honesto para os 3 primeiros segundos do vídeo."""
+    texto = unicodedata.normalize("NFKD", f"{produto} {detalhes}").encode("ascii", "ignore").decode().lower()
+    regras = (
+        (("camiseta", "blusa", "dry fit", "academia", "fitness", "roupa"),
+         "Você ainda treina com roupa que esquenta, pesa e demora para secar?"),
+        (("seladora", "saco", "pacote", "alimento"),
+         "Seus pacotes ficam murchos depois de abertos?"),
+        (("escova", "limpeza", "esfregar"),
+         "Ainda perde tempo esfregando e termina com dor nas costas?"),
+        (("organizador", "dispenser", "suporte"),
+         "Sua rotina ainda fica bagunçada por falta de espaço?"),
+        (("triturador", "processador", "cortador"),
+         "Ainda perde tempo picando tudo na mão?"),
+        (("lampada", "luminaria", "luz", "sensor"),
+         "Você ainda fica no escuro procurando as coisas?"),
+    )
+    for palavras, gancho in regras:
+        if any(palavra in texto for palavra in palavras):
+            return gancho
+    nome = " ".join(str(produto or "esse achadinho").split())[:58].rstrip(" .,;:")
+    return f"Você ainda sofre com o problema que {nome.lower()} resolve?"
+
+
 def preencher_produto_por_link(url: str) -> dict:
     """Resolve um link Shopee/afiliado e extrai somente dados públicos disponíveis."""
     original = str(url or "").strip()
@@ -114,6 +138,7 @@ def preencher_produto_por_link(url: str) -> dict:
         "ok": True, "link_afiliado": original, "link_resolvido": final_url,
         "link_shopee": canonica, "shop_id": shop_id, "item_id": item_id,
         "produto": titulo, "preco": preco, "detalhes": descricao[:600],
+        "dor": gerar_gancho_3s(titulo, descricao),
         "foto_url": imagem, "campos_encontrados": encontrados,
         "mensagem": "Anúncio resolvido. Confira os campos antes de cadastrar." if encontrados else "Anúncio resolvido, mas a Shopee carregou os detalhes dinamicamente. Preencha os campos que ficaram vazios.",
     }

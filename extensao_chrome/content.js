@@ -1,9 +1,10 @@
 // ==============================================================================
 // Fábrica de Afiliados · Extensão Chrome Oficial de Auto-Pilot do Google Flow
-// Versão 2.3: Captura confiável do anúncio Shopee + Fila de Cenas e Google Flow
+// Versão 2.4: Captura confiável do anúncio Shopee + Fila de Cenas e Google Flow
 // ==============================================================================
 
 (function() {
+  const CAPTURA_VERSAO = '2.4';
   if (/(^|\.)shopee\.com\.br$/i.test(location.hostname)) {
     iniciarLeituraProdutoShopee();
     return;
@@ -42,13 +43,17 @@
         .trim();
       const blocoProduto = tituloVisivel?.closest('section') || tituloVisivel?.parentElement?.parentElement;
       const textoBlocoProduto = blocoProduto?.innerText || '';
-      const precoVisivel = primeiroTexto([
-        'section[aria-live="polite"]',
-        '[class*="nt0EaI"]',
-        '[class*="pw3J3G"]'
-      ]);
-      const precoMatch = (precoVisivel || textoBlocoProduto || textoVisivel())
-        .match(/R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2})/);
+      const precoRegex = /R\$\s*((?:\d{1,3}(?:\.\d{3})*|\d+),\d{2})/;
+      // Primeiro leia o contêiner que contém o título do anúncio. A Shopee
+      // também renderiza preços de produtos relacionados na mesma página.
+      const candidatosPreco = [
+        blocoProduto,
+        ...Array.from(document.querySelectorAll('section[aria-live="polite"], [class*="nt0EaI"], [class*="pw3J3G"]'))
+      ].filter((el, indice, lista) => el && (el.offsetParent !== null || el === blocoProduto) && lista.indexOf(el) === indice);
+      const precoMatch = candidatosPreco
+        .map((el) => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim())
+        .map((texto) => texto.match(precoRegex))
+        .find(Boolean) || textoBlocoProduto.match(precoRegex);
       const preco = precoMatch?.[1] || '';
       const tituloDescricao = Array.from(document.querySelectorAll('h2, h3, h4'))
         .find((el) => /descri..o do produto/i.test((el.textContent || '').trim()));
@@ -63,11 +68,15 @@
         'meta[name="description"]'
       ])).slice(0, 1000);
       let fotoUrl = primeiroTexto([
-        'img[alt*="Imagem do produto"]',
-        'img[alt*="imagem do produto"]',
         'meta[property="og:image"]',
         'meta[name="twitter:image"]'
       ]);
+      if (!fotoUrl && blocoProduto) {
+        const imagensDoProduto = Array.from(blocoProduto.querySelectorAll('img'))
+          .filter((img) => img.offsetParent !== null && (img.currentSrc || img.src))
+          .sort((a, b) => (b.naturalWidth * b.naturalHeight) - (a.naturalWidth * a.naturalHeight));
+        fotoUrl = imagensDoProduto[0]?.currentSrc || imagensDoProduto[0]?.src || '';
+      }
       if (!fotoUrl) {
         const imagens = Array.from(document.images)
           .filter((img) => img.naturalWidth >= 180 && img.naturalHeight >= 180 && img.src)
@@ -88,6 +97,7 @@
       chrome.runtime.sendMessage({
         type: 'FAB_SHOPEE_PRODUCT_DATA',
         payload: {
+          captura_versao: CAPTURA_VERSAO,
           shop_id: shopId,
           item_id: itemId,
           produto: campos.includes('produto') ? produto : '',

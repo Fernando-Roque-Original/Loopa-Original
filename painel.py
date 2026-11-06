@@ -532,10 +532,17 @@ class PainelHandler(BaseHTTPRequestHandler):
 
         if rota == "/api/produto/capturado":
             item_id = urllib.parse.parse_qs(parsed.query).get("item_id", [""])[0]
+            desde_raw = urllib.parse.parse_qs(parsed.query).get("desde", ["0"])[0]
+            try:
+                desde = float(desde_raw or 0)
+            except ValueError:
+                desde = 0.0
             with _LOCK:
                 dados = _PRODUTOS_CAPTURADOS.get(str(item_id)) if item_id else None
                 if dados and time.time() - float(dados.get("capturado_em", 0)) > 900:
                     _PRODUTOS_CAPTURADOS.pop(str(item_id), None)
+                    dados = None
+                if dados and float(dados.get("capturado_em", 0)) <= desde:
                     dados = None
             self._json({"ok": True, "produto": dados})
             return
@@ -964,6 +971,12 @@ class PainelHandler(BaseHTTPRequestHandler):
         if rota == "/api/produto/preencher":
             try:
                 dados = radar_virais.preencher_produto_por_link(str(body.get("url") or ""))
+                item_id = str(dados.get("item_id") or "")
+                if item_id:
+                    # Uma nova captura deve começar limpa; não reutilize preço/imagem
+                    # de uma leitura anterior do mesmo anúncio.
+                    with _LOCK:
+                        _PRODUTOS_CAPTURADOS.pop(item_id, None)
                 self._json(dados)
             except ValueError as exc:
                 self._json({"ok": False, "erro": str(exc)}, 400)
@@ -981,11 +994,16 @@ class PainelHandler(BaseHTTPRequestHandler):
             if imagem and urllib.parse.urlparse(imagem).scheme not in {"https", "http"}:
                 imagem = ""
             dados_capturados = {
+                "captura_versao": str(body.get("captura_versao") or "").strip()[:16],
                 "shop_id": shop_id,
                 "item_id": item_id,
                 "produto": str(body.get("produto") or "").strip()[:240],
                 "preco": str(body.get("preco") or "").strip()[:32],
                 "detalhes": str(body.get("detalhes") or "").strip()[:1000],
+                "dor": radar_virais.gerar_gancho_3s(
+                    str(body.get("produto") or "").strip(),
+                    str(body.get("detalhes") or "").strip(),
+                ),
                 "foto_url": imagem[:2000],
                 "campos_encontrados": [str(x)[:32] for x in body.get("campos_encontrados", []) if x][:8],
                 "capturado_em": time.time(),

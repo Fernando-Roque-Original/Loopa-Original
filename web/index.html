@@ -3558,6 +3558,7 @@
     let NP_LINK_TIMER = null;
     let NP_LINK_REQUEST = 0;
     let NP_LINK_DADOS = null;
+    const CAPTURA_VERSAO_MINIMA = '2.4';
     function normalizarLinkShopee(valor) {
       let link = String(valor || '').trim();
       if (link.startsWith('//')) link = `https:${link}`;
@@ -3571,15 +3572,34 @@
       resumo.innerHTML = `<strong style="color:var(--safe)">🔗 Seu link afiliado está preservado.</strong><br><span>Produto usado no card: ${escHtmlUI(anuncio)}</span>`;
       resumo.style.display = 'block';
     }
-    async function esperarDadosDaExtensao(requestId, itemId) {
+    function gerarGancho3s(produto, detalhes) {
+      const texto = `${produto || ''} ${detalhes || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const regras = [
+        [['camiseta', 'blusa', 'dry fit', 'academia', 'fitness', 'roupa'], 'Você ainda treina com roupa que esquenta, pesa e demora para secar?'],
+        [['seladora', 'saco', 'pacote', 'alimento'], 'Seus pacotes ficam murchos depois de abertos?'],
+        [['escova', 'limpeza', 'esfregar'], 'Ainda perde tempo esfregando e termina com dor nas costas?'],
+        [['organizador', 'dispenser', 'suporte'], 'Sua rotina ainda fica bagunçada por falta de espaço?'],
+        [['triturador', 'processador', 'cortador'], 'Ainda perde tempo picando tudo na mão?'],
+        [['lampada', 'luminaria', 'luz', 'sensor'], 'Você ainda fica no escuro procurando as coisas?'],
+      ];
+      const regra = regras.find(([palavras]) => palavras.some((palavra) => texto.includes(palavra)));
+      if (regra) return regra[1];
+      const nome = String(produto || 'esse achadinho').trim().slice(0, 58).replace(/[ .,;:]+$/, '');
+      return `Você ainda sofre com o problema que ${nome.toLowerCase()} resolve?`;
+    }
+    async function esperarDadosDaExtensao(requestId, itemId, desde = 0) {
       for (let tentativa = 0; tentativa < 40; tentativa++) {
         await new Promise(resolve => setTimeout(resolve, 1500));
         if (requestId !== NP_LINK_REQUEST) return;
         try {
-          const resposta = await fetch(`/api/produto/capturado?item_id=${encodeURIComponent(itemId)}`, { cache: 'no-store' });
+          const resposta = await fetch(`/api/produto/capturado?item_id=${encodeURIComponent(itemId)}&desde=${encodeURIComponent(desde)}`, { cache: 'no-store' });
           if (!resposta.ok) continue;
           const json = await resposta.json();
-          if (!json.produto) continue;
+          if (!json.produto || Number(json.produto.capturado_em || 0) <= desde) continue;
+          if (json.produto.captura_versao !== CAPTURA_VERSAO_MINIMA) {
+            document.getElementById('npLinkStatus').textContent = '🔄 A extensão do Chrome está desatualizada. Abra chrome://extensions, clique em Recarregar na Fábrica de Afiliados e tente capturar novamente.';
+            continue;
+          }
           const dados = json.produto;
           const preencher = (id, valor) => {
             const campo = document.getElementById(id);
@@ -3593,8 +3613,9 @@
           preencher('npPreco', dados.preco);
           preencher('npDetalhes', dados.detalhes);
           preencher('npFoto', dados.foto_url);
+          preencher('npDor', dados.dor || gerarGancho3s(dados.produto, dados.detalhes));
           const campos = (dados.campos_encontrados || []).join(', ');
-          document.getElementById('npLinkStatus').innerHTML = `✅ Dados lidos da página do anúncio e preenchidos: <span style="color:var(--safe)">${escHtmlUI(campos || 'dados disponíveis')}.</span> Confira antes de cadastrar.`;
+          document.getElementById('npLinkStatus').innerHTML = `✅ Dados reais do anúncio preenchidos: <span style="color:var(--safe)">${escHtmlUI(campos || 'dados disponíveis')} + gancho de 3s.</span> Confira antes de cadastrar.`;
           document.getElementById('npCapturarShopee').style.display = 'none';
           return;
         } catch (_) {}
@@ -3605,6 +3626,7 @@
     }
     function abrirAnuncioParaCaptura() {
       if (!NP_LINK_DADOS?.link_shopee || !NP_LINK_DADOS?.item_id) return;
+      const desde = Date.now() / 1000;
       const abriu = window.open(NP_LINK_DADOS.link_shopee, '_blank');
       if (!abriu) {
         document.getElementById('npLinkStatus').textContent = 'O navegador bloqueou a nova aba. Libere pop-ups para este painel e tente novamente.';
@@ -3613,7 +3635,7 @@
       abriu.opener = null;
       const status = document.getElementById('npLinkStatus');
       status.textContent = '🔎 Anúncio aberto. A extensão está lendo os dados exibidos; volte a esta aba em alguns segundos.';
-      esperarDadosDaExtensao(NP_LINK_REQUEST, NP_LINK_DADOS.item_id);
+      esperarDadosDaExtensao(NP_LINK_REQUEST, NP_LINK_DADOS.item_id, desde);
     }
     async function preencherProdutoPeloLink() {
       const input = document.getElementById('npLinkShopee');
@@ -3649,6 +3671,7 @@
         preencher('npPreco', dados.preco);
         preencher('npDetalhes', dados.detalhes);
         preencher('npFoto', dados.foto_url);
+        preencher('npDor', dados.dor || gerarGancho3s(dados.produto, dados.detalhes));
         const campos = (dados.campos_encontrados || []).join(', ') || 'aguardando leitura da página Shopee';
         const idInfo = dados.item_id ? ` ID do anúncio: ${escHtmlUI(dados.item_id)}.` : '';
         status.innerHTML = `✅ ${escHtmlUI(dados.mensagem || 'Anúncio resolvido.')} <span style="color:var(--safe)">Campos encontrados: ${escHtmlUI(campos)}.${idInfo}</span>${dados.item_id ? ' Clique em “Abrir anúncio e capturar dados reais” para a extensão ler a página.' : ''}`;
@@ -3673,7 +3696,7 @@
         preencherProdutoPeloLink();
       });
     }
-    ['npNome', 'npPreco', 'npDetalhes', 'npFoto'].forEach((id) => {
+    ['npNome', 'npPreco', 'npDor', 'npDetalhes', 'npFoto'].forEach((id) => {
       const campo = document.getElementById(id);
       campo?.addEventListener('input', () => {
         if (campo.dataset.fabAuto !== 'extension') campo.dataset.fabUserEdited = '1';
