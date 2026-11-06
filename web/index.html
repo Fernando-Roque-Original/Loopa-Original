@@ -3570,7 +3570,7 @@
           const preencher = (id, valor) => {
             const campo = document.getElementById(id);
             const valorAtual = campo?.value.trim() || '';
-            if (campo && valor && (!valorAtual || campo.dataset.fabAuto === 'link' || (id === 'npPreco' && valorAtual === '39,90'))) {
+            if (campo && valor && !campo.dataset.fabUserEdited) {
               campo.value = valor;
               campo.dataset.fabAuto = 'extension';
             }
@@ -3657,7 +3657,10 @@
     }
     ['npNome', 'npPreco', 'npDetalhes', 'npFoto'].forEach((id) => {
       const campo = document.getElementById(id);
-      campo?.addEventListener('input', () => { delete campo.dataset.fabAuto; });
+      campo?.addEventListener('input', () => {
+        if (campo.dataset.fabAuto !== 'extension') campo.dataset.fabUserEdited = '1';
+        delete campo.dataset.fabAuto;
+      });
     });
 
     async function salvarConfig() {
