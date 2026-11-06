@@ -2376,7 +2376,8 @@
           <div id="npLinkStatus" role="status" aria-live="polite" style="font-size: 11px; color: var(--text-secondary); margin-top: 5px; line-height: 1.45;">
             Cole um link Shopee e aguarde: a Central resolve o redirecionamento e preenche os campos vazios automaticamente.
           </div>
-          <button id="npCapturarShopee" class="btn" type="button" onclick="abrirAnuncioParaCaptura()" style="display:none; margin-top:8px;">🛍️ Abrir anúncio e preencher os dados</button>
+          <div id="npLinkResumo" style="display:none; font-size:11px; color:var(--text-secondary); margin-top:7px; padding:7px 9px; border:1px solid var(--border); border-radius:6px; background:var(--surface-2); line-height:1.45;"></div>
+          <button id="npCapturarShopee" class="btn" type="button" onclick="abrirAnuncioParaCaptura()" style="display:none; margin-top:8px;">🛍️ Abrir anúncio e capturar dados reais</button>
         </div>
         <div class="field-group">
           <label class="field-label">DOR / PROBLEMA QUE RESOLVE (GANCHO DOS 3 SEGUNDOS)</label>
@@ -3557,6 +3558,19 @@
     let NP_LINK_TIMER = null;
     let NP_LINK_REQUEST = 0;
     let NP_LINK_DADOS = null;
+    function normalizarLinkShopee(valor) {
+      let link = String(valor || '').trim();
+      if (link.startsWith('//')) link = `https:${link}`;
+      else if (link && !/^https?:\/\//i.test(link)) link = `https://${link}`;
+      return link;
+    }
+    function atualizarResumoLink(dados) {
+      const resumo = document.getElementById('npLinkResumo');
+      if (!resumo || !dados?.link_afiliado) return;
+      const anuncio = dados.link_shopee || dados.link_resolvido || '';
+      resumo.innerHTML = `<strong style="color:var(--safe)">🔗 Seu link afiliado está preservado.</strong><br><span>Produto usado no card: ${escHtmlUI(anuncio)}</span>`;
+      resumo.style.display = 'block';
+    }
     async function esperarDadosDaExtensao(requestId, itemId) {
       for (let tentativa = 0; tentativa < 40; tentativa++) {
         await new Promise(resolve => setTimeout(resolve, 1500));
@@ -3605,7 +3619,9 @@
       const input = document.getElementById('npLinkShopee');
       const status = document.getElementById('npLinkStatus');
       if (!input || !status) return;
-      const url = input.value.trim();
+      const bruto = input.value.trim();
+      const url = normalizarLinkShopee(bruto);
+      if (url !== bruto) input.value = url;
       if (!/^https?:\/\/(?:[^/]+\.)?shopee\.com\.br\//i.test(url)) {
         if (url) status.textContent = 'Cole um link da Shopee ou s.shopee.com.br para buscar os dados.';
         return;
@@ -3613,10 +3629,11 @@
       const requestId = ++NP_LINK_REQUEST;
       status.textContent = '🔎 Consultando o anúncio e resolvendo o link afiliado...';
       try {
-         const dados = await apiPost('/api/produto/preencher', { url });
+        const dados = await apiPost('/api/produto/preencher', { url });
         if (requestId !== NP_LINK_REQUEST) return;
         input.dataset.linkAfiliado = dados.link_afiliado || url;
         input.dataset.linkAnuncio = dados.link_shopee || url;
+        atualizarResumoLink(dados);
         NP_LINK_DADOS = dados;
         const btnCapturar = document.getElementById('npCapturarShopee');
         btnCapturar.style.display = dados.item_id ? 'inline-flex' : 'none';
@@ -3632,9 +3649,9 @@
         preencher('npPreco', dados.preco);
         preencher('npDetalhes', dados.detalhes);
         preencher('npFoto', dados.foto_url);
-         const campos = (dados.campos_encontrados || []).join(', ') || 'aguardando leitura da página Shopee';
+        const campos = (dados.campos_encontrados || []).join(', ') || 'aguardando leitura da página Shopee';
         const idInfo = dados.item_id ? ` ID do anúncio: ${escHtmlUI(dados.item_id)}.` : '';
-        status.innerHTML = `✅ ${escHtmlUI(dados.mensagem || 'Anúncio resolvido.')} <span style="color:var(--safe)">Campos encontrados: ${escHtmlUI(campos)}.${idInfo}</span>${dados.item_id ? ' Clique em “Abrir anúncio e preencher os dados” para a extensão ler a página.' : ''}`;
+        status.innerHTML = `✅ ${escHtmlUI(dados.mensagem || 'Anúncio resolvido.')} <span style="color:var(--safe)">Campos encontrados: ${escHtmlUI(campos)}.${idInfo}</span>${dados.item_id ? ' Clique em “Abrir anúncio e capturar dados reais” para a extensão ler a página.' : ''}`;
       } catch (e) {
         if (requestId !== NP_LINK_REQUEST) return;
         status.textContent = `⚠️ ${e.message} Você pode preencher os campos manualmente.`;
@@ -3645,6 +3662,7 @@
       NP_LINK_REQUEST += 1;
       NP_LINK_DADOS = null;
       document.getElementById('npCapturarShopee').style.display = 'none';
+      document.getElementById('npLinkResumo').style.display = 'none';
       NP_LINK_TIMER = setTimeout(preencherProdutoPeloLink, 650);
     }
     const npLinkInput = document.getElementById('npLinkShopee');

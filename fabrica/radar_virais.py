@@ -70,6 +70,10 @@ class _MetaHeadingParser(HTMLParser):
 def preencher_produto_por_link(url: str) -> dict:
     """Resolve um link Shopee/afiliado e extrai somente dados públicos disponíveis."""
     original = str(url or "").strip()
+    if original.startswith("//"):
+        original = "https:" + original
+    elif original and not re.match(r"^https?://", original, flags=re.I):
+        original = "https://" + original
     parsed = urlparse(original)
     host = (parsed.hostname or "").lower()
     if parsed.scheme not in {"http", "https"} or not (host == "shopee.com.br" or host.endswith(".shopee.com.br")):
@@ -96,9 +100,13 @@ def preencher_produto_por_link(url: str) -> dict:
     parser.feed(texto)
     titulo = (parser.meta.get("og:title") or parser.meta.get("twitter:title") or " ".join(parser.title_parts)).strip()
     titulo = re.sub(r"\s*[|·-]\s*Shopee(?: Brasil)?\s*$", "", titulo, flags=re.I).strip()
+    if re.search(r"ofertas? incr[ií]veis|melhores pre[cç]os do mercado|ofertas? rel[aâ]mpago", titulo, flags=re.I):
+        titulo = ""
     descricao = (parser.meta.get("og:description") or parser.meta.get("description") or "").strip()
-    preco_match = re.search(r"R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2})", texto)
-    preco = preco_match.group(1) if preco_match else ""
+    preco_meta = parser.meta.get("product:price:amount") or parser.meta.get("og:price:amount") or ""
+    preco = ""
+    if re.fullmatch(r"\d+(?:[.,]\d{2})?", preco_meta.strip()):
+        preco = preco_meta.strip().replace(".", ",")
     imagem = (parser.meta.get("og:image") or parser.meta.get("twitter:image") or "").strip()
     canonica = f"https://shopee.com.br/product/{shop_id}/{item_id}" if shop_id and item_id else final_url.split("?", 1)[0]
     encontrados = [k for k, v in (("produto", titulo), ("preco", preco), ("detalhes", descricao), ("foto", imagem)) if v]
