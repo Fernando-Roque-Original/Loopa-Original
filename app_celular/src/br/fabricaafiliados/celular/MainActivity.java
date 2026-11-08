@@ -143,7 +143,7 @@ public class MainActivity extends Activity {
         cDia.addView(Ui.botao(this, "Postar o próximo no TikTok", v -> postarProximo(Plataforma.TIKTOK)));
         cDia.addView(Ui.texto(this, "Depois é só conferir e tocar em Postar:\nShopee → Live e Vídeo → + → Rascunhos\nTikTok → Perfil → Rascunhos", 13, Ui.COR_SUAVE, false));
 
-        btAvancado = Ui.botaoPequeno(this, "⚙ Opções avançadas", v -> {
+        btAvancado = Ui.botao(this, "⚙ Opções avançadas", v -> {
             boolean mostrar = avancado.getVisibility() != View.VISIBLE;
             avancado.setVisibility(mostrar ? View.VISIBLE : View.GONE);
             btAvancado.setText(mostrar ? "⚙ Esconder opções avançadas" : "⚙ Opções avançadas");
