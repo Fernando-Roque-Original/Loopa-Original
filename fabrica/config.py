@@ -93,7 +93,7 @@ def carregar() -> Config:
         telegram_token=_txt("TELEGRAM_BOT_TOKEN"),
         telegram_chat_id=_txt("TELEGRAM_CHAT_ID"),
         rotulo_ia_na_tela=_bool("ROTULO_IA_NA_TELA", True),
-        fonte=_txt("FONTE", "C:/Windows/Fonts/arialbd.ttf"),
+        fonte=_txt("FONTE", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
         auto_minerar=_bool("AUTO_MINERAR", True),
         nichos_mineracao=nichos or ["cozinha", "utilidades"],
         quantidade_minerar=_int("QUANTIDADE_MINERAR", 3, 1),

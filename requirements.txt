@@ -5,3 +5,5 @@ requests>=2.31
 scrapling[fetchers]>=0.5.1
 python-dotenv>=1.0
 edge-tts>=6.1.12
+
+Pillow>=10

@@ -283,7 +283,7 @@ OPÇÃO A - GOOGLE FLOW  (https://labs.google/flow)
     Ficou bom? Baixe (Download) e salve dentro da pasta  {pasta_clipes}
  5. Repita para as próximas cenas, BAIXANDO NA ORDEM (cena 1, depois 2...).
     Dica: renomeie para 1.mp4, 2.mp4... para garantir a ordem.
- 6. Quando todas as cenas estiverem na pasta, dê duplo clique em  2_montar_videos.bat
+ 6. Quando todas as cenas estiverem na pasta, rode ./rodar.sh --montar
 
 OPÇÃO B - APP GEMINI (gemini.google.com > Vídeo)
  Envie a foto, cole o prompt da cena e baixe o vídeo para a mesma pasta.
@@ -526,7 +526,7 @@ def main() -> int:
 
     if args.flow:
         resumo = (f"Fábrica (modo Flow): prompts prontos para {len(prontos)} produto(s), {len(erros)} erro(s).\n"
-                  f"Abra cada pasta em {SAIDA_FLOW}, siga o PROMPTS_FLOW.txt e depois rode: rodar.bat --montar")
+                  f"Abra cada pasta em {SAIDA_FLOW}, siga o PROMPTS_FLOW.txt e depois rode: ./rodar.sh --montar")
     else:
         resumo = (f"Fábrica de Afiliados: {len(prontos)} produto(s) pronto(s), {len(erros)} erro(s).\n"
                   + "\n".join(f"OK  {p}" for p in prontos)

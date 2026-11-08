@@ -45,11 +45,11 @@ ESTILOS_HEADLINE = {
 
 
 def _carregar_fonte(tamanho: int, tipo: Literal["headline", "tag", "preco"] = "headline") -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    """Tenta carregar fontes premium do Windows; fallback para padrão PIL."""
+    """Carrega fontes do Linux Mint, com fallback para a fonte do Pillow."""
     candidatas = (
-        ["C:/Windows/Fonts/impact.ttf", "C:/Windows/Fonts/arialbd.ttf"]
+        ["/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf", "DejaVuSans-Bold.ttf"]
         if tipo == "headline"
-        else ["C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/arialbd.ttf"]
+        else ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "DejaVuSans-Bold.ttf"]
     )
     for c in candidatas:
         p = Path(c)

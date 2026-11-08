@@ -17,6 +17,8 @@ import shutil
 import time
 import unicodedata
 from pathlib import Path
+
+from fabrica import desktop
 from urllib.parse import urlparse
 
 from fabrica import config as cfgmod
@@ -324,7 +326,7 @@ def diagnostico(extensao_ultimo_contato: float = 0.0) -> dict:
     fp = shutil.which("ffprobe")
     add("ffmpeg", "FFmpeg (montagem)", "PASS" if ff and fp else "FAIL",
         "Instalado." if ff and fp else "FFmpeg/ffprobe não encontrados no PATH.",
-        "Abra o PowerShell e rode: winget install Gyan.FFmpeg  (depois feche e abra o painel).")
+        "Instale ffmpeg pelo gerenciador de pacotes e reinicie a Central.")
     chave = cfg.gemini_api_key or ""
     if chave and (not chave.isascii() or len(chave) < 30):
         # Ex.: a máscara "••••1234" foi gravada no lugar da chave (bug da tela antiga).
@@ -343,10 +345,10 @@ def diagnostico(extensao_ultimo_contato: float = 0.0) -> dict:
             "Ainda não vi a extensão nesta sessão." if idade is None else "A extensão não fala com a Central há mais de 10 min.",
             "chrome://extensions → Modo do desenvolvedor → Carregar sem compactação → pasta extensao_chrome. Depois aperte F5 na aba da Shopee/Flow.",
             obrigatorio=False)
-    downloads = Path.home() / "Downloads"
+    downloads = desktop.pasta_usuario("DOWNLOAD", "Downloads")
     add("downloads", "Pasta Downloads", "PASS" if downloads.exists() else "FAIL",
         "Encontrada." if downloads.exists() else "Pasta Downloads não existe.",
-        "Crie a pasta Downloads no seu usuário do Windows ou configure o Chrome para baixar nela.")
+        "Crie a pasta de Downloads do usuário ou ajuste o diretório no navegador.")
     try:
         livre_gb = shutil.disk_usage(RAIZ).free / 1024**3
         add("disco", "Espaço em disco", "PASS" if livre_gb > 3 else "WARN",
@@ -357,7 +359,7 @@ def diagnostico(extensao_ultimo_contato: float = 0.0) -> dict:
         import edge_tts  # noqa: F401
         add("voz", "Voz neural (edge-tts)", "PASS", "Instalada.", obrigatorio=False)
     except Exception:
-        add("voz", "Voz neural (edge-tts)", "WARN", "edge-tts não instalado.", "Rode instalar.bat novamente.", obrigatorio=False)
+        add("voz", "Voz neural (edge-tts)", "WARN", "edge-tts não instalado.", "Rode ./instalar.sh novamente.", obrigatorio=False)
 
     geral = "FAIL" if any(i["status"] == "FAIL" for i in itens) else ("WARN" if any(i["status"] == "WARN" for i in itens) else "PASS")
     return {"geral": geral, "itens": itens}

@@ -26,6 +26,8 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
+
+from fabrica import desktop
 from typing import Callable
 
 from fabrica import config as cfgmod, edicao
@@ -190,34 +192,15 @@ def verificar_tempo_e_salvar_clipe(
 
 
 def copiar_imagem_e_prompt(caminho_foto: Path | None, prompt_texto: str) -> bool:
-    """Copia a foto e prompt para a Área de Transferência e Downloads do Windows."""
-    try:
-        # Coloca a foto na pasta Downloads com nome de fácil localização
-        if caminho_foto and caminho_foto.exists():
-            pasta_dl = Path.home() / "Downloads"
-            if pasta_dl.exists():
-                dest_dl = pasta_dl / f"00_FOTO_PRODUTO_FLOW{caminho_foto.suffix.lower()}"
-                try:
-                    shutil.copy2(caminho_foto, dest_dl)
-                except Exception:
-                    pass
-            # Copia imagem para a área de transferência do Windows via PowerShell
-            caminho_abs = str(caminho_foto.resolve())
-            subprocess.run(
-                ["powershell.exe", "-NoProfile", "-Command", f'Set-Clipboard -Path "{caminho_abs}"'],
-                check=False,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-        if prompt_texto:
-            subprocess.run(
-                ["clip.exe"],
-                input=prompt_texto.encode("utf-16-le"),
-                check=False,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-        return True
-    except Exception:
-        return False
+    """Deixa a foto em Downloads e o prompt no clipboard."""
+    if caminho_foto and caminho_foto.is_file():
+        try:
+            pasta = desktop.pasta_usuario("DOWNLOAD", "Downloads")
+            pasta.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(caminho_foto, pasta / f"00_FOTO_PRODUTO_FLOW{caminho_foto.suffix.lower()}")
+        except OSError:
+            pass
+    return desktop.copiar_texto(prompt_texto)
 
 
 def gerar_bookmarklet_injetor(projeto_id: str, cena_num: int, prompt_veo: str) -> str:
@@ -449,7 +432,7 @@ def executar_ponte_api_anything(
     fotos = list(pasta_projeto.glob("foto_produto.*"))
     foto_path = fotos[0] if fotos else None
 
-    # Copia a foto para o Clipboard do Windows e para Downloads
+    # Copia a foto para Downloads e copia o prompt
     copiar_imagem_e_prompt(foto_path, prompt_veo)
 
     def _worker_playwright() -> None:

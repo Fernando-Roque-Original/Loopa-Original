@@ -1,13 +1,13 @@
-"""Controle do "Navegador da Fábrica" (Chrome com perfil próprio, aberto por NAVEGADOR_FABRICA.bat).
+"""Controle do "Navegador da Fábrica" (Chrome com perfil próprio, aberto por ./navegador.sh).
 
 Mesma ideia do OpenBrowser (Playwright), sem precisar de chave de IA: conecta no Chrome pela
 porta 9222 (só localhost) e expõe comandos simples para a Central e para testes.
 
-Uso:  .venv\\Scripts\\python.exe -m fabrica.navegador abas
-      .venv\\Scripts\\python.exe -m fabrica.navegador foto <trecho_da_url> saida.png
-      .venv\\Scripts\\python.exe -m fabrica.navegador js <trecho_da_url> "document.title"
-      .venv\\Scripts\\python.exe -m fabrica.navegador abrir <url>
-      .venv\\Scripts\\python.exe -m fabrica.navegador clicar <trecho_da_url> "texto do botão"
+Uso:  .venv/bin/python -m fabrica.navegador abas
+      .venv/bin/python -m fabrica.navegador foto <trecho_da_url> saida.png
+      .venv/bin/python -m fabrica.navegador js <trecho_da_url> "document.title"
+      .venv/bin/python -m fabrica.navegador abrir <url>
+      .venv/bin/python -m fabrica.navegador clicar <trecho_da_url> "texto do botão"
 """
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def main(argv: list[str]) -> None:
         print(__doc__)
         return
     if not disponivel():
-        raise SystemExit("Navegador da Fábrica fechado: abra o NAVEGADOR_FABRICA.bat.")
+        raise SystemExit("Navegador da Fábrica fechado: abra o ./navegador.sh.")
     pw, nav = _conectar()
     try:
         cmd = argv[0]

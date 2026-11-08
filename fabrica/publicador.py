@@ -20,6 +20,8 @@ import webbrowser
 from datetime import datetime
 from pathlib import Path
 
+from fabrica import desktop
+
 import requests
 
 from fabrica import config as cfgmod, verificador, whatsapp
@@ -253,13 +255,13 @@ def abrir_assistente_studio(video_path: Path, legenda: str) -> dict:
         raise FileNotFoundError(f"Vídeo não encontrado: {video_path}")
 
     try:
-        subprocess.run(["clip"], input=legenda.encode("utf-16le"), check=False)
+        desktop.copiar_texto(legenda)
     except Exception:
         pass
 
     url = "https://www.tiktok.com/tiktokstudio/upload"
     no_navegador_fabrica = False
-    try:  # Navegador da Fábrica aberto (NAVEGADOR_FABRICA.bat)? usa ele: já está logado e com a extensão
+    try:  # Navegador da Fábrica aberto (./navegador.sh)? usa ele: já está logado e com a extensão
         from fabrica import navegador
         if navegador.disponivel():
             navegador.main(["abrir", url])
@@ -288,7 +290,7 @@ def abrir_assistente_shopee_pc(video_path: Path, legenda: str, nome_produto: str
         raise FileNotFoundError(f"Vídeo não encontrado: {video_path}")
 
     try:
-        subprocess.run(["clip"], input=legenda.encode("utf-16le"), check=False)
+        desktop.copiar_texto(legenda)
     except Exception:
         pass
 
