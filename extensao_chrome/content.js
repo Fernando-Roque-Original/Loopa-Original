@@ -382,6 +382,7 @@
 
   function montarBotaoRadar() {
     if (idsDoAnuncio() || document.getElementById('fab-radar-btn') || !document.body) return;
+    document.getElementById('fab-usar-central-btn')?.remove();
     const b = document.createElement('button');
     b.id = 'fab-radar-btn';
     b.textContent = '📡 Mandar para o Radar';
@@ -392,9 +393,11 @@
       if (!itens.length) { b.textContent = '📡 Role a página até aparecerem produtos'; return; }
       b.textContent = `📡 Enviando ${itens.length}…`;
       const r = await enviarAoRadar(itens, nomeDaPagina());
-      b.textContent = r.ok
-        ? `✔ ${itens.length} enviados (${r.data?.novos ?? 0} novos). Role e clique de novo para mais`
-        : `⚠️ ${r.erro || r.data?.erro || 'Central fechada? Abra o ./abrir_painel.sh'}`;
+      if (r.ok) {
+        b.innerHTML = `✔ ${itens.length} enviados (${r.data?.novos ?? 0} novos) · <a href="http://127.0.0.1:8765/" target="_blank" style="color:#fff;text-decoration:underline;font-weight:700">Abrir na Central ↗</a>`;
+      } else {
+        b.textContent = `⚠️ ${r.erro || r.data?.erro || 'Central fechada? Abra o ./abrir_painel.sh'}`;
+      }
     };
     document.body.appendChild(b);
   }
@@ -552,6 +555,47 @@
         }
         if (!resposta?.ok) console.info('[Fábrica Afiliados] Dados Shopee ainda não aceitos pela Central:', resposta?.erro || resposta?.data?.erro || resposta?.status);
       });
+
+      if (campos.includes('produto') && fotoUrl) {
+        if (!document.getElementById('fab-usar-central-btn') && document.body) {
+          const btn = document.createElement('button');
+          btn.id = 'fab-usar-central-btn';
+          btn.textContent = '⚡ Usar na Central';
+          btn.title = 'Fábrica de Afiliados: envia este produto com foto, preço e detalhes direto para a Central Simples';
+          btn.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483646;background:#FF4D2D;color:#fff;border:0;border-radius:999px;padding:10px 18px;font:700 13px system-ui,sans-serif;box-shadow:0 8px 22px rgba(0,0,0,.35);cursor:pointer';
+          btn.onclick = async () => {
+            btn.textContent = '⏳ Enviando para a Central…';
+            btn.disabled = true;
+            try {
+              chrome.runtime.sendMessage({
+                type: 'FAB_API',
+                path: '/api/produto/salvar',
+                method: 'POST',
+                body: {
+                  produto,
+                  preco,
+                  foto: fotoUrl,
+                  link: location.href,
+                  link_anuncio: location.href,
+                  detalhes: detalhes || '',
+                }
+              }, (r) => {
+                if (r && r.ok) {
+                  btn.textContent = '✔ Salvo na Central! Abrindo…';
+                  window.open('http://127.0.0.1:8765/', '_blank');
+                } else {
+                  btn.textContent = '⚠️ ' + (r?.erro || r?.data?.erro || 'Central fechada?');
+                  btn.disabled = false;
+                }
+              });
+            } catch (e) {
+              btn.textContent = '⚠️ Erro ao enviar';
+              btn.disabled = false;
+            }
+          };
+          document.body.appendChild(btn);
+        }
+      }
     };
 
     const observer = new MutationObserver(() => tentarCapturar());

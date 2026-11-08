@@ -1857,7 +1857,7 @@ class PainelHandler(BaseHTTPRequestHandler):
                 except Exception as exc:  # noqa: BLE001 - sem link próprio o produto ainda é cadastrado
                     _log(f"⚠️ Radar: não consegui gerar seu link de afiliado ({str(exc)[:100]}).")
             corpo = {
-                "produto": c.get("produto", "")[:90],
+                "produto": c.get("produto", "").strip()[:180],
                 "link": link or c.get("link_busca", ""),
                 "link_anuncio": c.get("link", ""),
                 "foto": c.get("foto", ""),

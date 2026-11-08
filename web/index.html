@@ -94,6 +94,11 @@
   .muted { color: var(--muted); }
   .tiny { font-size: 12.5px; }
 
+  /* abas e radar */
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 12px; }
+  .tabs button { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 13px; font-weight: 600; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .tabs button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+
   /* produtos */
   .plist { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
   .pcard { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: start; }
@@ -186,7 +191,33 @@
   <section class="panel" id="v1">
     <div class="row" style="justify-content:space-between; align-items:flex-start">
       <div><h3>1 · Produto</h3><p class="sub">Escolha o produto do vídeo. Ele precisa ter a <b>foto real</b> do anúncio e o <b>seu link de afiliado</b>.</p></div>
-      <button class="btn primary" onclick="abrirForm()">+ Adicionar produto</button>
+      <div class="row" style="gap:8px">
+        <button class="btn" id="btnRadarCentral" onclick="alternarRadarCentral()">📡 Escolher do Radar</button>
+        <button class="btn primary" onclick="abrirForm()">+ Adicionar produto</button>
+      </div>
+    </div>
+
+    <!-- SELETOR DIRETO DO RADAR -->
+    <div class="card hidden" id="boxRadarCentral" style="margin-bottom:16px; border:1px solid var(--accent); background:var(--surface)">
+      <div class="row" style="justify-content:space-between; align-items:center; margin-bottom:8px">
+        <div>
+          <b>📡 Produtos Encontrados pelo Radar</b>
+          <span class="tiny muted" id="radarCentralSub" style="margin-left:6px">Produtos minerados prontos para virar vídeo</span>
+        </div>
+        <div class="row" style="gap:6px">
+          <button class="btn sm" id="btnAtualizarRadarCentral" onclick="atualizarRadarCentral(this)">↻ Atualizar Radar</button>
+          <a class="btn sm" href="/avancado#radar" target="_blank">Abrir Radar Completo ↗</a>
+          <button class="btn sm" onclick="alternarRadarCentral()">✕</button>
+        </div>
+      </div>
+      <div class="tabs" style="margin:6px 0 12px" id="radarCentralTabs">
+        <button class="btn sm on" data-aba="em_alta" onclick="trocarAbaRadarCentral('em_alta')">🔥 Mais vendidos <span id="qtdEmAlta" class="tiny muted"></span></button>
+        <button class="btn sm" data-aba="oportunidade" onclick="trocarAbaRadarCentral('oportunidade')">💎 Pouca concorrência <span id="qtdOportunidade" class="tiny muted"></span></button>
+        <button class="btn sm" data-aba="ascensao" onclick="trocarAbaRadarCentral('ascensao')">🚀 Em ascensão <span id="qtdAscensao" class="tiny muted"></span></button>
+      </div>
+      <div id="radarCentralLista" class="plist">
+        <div class="muted tiny">Carregando produtos do radar…</div>
+      </div>
     </div>
 
     <div class="card hidden" id="formProduto" style="margin-bottom:16px">
@@ -224,7 +255,7 @@
     </div>
 
     <div class="plist" id="plist"></div>
-    <div id="pvazio" class="alert hidden">Nenhum produto ainda. Clique em <b>+ Adicionar produto</b> e cole o seu link de afiliado.</div>
+    <div id="pvazio" class="alert hidden">Nenhum produto cadastrado ainda. Escolha um produto minerado em <button class="btn sm" onclick="alternarRadarCentral()" style="margin:0 4px">📡 Escolher do Radar</button> ou clique em <b>+ Adicionar produto</b> para cadastrar por link.</div>
   </section>
 
   <!-- ETAPA 2: VÍDEO -->
@@ -727,6 +758,103 @@ function renderPublicar() {
   $('fim').classList.toggle('hidden', !(v.postado_tiktok && v.postado_shopee));
   const e = J.escudo || {};
   $('escudoTxt').textContent = e.estagio ? `Conta no dia ${e.dias_conta}: ${e.estagio}. Hoje: ${e.posts_hoje}/${e.limite_dia}.${e.motivo_bloqueio ? ' ' + e.motivo_bloqueio : ''}` : '';
+}
+
+/* ---------- radar na central ---------- */
+let R_Central = null;
+let abaRadarCentral = 'em_alta';
+
+async function alternarRadarCentral() {
+  const box = $('boxRadarCentral');
+  const abrir = box.classList.contains('hidden');
+  box.classList.toggle('hidden', !abrir);
+  if (abrir) {
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    await carregarRadarCentral();
+  }
+}
+
+async function carregarRadarCentral() {
+  try {
+    $('radarCentralLista').innerHTML = '<div class="muted tiny" style="grid-column:1/-1">Carregando produtos do radar…</div>';
+    R_Central = await api('/api/radar');
+    $('qtdEmAlta').textContent = `(${R_Central.em_alta?.length || 0})`;
+    $('qtdOportunidade').textContent = `(${R_Central.oportunidade?.length || 0})`;
+    $('qtdAscensao').textContent = `(${R_Central.ascensao?.length || 0})`;
+
+    if (abaRadarCentral === 'oportunidade' && (!R_Central.oportunidade || !R_Central.oportunidade.length)) {
+      abaRadarCentral = (R_Central.ascensao && R_Central.ascensao.length) ? 'ascensao' : 'em_alta';
+    } else if (abaRadarCentral === 'ascensao' && (!R_Central.ascensao || !R_Central.ascensao.length)) {
+      abaRadarCentral = (R_Central.oportunidade && R_Central.oportunidade.length) ? 'oportunidade' : 'em_alta';
+    }
+    renderRadarCentralLista();
+  } catch (e) {
+    $('radarCentralLista').innerHTML = `<div class="alert tiny" style="grid-column:1/-1">⚠️ Erro ao carregar radar: ${esc(e.message)}</div>`;
+  }
+}
+
+function trocarAbaRadarCentral(aba) {
+  abaRadarCentral = aba;
+  renderRadarCentralLista();
+}
+
+function renderRadarCentralLista() {
+  if (!R_Central) return;
+  document.querySelectorAll('#radarCentralTabs button').forEach((b) => b.classList.toggle('on', b.dataset.aba === abaRadarCentral));
+  const lista = R_Central[abaRadarCentral] || [];
+  const container = $('radarCentralLista');
+  if (!lista.length) {
+    const dica = abaRadarCentral === 'oportunidade'
+      ? 'Ainda sem medição de concorrência com o TikTok. Veja a aba "Mais vendidos" ou configure a chave Apify no Avançado.'
+      : abaRadarCentral === 'ascensao'
+      ? 'Ainda sem medição de crescimento (precisa de leituras espaçadas por horas). Veja a aba "Mais vendidos".'
+      : 'Nenhum produto coletado ainda. Use a extensão no Chrome ou clique em "Atualizar Radar".';
+    container.innerHTML = `<div class="empty tiny" style="grid-column:1/-1">${esc(dica)}</div>`;
+    return;
+  }
+  container.innerHTML = lista.map((p) => {
+    const preco = p.preco ? `R$ ${esc(String(p.preco).replace('.', ','))}` : '';
+    const vendas = p.vendas ? `${p.vendas} vendidos` : '';
+    const badge = abaRadarCentral === 'oportunidade' ? '<span class="badge ok">💎 oportunidade</span>'
+      : abaRadarCentral === 'ascensao' ? '<span class="badge ok">🚀 ascensão</span>'
+      : '<span class="badge hot">🔥 em alta</span>';
+    return `<div class="card pick">
+      <div class="pcard">
+        <img class="thumb" src="${esc(p.foto || '')}" alt="" onerror="this.style.visibility='hidden'" />
+        <div style="min-width:0">
+          <div class="pname" title="${esc(p.produto)}">${esc(p.produto)}</div>
+          <div class="row" style="gap:6px; margin-top:4px">
+            ${preco ? `<span class="tiny muted">${preco}</span>` : ''}
+            ${badge}
+            ${vendas ? `<span class="tiny muted">· ${vendas}</span>` : ''}
+          </div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:10px; justify-content:space-between">
+        <button class="btn primary sm" onclick="usarProdutoDoRadar('${esc(p.id)}', this)">⚡ Usar na Central</button>
+        <a class="btn sm" href="${esc(p.link || p.link_busca)}" target="_blank" rel="noopener">Shopee ↗</a>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function usarProdutoDoRadar(id, btn) {
+  await comBotao(btn, async () => {
+    const r = await api('/api/radar/usar', { id });
+    toast(`✔ Produto importado com sucesso para a Central Simples!`, 4000);
+    $('boxRadarCentral').classList.add('hidden');
+    escolhaManual = false;
+    ultimoProximo = '';
+    await atualizar();
+  }, 'Adicionando…');
+}
+
+async function atualizarRadarCentral(btn) {
+  await comBotao(btn, async () => {
+    await api('/api/radar/atualizar', {});
+    toast('📡 Coletando novos produtos do radar… aguarde alguns instantes.');
+    setTimeout(carregarRadarCentral, 2500);
+  }, 'Buscando…');
 }
 
 /* ---------- produto ---------- */

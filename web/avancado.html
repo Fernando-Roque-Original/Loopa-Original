@@ -504,6 +504,11 @@ async function carregarRadar() {
   $('cOpo').textContent = `(${(R.oportunidade || []).length})`;
   $('cAsc').textContent = `(${R.ascensao.length})`; $('cAlta').textContent = `(${R.em_alta.length})`;
   $('cBus').textContent = `(${R.buscas.length})`; $('cVid').textContent = `(${R.videos.length})`;
+  if (abaRadar === 'oportunidade' && (!R.oportunidade || !R.oportunidade.length)) {
+    abaRadar = (R.ascensao && R.ascensao.length) ? 'ascensao' : (R.em_alta && R.em_alta.length) ? 'em_alta' : 'oportunidade';
+  } else if (abaRadar === 'ascensao' && (!R.ascensao || !R.ascensao.length)) {
+    abaRadar = (R.oportunidade && R.oportunidade.length) ? 'oportunidade' : (R.em_alta && R.em_alta.length) ? 'em_alta' : 'ascensao';
+  }
   renderRadarLista();
   if (R.coletando) setTimeout(() => secAtual === 'radar' && carregarRadar(), 5000);
 }
@@ -555,7 +560,8 @@ async function atualizarRadar(btn) {
 async function usarProduto(id, btn) {
   await comBotao(btn, async () => {
     const r = await api('/api/radar/usar', { id });
-    toast(`✔ Produto enviado para a Central Simples${r.link_afiliado_ok ? '' : '. Falta o seu link de afiliado: confira no passo 1'}. <a href="/">Abrir →</a>`, 9000);
+    toast(`✔ Produto enviado para a Central Simples${r.link_afiliado_ok ? '' : '. Falta o seu link de afiliado: confira no passo 1'}. Redirecionando…`, 2500);
+    setTimeout(() => { location.href = '/'; }, 600);
   }, 'Enviando…');
 }
 async function descartar(id) { try { await api('/api/radar/descartar', { id }); carregarRadar(); } catch (e) { toast('⚠️ ' + esc(e.message)); } }
