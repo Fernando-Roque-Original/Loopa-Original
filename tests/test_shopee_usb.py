@@ -147,3 +147,13 @@ class TestShopeeUsb(unittest.TestCase):
         self.assertEqual(quando.minute, 0)
         self.assertEqual(quando.utcoffset(), timedelta(hours=-3))
         self.assertGreater(quando, datetime.now(usb.TZ))
+
+    def test_publicar_agora_imediato(self):
+        self.aprovar()
+        with patch.object(usb.threading, "Thread") as mock_thread:
+            item = usb.agendar(self.rel, imediato=True)
+            self.assertEqual(item["status"], "agendado")
+            mock_thread.assert_called_once()
+            quando_dt = datetime.fromisoformat(item["quando"])
+            self.assertLessEqual(abs((datetime.now(usb.TZ) - quando_dt).total_seconds()), 5)
+

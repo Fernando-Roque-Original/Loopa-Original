@@ -83,6 +83,7 @@ def _ler_preferencias() -> dict:
         "estiloCapa": "curiosidade",
         "modoLegenda": "karaoke",
         "volumeTrilha": 0.08,
+        "tiktokAtivo": os.getenv("TIKTOK_ATIVO", "1").strip().lower() not in ("0", "false", "nao", "no"),
     }
     if not PREFS_PATH.exists():
         return padrao
@@ -1077,6 +1078,8 @@ class PainelHandler(BaseHTTPRequestHandler):
                 "redes_celular": [{**d, "url": f"http://{d['ip']}:{porta}/celular"} for d in whatsapp.listar_ips_locais()],
                 "gemini_configurado": bool(_ler_env_dict().get("GEMINI_API_KEY")),
                 "audio_narrado": _quer_dublar(),
+                "preferencias": prefs,
+                "tiktok_ativo": prefs.get("tiktokAtivo", True),
             })
             self._json(dados)
             return
@@ -1702,8 +1705,9 @@ class PainelHandler(BaseHTTPRequestHandler):
             rel = str(body.get("video_rel") or "")
             acao = str(body.get("acao") or "")
             try:
-                if acao == "agendar":
-                    item = shopee_usb.agendar(rel, str(body.get("quando") or ""))
+                if acao in ("agendar", "publicar_agora"):
+                    imediato = acao == "publicar_agora" or str(body.get("quando") or "").strip() == "agora"
+                    item = shopee_usb.agendar(rel, str(body.get("quando") or ""), imediato=imediato)
                     self._json({"ok": True, "item": item})
                 else:
                     shopee_usb.decidir(rel, acao)

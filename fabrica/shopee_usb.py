@@ -93,7 +93,7 @@ def _ja_enviado(video: Path) -> bool:
     )
 
 
-def agendar(rel: str, quando: str = "") -> dict:
+def agendar(rel: str, quando: str = "", imediato: bool = False) -> dict:
     video = video_final(rel)
     rel = str(video.relative_to(RAIZ))
     with LOCK:
@@ -108,7 +108,10 @@ def agendar(rel: str, quando: str = "") -> dict:
             raise ValueError("Já existe uma execução ou postagem para esse vídeo. Confira a fila e o celular.")
         agora = datetime.now(TZ)
         usados = {it["quando"] for it in itens.values() if it["video_rel"] != rel and it["status"] in ATIVOS}
-        if quando:
+
+        if imediato or quando == "agora":
+            dt = agora
+        elif quando:
             dt = datetime.strptime(quando, "%Y-%m-%dT%H:%M").replace(tzinfo=TZ)
             if dt <= agora or dt.isoformat() in usados:
                 raise ValueError("Escolha um horário futuro e livre em America/Bahia.")
@@ -123,11 +126,16 @@ def agendar(rel: str, quando: str = "") -> dict:
                 break
             else:
                 raise ValueError("Não há horários livres no próximo ano.")
-        item = {"id": uuid.uuid4().hex, "video_rel": rel, "quando": dt.isoformat(),
-                "status": "agendado", "detalhe": "", "conteudo": conteudo}
+        item = {"id": anterior.get("id") or uuid.uuid4().hex, "video_rel": rel, "quando": dt.isoformat(),
+                "status": "agendado", "detalhe": "Disparado para envio imediato." if (imediato or quando == "agora") else "",
+                "conteudo": conteudo}
         itens[rel] = item
         _salvar(itens)
-        return item
+
+    if imediato or quando == "agora":
+        threading.Thread(target=processar, daemon=True, name="shopee-usb-imediato").start()
+
+    return item
 
 
 def decidir(rel: str, acao: str) -> None:

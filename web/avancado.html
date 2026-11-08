@@ -317,13 +317,21 @@
         </ol>
       </details>
       <div class="grid g2" style="align-items:start">
-        <div class="card" id="pEscudo"></div>
+        <div class="card grid" style="gap:8px">
+          <b>Plataformas ativas na Central</b>
+          <label class="row" style="font-size:14px;cursor:pointer">
+            <input type="checkbox" id="pTiktokAtivo" onchange="salvarTiktokAtivo(this)" />
+            <span><b>Ativar TikTok na Central</b></span>
+          </label>
+          <span class="tiny muted">Desmarque para ocultar o TikTok na Central e na agenda, deixando o fluxo 100% focado no Shopee Vídeo sem ocupar espaço na tela.</span>
+        </div>
         <div class="card grid" style="gap:8px">
           <b>Idade da conta TikTok</b>
           <div class="row"><input type="number" id="pDias" min="1" max="999" style="max-width:110px" /><span class="muted">dias</span><button class="btn sm" onclick="salvarIdade(this)">Salvar</button></div>
           <span class="tiny muted">Conta criada hoje = 1.</span>
         </div>
       </div>
+      <div style="margin-top:12px"><div class="card" id="pEscudo"></div></div>
       <h2>Últimas publicações</h2>
       <div class="card" style="overflow:auto"><table class="t"><thead><tr><th>Quando</th><th>Canal</th><th>Vídeo</th></tr></thead><tbody id="pHist"></tbody></table></div>
     </section>
@@ -674,10 +682,21 @@ function renderPublicar() {
     <p style="margin:8px 0 4px">Conta no <b>dia ${esc(e.dias_conta)}</b> · ${esc(e.estagio || '')}</p>
     <p class="muted" style="margin:0">Hoje: <b>${esc(e.posts_hoje ?? 0)}/${esc(e.limite_dia ?? 1)}</b> posts.${e.motivo_bloqueio ? ' ' + esc(e.motivo_bloqueio) : ''}</p>`;
   if (document.activeElement !== $('pDias')) $('pDias').value = e.dias_conta || 1;
+  const p = A.preferencias || {};
+  if ($('pTiktokAtivo')) $('pTiktokAtivo').checked = p.tiktokAtivo !== false;
   const posts = ((A.historico || {}).posts || []).slice(-15).reverse();
   $('pHist').innerHTML = posts.length ? posts.map((p) => `<tr><td>${esc(p.data)}</td><td>${esc(p.canal)}</td><td class="tiny">${esc((p.video || p.arquivo || '').split(/[\\/]/).slice(-2).join('/'))}</td></tr>`).join('') : '<tr><td colspan="3" class="muted">Nenhuma publicação registrada ainda.</td></tr>';
 }
 async function salvarIdade(btn) { await comBotao(btn, async () => { await api('/api/antiban/idade', { dias: Number($('pDias').value) || 1 }); toast('✔ Idade da conta atualizada.'); atualizar(); }); }
+async function salvarTiktokAtivo(el) {
+  try {
+    await api('/api/preferencias', { tiktokAtivo: el.checked });
+    toast(el.checked ? '✔ TikTok ativado na Central.' : '✔ TikTok desativado. Central agora foca apenas na Shopee.');
+    await atualizar();
+  } catch (e) {
+    toast('⚠️ ' + e.message);
+  }
+}
 
 /* ---------- automação ---------- */
 async function ligarPiloto(btn) {

@@ -391,14 +391,20 @@
       <div class="card" id="cardSH">
         <div class="row" style="justify-content:space-between"><b>Shopee Vídeo</b><span class="badge" id="bSH">pendente</span></div>
         <div class="card" style="margin:10px 0">
-          <b>Agendar postagem no Android</b>
+          <b>Postagem no Android (Shopee Vídeo)</b>
           <p class="tiny">Abra o app Fábrica Celular, ative seu Serviço de Acessibilidade e deixe o Android desbloqueado e conectado ao PC.</p>
-          <label class="f" for="shUsbQuando">Data e hora na Bahia</label>
-          <input class="f" type="datetime-local" id="shUsbQuando" />
-          <div class="row" style="margin-top:8px">
-            <button class="btn primary" onclick="agendarUsb(this)">Agendar postagem</button>
+          <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+            <button class="btn primary" onclick="publicarAgoraUsb(this)" title="Envia o vídeo imediatamente ao celular e executa a postagem na Shopee agora">⚡ Publicar agora no Android</button>
+            <button class="btn" type="button" onclick="$('boxAgendarUsb').classList.toggle('hidden')">🗓️ Agendar para depois</button>
           </div>
-          <p class="tiny muted">Deixe a data vazia para ocupar o próximo horário livre entre 10h, 14h e 19h. O vídeo é publicado direto na Shopee.</p>
+          <div id="boxAgendarUsb" class="hidden" style="margin-top:10px;padding:10px;background:var(--surface-2,#222937);border-radius:6px;border:1px solid #8883">
+            <label class="f" for="shUsbQuando">Data e hora na Bahia <span class="muted">(ou deixe vazio para distribuir em 10h, 14h ou 19h)</span></label>
+            <div class="row" style="gap:8px;margin-top:4px">
+              <input class="f" type="datetime-local" id="shUsbQuando" />
+              <button class="btn" onclick="agendarUsb(this)">Salvar agendamento</button>
+            </div>
+          </div>
+          <p class="tiny muted" style="margin-top:8px">A Central envia o vídeo via ADB/Wi-Fi e o celular executa a postagem direta na Shopee.</p>
         </div>
         <details class="tiny"><summary>Envio manual por galeria ou rede</summary>
         <ol class="howto tiny">
@@ -753,11 +759,26 @@ function renderPublicar() {
   if (!$('celStatus').dataset.lido) { $('celStatus').dataset.lido = '1'; statusCelular(); }
   $('redesCel').innerHTML = (J.redes_celular || []).map((r) => `• ${esc(r.url)} <span class="muted">(${esc(r.interface || 'rede')}: ${r.categoria === 'Private' ? 'Privada ✔' : r.categoria === 'Public' ? 'Pública ✖ bloqueada' : esc(r.categoria || '?')})</span>`).join('<br>');
   if (!pode) { $('fim').classList.add('hidden'); return; }
-  const set = (id, ok) => { $(id).textContent = ok ? 'postado ✔' : 'pendente'; $(id).className = 'badge ' + (ok ? 'ok' : 'warn'); };
-  set('bTT', v.postado_tiktok); set('bSH', v.postado_shopee);
-  $('fim').classList.toggle('hidden', !(v.postado_tiktok && v.postado_shopee));
+
+  const tiktokAtivo = J.tiktok_ativo !== false;
+  $('cardTT').classList.toggle('hidden', !tiktokAtivo);
+  if ($('agendaBox')) $('agendaBox').classList.toggle('hidden', !tiktokAtivo);
+  $('pubBox').style.gridTemplateColumns = tiktokAtivo ? '' : '1fr';
+
+  const set = (id, ok) => { const el = $(id); if (el) { el.textContent = ok ? 'postado ✔' : 'pendente'; el.className = 'badge ' + (ok ? 'ok' : 'warn'); } };
+  if (tiktokAtivo) set('bTT', v.postado_tiktok);
+  set('bSH', v.postado_shopee);
+
+  const tudoPostado = tiktokAtivo ? (v.postado_tiktok && v.postado_shopee) : v.postado_shopee;
+  $('fim').classList.toggle('hidden', !tudoPostado);
+  if (tudoPostado) {
+    $('fim').textContent = tiktokAtivo
+      ? '🎉 Publicado nas duas plataformas! Responda os primeiros comentários hoje. Para o próximo vídeo, volte à etapa 1 · Produto.'
+      : '🎉 Publicado na Shopee Vídeo! Para o próximo vídeo, volte à etapa 1 · Produto.';
+  }
+
   const e = J.escudo || {};
-  $('escudoTxt').textContent = e.estagio ? `Conta no dia ${e.dias_conta}: ${e.estagio}. Hoje: ${e.posts_hoje}/${e.limite_dia}.${e.motivo_bloqueio ? ' ' + e.motivo_bloqueio : ''}` : '';
+  $('escudoTxt').textContent = (tiktokAtivo && e.estagio) ? `Conta no dia ${e.dias_conta}: ${e.estagio}. Hoje: ${e.posts_hoje}/${e.limite_dia}.${e.motivo_bloqueio ? ' ' + e.motivo_bloqueio : ''}` : '';
 }
 
 /* ---------- radar na central ---------- */
@@ -1089,11 +1110,22 @@ async function reabrirRevisao(btn) {
   });
 }
 
+async function publicarAgoraUsb(btn) {
+  const v = videoAlvo(); if (!v) return;
+  await comBotao(btn, async () => {
+    await api('/api/shopee-usb', { acao: 'publicar_agora', video_rel: v.video_rel });
+    toast('⚡ Publicação iniciada! O vídeo está sendo enviado ao celular Android agora.', 6500);
+    await carregarFilaUsb();
+    await atualizar();
+  }, 'Iniciando postagem…');
+}
+
 async function agendarUsb(btn) {
   const v = videoAlvo(); if (!v) return;
   await comBotao(btn, async () => {
     await api('/api/shopee-usb', { acao: 'agendar', video_rel: v.video_rel, quando: $('shUsbQuando').value });
     $('shUsbQuando').value = '';
+    $('boxAgendarUsb')?.classList.add('hidden');
     await carregarFilaUsb();
     toast('Postagem agendada.');
   });
