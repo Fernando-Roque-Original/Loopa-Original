@@ -1,0 +1,216 @@
+package br.fabricaafiliados.autonomo
+
+import android.app.AlarmManager
+import android.app.KeyguardManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.room.withTransaction
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+
+internal object FilaLocal {
+    const val CH_CANAL = "fabrica_fila"
+    const val CH_EXEC = "fabrica_producao"
+    private const val COD_AGENDA = 8100
+    const val ACAO_ALARME = "br.fabricaafiliados.autonomo.AGENDA"
+
+    fun preparar(c: Context, id: Long) {
+        val req = OneTimeWorkRequestBuilder<ProducaoWorker>()
+            .setInputData(Data.Builder().putLong("id", id).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
+                .setRequiresBatteryNotLow(true).build())
+            .build()
+        WorkManager.getInstance(c).enqueueUniqueWork("producao-$id", ExistingWorkPolicy.KEEP, req)
+    }
+
+    suspend fun distribuir(c: Context) {
+        val db = FabricaDb.obter(c)
+        db.withTransaction {
+            val dao = db.dao()
+            val cfg = dao.config() ?: return@withTransaction
+            if (!cfg.setupCompleto || !cfg.agendaLigada) return@withTransaction
+            val fuso = ZoneId.of(cfg.fuso)
+            val agora = System.currentTimeMillis()
+            val dia = Instant.ofEpochMilli(agora).atZone(fuso).toLocalDate()
+            val preferencias = c.getSharedPreferences("agenda", Context.MODE_PRIVATE)
+            val seed = if (preferencias.contains("seed")) preferencias.getLong("seed", 0L)
+                else java.security.SecureRandom().nextLong().also {
+                    check(preferencias.edit().putLong("seed", it).commit())
+                }
+            val prontos = ArrayDeque(dao.prontos())
+            for (d in 0L..30L) {
+                if (prontos.isEmpty()) break
+                val data = dia.plusDays(d)
+                val inicio = data.atStartOfDay(fuso).toInstant().toEpochMilli()
+                val fim = data.plusDays(1).atStartOfDay(fuso).toInstant().toEpochMilli()
+                val ocupados = dao.horariosOcupados(inicio, fim).toSet()
+                for (horario in Agenda.horarios(data, fuso, seed)) {
+                    if (prontos.isEmpty()) break
+                    if (horario > agora && horario !in ocupados) dao.agendar(prontos.removeFirst().id, horario, agora)
+                }
+            }
+        }
+        atualizarAlarme(c)
+    }
+
+    suspend fun atualizarAlarme(c: Context) {
+        val am = c.getSystemService(AlarmManager::class.java)
+        val pendente = PendingIntent.getBroadcast(c, COD_AGENDA,
+            Intent(c, AgendaReceiver::class.java).setAction(ACAO_ALARME),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val dao = FabricaDb.obter(c).dao()
+        val cfg = dao.config()
+        if (cfg?.setupCompleto != true || !cfg.agendaLigada) { am.cancel(pendente); return }
+        val quando = dao.proximo()?.horario ?: run { am.cancel(pendente); return }
+        if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
+            notificar(c, "Permita alarmes exatos para retomar a agenda.")
+            return
+        }
+        try {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, maxOf(quando, System.currentTimeMillis() + 2_000), pendente)
+        } catch (_: SecurityException) {
+            notificar(c, "Permita alarmes exatos para retomar a agenda.")
+        }
+    }
+
+    fun canais(c: Context) {
+        val n = c.getSystemService(NotificationManager::class.java)
+        n.createNotificationChannel(NotificationChannel(CH_CANAL, "Agenda Shopee", NotificationManager.IMPORTANCE_HIGH))
+        n.createNotificationChannel(NotificationChannel(CH_EXEC, "Produção de vídeos", NotificationManager.IMPORTANCE_LOW))
+    }
+
+    fun notificar(c: Context, texto: String) {
+        canais(c)
+        val abrir = PendingIntent.getActivity(c, 1, Intent(c, PainelActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(c, CH_CANAL).setContentTitle("Fábrica Shopee")
+            .setContentText(texto).setStyle(NotificationCompat.BigTextStyle().bigText(texto))
+            .setContentIntent(abrir).setAutoCancel(true).setSmallIcon(android.R.drawable.ic_dialog_info).build()
+        c.getSystemService(NotificationManager::class.java).notify(8200, n)
+    }
+}
+
+class AgendaReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val c = context.applicationContext
+        val pendente = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val dao = FabricaDb.obter(c).dao()
+                if (intent.action == FilaLocal.ACAO_ALARME) {
+                    val item = dao.proximo()
+                    val cfg = dao.config()
+                    val agora = System.currentTimeMillis()
+                    if (cfg?.setupCompleto == true && cfg.agendaLigada && item != null && (item.horario ?: Long.MAX_VALUE) <= agora) {
+                        val bloqueado = c.getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
+                            !c.getSystemService(PowerManager::class.java).isInteractive
+                        val motivo = if (bloqueado) "Desbloqueie o Android para abrir o vídeo agendado."
+                            else "Vídeo agendado pronto para conferir e vincular ao anúncio na Shopee."
+                        val estado = if (bloqueado) Estado.AGUARDA_DESBLOQUEIO else Estado.CONFERIR_PUBLICACAO
+                        if (dao.mudarEstado(item.id, Estado.AGENDADO.name, estado.name, motivo, agora) == 1) FilaLocal.notificar(c, motivo)
+                    }
+                } else {
+                    dao.recuperarExecucoesInterrompidas("Confira na Shopee antes de repetir uma execução interrompida.")
+                    dao.paraPreparar().forEach { FilaLocal.preparar(c, it.id) }
+                }
+                FilaLocal.atualizarAlarme(c)
+            } finally { pendente.finish() }
+        }
+    }
+}
+
+class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
+    override suspend fun doWork(): Result = PRODUCAO.withLock { produzir() }
+
+    private suspend fun produzir(): Result = withContext(Dispatchers.IO) {
+        val c = applicationContext
+        val db = FabricaDb.obter(c)
+        val dao = db.dao()
+        val id = inputData.getLong("id", 0)
+        val item = dao.postagem(id) ?: return@withContext Result.success()
+        val cfg = dao.config()
+        if (cfg?.setupCompleto != true || Permissoes.faltam(c, cfg).isNotEmpty()) return@withContext Result.retry()
+        if (c.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE)
+            return@withContext Result.retry()
+        if (dao.iniciarPreparacao(id, System.currentTimeMillis()) == 0) return@withContext Result.success()
+
+        val pasta = File(c.cacheDir, "producao-$id").apply { mkdirs() }
+        var uri: Uri? = null
+        var salvo = false
+        try {
+            FilaLocal.canais(c)
+            val n = NotificationCompat.Builder(c, FilaLocal.CH_EXEC).setContentTitle("Preparando vídeo para a Shopee")
+                .setOngoing(true).setOnlyAlertOnce(true).setSmallIcon(android.R.drawable.ic_menu_slideshow).build()
+            setForeground(ForegroundInfo(8300 + (id % 900).toInt(), n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
+            val anterior = requireNotNull(dao.produto(item.produtoId))
+            val produto = if (anterior.titulo != null) anterior else ExtratorShopee.extrair(anterior).also { dao.atualizarProduto(it) }
+            val ia = ClienteIa(Provedor.valueOf(cfg.provedor), cfg.modelo, cfg.endpoint, Segredos(c).ler(cfg.credencialAlias))
+            val conteudo = ia.criar(produto)
+            val imagens = JSONArray(produto.imagens)
+            val fotos = mutableListOf<File>()
+            for (i in 0 until minOf(4, imagens.length())) {
+                val (bytes, mime) = ExtratorShopee.baixarImagem(imagens.getString(i))
+                if (ia.aprovarImagem(bytes, mime, requireNotNull(produto.titulo))) {
+                    val ext = mapOf("image/jpeg" to "jpg", "image/png" to "png", "image/webp" to "webp").getValue(mime)
+                    fotos += File(pasta, "imagem-$i.$ext").apply { writeBytes(bytes) }
+                    if (fotos.size == 3) break
+                }
+            }
+            check(fotos.isNotEmpty()) { "O anúncio não trouxe imagens aprovadas para a demonstração UGC." }
+            val render = VideoRenderEngine(c)
+            val video = render.renderizar(fotos, conteudo.roteiro, pasta)
+            val sha = render.hash(video)
+            db.withTransaction {
+                check(dao.duplicados(sha, id) == 0) { "Este vídeo já está na fila." }
+                val exportado = render.exportar(video, "FAB-$id.mp4")
+                uri = exportado
+                check(dao.salvarVideo(id, exportado.toString(), sha, conteudo.roteiro, conteudo.legenda,
+                    System.currentTimeMillis()) == 1) { "A postagem foi alterada durante a preparação." }
+            }
+            salvo = true
+            FilaLocal.distribuir(c)
+            Result.success()
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            dao.mudarEstado(id, Estado.PREPARANDO.name, Estado.ERRO.name, "A produção excedeu o tempo limite.",
+                System.currentTimeMillis())
+            Result.failure()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!salvo) dao.mudarEstado(id, Estado.PREPARANDO.name, Estado.ERRO.name,
+                (e.message ?: "Falha na produção.").take(220), System.currentTimeMillis())
+            Result.failure()
+        } finally {
+            if (!salvo) uri?.let { c.contentResolver.delete(it, null, null) }
+            pasta.deleteRecursively()
+        }
+    }
+    private companion object { val PRODUCAO = Mutex() }
+}

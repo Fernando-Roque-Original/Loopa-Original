@@ -1,0 +1,42 @@
+package br.fabricaafiliados.autonomo
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+class RegrasTest {
+    private val base = ConteudoUgc(
+        "Ganhe espaço na mesa com este suporte. Deixe o fone sempre à mão e libere sua bancada. Clica no carrinho laranja aqui embaixo.",
+        "Suporte para fone na mesa #setup #organizacao",
+        "First-person kinetic demonstration showing only hands holding the product."
+    )
+
+    @Test fun aceitaConteudoValido() = RegrasUgc.validar(base)
+
+    @Test fun bloqueiaPrecoEmojiEHashtagExtra() {
+        for (texto in listOf("Por 12 reais #fone #setup", "Suporte 🎧 #fone #setup", "Suporte #fone #a #b #c")) {
+            assertThrows(IllegalArgumentException::class.java) { RegrasUgc.validar(base.copy(legenda = texto)) }
+        }
+        assertThrows(IllegalArgumentException::class.java) { RegrasUgc.validar(base.copy(roteiro = "Olá! " + base.roteiro)) }
+    }
+
+    @Test fun calculaQuinzeHorariosSemSairDaJanela() {
+        val dia = LocalDate.of(2026, 11, 8)
+        val fuso = ZoneId.of("America/Bahia")
+        for (seed in 0L..30) {
+            val agenda = Agenda.horarios(dia, fuso, seed)
+            assertEquals(15, agenda.distinct().size)
+            assertEquals(agenda, Agenda.horarios(dia, fuso, seed))
+            assertTrue(agenda.zipWithNext().all { (a, b) -> b - a in 30 * 60_000L..90 * 60_000L })
+            assertTrue(agenda.all { Instant.ofEpochMilli(it).atZone(fuso).hour in 8..22 })
+        }
+    }
+
+    @Test fun aceitaProdutoERejeitaDominiosFalsos() {
+        val produto = LinkShopee.doTexto("Confira https://shopee.com.br/coisa-i.123.456?abc=1.")
+        assertEquals("https://shopee.com.br/product/123/456", produto.toString())
+        assertNull(LinkShopee.doTexto("https://shopee.com.br.exemplo.net/product/1/2"))
+    }
+}

@@ -1,0 +1,81 @@
+# Arquitetura e viabilidade do app Android para Shopee Vídeo
+
+## Viabilidade de 15 vídeos por dia
+
+**A agenda comporta quinze horários por dia. A taxa de publicação depende de homologação.** O Android permite receber links, sintetizar voz, codificar H.264/AAC, manter uma fila em Room e agendar notificações sem root. Isso comprova a viabilidade das operações locais quando passam nos testes de aparelho. Publicação em Shopee Vídeo depende da autorização da plataforma, da sessão, do estado da interface, da conexão, da disponibilidade do produto para a conta e de uma confirmação observável. Os termos atuais da Shopee Vídeo vedam scripts automatizados para interação com o serviço. A edição deste módulo encaminha o vídeo para a conferência e publicação no app da Shopee. O motor genérico reproduz passos gravados e disparados pelo usuário. [Termos de serviço do Shopee Vídeo](https://help.shopee.com.br/portal/4/article/150523-Termos-de-servi%C3%A7o-do-Shopee-V%C3%ADdeo) · [Política de acessibilidade do Google Play](https://support.google.com/googleplay/android-developer/answer/10964491)
+
+| Camada | Condição para rodar | Evidência que falta para homologar |
+| --- | --- | --- |
+| Receber 15 links | A ação de compartilhamento persiste a URL localmente e retorna antes da rede. A extração corre em segundo plano. | Medir P50/P95 do clique em compartilhar até a gravação local, incluindo primeira abertura a frio. Separar esse tempo do tempo de resolução HTTP, download e extração. |
+| Metadados | Redirecionamentos HTTPS da Shopee, JSON-LD e Open Graph, com limite de tamanho e hosts permitidos. | Exercitar links curtos e anúncios ativos na região da conta. Página com captcha, autenticação ou resposta incompleta precisa de tratamento manual. |
+| Roteiro e UGC | Validação local de legenda, menção a preço, gancho sem saudação e CTA. A imagem passa por triagem antes de ser usada. | Medir falsos positivos e negativos com fotos reais e áudio transcrito. Revisar amostras, pois classificação por IA não é certificação visual. |
+| Render local | FFmpegKit mantido, codificador H.264 MediaCodec, AAC e legendas ASS incorporadas. | Medir qualidade, taxa de quadros, duração do áudio, temperatura e energia com 15 trabalhos reais no aparelho alvo. |
+| Alarmes e sessão | Alarmes exatos com autorização. Notificação encaminha ao painel após desbloqueio. | Rodar por um dia em bateria, em carregador e após reinício. Medir atrasos e comportamento do fabricante. |
+| Carrinho e publicação | Conferência do anúncio e do vídeo pelo operador. | Em integração autorizada, comprovar associação por par loja/item e obter recibo ou URL do vídeo para fechar o estado publicado. |
+
+### Despertar, desbloqueio e permissões
+
+`RTC_WAKEUP` dá oportunidade para o processo tratar o evento. Um wake lock parcial mantém a CPU disponível durante um trecho curto. Tela ligada e desbloqueio são condições diferentes. `KeyguardManager.isKeyguardLocked` informa o estado e `requestDismissKeyguard` é mediado pelo Android, que pode pedir PIN, padrão ou biometria. `FLAG_KEEP_SCREEN_ON` só vale enquanto a atividade está visível. Smart Lock ou Extend Unlock dependem do aparelho, de suas configurações e das condições de confiança. O estado `AGUARDA_DESBLOQUEIO` é explícito e retomável. [Alarmes no Android](https://developer.android.com/develop/background-work/services/alarms) · [KeyguardManager](https://developer.android.com/reference/android/app/KeyguardManager) · [Manter a tela ligada](https://developer.android.com/develop/background-work/background-tasks/awake/screen-on)
+
+O checklist abre as telas oficiais e lê as permissões ao retornar. A exceção de bateria é solicitada para a configuração privada deste aparelho. Avalie a elegibilidade dessa solicitação e as declarações de uso de acessibilidade antes de uma distribuição pública. A execução de macros é limitada ao app escolhido, a uma tarefa por vez e à janela em primeiro plano. O gravador não lê campos de senha e a digitação é adicionada deliberadamente no editor. [Otimização de bateria e Doze](https://developer.android.com/training/monitoring-device-state/doze-standby) · [AccessibilityService](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService)
+
+### Bateria, temperatura e armazenamento
+
+A projeção inicial é **medida por tarefa**, sem estimar autonomia a partir do modelo do aparelho. Use um telefone de teste, registre temperatura da bateria e status térmico antes, durante e depois de cada trabalho, tempo de render, tamanho do MP4, nível de bateria e se estava carregando. Repita com tela desligada para produção e com tela ligada para navegação. Use o perfil por ABI do APK e mantenha espaço livre para arquivos intermediários.
+
+O app serializa renderizações, limita threads de filtro, deixa a codificação H.264 para MediaCodec e configura WorkManager para rede conectada e bateria fora do nível crítico. Use pelo menos dois formatos de fotos e narradores diferentes na homologação. A renderização limita a saída a aproximadamente 9,67 s e verifica dimensões, duração e codecs. Contabilize as leituras públicas, a triagem de imagem na IA e o tempo de espera da Shopee separadamente. [Trabalho em segundo plano](https://developer.android.com/develop/background-work/background-tasks/persistent) · [API térmica](https://developer.android.com/games/optimize/adpf/thermal)
+
+### Dependências e regras de conteúdo
+
+O FFmpegKit original foi aposentado. O build usa a distribuição mantida `dev.ffmpegkit-maintained:ffmpeg-kit-full:6.0.3`, com codec Android por hardware, evitando vincular x264 GPL ao app. Confira as obrigações de redistribuição do AAR antes de distribuir APKs. O TTS atual usa o mecanismo nativo com voz PT-BR offline. O filtro corta silêncio inicial/final e ajusta o tempo para 9–10 s. Uma voz que não caiba nessa faixa dentro do limite de ajuste gera erro. [Projeto FFmpegKit original](https://github.com/arthenica/ffmpeg-kit) · [Artefato FFmpegKit mantido](https://central.sonatype.com/artifact/dev.ffmpegkit-maintained/ffmpeg-kit-full/6.0.3) · [TextToSpeech](https://developer.android.com/reference/android/speech/tts/TextToSpeech)
+
+`RegrasUgc` exige CTA do carrinho e legenda de até 149 caracteres, com frase seguida de 2–3 hashtags e sem emoji. Busca menções monetárias em roteiro e legenda. A triagem multimodal pede demonstração POV com mãos e produto e rejeição de rosto, corpo, marca d’água, logotipo de terceiros e preços visuais. Use amostras independentes para revisar as regras. Uma foto estática com zoom cria movimento de enquadramento, enquanto uma demonstração com movimento real das mãos exige clipe aprovado. A integração Gemini via macro pode preparar essa mídia futuramente, com importação do arquivo e confirmação de origem. [Gemini API](https://ai.google.dev/gemini-api/docs) · [Diretrizes da comunidade Shopee Vídeo](https://help.shopee.com.br/portal/4/article/163017)
+
+## Dados e transições
+
+O esquema Room gerado fica em `app/schemas/br.fabricaafiliados.autonomo.FabricaDb/1.json`. As declarações e as transições SQL estão em `Dados.kt`.
+
+| Entidade | Campos e restrições |
+| --- | --- |
+| Produto | PK autoincremento; origem única; URL canônica; lojaId e itemId com índice composto único; título; URLs das imagens em JSON; timestamp de recebimento. |
+| PostagemAgendada | PK; FK produtoId com cascade e índice único; horário único quando preenchido; estado e horário indexados; tentativa; URI, SHA-256, roteiro, legenda, data de publicação e detalhe. |
+| Macro | PK; nome e pacote únicos em conjunto; data de atualização. |
+| PassoMacro | PK composta macroId/ordem; FK cascade; tipo, seletor, texto, coordenadas normalizadas inicial/final, duração e pausa. |
+| ConfiguracaoApp | Registro único; modelo, provedor, endpoint, referência da chave cifrada, confirmação da chave, consentimento, status de setup, estado da agenda e fuso. O segredo fica cifrado com chave AES-GCM no Android Keystore. |
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDENTE: Share Target grava link
+    PENDENTE --> PREPARANDO: WorkManager
+    PREPARANDO --> PRONTO: MP4 validado e exportado
+    PREPARANDO --> ERRO: extração, triagem ou render
+    ERRO --> PENDENTE: nova tentativa explícita
+    PRONTO --> AGENDADO: reserva de horário única
+    AGENDADO --> AGUARDA_DESBLOQUEIO: alarme e tela bloqueada
+    AGENDADO --> CONFERIR_PUBLICACAO: alarme e tela acessível
+    AGUARDA_DESBLOQUEIO --> CONFERIR_PUBLICACAO: operador abre o item
+    CONFERIR_PUBLICACAO --> PUBLICADO: operador confirma vídeo e carrinho
+```
+
+Para uma futura integração autorizada, a fronteira de publicação deve reservar `EXECUTANDO` por compare-and-set, validar conta e SKU, executar o fluxo, gravar o identificador externo e avançar para `PUBLICADO`. Reinício ou resposta ambígua deve cair em `CONFERIR_PUBLICACAO`. Uma nova tentativa só ocorre depois de conciliar a primeira execução para evitar publicação duplicada. O banco já reserva os estados necessários para isso.
+
+## Passos de execução
+
+1. **Setup.** Abrir o projeto no Android Studio, compilar, testar a chave com um provedor autorizado, habilitar o checklist em um aparelho de teste e fechar/reabrir o app para confirmar a persistência. Exercitar recusa da chave e revogação de permissões.
+2. **Share Target.** Compartilhar um link canônico e um link curto conhecidos. Verificar URL, loja e item no Room e observar o que ocorre quando o anúncio está indisponível. Medir separadamente a gravação local e a extração. Repetir o mesmo link para conferir deduplicação.
+3. **Produção.** Testar o render com dados sintéticos, depois com referência autorizada e narração real. Verificar duração do áudio, H.264/AAC, 1080×1920, 30 FPS, sincronização, visibilidade na galeria e regras de conteúdo. Validar áudio de início imediato ouvindo a saída e medindo a primeira amostra ativa.
+4. **Agenda e carrinho.** Verificar a grade de 15 horários, alarmes revogados, reboot e bloqueio de tela. Na Shopee, conferir que o produto permitido corresponde ao par loja/item e que o carrinho laranja aparece. Para homologar publicação desassistida, obter permissão da plataforma e executar em conta de testes com associação verificável e recibo externo.
+5. **Macros.** Gravar toques e rolagem num app de teste, alterar seletores, inserir digitação, reordenar, ensaiar passo a passo e testar o pacote errado. Para Gemini, gravar uma sequência estática escolhida pelo operador. A captura do download precisa validar MIME, duração, origem e conteúdo antes de alimentar a fila.
+
+## Cadência, duplicatas e conformidade
+
+A grade usa centros horários de 08h30 a 22h30 no fuso configurado. Cada horário recebe um deslocamento entre 7 e 15 minutos para mais ou para menos. Os centros distam 60 minutos; dois desvios opostos dão intervalo de 30–90 minutos. A janela resultante fica entre 08h15 e 22h45. A seed persistida reproduz a grade após reinício. Cada reserva é única no banco. O desvio é distribuição operacional, sem garantia de alcance ou de tratamento pela moderação.
+
+SHA-256 é usado para reconhecer o arquivo que foi produzido e rejeitar duplicatas exatas. Mudar metadados ou reencodar pode mudar o SHA-256 do arquivo mantendo o mesmo conteúdo perceptual. Para identificar esse caso na origem, combine perceptual hash dos quadros, impressão digital do áudio e identidade do anúncio. Para publicar outro vídeo do mesmo produto, produza uma demonstração realmente distinta, com outro cenário ou ação útil e roteiro novo baseado em fatos. Confira direitos de imagem, elegibilidade do produto e relevância das hashtags. [Termos do Programa de Afiliados](https://help.shopee.com.br/portal/10/article/124094-Programa%20de%20Afiliados%20da%20Shopee%20-%20Termos%20e%20Condi%C3%A7%C3%B5es) · [Conteúdo e violações na Shopee Vídeo](https://help.shopee.com.br/portal/10/article/191300-Shopee-V%C3%ADdeo%3A-O-que-acontece-quando-seu-conte%C3%BAdo-viola-nossas-diretrizes%3F)
+
+## Evidência do ponto de entrega
+
+- Compilados o APK debug e o APK de instrumentação com Gradle 8.11.1, JDK 17 e Android SDK 34.
+- Quatro testes unitários passaram. Cobrem regras UGC, validação de domínio e normalização de URL, além dos quinze horários determinísticos e seus limites.
+- O teste de instrumentação no Redmi Note 8 com Android 13 gerou um MP4 H.264/AAC com uma imagem e áudio sintéticos. O teste verificou 1080×1920 e duração de 9–11 segundos. A execução do teste durou 17,7 s. O encoder Qualcomm do aparelho exigiu entrada NV12.
+- A extração em anúncios ativos, a validação de credencial real, o TTS de português em execução normal, a captura de macros no aparelho e o dia completo de alarmes permanecem como gates de homologação.

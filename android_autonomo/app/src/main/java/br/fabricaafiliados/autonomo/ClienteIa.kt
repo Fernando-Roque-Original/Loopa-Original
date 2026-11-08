@@ -1,0 +1,106 @@
+package br.fabricaafiliados.autonomo
+
+import android.util.Base64
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+internal class ClienteIa(
+    private val provedor: Provedor,
+    private val modelo: String,
+    endpoint: String,
+    private val token: String,
+) {
+    private val base: HttpUrl? = if (provedor == Provedor.OPENAI_COMPATIVEL) endpoint.toHttpUrlOrNull()?.takeIf {
+        it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null
+    } ?: error("Informe a URL HTTPS da base do provedor, incluindo /v1 se necessário.") else null
+
+    init {
+        require(modelo.matches(Regex("[a-zA-Z0-9_.:/-]{1,150}")) && token.isNotBlank()) { "Modelo ou chave inválidos." }
+        if (provedor == Provedor.GEMINI) require(!modelo.contains('/')) { "Use apenas o código do modelo Gemini." }
+    }
+
+    fun validarChave() {
+        val resposta = perguntar("Responda em JSON com a chave ok e valor true.", "Teste de conexão.", maxTokens = 64)
+        check(resposta.optBoolean("ok")) { "O modelo não confirmou o teste." }
+    }
+
+    fun criar(produto: Produto): ConteudoUgc {
+        val dados = JSONObject().put("titulo", produto.titulo).put("url", produto.urlCanonica)
+        val r = perguntar(RegrasUgc.instrucao, dados.toString())
+        val conteudo = ConteudoUgc(r.getString("roteiro").trim(), r.getString("legenda").trim(),
+            r.getString("prompt_visual").trim())
+        RegrasUgc.validar(conteudo)
+        return conteudo
+    }
+
+    fun aprovarImagem(imagem: ByteArray, mime: String, titulo: String): Boolean = perguntar(
+        """
+        Faça triagem visual conservadora para uma demonstração UGC. Responda JSON { "aprovada": true/false }.
+        Aprove apenas se mostrar mãos demonstrando o produto informado e estiver sem rosto, cabeça,
+        corpo, marca d'água, logotipo de terceiros, interface, preço ou texto promocional na imagem.
+        Se houver incerteza ou a imagem não for uma demonstração, retorne false.
+        """.trimIndent(), JSONObject().put("produto", titulo).toString(), imagem, mime, 100
+    ).optBoolean("aprovada", false)
+
+    private fun perguntar(instrucao: String, entrada: String, imagem: ByteArray? = null,
+                         mime: String = "image/jpeg", maxTokens: Int = 1024): JSONObject {
+        val b64 = imagem?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+        val requisicao = if (provedor == Provedor.GEMINI) {
+            val partes = JSONArray().put(JSONObject().put("text", entrada))
+            if (b64 != null) partes.put(JSONObject().put("inlineData", JSONObject().put("mimeType", mime).put("data", b64)))
+            val dados = JSONObject()
+                .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instrucao))))
+                .put("contents", JSONArray().put(JSONObject().put("parts", partes)))
+                .put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("maxOutputTokens", maxTokens))
+            Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$modelo:generateContent")
+                .header("x-goog-api-key", token).post(dados.toString().toRequestBody(JSON))
+        } else {
+            val partes = JSONArray().put(JSONObject().put("type", "text").put("text", entrada))
+            if (b64 != null) partes.put(JSONObject().put("type", "image_url")
+                .put("image_url", JSONObject().put("url", "data:$mime;base64,$b64")))
+            val mensagens = JSONArray().put(JSONObject().put("role", "system").put("content", instrucao))
+                .put(JSONObject().put("role", "user").put("content", if (b64 == null) entrada else partes))
+            val dados = JSONObject().put("model", modelo).put("messages", mensagens)
+                .put("response_format", JSONObject().put("type", "json_object")).put("max_tokens", maxTokens)
+            val url = requireNotNull(base).newBuilder().addPathSegments("chat/completions").build()
+            Request.Builder().url(url).header("Authorization", "Bearer $token").post(dados.toString().toRequestBody(JSON))
+        }
+        val resposta = HTTP.newCall(requisicao.build()).execute().use { r ->
+            check(r.isSuccessful) { "O provedor de IA retornou HTTP ${r.code}." }
+            JSONObject(requireNotNull(r.body).lerAte(512 * 1024).decodeToString())
+        }
+        val texto = if (provedor == Provedor.GEMINI) {
+            val partes = resposta.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")
+            (0 until partes.length()).map { partes.getJSONObject(it) }.filter { !it.optBoolean("thought") }
+                .joinToString("") { it.optString("text") }
+        } else resposta.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+        return JSONObject(texto.trim())
+    }
+
+    private companion object {
+        val JSON = "application/json".toMediaType()
+        val HTTP = OkHttpClient.Builder().followRedirects(false).callTimeout(60, TimeUnit.SECONDS).build()
+    }
+}
+
+internal fun okhttp3.ResponseBody.lerAte(limite: Int): ByteArray {
+    require(contentLength() <= limite.toLong()) { "Resposta maior que o limite de dados." }
+    val saida = java.io.ByteArrayOutputStream()
+    byteStream().use { entrada ->
+        val buffer = ByteArray(8192)
+        while (true) {
+            val lidos = entrada.read(buffer)
+            if (lidos < 0) break
+            require(saida.size() + lidos <= limite) { "Resposta maior que o limite de dados." }
+            saida.write(buffer, 0, lidos)
+        }
+    }
+    return saida.toByteArray()
+}
