@@ -241,10 +241,16 @@ interface FabricaDao {
 abstract class FabricaDb : RoomDatabase() {
     abstract fun dao(): FabricaDao
 
-    suspend fun receber(origem: String): PostagemAgendada = withTransaction {
+    suspend fun receber(origem: String, titulo: String? = null): PostagemAgendada = withTransaction {
         val dao = dao()
-        val inserido = dao.inserirProduto(Produto(origem = origem))
+        val inserido = dao.inserirProduto(Produto(origem = origem, titulo = titulo))
         val produtoId = if (inserido > 0) inserido else requireNotNull(dao.produtoPelaOrigem(origem)).id
+        if (titulo != null && inserido <= 0) {
+            val p = dao.produto(produtoId)
+            if (p != null && p.titulo.isNullOrBlank()) {
+                dao.atualizarProduto(p.copy(titulo = titulo))
+            }
+        }
         dao.inserirPostagem(PostagemAgendada(produtoId = produtoId))
         requireNotNull(dao.postagemDoProduto(produtoId))
     }

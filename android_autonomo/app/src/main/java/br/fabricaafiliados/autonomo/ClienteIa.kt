@@ -27,13 +27,13 @@ internal class ClienteIa(
     }
 
     fun validarChave() {
-        val resposta = perguntar("Responda em JSON com a chave ok e valor true.", "Teste de conexão.", maxTokens = 64)
+        val resposta = perguntar("Responda em JSON com a chave ok e valor true.", "Teste de conexão.", maxTokens = 512)
         check(resposta.optBoolean("ok")) { "O modelo não confirmou o teste." }
     }
 
     fun criar(produto: Produto): ConteudoUgc {
         val dados = JSONObject().put("titulo", produto.titulo).put("url", produto.urlCanonica)
-        val r = perguntar(RegrasUgc.instrucao, dados.toString())
+        val r = perguntar(RegrasUgc.instrucao, dados.toString(), maxTokens = 1024)
         val conteudo = ConteudoUgc(r.getString("roteiro").trim(), r.getString("legenda").trim(),
             r.getString("prompt_visual").trim())
         RegrasUgc.validar(conteudo)
@@ -46,7 +46,7 @@ internal class ClienteIa(
         Aprove apenas se mostrar mãos demonstrando o produto informado e estiver sem rosto, cabeça,
         corpo, marca d'água, logotipo de terceiros, interface, preço ou texto promocional na imagem.
         Se houver incerteza ou a imagem não for uma demonstração, retorne false.
-        """.trimIndent(), JSONObject().put("produto", titulo).toString(), imagem, mime, 100
+        """.trimIndent(), JSONObject().put("produto", titulo).toString(), imagem, mime, maxTokens = 512
     ).optBoolean("aprovada", false)
 
     private fun perguntar(instrucao: String, entrada: String, imagem: ByteArray? = null,
@@ -55,10 +55,14 @@ internal class ClienteIa(
         val requisicao = if (provedor == Provedor.GEMINI) {
             val partes = JSONArray().put(JSONObject().put("text", entrada))
             if (b64 != null) partes.put(JSONObject().put("inlineData", JSONObject().put("mimeType", mime).put("data", b64)))
+            val genConfig = JSONObject()
+                .put("responseMimeType", "application/json")
+                .put("maxOutputTokens", maxTokens)
+                .put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
             val dados = JSONObject()
                 .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instrucao))))
                 .put("contents", JSONArray().put(JSONObject().put("parts", partes)))
-                .put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("maxOutputTokens", maxTokens))
+                .put("generationConfig", genConfig)
             Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$modelo:generateContent")
                 .header("x-goog-api-key", token).post(dados.toString().toRequestBody(JSON))
         } else {
@@ -77,9 +81,15 @@ internal class ClienteIa(
             JSONObject(requireNotNull(r.body).lerAte(512 * 1024).decodeToString())
         }
         val texto = if (provedor == Provedor.GEMINI) {
-            val partes = resposta.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")
-            (0 until partes.length()).map { partes.getJSONObject(it) }.filter { !it.optBoolean("thought") }
+            val candidato = resposta.optJSONArray("candidates")?.optJSONObject(0)
+                ?: error("O Gemini não retornou candidatos válidos.")
+            val conteudo = candidato.optJSONObject("content")
+                ?: error("Resposta sem conteúdo do Gemini: ${candidato.optString("finishReason")}")
+            val partes = conteudo.optJSONArray("parts") ?: JSONArray()
+            val txt = (0 until partes.length()).map { partes.getJSONObject(it) }.filter { !it.optBoolean("thought") }
                 .joinToString("") { it.optString("text") }
+            if (txt.isBlank()) error("O Gemini retornou texto vazio.")
+            txt
         } else resposta.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
         return JSONObject(texto.trim())
     }

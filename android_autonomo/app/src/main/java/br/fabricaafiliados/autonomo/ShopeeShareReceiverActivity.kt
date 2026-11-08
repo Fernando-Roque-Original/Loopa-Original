@@ -11,14 +11,20 @@ class ShopeeShareReceiverActivity : Tela() {
         super.onCreate(savedInstanceState)
         val raiz = layout("Receber anúncio da Shopee")
         val status = raiz.texto("Verificando o link…")
+        val textoBruto = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
         val origem = if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            LinkShopee.doTexto(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty())
+            LinkShopee.doTexto(textoBruto)
         } else null
         if (origem == null) {
             status.text = "Compartilhe um link HTTPS de anúncio pelo app da Shopee."
             raiz.botao("Voltar") { finish() }
             return
         }
+        val tituloCompartilhado = textoBruto.replace(Regex("""https?://\S+"""), "")
+            .replace(Regex("""[#*]+"""), "")
+            .trim()
+            .trim(':', '-', '!', '|', '·')
+            .takeIf { it.length >= 3 && it.length <= 350 }
         tarefas.launch {
             val cfg = db.dao().config()
             if (cfg?.setupCompleto != true || Permissoes.faltam(this@ShopeeShareReceiverActivity, cfg).isNotEmpty()) {
@@ -30,7 +36,7 @@ class ShopeeShareReceiverActivity : Tela() {
                 return@launch
             }
             try {
-                val item = db.receber(origem.toString())
+                val item = db.receber(origem.toString(), tituloCompartilhado)
                 FilaLocal.preparar(this@ShopeeShareReceiverActivity, item.id)
                 aviso("Anúncio salvo na fila local.")
                 finish()

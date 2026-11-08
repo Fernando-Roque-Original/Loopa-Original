@@ -41,12 +41,40 @@ class SetupWizardActivity : Tela() {
         status = raiz.texto("Verificando a configuração…")
         provedor = Spinner(this).apply {
             adapter = ArrayAdapter(this@SetupWizardActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Google Gemini", "9router / OpenAI compatível"))
+                listOf("Google Gemini", "NVIDIA NIM", "9router / OpenAI compatível"))
         }.also(raiz::addView)
-        modelo = raiz.campo("Código do modelo", "gemini-3.8-flash")
+        modelo = raiz.campo("Código do modelo", "gemini-3.5-flash")
         endpoint = raiz.campo("Base HTTPS para 9router / OpenAI", "")
         token = raiz.campo("Chave de API", "").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        provedor.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
+                when (pos) {
+                    0 -> { // Google Gemini
+                        if (modelo.text.isBlank() || modelo.text.toString().contains('/') || modelo.text.toString().startsWith("gemini-3.8")) {
+                            modelo.setText("gemini-3.5-flash")
+                        }
+                        endpoint.setText("")
+                        endpoint.isEnabled = false
+                    }
+                    1 -> { // NVIDIA NIM
+                        modelo.setText("meta/llama-3.2-90b-vision-instruct")
+                        endpoint.setText("https://integrate.api.nvidia.com/v1")
+                        endpoint.isEnabled = true
+                    }
+                    2 -> { // 9router / OpenAI compatível
+                        if (modelo.text.isBlank() || modelo.text.toString() == "gemini-3.5-flash") {
+                            modelo.setText("gpt-4o-mini")
+                        }
+                        if (endpoint.text.isBlank() || endpoint.text.toString() == "https://integrate.api.nvidia.com/v1") {
+                            endpoint.setText("https://api.9router.com/v1")
+                        }
+                        endpoint.isEnabled = true
+                    }
+                }
+            }
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
         }
         val validar = raiz.botao("Testar e salvar chave") { validarChave() }
         validar.isEnabled = true
@@ -80,12 +108,35 @@ class SetupWizardActivity : Tela() {
         tarefas.launch {
             val atual = db.dao().config()
             if (atual != null) {
-                provedor.setSelection(Provedor.valueOf(atual.provedor).ordinal)
+                if (atual.provedor == Provedor.GEMINI.name) {
+                    provedor.setSelection(0)
+                } else if (atual.endpoint.contains("nvidia", ignoreCase = true)) {
+                    provedor.setSelection(1)
+                } else {
+                    provedor.setSelection(2)
+                }
                 if (atual.modelo.isNotBlank()) modelo.setText(atual.modelo)
                 endpoint.setText(atual.endpoint)
                 consentimento.isChecked = atual.consentimentoEm != null
                 if (atual.setupCompleto && Permissoes.faltam(this@SetupWizardActivity, atual).isEmpty()
                     && !intent.getBooleanExtra("editar", false)) abrirPainel()
+            }
+        }
+        val extraToken = intent.getStringExtra("token")
+        val extraModelo = intent.getStringExtra("modelo")
+        val extraEndpoint = intent.getStringExtra("endpoint")
+        val extraProvedor = intent.getStringExtra("provedor")
+        if (!extraToken.isNullOrBlank()) {
+            token.setText(extraToken)
+            if (!extraModelo.isNullOrBlank()) modelo.setText(extraModelo)
+            if (!extraEndpoint.isNullOrBlank()) endpoint.setText(extraEndpoint)
+            if (!extraProvedor.isNullOrBlank()) {
+                if (extraProvedor.contains("NVIDIA", ignoreCase = true)) provedor.setSelection(1)
+                else if (extraProvedor.contains("OPENAI", ignoreCase = true) || extraProvedor.contains("9router", ignoreCase = true)) provedor.setSelection(2)
+                else provedor.setSelection(0)
+            }
+            if (intent.getBooleanExtra("auto_validar", false)) {
+                validarChave()
             }
         }
     }
@@ -98,7 +149,8 @@ class SetupWizardActivity : Tela() {
     }
 
     private fun validarChave() {
-        val modo = Provedor.entries[provedor.selectedItemPosition]
+        val pos = provedor.selectedItemPosition
+        val modo = if (pos == 0) Provedor.GEMINI else Provedor.OPENAI_COMPATIVEL
         val codigo = modelo.text.toString().trim()
         val base = endpoint.text.toString().trim()
         val chave = token.text.toString().trim()
