@@ -40,23 +40,27 @@ jar cf "$build/classes.jar" -C "$build/classes" .
 "$bt/zipalign" -f 4 "$build/base.apk" "$build/alinhado.apk"
 
 umask 077
+assinatura="${FABRICA_KS_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/fabrica-afiliados/assinatura}"
+mkdir -p -- "$assinatura"
+chave="$assinatura/fabrica.keystore"
+arquivo_senha="$assinatura/keystore.senha"
 if [[ -z "${FABRICA_KS_PASS:-}" ]]; then
-    if [[ ! -e keystore.senha && ! -e fabrica.keystore ]]; then
-        python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > keystore.senha
+    if [[ ! -e "$arquivo_senha" && ! -e "$chave" ]]; then
+        python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$arquivo_senha"
     fi
-    if [[ ! -s keystore.senha ]]; then
+    if [[ ! -s "$arquivo_senha" ]]; then
         echo 'Informe FABRICA_KS_PASS para a chave existente.' >&2
         exit 1
     fi
-    FABRICA_KS_PASS=$(<keystore.senha)
+    FABRICA_KS_PASS=$(<"$arquivo_senha")
 fi
 export FABRICA_KS_PASS
-if [[ ! -f fabrica.keystore ]]; then
-    keytool -genkeypair -keystore fabrica.keystore -alias fabrica -keyalg RSA -keysize 2048 \
+if [[ ! -f "$chave" ]]; then
+    keytool -genkeypair -keystore "$chave" -alias fabrica -keyalg RSA -keysize 2048 \
         -validity 10000 -storetype PKCS12 -storepass:env FABRICA_KS_PASS -dname 'CN=Fabrica de Afiliados'
 fi
-"$bt/apksigner" sign --ks fabrica.keystore --ks-key-alias fabrica --ks-pass env:FABRICA_KS_PASS \
+"$bt/apksigner" sign --ks "$chave" --ks-key-alias fabrica --ks-pass env:FABRICA_KS_PASS \
     --out "$build/FabricaCelular.apk" "$build/alinhado.apk"
 "$bt/apksigner" verify "$build/FabricaCelular.apk"
-install -m 644 "$build/FabricaCelular.apk" dist/FabricaCelular.apk
+cp -- "$build/FabricaCelular.apk" dist/FabricaCelular.apk
 printf 'APK assinado: %s/dist/FabricaCelular.apk\n' "$PWD"

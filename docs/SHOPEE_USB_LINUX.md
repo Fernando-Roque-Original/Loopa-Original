@@ -4,12 +4,9 @@ A Central gera ou monta o MP4. Você revisa o vídeo, o produto e a legenda. A a
 
 ## Instalação
 
+Execute na raiz do repositório em **Projetos IA → FabricaAfiliados**.
+
 ```bash
-DOCS_DIR="$(xdg-user-dir DOCUMENTS)"
-if [ -z "$DOCS_DIR" ] || [ "$DOCS_DIR" = "$HOME" ]; then
-    DOCS_DIR="$HOME/Documents"
-fi
-cd "$DOCS_DIR/FabricaAfiliados"
 ./instalar.sh
 ```
 
@@ -24,7 +21,7 @@ adb devices -l
 adb install -r app_celular/dist/FabricaCelular.apk
 ```
 
-O build procura o SDK em `ANDROID_HOME`, `ANDROID_SDK_ROOT` ou `~/Android/Sdk`. Preserve `app_celular/fabrica.keystore` e sua senha para futuras atualizações do APK.
+O build procura o SDK em `ANDROID_HOME`, `ANDROID_SDK_ROOT` ou `~/Android/Sdk`. Preserve a chave e sua senha em `${XDG_DATA_HOME:-~/.local/share}/fabrica-afiliados/assinatura` para futuras atualizações do APK. Use `FABRICA_KS_DIR` para configurar outro diretório privado.
 
 No Android 11 ou superior, autorize a depuração USB, abra **Fábrica Celular** e habilite o serviço em **Configurações → Acessibilidade**. Deixe a Shopee BR **3.85.37** com a sessão de afiliado pronta e conclua os avisos iniciais de câmera e galeria. Mantenha o telefone conectado, com a tela ligada e desbloqueada no horário. Use **Checar USB** na Central para verificar se o serviço está respondendo. Com mais de um dispositivo USB, defina `FABRICA_ADB_SERIAL` no `.env`.
 
