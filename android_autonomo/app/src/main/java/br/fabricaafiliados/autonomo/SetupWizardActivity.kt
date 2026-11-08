@@ -70,6 +70,10 @@ class SetupWizardActivity : Tela() {
                     return@launch
                 }
                 db.dao().salvarConfig(atual.copy(setupCompleto = true, consentimentoEm = System.currentTimeMillis()))
+                // Primeiro resumo permanente: a partir daqui ele acompanha o operador.
+                ResumoAgenda.canais(this@SetupWizardActivity)
+                ResumoAgenda.agendarPeriodica(this@SetupWizardActivity)
+                ResumoAgenda.atualizarLogo(this@SetupWizardActivity)
                 abrirPainel()
             }
         }

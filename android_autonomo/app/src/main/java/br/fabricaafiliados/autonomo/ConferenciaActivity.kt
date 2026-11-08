@@ -197,6 +197,7 @@ class ConferenciaActivity : Tela() {
                     val dao = db.dao()
                     if (dao.descartar(id, "Reprovado na conferência.", System.currentTimeMillis()) == 1) {
                         FotosBase.limpar(this@ConferenciaActivity, id)
+                        ResumoAgenda.atualizar(this@ConferenciaActivity)
                         aviso("Descartado.")
                         finish()
                     } else aviso("A postagem mudou de estado.")
@@ -244,6 +245,7 @@ class ConferenciaActivity : Tela() {
                 tarefas.launch {
                     db.dao().registrarPublicacao(id, true, "Confirmado pelo operador.", System.currentTimeMillis())
                     FilaLocal.atualizarAlarme(this@ConferenciaActivity)
+                    ResumoAgenda.atualizar(this@ConferenciaActivity)
                     aviso("Publicação registrada.")
                     finish()
                 }

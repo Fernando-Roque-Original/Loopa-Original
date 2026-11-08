@@ -101,6 +101,12 @@ class PainelActivity : Tela() {
             val cfg = db.dao().config()
             status.text = if (cfg?.setupCompleto == true) "Agenda ${if (cfg.agendaLigada) "ligada" else "pausada"}."
                 else "Complete a configuração inicial."
+            // Mantem o resumo permanente coerente a cada visita ao painel e
+            // garante o ciclo periodico mesmo depois de uma reinstalacao.
+            if (cfg?.setupCompleto == true) {
+                ResumoAgenda.agendarPeriodica(this@PainelActivity)
+                ResumoAgenda.atualizar(this@PainelActivity)
+            }
         }
     }
 

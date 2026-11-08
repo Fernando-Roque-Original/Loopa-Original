@@ -80,6 +80,7 @@ internal object FilaLocal {
             }
         }
         atualizarAlarme(c)
+        ResumoAgenda.atualizar(c)
     }
 
     suspend fun atualizarAlarme(c: Context) {
@@ -153,8 +154,11 @@ class AgendaReceiver : BroadcastReceiver() {
                 } else {
                     dao.recuperarExecucoesInterrompidas("Confira na Shopee antes de repetir uma execução interrompida.")
                     dao.paraPreparar().forEach { FilaLocal.preparar(c, it.id) }
+                    // Um reinicio apaga a notificacao; o resumo precisa voltar.
+                    ResumoAgenda.agendarPeriodica(c)
                 }
                 FilaLocal.atualizarAlarme(c)
+                ResumoAgenda.atualizar(c)
             } finally { pendente.finish() }
         }
     }

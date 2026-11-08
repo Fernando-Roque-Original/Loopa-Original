@@ -90,6 +90,7 @@ internal object Publicacao {
         if (!sucesso) {
             dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name,
                 "A macro falhou. A postagem continua pendente.", agora)
+            ResumoAgenda.atualizar(c)
             return
         }
         if (manual) {
@@ -99,6 +100,7 @@ internal object Publicacao {
             dao.registrarPublicacao(postagemId, false, "Macro executada; publicação não verificada pelo app.", agora)
         }
         FilaLocal.atualizarAlarme(c)
+        ResumoAgenda.atualizar(c)
     }
 
     /** Variaveis que a macro pode usar nos passos de digitacao. */

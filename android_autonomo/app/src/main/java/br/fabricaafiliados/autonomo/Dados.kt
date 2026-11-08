@@ -138,6 +138,34 @@ interface FabricaDao {
     suspend fun proximo(): PostagemAgendada?
     @Query("SELECT horario FROM PostagemAgendada WHERE horario >= :inicio AND horario < :fim")
     suspend fun horariosOcupados(inicio: Long, fim: Long): List<Long>
+
+    /**
+     * Contagem por dia para o resumo permanente.
+     *
+     * "Planejado" e o que tem horario reservado e ainda nao foi publicado nem
+     * descartado. Estados terminais ficam de fora para o numero nao inflar.
+     */
+    @Query("""
+        SELECT COUNT(*) FROM PostagemAgendada
+        WHERE horario >= :inicio AND horario < :fim
+          AND estado NOT IN ('PUBLICADO','DESCARTADO','CANCELADO','ERRO')
+    """)
+    suspend fun planejadosNoIntervalo(inicio: Long, fim: Long): Int
+
+    @Query("""
+        SELECT COUNT(*) FROM PostagemAgendada
+        WHERE horario >= :inicio AND horario < :fim
+          AND estado NOT IN ('PUBLICADO','DESCARTADO','CANCELADO','ERRO')
+          AND horario >= :agora
+    """)
+    suspend fun pendentesNoIntervalo(inicio: Long, fim: Long, agora: Long): Int
+
+    @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE estado = 'PRONTO'")
+    suspend fun contarParaConferir(): Int
+
+    /** Aprovados que ainda nao conseguiram horario na grade. */
+    @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE estado = 'APROVADO'")
+    suspend fun contarAprovadosSemHorario(): Int
     @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE publicadaEm >= :inicio AND publicadaEm < :fim")
     suspend fun totalPublicado(inicio: Long, fim: Long): Int
     @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE videoSha256 = :sha AND id <> :id AND estado <> 'CANCELADO'")

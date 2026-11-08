@@ -22,6 +22,26 @@ As fotografias aprovadas na triagem são copiadas para `filesDir/videos/<postage
 
 Reprovar oferece três caminhos: regenerar com as mesmas fotos, promover outra foto aprovada a base e regenerar, ou descartar. `DESCARTADO` é terminal e `aprovar` não o ressuscita — a retomada acontece por uma nova postagem.
 
+### Resumo permanente da agenda
+
+Uma notificação fixa mostra quantos vídeos estão planejados hoje e nos dias seguintes, mais o próximo horário. Como o Android descarta notificações sem `POST_NOTIFICATIONS`, ela só existe depois que o setup conclui esse item do checklist — conceder a permissão é pré-requisito, não um detalhe.
+
+O canal `fabrica_resumo` usa importância baixa, `sound=null` e `setOngoing(true)`, com `setOnlyAlertOnce` para não incomodar a cada atualização. A visibilidade na tela de bloqueio vem de `setVisibility(VISIBILITY_PUBLIC)` na própria notificação: o campo do canal aparece como `mLockscreenVisibility=-1000`, que é `VISIBILITY_NO_OVERRIDE` — o valor padrão de todos os canais do sistema, inclusive os do Android, e significa "usar a visibilidade da notificação". O modo de bloqueio do usuário ainda pode ocultá-la, e isso não é controlável pelo app.
+
+A contagem exclui estados terminais: publicado, descartado, cancelado e erro não contam como planejado, para o número não inflar. A atualização acontece em três frentes — imediata quando a fila muda, periódica a cada 30 minutos pelo WorkManager, e ao abrir o painel, que também garante o ciclo periódico após reinstalação. Um reinício apaga a notificação, então `BOOT_COMPLETED` a restaura.
+
+A notificação informa o que está agendado. Ela não é evidência de publicação: o resumo conta horários reservados, não vídeos confirmados pela Shopee.
+
+
+### O que falta para funcionar de ponta a ponta
+
+Conceder permissões e informar a chave **não** basta. Dois itens dependem de escolha no painel e não têm valor padrão útil:
+
+1. **A macro de publicação.** Sem uma macro da Shopee escolhida em **Publicação automática**, o horário apenas encaminha o vídeo para conferência. É proposital: publicar é irreversível e o app não inventa esse caminho.
+2. **O modo de confirmação.** Desligado, a macro executada conta como publicada. Ligado, o operador decide o desfecho.
+
+Além disso, a triagem exige ao menos uma foto aprovada com mãos e produto. Anúncio só com foto de catálogo termina em `ERRO`, aguardando nova tentativa.
+
 ### Publicação assistida e desassistida
 
 Há dois modos, e a diferença entre eles precisa ficar explícita:
@@ -108,5 +128,7 @@ SHA-256 é usado para reconhecer o arquivo que foi produzido e rejeitar duplicat
 - O teste de instrumentação no Redmi Note 8 com Android 13 gerou um MP4 H.264/AAC com uma imagem e áudio sintéticos. O teste verificou 1080×1920 e duração de 9–11 segundos. A execução do teste durou 13,7 s. O encoder Qualcomm do aparelho exigiu entrada NV12. A saída ficou em 9,65 s a cerca de 29 fps, sem elevação de temperatura (34,5 °C antes e depois, status térmico 0).
 - A narração por TTS foi exercitada no mesmo aparelho e concluiu em 20,7 s, escolhendo a voz `pt-br-x-pte-local` (offline, qualidade 400) entre sete vozes pt-BR disponíveis.
 - O portão de conferência foi provado contra o banco real do aparelho: uma postagem `PRONTO` não recebe horário após `distribuir()`, e a mesma postagem recebe horário depois de aprovada. Uma postagem descartada não volta para a grade nem aceita aprovação posterior.
+- O resumo permanente foi verificado no aparelho: com dois vídeos agendados para hoje e um para amanhã, a notificação exibiu "2 vídeos planejados hoje" e "Hoje (08/11): 2 · restantes 2 · 09/11: 1". O sistema registrou `vis=PUBLIC` e `flags=0xa` (permanente e sem alerta repetido), confirmando presença na tela de bloqueio. A contagem exclui estados terminais.
+- A permissão de notificação foi a causa de a notificação não aparecer na primeira tentativa: com `POST_NOTIFICATIONS` negada, o Android descarta a notificação em silêncio e o teste falha em `assertNotNull`. Concedida a permissão, os três testes do resumo passam.
 - A migração 1→2 foi exercitada sobre um banco v1 existente no aparelho: `user_version` passou a 2 e as quatro colunas novas apareceram, sem perda de dados.
 - A extração em anúncios ativos, a validação de credencial real, a captura de macros no aparelho, o dia completo de alarmes e a publicação por macro permanecem como gates de homologação.

@@ -25,4 +25,15 @@ O teste de renderização usa imagem e áudio sintéticos no cache privado do An
 6. Só o que você aprovar recebe horário. Para publicar sozinho, grave uma macro da Shopee e escolha-a em **Publicação automática**. Sem macro escolhida, o horário apenas encaminha o vídeo para conferência manual. Você também decide se quer confirmar cada publicação ou se a macro executada já conta como publicada.
 7. Para criar uma macro, escolha o app alvo no painel, grave toques ou rolagens e salve pelo botão flutuante. Em **Editar passos**, ajuste seletores, coordenadas, pausas ou insira passos de digitação e teste cada passo.
 
+## O que já funciona sozinho e o que exige configuração
+
+Depois de concluir o setup, o app mantém uma notificação permanente na gaveta e na tela de bloqueio com a quantidade de vídeos planejados para hoje e para os próximos dias. Ela se atualiza quando a fila muda, a cada meia hora e ao abrir o painel. Sem `POST_NOTIFICATIONS` concedida, o Android descarta a notificação em silêncio.
+
+Conceder permissões e informar a chave **não** é suficiente para publicar sozinho. Faltam duas escolhas no painel:
+
+- **A macro de publicação.** Sem escolhê-la, o horário apenas encaminha o vídeo para conferência. Publicar é irreversível e o app não cria esse caminho sozinho.
+- **O modo de confirmação.** Desligado, a macro executada conta como publicada. Ligado, você confirma o desfecho.
+
+Também é preciso que o anúncio traga ao menos uma foto aprovada na triagem, com mãos e produto. Anúncio só com foto de catálogo fica em erro e espera nova tentativa.
+
 O [relatório de arquitetura e viabilidade](ARQUITETURA.md) detalha o que foi implementado, os testes e as condições de homologação.
