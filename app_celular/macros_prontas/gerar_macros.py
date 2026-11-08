@@ -170,7 +170,7 @@ ETAPAS_SHOPEE_USB = (
     ("adicionar_produto", "Adicionar o produto aprovado"),
     ("confirmar_produto", "Confirmar produto (Feito)"),
     ("rotulo_ia", "Rótulo de conteúdo gerado por IA"),
-    ("rascunhos", "Salvar em Rascunhos"),
+    ("rascunhos", "Publicar vídeo (ou Salvar em Rascunhos)"),
 )
 
 

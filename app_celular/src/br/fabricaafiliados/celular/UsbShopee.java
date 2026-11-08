@@ -73,7 +73,8 @@ final class UsbShopee extends BroadcastReceiver {
             return;
         for (CharSequence texto : evento.getText()) {
             String t = texto.toString().trim();
-            if (t.equalsIgnoreCase("Rascunho salvo") || t.equalsIgnoreCase("Rascunho salvo com sucesso"))
+            if (t.equalsIgnoreCase("Rascunho salvo") || t.equalsIgnoreCase("Rascunho salvo com sucesso")
+                    || t.toLowerCase().contains("publicado") || t.toLowerCase().contains("postado") || t.toLowerCase().contains("sucesso"))
                 confirmado = true;
         }
     }
@@ -150,8 +151,8 @@ final class UsbShopee extends BroadcastReceiver {
                 m = Macro.deJson(lerJson(in));
             }
             m.calibracaoUsb = pedido.optJSONObject("calibracao");
-            if (m.vazia() || !Plataforma.SHOPEE.equals(m.plataforma) || !"rascunho".equals(m.resultado))
-                throw new IOException("Macro USB de rascunho inválida.");
+            if (m.vazia() || !Plataforma.SHOPEE.equals(m.plataforma))
+                throw new IOException("Macro USB da Shopee inválida.");
             Galeria.Item item;
             MessageDigest sha = MessageDigest.getInstance("SHA-256");
             try (DigestInputStream in = new DigestInputStream(new FileInputStream(mp4), sha)) {
@@ -170,8 +171,13 @@ final class UsbShopee extends BroadcastReceiver {
             MacroPlayer.Resultado r = svc.executarUsb(m, v.variaveis(Plataforma.SHOPEE),
                     (numero, total, passo) -> reproduzindo = numero == total);
             if (!r.ok) gravar(id, reproduzindo ? CONFERIR : ERRO, r.mensagem);
-            else if (confirmado) gravar(id, RASCUNHO, "A Shopee confirmou que o rascunho foi salvo.");
-            else gravar(id, CONFERIR, "Toque em Rascunhos executado. Confira se o vídeo apareceu no celular.");
+            else if (confirmado) {
+                String msg = "publicado".equals(m.resultado) ? "A Shopee confirmou que o vídeo foi publicado." : "A Shopee confirmou que o rascunho foi salvo.";
+                gravar(id, RASCUNHO, msg);
+            } else {
+                String msg = "publicado".equals(m.resultado) ? "Toque em Publicar executado. Confira se o vídeo apareceu no seu perfil." : "Toque em Rascunhos executado. Confira se o vídeo apareceu no celular.";
+                gravar(id, CONFERIR, msg);
+            }
         } catch (Exception e) {
             gravar(id, iniciou ? CONFERIR : ERRO, e.getMessage());
             Log.w("FabricaUSB", "Falha no pedido USB", e);

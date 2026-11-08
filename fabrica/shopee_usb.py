@@ -101,11 +101,11 @@ def agendar(rel: str, quando: str = "") -> dict:
         if not _aprovado(video, conteudo):
             raise ValueError("Abra a etapa Revisar e aprove a versão atual do vídeo e da legenda.")
         if not conteudo["produto"].strip() or not conteudo["legenda_shopee"].strip():
-            raise ValueError("O rascunho precisa do nome exato do produto e de uma legenda aprovada.")
+            raise ValueError("A postagem precisa do nome exato do produto e de uma legenda aprovada.")
         itens = _ler()
         anterior = itens.get(rel, {})
         if anterior.get("status") in BLOQUEANTES - {"agendado"} or _ja_enviado(video):
-            raise ValueError("Já existe uma execução ou um rascunho para esse vídeo. Confira a fila e o celular.")
+            raise ValueError("Já existe uma execução ou postagem para esse vídeo. Confira a fila e o celular.")
         agora = datetime.now(TZ)
         usados = {it["quando"] for it in itens.values() if it["video_rel"] != rel and it["status"] in ATIVOS}
         if quando:

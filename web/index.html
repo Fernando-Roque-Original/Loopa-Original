@@ -391,14 +391,14 @@
       <div class="card" id="cardSH">
         <div class="row" style="justify-content:space-between"><b>Shopee Vídeo</b><span class="badge" id="bSH">pendente</span></div>
         <div class="card" style="margin:10px 0">
-          <b>Agendar rascunho no Android</b>
+          <b>Agendar postagem no Android</b>
           <p class="tiny">Abra o app Fábrica Celular, ative seu Serviço de Acessibilidade e deixe o Android desbloqueado e conectado ao PC.</p>
           <label class="f" for="shUsbQuando">Data e hora na Bahia</label>
           <input class="f" type="datetime-local" id="shUsbQuando" />
           <div class="row" style="margin-top:8px">
-            <button class="btn primary" onclick="agendarUsb(this)">Agendar rascunho</button>
+            <button class="btn primary" onclick="agendarUsb(this)">Agendar postagem</button>
           </div>
-          <p class="tiny muted">Deixe a data vazia para ocupar o próximo horário livre entre 10h, 14h e 19h. A publicação é manual na Shopee.</p>
+          <p class="tiny muted">Deixe a data vazia para ocupar o próximo horário livre entre 10h, 14h e 19h. O vídeo é publicado direto na Shopee.</p>
         </div>
         <details class="tiny"><summary>Envio manual por galeria ou rede</summary>
         <ol class="howto tiny">
@@ -421,7 +421,7 @@
           <ol class="howto tiny" style="margin-top:8px">
             <li><b>Instale o app:</b> no celular (mesma rede de casa) abra <b id="apkUrl"></b> e instale (permita “instalar apps desconhecidos”).</li>
             <li><b>Pareie:</b> no app toque em <b>Procurar Central</b> e digite o código <b id="codCel" style="font-size:18px;letter-spacing:2px">——</b> <button class="btn sm" onclick="novoCodigoCel(this)">Gerar código</button></li>
-            <li><b>Ative a acessibilidade</b> do app (botão no próprio app) e toque em <b>Aprender</b>: faça UMA postagem na Shopee como sempre (salve como <b>rascunho</b>). Depois o app repete sozinho para cada vídeo aprovado.</li>
+            <li><b>Ative a acessibilidade</b> do app (botão no próprio app) e toque em <b>Aprender</b>: faça UMA postagem na Shopee como sempre (toque em <b>Publicar</b>). Depois o app repete sozinho para cada vídeo aprovado.</li>
           </ol>
           <div class="tiny" id="appCelInfo"></div>
           <label class="row tiny" style="gap:6px;margin-top:6px"><input type="checkbox" id="celAuto" onchange="salvarAppCel()" /> Postagem automática no celular</label>
@@ -453,13 +453,13 @@
     <div id="fim" class="alert ok hidden" style="margin-top:14px">🎉 Publicado nas duas plataformas! Responda os primeiros comentários hoje. Para o próximo vídeo, volte à etapa <b>1 · Produto</b>.</div>
 
     <details class="card" id="shUsbFilaBox" open style="margin-top:14px;padding:10px 12px">
-      <summary><b>Agenda Shopee</b></summary>
+      <summary><b>Agenda Shopee · Postagem direta</b></summary>
       <div class="row" style="margin-top:8px">
         <button class="btn sm" onclick="statusCelular()">Checar conexão do Android</button>
         <a class="btn sm" href="/calibrar-shopee">Calibrar áreas de toque</a>
         <span id="celStatus" class="tiny" aria-live="polite"></span>
       </div>
-      <p class="tiny muted">Um rascunho por vez. Se o Android ficar indisponível, a Central tenta novamente por até 45 minutos.</p>
+      <p class="tiny muted">Uma postagem por vez. Se o Android ficar indisponível, a Central tenta novamente por até 45 minutos.</p>
       <div id="shUsbFila" class="tiny" aria-live="polite"></div>
     </details>
 
@@ -1095,7 +1095,7 @@ async function agendarUsb(btn) {
     await api('/api/shopee-usb', { acao: 'agendar', video_rel: v.video_rel, quando: $('shUsbQuando').value });
     $('shUsbQuando').value = '';
     await carregarFilaUsb();
-    toast('Rascunho agendado.');
+    toast('Postagem agendada.');
   });
 }
 
@@ -1108,7 +1108,7 @@ async function carregarFilaUsb() {
     if (versaoFilaUsb === chave) return;
     versaoFilaUsb = chave;
     caixa.replaceChildren();
-    if (!r.itens.length) { caixa.textContent = 'Nenhum rascunho agendado.'; return; }
+    if (!r.itens.length) { caixa.textContent = 'Nenhuma postagem agendada.'; return; }
     for (const item of r.itens) {
       const linha = document.createElement('div');
       linha.className = 'card';
@@ -1117,7 +1117,7 @@ async function carregarFilaUsb() {
       });
       linha.textContent = `${quando} · ${item.conteudo.produto} · ${item.status}. ${item.detalhe} `;
       const acoes = item.status === 'agendado' || item.status === 'transferindo' ? [['cancelar', 'Cancelar']]
-        : item.status === 'conferir' ? [['confirmar', 'Confirmei o rascunho'], ['liberar', 'Conferi e não há rascunho']] : [];
+        : item.status === 'conferir' ? [['confirmar', 'Confirmei a publicação'], ['liberar', 'Conferi e não foi publicado']] : [];
       for (const [acao, rotulo] of acoes) {
         const botao = document.createElement('button');
         botao.type = 'button';

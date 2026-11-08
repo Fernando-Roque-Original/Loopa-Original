@@ -227,7 +227,7 @@ final class MacroPlayer {
         if (n == null) return "não encontrei “" + p.nomeAlvo() + "” na tela " + Plataforma.daRede(macro.plataforma) + ".";
         if (p.verificar) return null; // só precisava estar na tela
         // TRAVA: macro de RASCUNHO nunca toca em "Publicar/Postar" (nem por engano de tela/posição).
-        if ((usb || !"publicado".equals(macro.resultado)) && ehBotaoPublicar(n)) {
+        if (!"publicado".equals(macro.resultado) && ehBotaoPublicar(n)) {
             for (AccessibilityNodeInfo r : raizesDoApp()) Diagnostico.salvarTela(svc, r, "bloqueado", true);
             return "TRAVA DE SEGURANÇA: o passo ia tocar em “Publicar/Postar”. Parei sem tocar (esta macro só salva rascunho).";
         }

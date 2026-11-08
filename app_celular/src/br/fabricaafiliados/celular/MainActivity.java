@@ -302,7 +302,7 @@ public class MainActivity extends Activity {
             tvPasso1.setText(adb ? "✅ 1. Conectado ao PC via " + transporteAdb + " (ADB)"
                     : par ? "✅ 1. Conectado ao PC" + via : "⬜ 1. Aguardando a Central no PC");
             tvPasso1.setTextColor(adb || par ? Ui.COR_OK : Ui.COR_ALERTA);
-            tvAjudaConexao.setText(adb ? "A agenda de rascunhos da Shopee é controlada na Central do PC."
+            tvAjudaConexao.setText(adb ? "A agenda de postagens da Shopee é controlada na Central do PC."
                     : "Para a agenda da Shopee, abra a Central no PC e toque em “Checar conexão do Android”. A fila do app tem pareamento próprio.");
             btPasso1.setVisibility(adb || par ? View.GONE : View.VISIBLE);
             cartaoFilaApp.setVisibility(adb && !par ? View.GONE : View.VISIBLE);
@@ -312,7 +312,7 @@ public class MainActivity extends Activity {
             btPasso2.setVisibility(acess ? View.GONE : View.VISIBLE);
             Macro ms = Macro.carregar(this, Plataforma.SHOPEE);
             boolean temMacro = ms != null && !ms.vazia();
-            tvPasso3.setText(adb ? "3. Agende um rascunho na Central"
+            tvPasso3.setText(adb ? "3. Agende uma postagem na Central"
                     : temMacro ? "✅ 3. Caminho da Shopee pronto" : "⬜ 3. Caminho da Shopee: conecte e toque em Fazer tudo (ele vem da Central)");
             tvPasso3.setTextColor(adb || temMacro ? Ui.COR_OK : Ui.COR_ALERTA);
 
