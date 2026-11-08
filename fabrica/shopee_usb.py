@@ -14,7 +14,7 @@ from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
 
-from fabrica import app_celular_api, celular_adb, jornada, roteiro, publicador
+from fabrica import calibracao_shopee, app_celular_api, celular_adb, jornada, roteiro, publicador
 from fabrica.config import RAIZ
 
 ARQ = RAIZ / "saida" / "shopee_usb.json"
@@ -241,7 +241,8 @@ def _enviar(item: dict) -> None:
             _mudar(item, "cancelado", "A aprovação mudou, ou o vídeo já foi enviado. Confira a revisão.")
             return
         pedido = Path(tmp) / "pedido.json"
-        pedido.write_text(json.dumps({**conteudo, "id": item["id"], "tamanho": mp4.stat().st_size},
+        pedido.write_text(json.dumps({**conteudo, "id": item["id"], "tamanho": mp4.stat().st_size,
+                                      "calibracao": calibracao_shopee.carregar()},
                                      ensure_ascii=False), encoding="utf-8")
         if not _mudar(item, "transferindo", "Enviando o MP4 aprovado ao Android."):
             return

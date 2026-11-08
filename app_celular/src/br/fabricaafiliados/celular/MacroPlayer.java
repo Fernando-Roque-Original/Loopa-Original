@@ -9,13 +9,18 @@ import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Repete a macro gravada no app da rede (Shopee ou TikTok). Roda em uma thread própria (nunca na principal).
@@ -57,6 +62,7 @@ final class MacroPlayer {
     private final boolean usb;
     private volatile boolean cancelado;
     private int telaL, telaA;
+    private final Map<String, Rect> zonas = new HashMap<>();
 
     MacroPlayer(FabricaAccessibilityService svc, Macro macro, Map<String, String> vars, Progresso progresso) {
         this(svc, macro, vars, progresso, false);
@@ -79,6 +85,8 @@ final class MacroPlayer {
             int[] t = svc.tamanhoTela();
             telaL = t[0];
             telaA = t[1];
+            String erroCalibracao = carregarZonas();
+            if (erroCalibracao != null) return new Resultado(false, 0, erroCalibracao);
             String pacote = Plataforma.pacoteInstalado(svc, macro.plataforma, macro.pacote);
             boolean aberto;
             if (pacote != null && macro.compartilharVideo) {
@@ -98,7 +106,7 @@ final class MacroPlayer {
                 if (progresso != null) progresso.passo(i + 1, total, p);
                 String erro = executarPasso(p);
                 if (erro != null) return new Resultado(false, i + 1, erro);
-                dormir(PAUSA_ENTRE_PASSOS_MS + p.esperaMs);
+                dormir(PAUSA_ENTRE_PASSOS_MS + p.esperaMs + (usb ? sorteio(80, 450) : 0));
             }
             return new Resultado(true, total, "Macro executada com sucesso.");
         } catch (Cancelado e) {
@@ -106,6 +114,32 @@ final class MacroPlayer {
         } catch (RuntimeException e) {
             return new Resultado(false, 0, "Erro inesperado ao repetir a macro: " + e);
         }
+    }
+
+    private String carregarZonas() {
+        JSONObject cfg = macro.calibracaoUsb;
+        JSONObject areas = cfg == null ? null : cfg.optJSONObject("zonas");
+        if (!usb || areas == null || areas.length() == 0) return null;
+        JSONArray tela = cfg.optJSONArray("tela");
+        if (cfg.optInt("mapa") != macro.versaoCalibracao || tela == null
+                || tela.optInt(0) != telaL || tela.optInt(1) != telaA)
+            return "A calibração não corresponde à tela ou ao mapa desta Shopee. Atualize as zonas na Central.";
+        for (Macro.Passo p : macro.passos) {
+            if (p.zonaUsb.isEmpty() || !areas.has(p.zonaUsb)) continue;
+            JSONArray r = areas.optJSONArray(p.zonaUsb);
+            if (r == null || r.length() != 4)
+                return "Zona inválida para “" + p.nomeAlvo() + "”.";
+            double esq = r.optDouble(0), topo = r.optDouble(1), dir = r.optDouble(2), base = r.optDouble(3);
+            if (!(0 <= esq && esq < dir && dir <= 1 && 0 <= topo && topo < base && base <= 1))
+                return "Zona inválida para “" + p.nomeAlvo() + "”.";
+            zonas.put(p.zonaUsb, new Rect((int) Math.round(telaL * esq), (int) Math.round(telaA * topo),
+                    (int) Math.round(telaL * dir), (int) Math.round(telaA * base)));
+        }
+        return null;
+    }
+
+    private static int sorteio(int min, int max) {
+        return ThreadLocalRandom.current().nextInt(min, max + 1);
     }
 
     // ------------------------------------------------------------------ passos
@@ -128,8 +162,14 @@ final class MacroPlayer {
             dormir(i == 0 ? 1200 : 0);
             if (buscar(p) != null) return;
             int x = telaL > 0 ? telaL / 2 : 540, a = telaA > 0 ? telaA : 2400;
-            deslizar(x, (int) (a * 0.82), x, (int) (a * 0.50), 450);
-            dormir(900);
+            if (usb) {
+                x = (int) (telaL * sorteio(44, 56) / 100.0);
+                deslizar(x, a * sorteio(79, 85) / 100, x, a * sorteio(47, 54) / 100, sorteio(360, 580));
+                dormir(900 + sorteio(80, 420));
+            } else {
+                deslizar(x, (int) (a * 0.82), x, (int) (a * 0.50), 450);
+                dormir(900);
+            }
         }
     }
 
@@ -191,6 +231,9 @@ final class MacroPlayer {
             for (AccessibilityNodeInfo r : raizesDoApp()) Diagnostico.salvarTela(svc, r, "bloqueado", true);
             return "TRAVA DE SEGURANÇA: o passo ia tocar em “Publicar/Postar”. Parei sem tocar (esta macro só salva rascunho).";
         }
+        Rect zona = zonas.get(p.zonaUsb);
+        if (zona != null && (!n.refresh() || !cruzarZona(n, zona, new Rect())))
+            return "O elemento “" + p.nomeAlvo() + "” está fora da zona calibrada.";
         if (p.ligar && jaLigado(n)) return null; // chave já ligada: tocar desligaria
         switch (p.tipo) {
             case Macro.TIPO_TEXTO: {
@@ -205,10 +248,12 @@ final class MacroPlayer {
             case Macro.TIPO_TOQUE_LONGO:
                 return tocarLongo(n) ? null : "não consegui fazer o toque longo em “" + p.nomeAlvo() + "”.";
             default:
+                if (zona != null)
+                    return tocarNaZona(n, zona) ? null : "Zona sem ponto seguro para “" + p.nomeAlvo() + "”.";
                 if (p.gesto) {
                     Rect r = new Rect();
                     n.getBoundsInScreen(r);
-                    return gesto(r.centerX(), r.centerY(), 80) ? null : "não consegui tocar em “" + p.nomeAlvo() + "”.";
+                    return gesto(r.centerX(), r.centerY(), usb ? sorteio(65, 120) : 80) ? null : "não consegui tocar em “" + p.nomeAlvo() + "”.";
                 }
                 return clicar(n) ? null : "não consegui tocar em “" + p.nomeAlvo() + "”.";
         }
@@ -459,6 +504,9 @@ final class MacroPlayer {
                 && (p.texto.isEmpty() || textoBate(n.getText(), p.texto))
                 && (p.desc.isEmpty() || textoBate(n.getContentDescription(), p.desc))
                 && (!Macro.TIPO_TEXTO.equals(p.tipo) || n.isEditable()));
+        Rect zona = zonas.get(p.zonaUsb);
+        if (zona != null && candidatos.size() > 1)
+            candidatos = filtrar(candidatos, n -> cruzarZona(n, zona, new Rect()));
         return candidatos.size() == 1 ? candidatos.get(0) : null;
     }
 
@@ -591,6 +639,33 @@ final class MacroPlayer {
     }
 
     // ------------------------------------------------------------------ ações
+
+    private boolean cruzarZona(AccessibilityNodeInfo n, Rect zona, Rect area) {
+        if (!ehDoApp(n) || !n.isVisibleToUser() || !n.isEnabled()) return false;
+        n.getBoundsInScreen(area);
+        return area.intersect(zona) && area.intersect(0, 0, telaL, telaA)
+                && area.width() >= 3 && area.height() >= 3;
+    }
+
+    private boolean tocarNaZona(AccessibilityNodeInfo n, Rect zona) throws Cancelado {
+        Rect area = new Rect();
+        AccessibilityNodeInfo raiz = svc.getRootInActiveWindow();
+        if (raiz == null || !ehDoApp(raiz) || raiz.getWindowId() != n.getWindowId()
+                || !n.refresh() || !cruzarZona(n, zona, area) || ehBotaoPublicar(n)) return false;
+        area.inset(area.width() / 8, area.height() / 8);
+        int x = sorteio(area.left, area.right - 1), y = sorteio(area.top, area.bottom - 1);
+        Rect botao = new Rect();
+        for (AccessibilityNodeInfo no : coletarNos()) {
+            if (!PALAVRAS_PUBLICAR.contains(norm(no.getText()))
+                    && !PALAVRAS_PUBLICAR.contains(norm(no.getContentDescription()))) continue;
+            for (AccessibilityNodeInfo alvo = no; alvo != null; alvo = alvo.getParent()) {
+                alvo.getBoundsInScreen(botao);
+                if ((alvo == no || alvo.isClickable()) && botao.contains(x, y)) return false;
+                if (alvo.isClickable()) break;
+            }
+        }
+        return gesto(x, y, sorteio(65, 120));
+    }
 
     private boolean clicar(AccessibilityNodeInfo n) throws Cancelado {
         AccessibilityNodeInfo a = n;

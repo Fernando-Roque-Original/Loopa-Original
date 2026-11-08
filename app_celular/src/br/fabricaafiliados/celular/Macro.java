@@ -48,6 +48,8 @@ final class Macro {
     String abrirUrl = "";
     /** Abre o app pelo "Compartilhar" do Android com o ARQUIVO exato do vídeo (nunca "o 1º da galeria"). */
     boolean compartilharVideo;
+    int versaoCalibracao;
+    JSONObject calibracaoUsb;
     final List<Passo> passos = new ArrayList<>();
 
     /** Um passo: o alvo (identidade do nó) e a ação. */
@@ -85,6 +87,7 @@ final class Macro {
         String reservaBusca = "";
         /** Só aceita o elemento cujo TEXTO bate (sem cair para id/classe/posição parecidos). */
         boolean estrito;
+        String zonaUsb = "";
 
         Passo copia() {
             Passo p = new Passo();
@@ -96,7 +99,7 @@ final class Macro {
             p.telaL = telaL; p.telaA = telaA; p.editavel = editavel; p.tempo = tempo;
             p.gesto = gesto; p.esperaMs = esperaMs; p.enter = enter; p.opcional = opcional; p.ancora = ancora; p.verificar = verificar;
             p.comeca = comeca; p.ligar = ligar; p.rolar = rolar;
-            p.reservaAba = reservaAba; p.reservaBusca = reservaBusca; p.estrito = estrito;
+            p.reservaAba = reservaAba; p.reservaBusca = reservaBusca; p.estrito = estrito; p.zonaUsb = zonaUsb;
             return p;
         }
 
@@ -134,6 +137,7 @@ final class Macro {
             if (!reservaAba.isEmpty()) o.put("reservaAba", reservaAba);
             if (!reservaBusca.isEmpty()) o.put("reservaBusca", reservaBusca);
             if (estrito) o.put("estrito", true);
+            if (!zonaUsb.isEmpty()) o.put("zonaUsb", zonaUsb);
             return o;
         }
 
@@ -175,6 +179,7 @@ final class Macro {
             p.reservaAba = o.optString("reservaAba", "");
             p.reservaBusca = o.optString("reservaBusca", "");
             p.estrito = o.optBoolean("estrito", false);
+            p.zonaUsb = o.optString("zonaUsb", "");
             return p;
         }
 
@@ -252,6 +257,7 @@ final class Macro {
     static Macro deJson(JSONObject o) {
         Macro m = new Macro();
         m.versao = o.optInt("versao", 1);
+        m.versaoCalibracao = o.optInt("versaoCalibracao", 0);
         m.criadaEm = o.optLong("criadaEm", 0L);
         m.resultado = o.optString("resultado", "rascunho");
         m.referencia = o.optString("referencia", "");

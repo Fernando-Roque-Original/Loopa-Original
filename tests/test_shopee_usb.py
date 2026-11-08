@@ -13,6 +13,7 @@ class TestShopeeUsb(unittest.TestCase):
         self.raiz = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(usb, "RAIZ", self.raiz))
         self.enterContext(patch.object(usb, "ARQ", self.raiz / "saida" / "fila.json"))
+        self.enterContext(patch.object(usb.calibracao_shopee, "ARQ", self.raiz / "saida" / "calibracao.json"))
         self.enterContext(patch.object(usb, "_ja_enviado", return_value=False))
         self.rel = "saida/flow/demo/video_final.mp4"
         self.video = self.raiz / self.rel
@@ -90,6 +91,19 @@ class TestShopeeUsb(unittest.TestCase):
                 patch.object(usb.celular_adb, "_adb") as adb:
             self.assertEqual(usb._serial(), wifi["serial"])
         adb.assert_called_once_with(["connect", wifi["serial"]], timeout=5)
+
+    def test_calibracao_salva_zonas_de_acoes_conhecidas(self):
+        cal = usb.calibracao_shopee
+        tela, zona = [1080, 2340], [0.12, 0.2, 0.22, 0.3]
+        self.assertEqual(cal.salvar("biblioteca", tela, zona)["zonas"]["biblioteca"], zona)
+        self.assertEqual(cal.carregar()["tela"], tela)
+        with self.assertRaisesRegex(ValueError, "função"):
+            cal.salvar("publicar", tela, zona)
+        with self.assertRaisesRegex(ValueError, "retângulo"):
+            cal.salvar("biblioteca", tela, [0.5, 0.5, 0.1, 0.1])
+        with self.assertRaisesRegex(ValueError, "resolução"):
+            cal.salvar("rascunhos", [720, 1280], zona)
+        self.assertEqual(cal.salvar("biblioteca", None, None)["zonas"], {})
 
     def test_proximo_horario_padrao_usa_fuso_da_bahia(self):
         self.aprovar()

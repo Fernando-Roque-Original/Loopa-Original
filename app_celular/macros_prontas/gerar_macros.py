@@ -141,6 +141,43 @@ def macro_shopee(salvar_rascunho: bool = True) -> dict:
     }
 
 
+# A ordem corresponde à macro Shopee acima. Mude a versão se alterar os IDs ou os papéis.
+VERSAO_CALIBRACAO = 1
+ETAPAS_SHOPEE_USB = (
+    ("live_video", "Aba Live e Vídeo"),
+    ("criar", "Criar vídeo (+)"),
+    ("biblioteca", "Biblioteca"),
+    ("seletor_album", "Abrir seletor de álbuns"),
+    ("album_fabrica", "Selecionar álbum FabricaUSB"),
+    (None, "Confirmar álbum aberto"),
+    ("selecionar_video", "Selecionar vídeo"),
+    ("proximo_galeria", "Próximo na galeria"),
+    ("proximo_editor", "Próximo no editor"),
+    ("legenda_campo", "Campo de legenda"),
+    ("legenda_editar", "Abrir edição da legenda"),
+    ("legenda_ok", "Confirmar legenda (OK)"),
+    ("abrir_produtos", "Abrir seletor de produtos"),
+    ("curtidas", "Aba Minhas Curtidas"),
+    ("adicionar_produto", "Adicionar o produto aprovado"),
+    ("confirmar_produto", "Confirmar produto (Feito)"),
+    ("rotulo_ia", "Rótulo de conteúdo gerado por IA"),
+    ("rascunhos", "Salvar em Rascunhos"),
+)
+
+
+def macro_shopee_usb() -> dict:
+    macro = macro_shopee()
+    for p, (id_, _) in zip(macro["passos"], ETAPAS_SHOPEE_USB, strict=True):
+        if id_:
+            p["zonaUsb"] = id_
+        if p["texto"] == "FabricaAfiliados":
+            p["texto"] = "FabricaUSB"
+        if id_ == "rotulo_ia":
+            p["ligar"] = True
+    macro["versaoCalibracao"] = VERSAO_CALIBRACAO
+    return macro
+
+
 if __name__ == "__main__":
     salvar = "--sem-salvar" not in sys.argv
     DESTINO.mkdir(parents=True, exist_ok=True)

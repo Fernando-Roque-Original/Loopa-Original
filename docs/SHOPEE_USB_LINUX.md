@@ -54,6 +54,12 @@ Esse serviço abre a Central em [http://127.0.0.1:8765](http://127.0.0.1:8765). 
 
 A fila sobrevive ao reinício da Central. Se o celular estiver indisponível no horário, a Central tenta por até **45 minutos**. O estado **Conferir** pausa novos envios. Nesse caso, confira no Android e escolha **Confirmei o rascunho** ou **Conferi e não há rascunho** antes de seguir. A versão mapeada da Shopee é verificada antes de cada envio e mudanças de tela podem interromper o fluxo. Atualize o mapeamento da macro e recompile o APK ao validar uma nova versão.
 
+## Calibrar áreas de toque pelo PC
+
+Em **Publicar → Agenda Shopee**, clique em **Calibrar áreas de toque**. Navegue na Shopee do celular até o botão desejado, capture a tela na Central, escolha a função e arraste um retângulo dentro do botão ou campo. Salve a zona. Você pode marcar só as etapas que precisam de ajuste e remover cada zona pelo mesmo menu.
+
+Nos próximos rascunhos, os toques calibrados variam dentro da interseção entre o retângulo e o elemento identificado na Shopee. O aplicativo para se o elemento não for identificado ou estiver fora da área. No passo **Adicionar o produto aprovado**, continua valendo a confirmação pelo nome do produto. As pausas e rolagens variam em pequenos intervalos, preservando o tempo necessário para carregar a tela.
+
 ## Validação
 
 ```bash

@@ -27,7 +27,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from fabrica import conexao_celular, desktop, shopee_usb
+from fabrica import calibracao_shopee, conexao_celular, desktop, shopee_usb
 from fabrica import agentes_virais, capas, chaves, config as cfgmod, edicao, editor_video, flow_api_anything, flow_session, hypit_cloner, jornada, locucao, nvidia_engine, planilha, publicador, radar_virais, tendencias, trilhas, whatsapp
 from fabrica import app_celular_api as appcel
 
@@ -1172,6 +1172,25 @@ class PainelHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if rota in {"/api/calibrar-shopee", "/api/calibrar-shopee/tela"}:
+            host = f"http://{self.headers.get('Host', '')}"
+            origem = self.headers.get("Origin")
+            if (urllib.parse.urlparse(host).hostname not in {"127.0.0.1", "localhost", "::1"}
+                    or (origem is not None and origem != host)):
+                self._json({"ok": False, "erro": "Abra a calibração diretamente na Central."}, 403)
+                return
+            try:
+                if rota.endswith("/tela"):
+                    if any(it["status"] in {"transferindo", "executando"} for it in shopee_usb.listar()):
+                        raise ValueError("Aguarde o rascunho atual terminar antes de calibrar.")
+                    png, tela = calibracao_shopee.tela_shopee(shopee_usb._serial())
+                    self._json({"ok": True, "png": base64.b64encode(png).decode("ascii"), "tela": tela})
+                else:
+                    self._json({"ok": True, "passos": calibracao_shopee.PASSOS, **calibracao_shopee.carregar()})
+            except Exception as e:
+                self._json({"ok": False, "erro": str(e)}, 409)
+            return
+
         if rota == "/api/shopee-usb":
             self._json({"ok": True, "itens": shopee_usb.listar()})
             return
@@ -1264,10 +1283,10 @@ class PainelHandler(BaseHTTPRequestHandler):
             self._json({"ok": True, "produto": dados})
             return
 
-        if rota in ("/", "/index.html"):
-            arq = WEB_DIR / "index.html"
+        if rota in ("/", "/index.html", "/calibrar-shopee"):
+            arq = WEB_DIR / ("calibrar_shopee.html" if rota == "/calibrar-shopee" else "index.html")
             if not arq.exists():
-                self._json({"erro": "web/index.html não encontrado"}, 404)
+                self._json({"erro": "Página não encontrada."}, 404)
                 return
             conteudo = arq.read_bytes()
             self.send_response(200)
@@ -1636,6 +1655,14 @@ class PainelHandler(BaseHTTPRequestHandler):
                 self._json({"ok": True, **appcel.novo_codigo()})
             else:
                 self._json({"ok": appcel.remover_aparelho(str(body.get("id") or ""))})
+            return True
+
+        if rota == "/api/calibrar-shopee":
+            try:
+                dados = calibracao_shopee.salvar(str(body.get("passo") or ""), body.get("tela"), body.get("zona"))
+                self._json({"ok": True, **dados})
+            except ValueError as e:
+                self._json({"ok": False, "erro": str(e)}, 400)
             return True
 
         if rota == "/api/shopee-usb":
@@ -2074,7 +2101,7 @@ class PainelHandler(BaseHTTPRequestHandler):
         if not self._cliente_local() or not self._origem_permitida():
             self._json({"ok": False, "erro": "Ação bloqueada: só a Central neste PC (ou a extensão) pode executar comandos."}, 403)
             return
-        if rota in {"/api/shopee-usb", "/api/video/revisar"}:
+        if rota in {"/api/calibrar-shopee", "/api/shopee-usb", "/api/video/revisar"}:
             origem = self.headers.get("Origin")
             host = self.headers.get("Host", "")
             if origem is not None and (origem != f"http://{host}" or

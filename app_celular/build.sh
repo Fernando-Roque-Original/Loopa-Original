@@ -19,15 +19,9 @@ import json
 import sys
 from pathlib import Path
 sys.path.insert(0, "macros_prontas")
-from gerar_macros import macro_shopee
+from gerar_macros import macro_shopee_usb
 
-macro = macro_shopee()
-for passo in macro["passos"]:
-    if passo["texto"] == "FabricaAfiliados":
-        passo["texto"] = "FabricaUSB"
-    if passo["viewId"].endswith("/ai_generated_toggle"):
-        passo["ligar"] = True
-Path(sys.argv[1]).write_text(json.dumps(macro, ensure_ascii=False), encoding="utf-8")
+Path(sys.argv[1]).write_text(json.dumps(macro_shopee_usb(), ensure_ascii=False), encoding="utf-8")
 PY
 "$bt/aapt2" compile --dir res -o "$build/res.zip"
 "$bt/aapt2" link -I "$android" --manifest AndroidManifest.xml --min-sdk-version 26 \

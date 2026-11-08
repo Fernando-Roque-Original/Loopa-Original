@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calibrar toques · Shopee</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #141820; color: #f5f6f8; font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 980px; margin: auto; padding: 20px; }
+  a { color: #ffae9b; }
+  h1 { margin: 8px 0; font-size: 25px; }
+  .layout { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(270px, 1fr); gap: 24px; align-items: start; }
+  .painel { background: #212733; padding: 16px; border: 1px solid #384152; border-radius: 12px; }
+  label { display: block; margin: 12px 0 6px; }
+  select, button { font: inherit; color: inherit; background: #313a4b; border: 1px solid #586679; border-radius: 7px; padding: 7px 10px; }
+  select { width: 100%; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #salvar { background: #a83422; border-color: #e96750; }
+  #visor { margin: auto; width: min(100%, 38dvh, 390px); position: relative; touch-action: none; user-select: none; cursor: crosshair; }
+  #imagem { width: 100%; height: auto; display: block; pointer-events: none; }
+  #zona { position: absolute; border: 2px solid #ffd45c; background: #ffd45c36; pointer-events: none; }
+  [hidden] { display: none !important; }
+  .linha { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  #status { min-height: 3em; color: #ffcf98; overflow-wrap: anywhere; }
+  @media (max-width: 650px) { .layout { grid-template-columns: 1fr; } }
+</style>
+<main>
+  <a href="/">← Voltar à Central</a>
+  <h1>Calibrar áreas de toque da Shopee</h1>
+  <p>Abra a etapa desejada na Shopee do celular. Capture a tela, escolha a função e arraste um retângulo por dentro do botão ou campo. Você pode calibrar só as etapas que precisa.</p>
+  <div class="layout">
+    <section class="painel">
+      <button id="capturar">Capturar tela agora</button>
+      <label><input id="ao-vivo" type="checkbox"> Atualizar enquanto navego no celular</label>
+      <label for="passo">Função da área</label>
+      <select id="passo"></select>
+      <div class="linha">
+        <button id="salvar" disabled>Salvar zona</button>
+        <button id="remover" disabled>Remover zona</button>
+      </div>
+      <p id="status" role="status"></p>
+      <p>Na execução, a Central cruza a área com o elemento identificado na Shopee. Se o botão esperado estiver fora da área, a automação para.</p>
+    </section>
+    <div id="visor" hidden aria-label="Tela da Shopee no Android">
+      <img id="imagem" alt="Captura da tela da Shopee" draggable="false">
+      <div id="zona" hidden></div>
+    </div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const visor = $('visor'), imagem = $('imagem'), zona = $('zona'), passo = $('passo'), status = $('status');
+let tela = null, salvo = {}, zonasTela = [], inicio = null, selecao = null, ocupado = false;
+
+async function api(sufixo = '', body) {
+  const res = await fetch('/api/calibrar-shopee' + sufixo, body === undefined ? {} : {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+  });
+  const dados = await res.json();
+  if (!res.ok || !dados.ok) throw new Error(dados.erro || 'A Central não respondeu.');
+  return dados;
+}
+function desenhar(r) {
+  zona.hidden = !r;
+  if (r) Object.assign(zona.style, {left: r[0] * 100 + '%', top: r[1] * 100 + '%',
+    width: (r[2] - r[0]) * 100 + '%', height: (r[3] - r[1]) * 100 + '%'});
+}
+function atualizarZona() {
+  const mesmaTela = tela && tela.every((v, i) => v === zonasTela[i]);
+  desenhar(selecao || (mesmaTela ? salvo[passo.value] : null));
+  $('salvar').disabled = !selecao || ocupado || !passo.value;
+  $('remover').disabled = ocupado || !salvo[passo.value];
+  for (const opcao of passo.options) {
+    opcao.textContent = (salvo[opcao.value] ? '✓ ' : '') + opcao.dataset.nome;
+  }
+}
+async function capturar() {
+  if (ocupado || inicio || selecao) return;
+  ocupado = true;
+  $('capturar').disabled = true;
+  try {
+    const dados = await api('/tela');
+    tela = dados.tela;
+    imagem.src = 'data:image/png;base64,' + dados.png;
+    await imagem.decode();
+    visor.hidden = false;
+    status.textContent = 'Tela capturada. Arraste sobre o elemento a marcar.';
+  } catch (e) {
+    status.textContent = e.message;
+  } finally {
+    ocupado = false;
+    $('capturar').disabled = false;
+    atualizarZona();
+  }
+}
+function ponto(e) {
+  const r = imagem.getBoundingClientRect();
+  const limite = (v) => Math.min(1, Math.max(0, v));
+  return [limite((e.clientX - r.left) / r.width), limite((e.clientY - r.top) / r.height)];
+}
+visor.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || ocupado || !tela || !passo.value) return;
+  $('ao-vivo').checked = false;
+  inicio = ponto(e);
+  selecao = [...inicio, ...inicio];
+  visor.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+visor.addEventListener('pointermove', (e) => {
+  if (!inicio) return;
+  const p = ponto(e);
+  selecao = [Math.min(inicio[0], p[0]), Math.min(inicio[1], p[1]),
+             Math.max(inicio[0], p[0]), Math.max(inicio[1], p[1])];
+  atualizarZona();
+});
+visor.addEventListener('pointerup', () => {
+  inicio = null;
+  if (selecao && (selecao[2] - selecao[0] < .008 || selecao[3] - selecao[1] < .008)) selecao = null;
+  atualizarZona();
+});
+visor.addEventListener('pointercancel', () => { inicio = selecao = null; atualizarZona(); });
+passo.onchange = () => { selecao = null; atualizarZona(); };
+$('capturar').onclick = () => { selecao = null; capturar(); };
+$('ao-vivo').onchange = () => { if ($('ao-vivo').checked) { selecao = null; capturar(); } };
+setInterval(() => { if ($('ao-vivo').checked && !document.hidden) capturar(); }, 1500);
+
+async function alterar(r) {
+  if (ocupado || !passo.value) return;
+  ocupado = true;
+  atualizarZona();
+  try {
+    const dados = await api('', {passo: passo.value, zona: r, tela});
+    salvo = dados.zonas;
+    zonasTela = dados.tela;
+    selecao = null;
+    status.textContent = r ? 'Zona salva.' : 'Zona removida.';
+  } catch (e) {
+    status.textContent = e.message;
+  } finally {
+    ocupado = false;
+    atualizarZona();
+  }
+}
+$('salvar').onclick = () => alterar(selecao);
+$('remover').onclick = () => alterar(null);
+api().then((dados) => {
+  salvo = dados.zonas;
+  zonasTela = dados.tela;
+  for (const [id, nome] of Object.entries(dados.passos)) {
+    const opcao = new Option(nome, id);
+    opcao.dataset.nome = nome;
+    passo.add(opcao);
+  }
+  atualizarZona();
+}).catch((e) => { status.textContent = e.message; });
+</script>
+</html>

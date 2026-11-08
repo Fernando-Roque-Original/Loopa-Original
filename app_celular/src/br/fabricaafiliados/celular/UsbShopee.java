@@ -149,6 +149,7 @@ final class UsbShopee extends BroadcastReceiver {
             try (InputStream in = svc.getAssets().open("shopee_usb.json")) {
                 m = Macro.deJson(lerJson(in));
             }
+            m.calibracaoUsb = pedido.optJSONObject("calibracao");
             if (m.vazia() || !Plataforma.SHOPEE.equals(m.plataforma) || !"rascunho".equals(m.resultado))
                 throw new IOException("Macro USB de rascunho inválida.");
             Galeria.Item item;
