@@ -12,6 +12,26 @@
 | Render local | FFmpegKit mantido, codificador H.264 MediaCodec, AAC e legendas ASS incorporadas. | Medir qualidade, taxa de quadros, duração do áudio, temperatura e energia com 15 trabalhos reais no aparelho alvo. |
 | Alarmes e sessão | Alarmes exatos com autorização. Notificação encaminha ao painel após desbloqueio. | Rodar por um dia em bateria, em carregador e após reinício. Medir atrasos e comportamento do fabricante. |
 | Carrinho e publicação | Conferência do anúncio e do vídeo pelo operador. | Em integração autorizada, comprovar associação por par loja/item e obter recibo ou URL do vídeo para fechar o estado publicado. |
+| Conferência | Aprovação explícita do operador. Só `APROVADO` consome horário. | Medir quantos vídeos são reprovados e por quê, para calibrar a triagem de imagem. |
+
+### Conferência antes da automação
+
+O vídeo não entra na grade sozinho. A produção termina em `PRONTO`, que é um estado de espera: `distribuir()` lê apenas `APROVADO`, então nada recebe horário sem uma decisão do operador. A `ConferenciaActivity` mostra o player interno, as fotografias que geraram o vídeo, a legenda e o anúncio de origem.
+
+As fotografias aprovadas na triagem são copiadas para `filesDir/videos/<postagemId>/`, porque a pasta de produção vive em `cacheDir` e é apagada ao fim do trabalho. O registro em `fotosBase` distingue as **aprovadas** das **usadas**, o que permite trocar a base na reprovação sem refazer a extração do anúncio. A serialização é JSON simples, escrito à mão em vez de `org.json`, para ter cobertura de teste na JVM: perder essa lista significaria perder a base de comparação.
+
+Reprovar oferece três caminhos: regenerar com as mesmas fotos, promover outra foto aprovada a base e regenerar, ou descartar. `DESCARTADO` é terminal e `aprovar` não o ressuscita — a retomada acontece por uma nova postagem.
+
+### Publicação assistida e desassistida
+
+Há dois modos, e a diferença entre eles precisa ficar explícita:
+
+- **Assistido (padrão).** O horário apenas encaminha o vídeo para conferência e publicação manual na Shopee. É o único caminho tecnicamente verificável hoje.
+- **Desassistido.** Se existir uma macro de publicação escolhida e a acessibilidade estiver ativa, o alarme dispara a macro. O app **não recebe recibo da Shopee**: executar a macro comprova que os toques foram reproduzidos, não que a plataforma publicou.
+
+O operador escolhe entre confirmar cada publicação ou tratar a execução bem-sucedida como publicada. No modo otimista o registro vai para `PUBLICADO` com `publicacaoObservada = false`, para que a contagem continue auditável. Ligar essa opção é o que permite afirmar publicação sem confirmação; o app não pode fazê-lo por conta própria.
+
+A reserva usa compare-and-set: `EXECUTANDO` é tomado de `APROVADO`, `AGENDADO` ou `CONFERIR_PUBLICACAO`, de modo que uma segunda tentativa só ocorre depois de conciliar a primeira. Falha da macro devolve a postagem para `APROVADO`, não para `PUBLICADO`.
 
 ### Despertar, desbloqueio e permissões
 
@@ -33,12 +53,12 @@ O FFmpegKit original foi aposentado. O build usa a distribuição mantida `dev.f
 
 ## Dados e transições
 
-O esquema Room gerado fica em `app/schemas/br.fabricaafiliados.autonomo.FabricaDb/1.json`. As declarações e as transições SQL estão em `Dados.kt`.
+O esquema Room gerado fica em `app/schemas/br.fabricaafiliados.autonomo.FabricaDb/1.json` e `2.json`. As declarações e as transições SQL estão em `Dados.kt`. A migração 1→2 apenas acrescenta colunas, sem destruir a fila: a versão anterior agendava direto, e as postagens já agendadas permanecem como estão.
 
 | Entidade | Campos e restrições |
 | --- | --- |
 | Produto | PK autoincremento; origem única; URL canônica; lojaId e itemId com índice composto único; título; URLs das imagens em JSON; timestamp de recebimento. |
-| PostagemAgendada | PK; FK produtoId com cascade e índice único; horário único quando preenchido; estado e horário indexados; tentativa; URI, SHA-256, roteiro, legenda, data de publicação e detalhe. |
+| PostagemAgendada | PK; FK produtoId com cascade e índice único; horário único quando preenchido; estado e horário indexados; tentativa; URI, SHA-256, roteiro, legenda, data de publicação e detalhe. `fotosBase` guarda as fotos aprovadas e usadas. `aprovadaEm`, `confirmacaoManual` e `publicacaoObservada` registram a decisão da conferência e o modo de publicação. |
 | Macro | PK; nome e pacote únicos em conjunto; data de atualização. |
 | PassoMacro | PK composta macroId/ordem; FK cascade; tipo, seletor, texto, coordenadas normalizadas inicial/final, duração e pausa. |
 | ConfiguracaoApp | Registro único; modelo, provedor, endpoint, referência da chave cifrada, confirmação da chave, consentimento, status de setup, estado da agenda e fuso. O segredo fica cifrado com chave AES-GCM no Android Keystore. |
@@ -50,9 +70,16 @@ stateDiagram-v2
     PREPARANDO --> PRONTO: MP4 validado e exportado
     PREPARANDO --> ERRO: extração, triagem ou render
     ERRO --> PENDENTE: nova tentativa explícita
-    PRONTO --> AGENDADO: reserva de horário única
+    PRONTO --> APROVADO: operador aprova na conferência
+    PRONTO --> DESCARTADO: operador reprova
+    APROVADO --> AGENDADO: reserva de horário única
     AGENDADO --> AGUARDA_DESBLOQUEIO: alarme e tela bloqueada
-    AGENDADO --> CONFERIR_PUBLICACAO: alarme e tela acessível
+    AGENDADO --> CONFERIR_PUBLICACAO: alarme sem macro de publicação
+    AGENDADO --> EXECUTANDO: alarme com macro de publicação
+    APROVADO --> EXECUTANDO: publicar agora, fora da grade
+    EXECUTANDO --> PUBLICADO: execução concluída
+    EXECUTANDO --> CONFERIR_PUBLICACAO: confirmação manual ligada
+    EXECUTANDO --> APROVADO: macro falhou
     AGUARDA_DESBLOQUEIO --> CONFERIR_PUBLICACAO: operador abre o item
     CONFERIR_PUBLICACAO --> PUBLICADO: operador confirma vídeo e carrinho
 ```
@@ -64,8 +91,9 @@ Para uma futura integração autorizada, a fronteira de publicação deve reserv
 1. **Setup.** Abrir o projeto no Android Studio, compilar, testar a chave com um provedor autorizado, habilitar o checklist em um aparelho de teste e fechar/reabrir o app para confirmar a persistência. Exercitar recusa da chave e revogação de permissões.
 2. **Share Target.** Compartilhar um link canônico e um link curto conhecidos. Verificar URL, loja e item no Room e observar o que ocorre quando o anúncio está indisponível. Medir separadamente a gravação local e a extração. Repetir o mesmo link para conferir deduplicação.
 3. **Produção.** Testar o render com dados sintéticos, depois com referência autorizada e narração real. Verificar duração do áudio, H.264/AAC, 1080×1920, 30 FPS, sincronização, visibilidade na galeria e regras de conteúdo. Validar áudio de início imediato ouvindo a saída e medindo a primeira amostra ativa.
-4. **Agenda e carrinho.** Verificar a grade de 15 horários, alarmes revogados, reboot e bloqueio de tela. Na Shopee, conferir que o produto permitido corresponde ao par loja/item e que o carrinho laranja aparece. Para homologar publicação desassistida, obter permissão da plataforma e executar em conta de testes com associação verificável e recibo externo.
-5. **Macros.** Gravar toques e rolagem num app de teste, alterar seletores, inserir digitação, reordenar, ensaiar passo a passo e testar o pacote errado. Para Gemini, gravar uma sequência estática escolhida pelo operador. A captura do download precisa validar MIME, duração, origem e conteúdo antes de alimentar a fila.
+4. **Conferência.** Produzir dois vídeos do mesmo anúncio e aprovar um, reprovar o outro. Conferir que só o aprovado recebe horário. Exercitar os três caminhos da reprovação e confirmar que a foto trocada realmente foi usada no novo vídeo. Fechar e reabrir o app para garantir que as fotos de base persistem.
+5. **Agenda e carrinho.** Verificar a grade de 15 horários, alarmes revogados, reboot e bloqueio de tela. Na Shopee, conferir que o produto permitido corresponde ao par loja/item e que o carrinho laranja aparece. Distinguir os dois modos: sem macro, o horário encaminha para conferência; com macro, os toques são reproduzidos. Para homologar publicação desassistida, obter permissão da plataforma e executar em conta de testes com associação verificável e recibo externo.
+6. **Macros.** Gravar toques e rolagem num app de teste, alterar seletores, inserir digitação, reordenar, ensaiar passo a passo e testar o pacote errado. Para Gemini, gravar uma sequência estática escolhida pelo operador. A captura do download precisa validar MIME, duração, origem e conteúdo antes de alimentar a fila. Gravar a macro de publicação da Shopee e conferir que ela é reproduzida quando o alarme toca.
 
 ## Cadência, duplicatas e conformidade
 
@@ -76,6 +104,9 @@ SHA-256 é usado para reconhecer o arquivo que foi produzido e rejeitar duplicat
 ## Evidência do ponto de entrega
 
 - Compilados o APK debug e o APK de instrumentação com Gradle 8.11.1, JDK 17 e Android SDK 34.
-- Quatro testes unitários passaram. Cobrem regras UGC, validação de domínio e normalização de URL, além dos quinze horários determinísticos e seus limites.
-- O teste de instrumentação no Redmi Note 8 com Android 13 gerou um MP4 H.264/AAC com uma imagem e áudio sintéticos. O teste verificou 1080×1920 e duração de 9–11 segundos. A execução do teste durou 17,7 s. O encoder Qualcomm do aparelho exigiu entrada NV12.
-- A extração em anúncios ativos, a validação de credencial real, o TTS de português em execução normal, a captura de macros no aparelho e o dia completo de alarmes permanecem como gates de homologação.
+- Dez testes unitários passam. Cobrem regras UGC, validação de domínio e normalização de URL, os quinze horários determinísticos e seus limites, e as regras da conferência: elegibilidade de estado, ida e volta da base de fotos, tolerância a registro ausente ou corrompido e caracteres especiais nos caminhos.
+- O teste de instrumentação no Redmi Note 8 com Android 13 gerou um MP4 H.264/AAC com uma imagem e áudio sintéticos. O teste verificou 1080×1920 e duração de 9–11 segundos. A execução do teste durou 13,7 s. O encoder Qualcomm do aparelho exigiu entrada NV12. A saída ficou em 9,65 s a cerca de 29 fps, sem elevação de temperatura (34,5 °C antes e depois, status térmico 0).
+- A narração por TTS foi exercitada no mesmo aparelho e concluiu em 20,7 s, escolhendo a voz `pt-br-x-pte-local` (offline, qualidade 400) entre sete vozes pt-BR disponíveis.
+- O portão de conferência foi provado contra o banco real do aparelho: uma postagem `PRONTO` não recebe horário após `distribuir()`, e a mesma postagem recebe horário depois de aprovada. Uma postagem descartada não volta para a grade nem aceita aprovação posterior.
+- A migração 1→2 foi exercitada sobre um banco v1 existente no aparelho: `user_version` passou a 2 e as quatro colunas novas apareceram, sem perda de dados.
+- A extração em anúncios ativos, a validação de credencial real, a captura de macros no aparelho, o dia completo de alarmes e a publicação por macro permanecem como gates de homologação.

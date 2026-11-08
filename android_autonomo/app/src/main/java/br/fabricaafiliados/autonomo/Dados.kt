@@ -30,7 +30,13 @@ data class Produto(
 
 enum class Estado {
     PENDENTE, PREPARANDO, PRONTO, AGENDADO, EXECUTANDO, AGUARDA_DESBLOQUEIO,
-    CONFERIR_PUBLICACAO, PUBLICADO, ERRO, CANCELADO
+    CONFERIR_PUBLICACAO, PUBLICADO, ERRO, CANCELADO,
+
+    /** Conferido e aprovado pelo operador: e o unico estado que entra na grade de horarios. */
+    APROVADO,
+
+    /** Reprovado na conferencia. Nao volta para a grade sem uma acao explicita. */
+    DESCARTADO,
 }
 
 @Entity(
@@ -50,6 +56,19 @@ data class PostagemAgendada(
     val publicadaEm: Long? = null,
     val detalhe: String? = null,
     val atualizadoEm: Long = System.currentTimeMillis(),
+
+    /** Fotografias aprovadas na triagem, em filesDir. Formato JSON: {"aprovadas":[...],"usadas":[...]}. */
+    val fotosBase: String? = null,
+
+    /** Instante em que o operador aprovou o video na conferencia. */
+    val aprovadaEm: Long? = null,
+
+    /**
+     * Confirmação da publicação. Nulo enquanto nao houver decisao.
+     * Quando `confirmacaoManual` e falso, a execucao da macro grava PUBLICADO direto.
+     */
+    val confirmacaoManual: Boolean = false,
+    val publicacaoObservada: Boolean? = null,
 )
 
 @Entity(indices = [Index(value = ["nome", "pacote"], unique = true)])
@@ -108,8 +127,13 @@ interface FabricaDao {
     @Query("SELECT * FROM PostagemAgendada ORDER BY id DESC") fun fila(): Flow<List<PostagemAgendada>>
     @Query("SELECT * FROM PostagemAgendada WHERE estado IN ('PENDENTE','PREPARANDO') ORDER BY id")
     suspend fun paraPreparar(): List<PostagemAgendada>
-    @Query("SELECT * FROM PostagemAgendada WHERE estado = 'PRONTO' ORDER BY id")
-    suspend fun prontos(): List<PostagemAgendada>
+    /** Aguardando conferencia do operador. Nada aqui entra na grade. */
+    @Query("SELECT * FROM PostagemAgendada WHERE estado = 'PRONTO' ORDER BY atualizadoEm")
+    fun paraConferir(): Flow<List<PostagemAgendada>>
+
+    /** Somente o que o operador aprovou pode receber horario. */
+    @Query("SELECT * FROM PostagemAgendada WHERE estado = 'APROVADO' ORDER BY id")
+    suspend fun aprovados(): List<PostagemAgendada>
     @Query("SELECT * FROM PostagemAgendada WHERE estado = 'AGENDADO' ORDER BY horario LIMIT 1")
     suspend fun proximo(): PostagemAgendada?
     @Query("SELECT horario FROM PostagemAgendada WHERE horario >= :inicio AND horario < :fim")
@@ -133,21 +157,41 @@ interface FabricaDao {
 
     @Query("""
         UPDATE PostagemAgendada SET estado = 'PRONTO', videoUri = :uri, videoSha256 = :sha, roteiro = :roteiro,
-        legenda = :legenda, detalhe = NULL, atualizadoEm = :agora WHERE id = :id AND estado = 'PREPARANDO'
+        legenda = :legenda, fotosBase = :fotosBase, detalhe = NULL, atualizadoEm = :agora
+        WHERE id = :id AND estado = 'PREPARANDO'
     """)
-    suspend fun salvarVideo(id: Long, uri: String, sha: String, roteiro: String, legenda: String, agora: Long): Int
+    suspend fun salvarVideo(id: Long, uri: String, sha: String, roteiro: String, legenda: String,
+                            fotosBase: String?, agora: Long): Int
 
     @Query("""
         UPDATE PostagemAgendada SET estado = 'AGENDADO', horario = :horario, atualizadoEm = :agora
-        WHERE id = :id AND estado = 'PRONTO'
+        WHERE id = :id AND estado = 'APROVADO'
     """)
     suspend fun agendar(id: Long, horario: Long, agora: Long): Int
 
+    /** Conferencia: PRONTO -> APROVADO. */
     @Query("""
-        UPDATE PostagemAgendada SET estado = 'PUBLICADO', publicadaEm = :agora, atualizadoEm = :agora
-        WHERE id = :id AND estado = 'CONFERIR_PUBLICACAO'
+        UPDATE PostagemAgendada SET estado = 'APROVADO', aprovadaEm = :agora, publicacaoObservada = NULL,
+        detalhe = NULL, atualizadoEm = :agora WHERE id = :id AND estado = 'PRONTO'
     """)
-    suspend fun confirmarPublicacao(id: Long, agora: Long): Int
+    suspend fun aprovar(id: Long, agora: Long): Int
+
+    /** Reprovacao: PRONTO -> DESCARTADO, liberando o produto para nova producao. */
+    @Query("""
+        UPDATE PostagemAgendada SET estado = 'DESCARTADO', detalhe = :motivo, atualizadoEm = :agora
+        WHERE id = :id AND estado = 'PRONTO'
+    """)
+    suspend fun descartar(id: Long, motivo: String?, agora: Long): Int
+
+    /** Troca a fotografia de base sem refazer a extracao do anuncio. */
+    @Query("UPDATE PostagemAgendada SET fotosBase = :json, atualizadoEm = :agora WHERE id = :id")
+    suspend fun trocarFotosBase(id: Long, json: String, agora: Long): Int
+
+    @Query("""
+        UPDATE PostagemAgendada SET estado = 'PUBLICADO', publicadaEm = :agora, publicacaoObservada = :observado,
+        detalhe = :detalhe, atualizadoEm = :agora WHERE id = :id AND estado IN ('CONFERIR_PUBLICACAO','APROVADO','AGENDADO')
+    """)
+    suspend fun registrarPublicacao(id: Long, observado: Boolean, detalhe: String?, agora: Long): Int
 
     @Query("UPDATE PostagemAgendada SET estado = 'CONFERIR_PUBLICACAO', detalhe = :motivo WHERE estado = 'EXECUTANDO'")
     suspend fun recuperarExecucoesInterrompidas(motivo: String): Int
@@ -165,7 +209,7 @@ interface FabricaDao {
 }
 
 @Database(entities = [Produto::class, PostagemAgendada::class, Macro::class, PassoMacro::class, ConfiguracaoApp::class],
-    version = 1, exportSchema = true)
+    version = 2, exportSchema = true)
 abstract class FabricaDb : RoomDatabase() {
     abstract fun dao(): FabricaDao
 
@@ -191,8 +235,23 @@ abstract class FabricaDb : RoomDatabase() {
     companion object {
         @Volatile private var instancia: FabricaDb? = null
 
+        /**
+         * Acrescenta as colunas da conferencia sem destruir a fila existente.
+         * Postagens que ja estavam PRONTO continuam aguardando aprovacao explicita:
+         * a versao anterior agendava direto, entao a grade antiga e preservada como esta.
+         */
+        internal val MIGRACAO_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN fotosBase TEXT")
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN aprovadaEm INTEGER")
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN confirmacaoManual INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN publicacaoObservada INTEGER")
+            }
+        }
+
         fun obter(context: Context): FabricaDb = instancia ?: synchronized(this) {
             instancia ?: Room.databaseBuilder(context.applicationContext, FabricaDb::class.java, "fabrica-autonoma.db")
+                .addMigrations(MIGRACAO_1_2)
                 .build().also { instancia = it }
         }
     }

@@ -17,6 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 class ShopeeAutoPosterService : AccessibilityService() {
@@ -51,21 +52,39 @@ class ShopeeAutoPosterService : AccessibilityService() {
         startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    internal fun executarMacro(id: Long, vars: Map<String, String> = emptyMap()): Boolean {
+    internal fun executarMacro(id: Long, vars: Map<String, String> = emptyMap()): Boolean =
+        executarMacro(id, vars, null)
+
+    /**
+     * Executa a macro de publicacao e reporta o desfecho.
+     *
+     * [aoTerminar] recebe `true` quando todos os passos foram reproduzidos sem
+     * excecao. Isso significa que a macro FOI EXECUTADA, nao que a Shopee
+     * publicou: a plataforma nao devolve recibo observavel para o app. Quem
+     * decide tratar como publicado e o chamador, conforme a preferencia do
+     * operador.
+     */
+    internal fun executarMacro(id: Long, vars: Map<String, String>,
+                               aoTerminar: ((Result<Unit>) -> Unit)?): Boolean {
         if (tarefa?.isActive == true || gravando != null) return false
         tarefa = escopo.launch {
-            try {
+            val desfecho: Result<Unit> = try {
                 val dao = FabricaDb.obter(this@ShopeeAutoPosterService).dao()
                 val macro = dao.macro(id) ?: error("Macro não encontrada.")
                 MacroEngine(this@ShopeeAutoPosterService).reproduzir(macro, dao.passos(id), vars)
                 FilaLocal.notificar(this@ShopeeAutoPosterService, "Macro concluída: ${macro.nome}.")
+                Result.success(Unit)
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                FilaLocal.notificar(this@ShopeeAutoPosterService, "O elemento ou a tela esperada não apareceu.")
+                val m = "O elemento ou a tela esperada não apareceu."
+                FilaLocal.notificar(this@ShopeeAutoPosterService, m)
+                Result.failure(IllegalStateException(m, e))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 FilaLocal.notificar(this@ShopeeAutoPosterService, e.message ?: "A macro foi interrompida.")
+                Result.failure(e)
             }
+            if (aoTerminar != null) withContext(Dispatchers.Main.immediate) { aoTerminar(desfecho) }
         }
         return true
     }

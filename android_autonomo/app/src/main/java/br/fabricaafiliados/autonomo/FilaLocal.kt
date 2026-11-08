@@ -64,7 +64,9 @@ internal object FilaLocal {
                 else java.security.SecureRandom().nextLong().also {
                     check(preferencias.edit().putLong("seed", it).commit())
                 }
-            val prontos = ArrayDeque(dao.prontos())
+            // Somente o que o operador aprovou na conferencia entra na grade.
+            // PRONTO permanece aguardando conferencia e nao consome horario.
+            val prontos = ArrayDeque(dao.aprovados())
             for (d in 0L..30L) {
                 if (prontos.isEmpty()) break
                 val data = dia.plusDays(d)
@@ -131,10 +133,22 @@ class AgendaReceiver : BroadcastReceiver() {
                     if (cfg?.setupCompleto == true && cfg.agendaLigada && item != null && (item.horario ?: Long.MAX_VALUE) <= agora) {
                         val bloqueado = c.getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
                             !c.getSystemService(PowerManager::class.java).isInteractive
-                        val motivo = if (bloqueado) "Desbloqueie o Android para abrir o vídeo agendado."
-                            else "Vídeo agendado pronto para conferir e vincular ao anúncio na Shopee."
-                        val estado = if (bloqueado) Estado.AGUARDA_DESBLOQUEIO else Estado.CONFERIR_PUBLICACAO
-                        if (dao.mudarEstado(item.id, Estado.AGENDADO.name, estado.name, motivo, agora) == 1) FilaLocal.notificar(c, motivo)
+                        val temMacro = Configuracoes.macroDePublicacao(c) != null &&
+                            ShopeeAutoPosterService.instancia != null
+                        when {
+                            // Sem macro configurada, o horario apenas encaminha para conferencia manual.
+                            bloqueado -> {
+                                val motivo = "Desbloqueie o Android para abrir o vídeo agendado."
+                                if (dao.mudarEstado(item.id, Estado.AGENDADO.name, Estado.AGUARDA_DESBLOQUEIO.name,
+                                        motivo, agora) == 1) FilaLocal.notificar(c, motivo)
+                            }
+                            temMacro -> Publicacao.executar(c, item.id, agora)
+                            else -> {
+                                val motivo = "Vídeo agendado pronto para conferir e vincular ao anúncio na Shopee."
+                                if (dao.mudarEstado(item.id, Estado.AGENDADO.name, Estado.CONFERIR_PUBLICACAO.name,
+                                        motivo, agora) == 1) FilaLocal.notificar(c, motivo)
+                            }
+                        }
                     }
                 } else {
                     dao.recuperarExecucoesInterrompidas("Confira na Shopee antes de repetir uma execução interrompida.")
@@ -173,26 +187,27 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             val produto = if (anterior.titulo != null) anterior else ExtratorShopee.extrair(anterior).also { dao.atualizarProduto(it) }
             val ia = ClienteIa(Provedor.valueOf(cfg.provedor), cfg.modelo, cfg.endpoint, Segredos(c).ler(cfg.credencialAlias))
             val conteudo = ia.criar(produto)
-            val imagens = JSONArray(produto.imagens)
-            val fotos = mutableListOf<File>()
-            for (i in 0 until minOf(4, imagens.length())) {
-                val (bytes, mime) = ExtratorShopee.baixarImagem(imagens.getString(i))
-                if (ia.aprovarImagem(bytes, mime, requireNotNull(produto.titulo))) {
-                    val ext = mapOf("image/jpeg" to "jpg", "image/png" to "png", "image/webp" to "webp").getValue(mime)
-                    fotos += File(pasta, "imagem-$i.$ext").apply { writeBytes(bytes) }
-                    if (fotos.size == 3) break
-                }
+            val imagemBytes = JSONArray(produto.imagens)
+            val aprovadas = mutableListOf<Pair<ByteArray, String>>()
+            for (i in 0 until minOf(4, imagemBytes.length())) {
+                val (bytes, mime) = ExtratorShopee.baixarImagem(imagemBytes.getString(i))
+                if (ia.aprovarImagem(bytes, mime, requireNotNull(produto.titulo))) aprovadas += bytes to mime
             }
-            check(fotos.isNotEmpty()) { "O anúncio não trouxe imagens aprovadas para a demonstração UGC." }
+            check(aprovadas.isNotEmpty()) { "O anúncio não trouxe imagens aprovadas para a demonstração UGC." }
+            // Persiste todas as aprovadas: reprovar permite trocar a base sem refazer a extracao.
+            val caminhos = FotosBase.salvar(c, id, aprovadas)
+            val usadas = caminhos.take(3)
+            val fotos = usadas.map(::File).onEach { check(it.isFile) }
             val render = VideoRenderEngine(c)
             val video = render.renderizar(fotos, conteudo.roteiro, pasta)
             val sha = render.hash(video)
+            val fotosJson = FotosBase.Conjunto(aprovadas = caminhos, usadas = usadas).toJson()
             db.withTransaction {
                 check(dao.duplicados(sha, id) == 0) { "Este vídeo já está na fila." }
                 val exportado = render.exportar(video, "FAB-$id.mp4")
                 uri = exportado
                 check(dao.salvarVideo(id, exportado.toString(), sha, conteudo.roteiro, conteudo.legenda,
-                    System.currentTimeMillis()) == 1) { "A postagem foi alterada durante a preparação." }
+                    fotosJson, System.currentTimeMillis()) == 1) { "A postagem foi alterada durante a preparação." }
             }
             salvo = true
             FilaLocal.distribuir(c)

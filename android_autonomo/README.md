@@ -21,7 +21,8 @@ O teste de renderização usa imagem e áudio sintéticos no cache privado do An
 2. Abra os atalhos de acessibilidade, bateria, alarmes exatos, notificações, mídia e janela flutuante. A tela atualiza o checklist quando você volta das Configurações. Confirme o consentimento e conclua o setup.
 3. Na Shopee, compartilhe um anúncio com a Fábrica. O link é gravado primeiro no Room. Extração dos dados públicos, triagem visual, narração e renderização rodam depois em WorkManager.
 4. Instale no Android uma voz offline de português do Brasil. A produção exige uma foto que passe na triagem de demonstração com mãos e produto. Um anúncio com fotos de catálogo pode exigir outra mídia.
-5. Ligue a agenda no painel. Ao chegar o horário, o Android sinaliza o vídeo a conferir. Abra a postagem, copie a legenda e o nome do anúncio e confira o carrinho antes de confirmar a publicação no painel.
-6. Para criar uma macro, escolha o app alvo no painel, grave toques ou rolagens e salve pelo botão flutuante. Em **Editar passos**, ajuste seletores, coordenadas, pausas ou insira passos de digitação e teste cada passo.
+5. Quando o vídeo fica pronto, ele **não entra na agenda sozinho**: aparece em **Conferência**. Abra, compare o vídeo com as fotos de base e escolha aprovar, reprovar ou postar agora. Ao reprovar, você decide entre gerar outro com as mesmas fotos, usar outra foto aprovada como base ou descartar.
+6. Só o que você aprovar recebe horário. Para publicar sozinho, grave uma macro da Shopee e escolha-a em **Publicação automática**. Sem macro escolhida, o horário apenas encaminha o vídeo para conferência manual. Você também decide se quer confirmar cada publicação ou se a macro executada já conta como publicada.
+7. Para criar uma macro, escolha o app alvo no painel, grave toques ou rolagens e salve pelo botão flutuante. Em **Editar passos**, ajuste seletores, coordenadas, pausas ou insira passos de digitação e teste cada passo.
 
 O [relatório de arquitetura e viabilidade](ARQUITETURA.md) detalha o que foi implementado, os testes e as condições de homologação.

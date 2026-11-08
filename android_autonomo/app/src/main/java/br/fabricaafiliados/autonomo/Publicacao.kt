@@ -1,0 +1,110 @@
+package br.fabricaafiliados.autonomo
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/**
+ * Fronteira de publicacao.
+ *
+ * O que este modulo pode afirmar e o que nao pode:
+ *
+ * - Executar a macro comprova que os TOQUES foram reproduzidos. Nao comprova que
+ *   a Shopee publicou. A plataforma nao devolve recibo, URL ou identificador
+ *   observavel para o app.
+ * - Por isso [Resultado.PUBLICADO] carrega um campo `observado`. Quando o
+ *   operador nao pede confirmacao manual, a execucao bem-sucedida e tratada como
+ *   publicacao, por decisao explicita dele. O app registra `observado = false`
+ *   nesse caso, para que a contagem continue auditavel.
+ *
+ * A homologacao de publicacao desassistida continua exigindo autorizacao da
+ * plataforma, associacao por par loja/item e confirmacao externa.
+ */
+internal object Publicacao {
+
+    enum class Resultado {
+        /** Macro reproduzida; registrado conforme a preferencia do operador. */
+        EXECUTADA,
+
+        /** Nao havia macro configurada, acessibilidade inativa ou tela bloqueada. */
+        SEM_MACRO,
+
+        /** A macro comecou e falhou. A postagem fica pendente de nova tentativa. */
+        FALHOU,
+    }
+
+    /**
+     * Reserva a postagem para execucao e dispara a macro.
+     *
+     * A transicao CONFERIR_PUBLICACAO -> EXECUTANDO e compare-and-set: uma
+     * segunda tentativa so ocorre depois que a primeira for conciliada, o que
+     * evita disparar duas publicacoes para o mesmo item.
+     */
+    suspend fun executar(c: Context, postagemId: Long, agora: Long): Resultado {
+        val db = FabricaDb.obter(c)
+        val dao = db.dao()
+        val item = dao.postagem(postagemId) ?: return Resultado.FALHOU
+        val macroId = Configuracoes.macroDePublicacao(c) ?: return Resultado.SEM_MACRO
+
+        val servico = ShopeeAutoPosterService.instancia ?: return Resultado.SEM_MACRO
+        if (!servico.telaLivre()) {
+            dao.mudarEstado(postagemId, item.estado, Estado.AGUARDA_DESBLOQUEIO.name,
+                "Desbloqueie o Android para executar a publicação.", agora)
+            return Resultado.FALHOU
+        }
+
+        val reservado = dao.mudarEstado(postagemId, Estado.APROVADO.name, Estado.EXECUTANDO.name,
+            "Executando a macro de publicação.", agora) == 1 ||
+            dao.mudarEstado(postagemId, Estado.AGENDADO.name, Estado.EXECUTANDO.name,
+                "Executando a macro de publicação.", agora) == 1 ||
+            dao.mudarEstado(postagemId, Estado.CONFERIR_PUBLICACAO.name, Estado.EXECUTANDO.name,
+                "Executando a macro de publicação.", agora) == 1
+        if (!reservado) return Resultado.FALHOU
+
+        val manual = item.confirmacaoManual
+        val aceitou = servico.executarMacro(macroId, variaveisDe(item)) { desfecho ->
+            // O callback chega na thread principal; o banco roda em IO.
+            CoroutineScope(Dispatchers.IO).launch {
+                resolver(c, postagemId, desfecho.isSuccess, manual)
+            }
+        }
+        if (!aceitou) {
+            dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name,
+                "Já existe uma macro em execução.", agora)
+            return Resultado.FALHOU
+        }
+        return Resultado.EXECUTADA
+    }
+
+    /**
+     * Fecha o desfecho da execucao.
+     *
+     * Com confirmacao manual, o operador decide se foi publicado. Sem ela, a
+     * execucao bem-sucedida e tratada como publicada, mas marcada como nao
+     * observada para manter a contagem honesta.
+     */
+    internal suspend fun resolver(c: Context, postagemId: Long, sucesso: Boolean, manual: Boolean) {
+        val dao = FabricaDb.obter(c).dao()
+        val agora = System.currentTimeMillis()
+        if (!sucesso) {
+            dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name,
+                "A macro falhou. A postagem continua pendente.", agora)
+            return
+        }
+        if (manual) {
+            dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.CONFERIR_PUBLICACAO.name,
+                "Macro executada. Confirme se o vídeo foi publicado.", agora)
+        } else {
+            dao.registrarPublicacao(postagemId, false, "Macro executada; publicação não verificada pelo app.", agora)
+        }
+        FilaLocal.atualizarAlarme(c)
+    }
+
+    /** Variaveis que a macro pode usar nos passos de digitacao. */
+    internal fun variaveisDe(item: PostagemAgendada): Map<String, String> = mapOf(
+        "legenda" to item.legenda.orEmpty(),
+        "roteiro" to item.roteiro.orEmpty(),
+        "video" to item.videoUri.orEmpty(),
+    )
+}

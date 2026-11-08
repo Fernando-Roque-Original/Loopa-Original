@@ -20,6 +20,8 @@ class PainelActivity : Tela() {
     private lateinit var fila: LinearLayout
     private lateinit var macros: LinearLayout
     private lateinit var status: TextView
+    private lateinit var conferir: LinearLayout
+    private lateinit var publicacao: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,6 +31,10 @@ class PainelActivity : Tela() {
             startActivity(Intent(this, SetupWizardActivity::class.java).putExtra("editar", true))
         }
         raiz.botao("Ligar ou pausar agenda") { alternarAgenda() }
+        raiz.texto("Conferência: aprove antes de entrar na automação")
+        conferir = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(raiz::addView)
+        raiz.texto("Publicação automática")
+        publicacao = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(raiz::addView)
         raiz.texto("Fila de vídeos")
         fila = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(raiz::addView)
         raiz.texto("Macros gravadas no aparelho")
@@ -53,17 +59,27 @@ class PainelActivity : Tela() {
                         fila.botao("Abrir vídeo e anúncio") { abrirPostagem(item, produto) }
                     }
                     if (item.estado == Estado.CONFERIR_PUBLICACAO.name) fila.botao("Confirmar que publiquei na Shopee") {
-                        AlertDialog.Builder(this@PainelActivity).setTitle("Confirme o vídeo e o carrinho na Shopee")
-                            .setMessage("Confirme depois de ver o vídeo publicado com o produto correto no carrinho laranja.")
-                            .setNegativeButton("Voltar", null).setPositiveButton("Confirmei") { _, _ ->
-                                tarefas.launch { db.dao().confirmarPublicacao(item.id, System.currentTimeMillis()) }
-                            }.show()
+                        startActivity(Intent(this@PainelActivity, ConferenciaActivity::class.java).putExtra("id", item.id))
+                    }
+                }
+            }
+        }
+        tarefas.launch {
+            db.dao().paraConferir().collectLatest { itens ->
+                conferir.removeAllViews()
+                if (itens.isEmpty()) conferir.texto("Nenhum vídeo aguardando conferência.")
+                for (item in itens) {
+                    val produto = db.dao().produto(item.produtoId) ?: continue
+                    conferir.texto("${produto.titulo ?: produto.origem}\nAguardando sua aprovação")
+                    conferir.botao("Conferir vídeo e fotos") {
+                        startActivity(Intent(this@PainelActivity, ConferenciaActivity::class.java).putExtra("id", item.id))
                     }
                 }
             }
         }
         tarefas.launch {
             db.dao().macros().collectLatest { itens ->
+                desenharPublicacao(itens)
                 macros.removeAllViews()
                 for (macro in itens) {
                     macros.texto("${macro.nome} · ${macro.pacote}")
@@ -145,6 +161,38 @@ class PainelActivity : Tela() {
                 }
             }
         caixa.show()
+    }
+
+    /**
+     * Escolha da macro que publica e do modo de confirmacao.
+     *
+     * Com a confirmacao desligada (padrao), a execucao bem-sucedida e tratada
+     * como publicada. Com ela ligada, o operador confirma o desfecho. Como o app
+     * nao recebe recibo da Shopee, a contagem de publicados nunca e verificada
+     * pela plataforma em nenhum dos dois modos.
+     */
+    private fun desenharPublicacao(macros: List<Macro>) {
+        publicacao.removeAllViews()
+        val escolhida = Configuracoes.macroDePublicacao(this)
+        val nome = macros.firstOrNull { it.id == escolhida }?.nome
+        publicacao.texto(if (escolhida == null) "Nenhuma macro de publicação escolhida. A agenda apenas encaminha o vídeo para conferência."
+            else "Macro de publicação: $nome")
+        publicacao.botao("Escolher macro de publicação") {
+            if (macros.isEmpty()) { aviso("Grave uma macro da Shopee primeiro."); return@botao }
+            val opcoes = listOf("Nenhuma (só conferência)") + macros.map { it.nome }
+            AlertDialog.Builder(this).setTitle("Macro que publica na Shopee")
+                .setItems(opcoes.toTypedArray()) { _, i ->
+                    Configuracoes.definirMacroDePublicacao(this, if (i == 0) null else macros[i - 1].id)
+                    aviso("Macro de publicação atualizada.")
+                }.show()
+        }
+        val manual = Configuracoes.confirmacaoManual(this)
+        publicacao.texto(if (manual) "Confirmação manual ligada: você decide se publicou."
+            else "Confirmação manual desligada: a macro executada é contada como publicada.")
+        publicacao.botao(if (manual) "Passar a considerar publicado sem confirmar" else "Passar a pedir minha confirmação") {
+            Configuracoes.definirConfirmacaoManual(this, !manual)
+            aviso(if (manual) "A macro executada passa a contar como publicada." else "Você vai confirmar cada publicação.")
+        }
     }
 
     private companion object {

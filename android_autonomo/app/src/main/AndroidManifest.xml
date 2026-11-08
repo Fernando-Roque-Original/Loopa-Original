@@ -39,6 +39,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".PainelActivity" android:exported="false"/>
+        <activity android:name=".ConferenciaActivity" android:exported="false"/>
         <activity android:name=".MacroEditorActivity" android:exported="false"/>
         <service android:name=".ShopeeAutoPosterService"
             android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
