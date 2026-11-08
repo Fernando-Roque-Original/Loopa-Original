@@ -27,6 +27,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from fabrica import conexao_celular
 from fabrica import agentes_virais, capas, chaves, config as cfgmod, edicao, editor_video, flow_api_anything, flow_session, hypit_cloner, jornada, locucao, nvidia_engine, planilha, publicador, radar_virais, tendencias, trilhas, whatsapp
 from fabrica import app_celular_api as appcel
 
@@ -208,6 +209,15 @@ def _salvar_pendente_tiktok(video_path: Path, legenda: str) -> None:
         # padrão: a extensão salva como RASCUNHO sozinha (você revisa e publica no app do TikTok)
         "modo": "rascunho" if _ler_preferencias().get("tiktokModo", "rascunho") == "rascunho" else "manual",
     }, ensure_ascii=False), encoding="utf-8")
+
+
+_ULTIMO_CONTATO_CEL: dict = {"ip": "", "ts": 0.0, "via": ""}
+
+
+def _conexao_celular() -> dict:
+    """Modo escolhido na Central (auto/rede/tailscale) + endereços que o app deve tentar."""
+    porta = int(os.getenv("PORTA_PAINEL", "8765"))
+    return conexao_celular.info(porta, str(_ler_preferencias().get("celularConexao", "auto")), whatsapp.obter_ip_local())
 
 
 def _agenda_candidatos() -> list[dict]:
@@ -971,7 +981,11 @@ class PainelHandler(BaseHTTPRequestHandler):
             aprovado = lambda pasta: bool(jornada._ler_json(pasta / jornada.REVISAO_ARQ).get("aprovado"))  # noqa: E731
             fila = appcel.montar_fila(videos, aprovado, roteiro_mod.nome_curto)
             self._json({"ok": True, "videos": fila, "auto": bool(prefs.get("celularAuto", False)),
-                        "max_dia": int(prefs.get("celularMaxDia", 3) or 3)})
+                        "max_dia": int(prefs.get("celularMaxDia", 3) or 3), "conexao": _conexao_celular()})
+            # registra por onde o celular chegou (aparece na Central)
+            ip = self.client_address[0] if self.client_address else ""
+            _ULTIMO_CONTATO_CEL.update(ip=ip, ts=time.time(),
+                                      via="tailscale" if conexao_celular.eh_tailscale(ip) else ("cabo" if ip in ("127.0.0.1", "::1") else "rede"))
             return True
         if metodo == "GET" and rota == "/m/video":
             vid = urllib.parse.parse_qs(parsed.query).get("id", [""])[0]
@@ -1178,6 +1192,8 @@ class PainelHandler(BaseHTTPRequestHandler):
                 "apk": appcel.APK.exists(), "nome_pc": appcel.nome_pc(),
                 "redes": [{**d, "url_apk": f"http://{d['ip']}:{porta}/m/app.apk"} for d in whatsapp.listar_ips_locais()],
                 "auto": bool(prefs.get("celularAuto", False)), "max_dia": int(prefs.get("celularMaxDia", 3) or 3),
+                "conexao": _conexao_celular(), "tailscale": conexao_celular.tailscale(),
+                "ultimo_contato": {**_ULTIMO_CONTATO_CEL, "ha_s": int(time.time() - _ULTIMO_CONTATO_CEL["ts"]) if _ULTIMO_CONTATO_CEL["ts"] else None},
             })
             return
 

@@ -45,6 +45,7 @@ Documentação do projeto **FabricaAfiliados**: vídeos de produto gerados com I
 | [[30 - App Fábrica Celular (posta pelo celular sozinho)]] | ⭐ App do celular: “Fazer tudo agora” salva rascunhos na Shopee e no TikTok |
 | [[31 - Erros, correções e limitações (log)]] | Diário de erros e correções + limitação “atividade incomum” do Google Flow |
 | [[32 - Agenda do TikTok (agendar pelo PC)]] | Dia e hora por vídeo, N vídeos por dia, agendamento automático no TikTok Studio |
+| [[33 - Conexão do celular (mesma rede ou Tailscale)]] | Usar o app fora de casa: Automático / mesma rede / Tailscale |
 | [[Changelog]] | Histórico de mudanças |
 
 ## ⚡ Comandos

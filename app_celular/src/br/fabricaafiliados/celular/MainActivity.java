@@ -121,7 +121,7 @@ public class MainActivity extends Activity {
         LinearLayout c0 = Ui.cartao(this, raiz, "Comece aqui (só na 1ª vez)");
         tvPasso1 = Ui.texto(this, "", 15, Ui.COR_TEXTO, true);
         c0.addView(tvPasso1);
-        c0.addView(Ui.texto(this, "Liga o celular à Central do PC (mesmo Wi‑Fi). Use o código de 6 números que aparece na Central.", 13, Ui.COR_SUAVE, false));
+        c0.addView(Ui.texto(this, "Liga o celular à Central do PC: no mesmo Wi‑Fi ou de qualquer lugar pelo Tailscale (escolha na Central → App Fábrica Celular → Conexão). Use o código de 6 números que aparece na Central.", 13, Ui.COR_SUAVE, false));
         btPasso1 = Ui.botao(this, "Conectar ao PC", v -> procurar());
         c0.addView(btPasso1);
         tvPasso2 = Ui.texto(this, "", 15, Ui.COR_TEXTO, true);
@@ -277,7 +277,7 @@ public class MainActivity extends Activity {
             String base = Prefs.baseUrl(this);
             if (par) {
                 String nome = Prefs.nomePc(this);
-                tvConexao.setText("● Pareado com " + (nome.isEmpty() ? "a Central" : "“" + nome + "”") + "\nEndereço: " + base);
+                tvConexao.setText("● Pareado com " + (nome.isEmpty() ? "a Central" : "“" + nome + "”") + "\n" + CentralApi.descreverConexao(this));
                 tvConexao.setTextColor(Ui.COR_OK);
             } else if (!base.isEmpty()) {
                 tvConexao.setText("● Não pareado. Último endereço usado: " + base + "\nToque em “Procurar Central” ou digite o endereço para parear.");
@@ -293,7 +293,8 @@ public class MainActivity extends Activity {
                 tvSync.setText("Última sincronização: " + new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date(q)) + "\n" + sm);
             else tvSync.setText("Ainda não sincronizou.");
 
-            tvPasso1.setText((par ? "✅ 1. Conectado ao PC" : "⬜ 1. Conectar ao PC"));
+            String via = base.contains("://100.") ? " (Tailscale)" : (base.contains("127.0.0.1") ? " (cabo USB)" : " (mesma rede)");
+            tvPasso1.setText((par ? "✅ 1. Conectado ao PC" + via : "⬜ 1. Conectar ao PC"));
             tvPasso1.setTextColor(par ? Ui.COR_OK : Ui.COR_ALERTA);
             btPasso1.setVisibility(par ? View.GONE : View.VISIBLE);
             boolean acess = FabricaAccessibilityService.instancia != null;

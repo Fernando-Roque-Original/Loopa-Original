@@ -149,13 +149,58 @@ final class CentralApi {
         Eventos.notificar();
     }
 
+    /**
+     * Endereços para tentar, na ordem: modo "auto" = o que está em uso + rede de casa + Tailscale;
+     * "rede" ou "tailscale" = só o endereço daquele tipo (se a Central já mandou um).
+     */
+    static java.util.List<String> bases(Context c) {
+        java.util.LinkedHashSet<String> s = new java.util.LinkedHashSet<>();
+        String modo = Prefs.conexaoModo(c);
+        java.util.List<String> ordem = Prefs.conexaoOrdem(c);
+        if ("auto".equals(modo) || ordem.isEmpty()) s.add(Prefs.baseUrl(c));
+        s.addAll(ordem);
+        s.remove("");
+        return new java.util.ArrayList<>(s);
+    }
+
+    /** Erro de rede (não chegou na Central) — vale tentar o outro endereço. */
+    static boolean semConexao(IOException e) {
+        return !(e instanceof ErroCentral);
+    }
+
+    /** Faz a requisição no 1º endereço que responder e passa a usar esse endereço. */
+    private static Resposta requisitarComTroca(Context c, String caminho, String metodo, String token, JSONObject corpo,
+                                               int tLeitura) throws IOException {
+        IOException ultimo = null;
+        for (String base : bases(c)) {
+            try {
+                Resposta r = requisitar(base + caminho, metodo, token, corpo, 5000, tLeitura);
+                if (!base.equals(Prefs.baseUrl(c))) Prefs.definirBase(c, base);
+                return r;
+            } catch (IOException e) {
+                if (!semConexao(e)) throw e;
+                ultimo = e;
+            }
+        }
+        throw ultimo != null ? ultimo : new ErroCentral(0, "O celular ainda não está pareado com a Central.");
+    }
+
+    /** Por onde o app está falando com a Central agora (para mostrar na tela). */
+    static String descreverConexao(Context c) {
+        String b = Prefs.baseUrl(c);
+        String via = b.contains("://100.") ? "Tailscale" : (b.contains("127.0.0.1") || b.contains("localhost")) ? "cabo USB" : "mesma rede";
+        String modo = Prefs.conexaoModo(c);
+        String m = "tailscale".equals(modo) ? "só Tailscale" : "rede".equals(modo) ? "só mesma rede" : "automático";
+        return "Conexão: " + via + " (" + b.replace("http://", "") + ") · modo " + m;
+    }
+
     private static Resposta autenticado(Context c, String caminho, String metodo, JSONObject corpo,
                                         int tLeitura) throws IOException {
         String base = Prefs.baseUrl(c);
         String token = Prefs.token(c);
         if (base.isEmpty() || token.isEmpty())
             throw new ErroCentral(0, "O celular ainda não está pareado com a Central.");
-        Resposta r = requisitar(base + caminho, metodo, token, corpo, 5000, tLeitura);
+        Resposta r = requisitarComTroca(c, caminho, metodo, token, corpo, tLeitura);
         if (r.codigo == 401) {
             perderPareamento(c);
             throw new NaoAutorizado();
@@ -196,8 +241,7 @@ final class CentralApi {
         } catch (JSONException e) {
             return null;
         }
-        String base = Prefs.baseUrl(c);
-        Resposta r = requisitar(base + "/m/link", "POST", Prefs.token(c), corpo, 5000, 30000);
+        Resposta r = requisitarComTroca(c, "/m/link", "POST", Prefs.token(c), corpo, 30000);
         return r.json();
     }
 
@@ -253,7 +297,7 @@ final class CentralApi {
         if (e instanceof ErroCentral) return e.getMessage();
         if (e instanceof SocketTimeoutException) return "A Central demorou demais para responder.";
         if (e instanceof ConnectException || e instanceof NoRouteToHostException || e instanceof UnknownHostException)
-            return "Não foi possível conectar à Central. Verifique se o PC está ligado, com a Central aberta, e no mesmo Wi‑Fi do celular.";
+            return "Não foi possível conectar à Central. Verifique se o PC está ligado com a Central aberta e se o celular está no mesmo Wi‑Fi ou com o Tailscale ligado.";
         String m = e == null ? null : e.getMessage();
         return "Falha de comunicação" + (m == null || m.isEmpty() ? "." : ": " + m);
     }

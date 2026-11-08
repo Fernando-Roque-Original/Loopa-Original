@@ -36,6 +36,36 @@ final class Prefs {
                 .apply();
     }
 
+    /** Troca só o endereço em uso (o token continua): usado quando a rede de casa cai e o Tailscale responde. */
+    static void definirBase(Context c, String base) { sp(c).edit().putString("base_url", base).apply(); }
+
+    // ---------- Conexão: mesma rede ou Tailscale (escolhido na Central) ----------
+    static String conexaoModo(Context c) { return sp(c).getString("conexao_modo", "auto"); }
+
+    /** Endereços que a Central mandou, na ordem de tentativa. */
+    static java.util.List<String> conexaoOrdem(Context c) {
+        java.util.List<String> l = new java.util.ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(sp(c).getString("conexao_ordem", "[]"));
+            for (int i = 0; i < a.length(); i++) if (!a.optString(i).isEmpty()) l.add(a.optString(i));
+        } catch (JSONException ignored) {
+        }
+        return l;
+    }
+
+    static String conexaoEndereco(Context c, String tipo) { return sp(c).getString("conexao_" + tipo, ""); }
+
+    static void aplicarConexao(Context c, JSONObject cx) {
+        if (cx == null) return;
+        JSONArray ordem = cx.optJSONArray("ordem");
+        sp(c).edit()
+                .putString("conexao_modo", cx.optString("modo", "auto"))
+                .putString("conexao_ordem", ordem == null ? "[]" : ordem.toString())
+                .putString("conexao_rede", cx.optString("rede", ""))
+                .putString("conexao_tailscale", cx.optString("tailscale", ""))
+                .apply();
+    }
+
     static void limparPareamento(Context c) {
         sp(c).edit().remove("token").apply();
     }

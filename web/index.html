@@ -385,6 +385,23 @@
           <div class="tiny" id="appCelInfo"></div>
           <label class="row tiny" style="gap:6px;margin-top:6px"><input type="checkbox" id="celAuto" onchange="salvarAppCel()" /> Postagem automática no celular</label>
           <label class="row tiny" style="gap:6px">Máximo por dia <input type="number" id="celMax" min="1" max="10" style="width:60px" onchange="salvarAppCel()" /></label>
+          <div class="card" style="margin-top:10px;padding:8px 10px">
+            <b class="tiny">🌐 Como o celular chega na Central</b>
+            <label class="row tiny" style="gap:6px;margin-top:4px">
+              <select id="celConexao" onchange="salvarConexaoCel()">
+                <option value="auto">Automático (em casa pela rede; fora pelo Tailscale)</option>
+                <option value="rede">Só pela mesma rede (Wi-Fi/cabo de casa)</option>
+                <option value="tailscale">Só pelo Tailscale (de qualquer lugar)</option>
+              </select>
+            </label>
+            <div class="tiny" id="celConexaoInfo" style="margin-top:4px"></div>
+            <details class="tiny" style="margin-top:4px"><summary style="cursor:pointer">Usar fora de casa (Tailscale, grátis)</summary>
+              1) Instale o <b>Tailscale</b> no PC e no celular e entre com a <b>mesma conta</b>.<br>
+              2) Deixe o PC ligado com a Central e o Tailscale abertos.<br>
+              3) Escolha <b>Automático</b> ou <b>Só pelo Tailscale</b> acima. O app recebe os endereços na próxima sincronização e troca sozinho quando um não responde.<br>
+              Primeira vez fora de casa sem ter sincronizado? No app: Opções avançadas → <b>Digitar endereço da Central</b> → o endereço do Tailscale mostrado aqui.
+            </details>
+          </div>
         </details>
         <div class="row"><button class="btn primary" onclick="enviarCelular(this)">📲 Enviar para o celular</button><button class="btn" onclick="copiarLegenda()">Copiar legenda</button><button class="btn" onclick="publicar('shopee_pc', this)" title="Copia a legenda e abre o portal de afiliados no PC">Abrir portal de afiliados</button></div>
         <label class="f" for="urlSH">Link do vídeo/produto na Shopee <span class="muted">(opcional)</span></label>
@@ -941,6 +958,15 @@ async function carregarAppCel() {
     $('apkUrl').textContent = rede ? rede.url_apk : '(rede não encontrada)';
     $('codCel').textContent = r.codigo ? r.codigo.codigo : '——';
     $('celAuto').checked = !!r.auto; $('celMax').value = r.max_dia || 3;
+    const cx = r.conexao || {}; const ts = r.tailscale || {}; const uc = r.ultimo_contato || {};
+    $('celConexao').value = cx.modo || 'auto';
+    const cel = (ts.aparelhos || []).filter((a) => /android|ios/i.test(a.so));
+    const via = { tailscale: 'Tailscale', rede: 'mesma rede', cabo: 'cabo USB' }[uc.via] || '';
+    $('celConexaoInfo').innerHTML =
+      `Mesma rede: <b>${esc(cx.rede || '—')}</b><br>`
+      + (ts.ligado ? `Tailscale: <b>${esc(cx.tailscale)}</b> ✅` : ts.instalado ? 'Tailscale: ⚠️ instalado, mas desligado/desconectado no PC' : 'Tailscale: não instalado no PC')
+      + (cel.length ? `<br>Celulares no Tailscale: ${cel.map((a) => `${esc(a.nome)} ${a.online ? '🟢' : '⚪'}`).join(', ')}` : '')
+      + (uc.ha_s != null ? `<br>Último contato do app: há ${uc.ha_s < 120 ? uc.ha_s + ' s' : Math.round(uc.ha_s / 60) + ' min'} pelo <b>${via}</b>` : '');
     $('appCelInfo').innerHTML = (r.apk ? '' : '⚠️ O app ainda não foi compilado nesta Central.<br>')
       + ((r.aparelhos || []).length ? 'Pareados: ' + r.aparelhos.map((a) => `<b>${esc(a.aparelho)}</b> <span class="muted">(visto ${new Date(a.visto * 1000).toLocaleString('pt-BR')})</span> <button class="btn sm" onclick="removerCel('${esc(a.id)}')">remover</button>`).join(' · ') : 'Nenhum celular pareado ainda.')
       + '<br><span class="muted">Não abre no celular? Veja “Não abriu no celular?” acima (LIBERAR_CELULAR.bat).</span>';
@@ -948,6 +974,10 @@ async function carregarAppCel() {
 }
 async function novoCodigoCel(btn) { await comBotao(btn, async () => { const r = await api('/api/celular/novo_codigo', {}); $('codCel').textContent = r.codigo; toast('Código válido por 10 minutos.'); }, '…'); }
 async function removerCel(id) { await api('/api/celular/remover', { id }); carregarAppCel(); }
+async function salvarConexaoCel() {
+  await api('/api/preferencias', { celularConexao: $('celConexao').value });
+  toast('🌐 Conexão salva: o app recebe na próxima sincronização.'); carregarAppCel();
+}
 async function salvarAppCel() { await api('/api/preferencias', { celularAuto: $('celAuto').checked, celularMaxDia: Number($('celMax').value) || 3 }); toast('Preferências do app salvas.'); }
 async function statusCelular() {
   try {

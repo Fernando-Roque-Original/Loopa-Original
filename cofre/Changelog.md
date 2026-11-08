@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-08 – v3.3 – Celular fora de casa pelo Tailscale
+- **🌐 Conexão do celular** na Central (App Fábrica Celular): **Automático**, **Só pela mesma rede** ou **Só pelo Tailscale**. Mostra os dois endereços, os celulares do Tailscale (🟢 online) e por onde o app falou por último.
+- App: recebe os endereços na sincronização e **troca sozinho** de endereço quando um não responde (só em erro de rede). Passo 1 mostra “Conectado ao PC (Tailscale / mesma rede / cabo USB)”.
+- Testado no celular real com o cabo desligado: sincronização chegou pelo Tailscale (`100.101.102.104`).
+- Nota [[33 - Conexão do celular (mesma rede ou Tailscale)]]; testes `tests/test_conexao_celular.py`.
+- **Teste ponta a ponta pelo Tailscale** (sem cabo de rede): vídeo novo do radar “Oportunidade” (suporte de fone, gerado no Flow) → baixado no celular → **rascunho na Shopee** (produto exato + rótulo de IA) e **no TikTok** (rótulo de IA).
+- Macro da Shopee: o passo do produto **rola os resultados** (até 8×) procurando o nome exato.
+
 ## 2026-11-08 – v3.2 – Agenda do TikTok + lote do celular confiável
 - **🗓️ Agenda do TikTok** (Central → etapa 4): dia e hora por vídeo, ou **distribuir automático** (N vídeos por dia nos horários escolhidos). **Agendar no TikTok** abre o TikTok Studio e a extensão (3.9) escolhe **Programar**, data e hora, confere e clica em **Agendar**, um vídeo atrás do outro. Modo `simular` para testar sem agendar. Ver [[32 - Agenda do TikTok (agendar pelo PC)]].
 - Etapa `agendado` na Central (o vídeo sai da fila do TikTok do celular).

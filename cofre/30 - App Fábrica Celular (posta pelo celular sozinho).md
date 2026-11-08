@@ -46,4 +46,4 @@ O TikTok troca nomes e ids entre versões e testes A/B (ex.: “Avançar” viro
 - **Nunca** use “Forçar parada” no app (nem `adb shell am force-stop`): no Samsung isso **desliga a permissão de acessibilidade** e só você pode ligar de novo.
 - **Nunca** rode `adb shell uiautomator dump` enquanto o app posta: ele interrompe a acessibilidade e cancela a postagem (“Postagem cancelada por você”). Para ver a tela use `adb exec-out screencap -p` ou o FOTO_TELA.
 - O app só age dentro da **Shopee/TikTok**, só salva **rascunho** (nunca publica) e nunca grava senhas.
-- Fora de casa o app não alcança a Central (precisa da mesma rede, ou do cabo com `adb reverse tcp:8765 tcp:8765`).
+- Fora de casa: use o **Tailscale** (Central → App Fábrica Celular → **Conexão**). Ver [[33 - Conexão do celular (mesma rede ou Tailscale)]]. Pelo cabo também dá: `adb reverse tcp:8765 tcp:8765`.

@@ -16,6 +16,14 @@
 2. **Ritmo baixo:** poucos vídeos por hora, com pausas. Se o aviso aparecer, pare por algumas horas.
 3. **Veo pela API do Gemini (pago):** o caminho oficial para automação total, sem navegador (`fabrica/video.py`, chave `GEMINI_API_KEY`). Cobra por segundo de vídeo.
 
+## 2026-11-08 (tarde) · Teste completo pelo Tailscale
+| Problema | Causa | Correção |
+|---|---|---|
+| Shopee parou no passo 13 (“não encontrei Adicionar”) | O produto exato não estava entre os primeiros resultados da busca (só suportes parecidos) | O passo **rola a lista até 8 vezes** procurando o **nome exato**; continua nunca escolhendo um parecido. Testado: suporte de fone salvo certo. |
+| Flow “parado” na página inicial | A cena 2 ficou marcada “gerando” desde o bloqueio antirrobô; o piloto esperava confirmação para não gastar créditos à toa | Clicar em **▶ Gerar esta cena** duas vezes (a 2ª confirma em até 8 s). O Flow abre no **Navegador da Fábrica** (janela separada). |
+| Vídeo pronto, mas “Nenhum vídeo novo” no app | Toque fora do botão (a tela muda de posição conforme a mensagem) | Só teste por cabo; no uso normal você toca no botão. |
+| Repositório “Google-Flow-Helper” sugerido | Ele altera respostas do servidor do Google para “desbloquear limitações”, com regras baixadas de um servidor de terceiros | **Não usado**: burla limites do serviço (risco à conta Google) e roda código de terceiros na sua sessão; não resolve o aviso “atividade incomum”. |
+
 ## 2026-11-08 · App celular
 | Problema | Causa | Correção |
 |---|---|---|

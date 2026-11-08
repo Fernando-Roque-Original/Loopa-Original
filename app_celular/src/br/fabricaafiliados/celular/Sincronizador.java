@@ -56,6 +56,7 @@ final class Sincronizador {
         }
         Prefs.definirFilaJson(c, fila.toString());
         Prefs.aplicarSugestaoCentral(c, fila);
+        Prefs.aplicarConexao(c, fila.optJSONObject("conexao")); // mesma rede / Tailscale (escolha da Central)
         Eventos.notificar();
 
         List<VideoFila> vids = VideoFila.daFila(fila.toString());

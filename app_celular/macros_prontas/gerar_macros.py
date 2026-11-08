@@ -115,7 +115,9 @@ def macro_shopee(salvar_rascunho: bool = True) -> dict:
         passo("texto", dica="Pesquisar Produtos", valor="{BUSCA}", bounds=(138, 266, 1005, 322),
               classe="android.widget.EditText", enter=True, espera=4500),
         # "Adicionar" da linha cujo nome bate com o produto do vídeo (a ordem dos resultados muda)
-        passo(texto="Adicionar", ancora="{PRODUTO}", bounds=(812, 1024, 993, 1072), gesto=True, espera=2500),
+        # o produto exato pode estar mais abaixo nos resultados: rola até 8 vezes procurando o NOME
+        # (nunca escolhe um parecido — é o produto certo que gera a comissão)
+        passo(texto="Adicionar", ancora="{PRODUTO}", bounds=(812, 1024, 993, 1072), gesto=True, espera=2500, rolar=8),
         passo(texto="Feito", bounds=(487, 2235, 594, 2295), gesto=True, espera=2500),
         # Rótulo de conteúdo gerado por IA (chave desenhada: só aceita toque de verdade)
         passo(view_id="ai_generated_toggle", bounds=(894, 1603, 1032, 1681), gesto=True, espera=1200),
