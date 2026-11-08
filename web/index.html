@@ -144,7 +144,7 @@
 
   .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%) translateY(20px); opacity: 0; background: var(--text); color: var(--bg); padding: 11px 16px; border-radius: 12px; font-size: 14px; z-index: 60; transition: .2s; max-width: calc(100% - 32px); box-shadow: var(--shadow); }
   .toast.show { opacity: 1; transform: translateX(-50%); }
-  .hidden { display: none !important; }
+  [hidden], .hidden { display: none !important; }
 
   @media (max-width: 760px) {
     .steps { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px; }
@@ -1254,9 +1254,15 @@ async function carregarCliquesCentral() {
   try {
     const dados = await api('/api/calibrar-shopee');
     cliquesCentralCache = dados;
-    const lista = dados.passos || [];
+    const lista = Array.isArray(dados.passos_lista)
+      ? dados.passos_lista
+      : (Array.isArray(dados.passos)
+        ? dados.passos
+        : Object.entries(dados.passos || {}).map(([id, nome]) => ({ id, nome, padrao: true })));
     const zonas = dados.zonas || {};
-    $('contagemCliquesCentral').textContent = `(${lista.length} passos)`;
+    if ($('contagemCliquesCentral')) {
+      $('contagemCliquesCentral').textContent = `(${lista.length} passos)`;
+    }
 
     if (!lista.length) {
       el.innerHTML = '<div class="tiny muted">Nenhum clique configurado.</div>';
@@ -1303,7 +1309,10 @@ async function adicionarCliqueCentral() {
 }
 
 async function removerCliqueCentral(id) {
-  const passo = cliquesCentralCache?.passos?.find(p => p.id === id);
+  const lista = Array.isArray(cliquesCentralCache?.passos_lista)
+    ? cliquesCentralCache.passos_lista
+    : (Array.isArray(cliquesCentralCache?.passos) ? cliquesCentralCache.passos : []);
+  const passo = lista.find(p => p.id === id);
   const nome = passo?.nome || id;
   if (!confirm(`Deseja retirar o clique “${nome}” da sequência de postagem?`)) return;
   try {
@@ -1340,7 +1349,8 @@ function abrirCalibradorCentral(focoId) {
   const iframe = $('iframeCalibrador');
   if (!modal || !iframe) return;
   iframe.src = '/calibrar-shopee' + (focoId ? '#' + encodeURIComponent(focoId) : '');
-  modal.hidden = false;
+  modal.classList.remove('hidden');
+  modal.style.display = 'flex';
   document.body.style.overflow = 'hidden';
 }
 
@@ -1349,7 +1359,8 @@ function fecharCalibradorCentral() {
   const iframe = $('iframeCalibrador');
   if (!modal || !iframe) return;
   iframe.src = 'about:blank';
-  modal.hidden = true;
+  modal.classList.add('hidden');
+  modal.style.display = 'none';
   document.body.style.overflow = '';
   carregarCliquesCentral();
 }
@@ -1391,7 +1402,7 @@ setInterval(() => { if (!document.hidden && etapaVista === 4) carregarFilaUsb();
 setInterval(() => { if (!document.hidden) carregarDiag(); }, 60000);
 </script>
 
-<div id="modalCalibrador" hidden style="position:fixed;inset:0;background:#000b;backdrop-filter:blur(3px);z-index:9999;display:flex;flex-direction:column;align-items:center;padding:12px">
+<div id="modalCalibrador" class="hidden" style="display:none;position:fixed;inset:0;background:#000b;backdrop-filter:blur(3px);z-index:9999;flex-direction:column;align-items:center;padding:12px">
   <div style="width:100%;max-width:1440px;display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:var(--surface);border:1px solid var(--line);border-radius:12px 12px 0 0">
     <div style="display:flex;align-items:center;gap:10px">
       <b style="font-size:15px">🎯 Calibração e gerenciamento de cliques da Shopee</b>

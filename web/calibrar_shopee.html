@@ -341,10 +341,18 @@ let arrasto = null;         // {modo, inicio, original}
 let ocupado = false, temSinal = false, shopee = null;
 
 function carregarDadosApi(dados) {
-  passos = Object.entries(dados.passos || {});
-  listaPassosMeta = dados.passos_lista || dados.passos || [];
-  if (!Array.isArray(listaPassosMeta)) {
-    listaPassosMeta = Object.entries(dados.passos || {}).map(([id, nome]) => ({ id, nome, padrao: true }));
+  if (dados.passos && typeof dados.passos === 'object' && !Array.isArray(dados.passos)) {
+    passos = Object.entries(dados.passos);
+  } else if (Array.isArray(dados.passos_lista)) {
+    passos = dados.passos_lista.map(p => [p.id, p.nome]);
+  } else if (Array.isArray(dados.passos)) {
+    passos = dados.passos.map(p => [p.id, p.nome]);
+  } else {
+    passos = [];
+  }
+  listaPassosMeta = dados.passos_lista || (Array.isArray(dados.passos) ? dados.passos : []);
+  if (!listaPassosMeta.length && passos.length) {
+    listaPassosMeta = passos.map(([id, nome]) => ({ id, nome, padrao: true }));
   }
   salvo = dados.zonas || {};
   telaSalva = dados.tela || [];
