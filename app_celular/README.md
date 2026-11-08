@@ -1,5 +1,9 @@
 # Fábrica Celular (app Android)
 
+Para o fluxo de rascunhos da Shopee via USB no Linux Mint, use `./app_celular/build.sh`
+e siga o [guia Shopee USB](../docs/SHOPEE_USB_LINUX.md).
+
+
 Companheiro da **Central** (servidor Python no PC, porta 8765). O app:
 
 1. encontra a Central na rede Wi‑Fi de casa e pareia com um código de 6 dígitos;

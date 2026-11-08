@@ -1,0 +1,73 @@
+import json
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+from fabrica import shopee_usb as usb
+
+
+class TestShopeeUsb(unittest.TestCase):
+    def setUp(self):
+        self.raiz = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(usb, "RAIZ", self.raiz))
+        self.enterContext(patch.object(usb, "ARQ", self.raiz / "saida" / "fila.json"))
+        self.enterContext(patch.object(usb, "_ja_enviado", return_value=False))
+        self.rel = "saida/flow/demo/video_final.mp4"
+        self.video = self.raiz / self.rel
+        self.video.parent.mkdir(parents=True)
+        self.video.write_bytes(b"video aprovado")
+        self.legenda = self.video.with_name("legenda.txt")
+        self.legenda.write_text("Legenda aprovada", encoding="utf-8")
+        self.video.with_name("produto.json").write_text('{"produto": "Produto de teste"}', encoding="utf-8")
+
+    def aprovar(self):
+        revisao = {"aprovado": True, "shopee_usb": usb.assinatura(self.video)}
+        self.video.with_name("revisao.json").write_text(json.dumps(revisao), encoding="utf-8")
+
+    def para_agora(self, item):
+        item["quando"] = (datetime.now(usb.TZ) - timedelta(seconds=5)).isoformat()
+        usb._salvar({self.rel: item})
+
+    def test_exige_aprovacao_da_versao_atual(self):
+        with self.assertRaisesRegex(ValueError, "aprovação|aprove"):
+            usb.agendar(self.rel)
+        self.aprovar()
+        self.legenda.write_text("Legenda editada", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "aprove"):
+            usb.agendar(self.rel)
+
+    def test_aborta_se_arquivo_muda_apos_agendar(self):
+        self.aprovar()
+        self.para_agora(usb.agendar(self.rel))
+        self.video.write_bytes(b"video substituido")
+        with patch.object(usb, "_serial", return_value="USB"), patch.object(usb, "_mensagem", return_value=(1, "")), \
+                patch.object(usb.celular_adb, "_adb") as adb:
+            usb.processar()
+        adb.assert_not_called()
+        self.assertEqual(usb.listar()[0]["status"], "cancelado")
+
+    def test_perda_da_resposta_nao_repete_comando(self):
+        self.aprovar()
+        self.para_agora(usb.agendar(self.rel))
+        with patch.object(usb, "_serial", return_value="USB"), patch.object(usb.celular_adb, "_adb"), \
+                patch.object(usb, "_mensagem", side_effect=[(1, ""), RuntimeError("USB desconectado"), (5, "Conferir")]) as msg:
+            usb.processar()
+            self.assertEqual(usb.listar()[0]["status"], "executando")
+            usb.processar()
+            self.assertEqual(usb.listar()[0]["status"], "conferir")
+            usb.processar()
+            self.assertEqual([c.args[1] for c in msg.call_args_list], ["PRONTO", "INICIAR", "STATUS"])
+        with self.assertRaisesRegex(ValueError, "Já existe"):
+            usb.agendar(self.rel)
+        usb.decidir(self.rel, "confirmar")
+        self.assertEqual(usb.listar()[0]["status"], "rascunho")
+
+    def test_proximo_horario_padrao_usa_fuso_da_bahia(self):
+        self.aprovar()
+        quando = datetime.fromisoformat(usb.agendar(self.rel)["quando"])
+        self.assertIn(quando.hour, usb.HORARIOS)
+        self.assertEqual(quando.minute, 0)
+        self.assertEqual(quando.utcoffset(), timedelta(hours=-3))
+        self.assertGreater(quando, datetime.now(usb.TZ))

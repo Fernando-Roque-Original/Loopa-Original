@@ -1,0 +1,55 @@
+# Shopee Vídeo via USB no Linux Mint
+
+A Central gera ou monta o MP4. Você revisa o vídeo, o produto e a legenda. A agenda envia o material aprovado via ADB ao Fábrica Celular, que usa o Serviço de Acessibilidade do Android para abrir a Shopee e salvar um rascunho. A publicação é feita por você no aplicativo da Shopee. Esse fluxo dispensa credenciais e APIs da Shopee.
+
+## Instalação
+
+```bash
+DOCS_DIR="$(xdg-user-dir DOCUMENTS)"
+if [ -z "$DOCS_DIR" ] || [ "$DOCS_DIR" = "$HOME" ]; then
+    DOCS_DIR="$HOME/Documents"
+fi
+cd "$DOCS_DIR/FabricaAfiliados"
+./instalar.sh
+```
+
+No Mint, a produção local usa Python 3.12, FFmpeg e fontes DejaVu. A Central usa `xdg-open`, `xdg-user-dir` e `xclip` ou `xsel` no X11. Com Wayland, pode usar `wl-copy`. O navegador auxiliar para Flow/Studio usa Chrome ou Chromium, configurável com `FABRICA_CHROME`.
+
+Para compilar o APK, instale o JDK 17, `zip` e as ferramentas do [Android SDK para Linux](https://developer.android.com/tools/sdkmanager). Execute na raiz do projeto.
+
+```bash
+sdkmanager "platforms;android-34" "build-tools;36.1.0"
+./app_celular/build.sh
+adb devices -l
+adb install -r app_celular/dist/FabricaCelular.apk
+```
+
+O build procura o SDK em `ANDROID_HOME`, `ANDROID_SDK_ROOT` ou `~/Android/Sdk`. Preserve `app_celular/fabrica.keystore` e sua senha para futuras atualizações do APK.
+
+No Android 11 ou superior, autorize a depuração USB, abra **Fábrica Celular** e habilite o serviço em **Configurações → Acessibilidade**. Deixe a Shopee BR **3.85.37** com a sessão de afiliado pronta e conclua os avisos iniciais de câmera e galeria. Mantenha o telefone conectado, com a tela ligada e desbloqueada no horário. Use **Checar USB** na Central para verificar se o serviço está respondendo. Com mais de um dispositivo USB, defina `FABRICA_ADB_SERIAL` no `.env`.
+
+## Central e agenda
+
+Para manter a Central rodando automaticamente quando você entra na sessão do Linux, execute:
+
+```bash
+./instalar_agenda.sh
+systemctl --user status fabrica-afiliados.service
+```
+
+Esse serviço abre a Central em [http://127.0.0.1:8765](http://127.0.0.1:8765). Para executar a Central em primeiro plano, pare o serviço com `systemctl --user stop fabrica-afiliados.service` e rode `./abrir_painel.sh`. O computador precisa estar ligado, com a Central rodando. Consulte os logs com `journalctl --user -u fabrica-afiliados.service`.
+
+1. Gere ou monte o vídeo na Central.
+2. Em **Revisar**, assista ao MP4, confira o produto, edite a legenda e aprove. Vídeos aprovados em versões anteriores precisam passar por essa etapa mais uma vez. Uma alteração posterior do MP4, do nome do produto ou da legenda exige nova aprovação.
+3. Em **Publicar → Shopee Vídeo**, selecione data e hora e clique em **Agendar rascunho**. Se deixar o campo vazio, a Central ocupa o próximo horário livre entre **10h, 14h e 19h**, no fuso **America/Bahia**.
+4. Acompanhe a **Agenda Shopee USB**. O Android abre a Shopee, seleciona o vídeo do álbum **FabricaUSB**, preenche a legenda, procura o nome do produto e aciona **Rascunhos**. Abra o rascunho, confirme produto, vídeo e rótulo e publique pelo app.
+
+A fila sobrevive ao reinício da Central. Se o celular estiver indisponível no horário, a Central tenta por até **45 minutos**. O estado **Conferir** pausa novos envios. Nesse caso, confira no Android e escolha **Confirmei o rascunho** ou **Conferi e não há rascunho** antes de seguir. A versão mapeada da Shopee é verificada antes de cada envio e mudanças de tela podem interromper o fluxo. Atualize o mapeamento da macro e recompile o APK ao validar uma nova versão.
+
+## Validação
+
+```bash
+.venv/bin/python -m unittest discover -s tests
+```
+
+O teste físico usa um Redmi Note 8 com Android 13 e verifica a conexão USB, o retorno do Serviço de Acessibilidade e a recusa de um MP4 cujo checksum diverge do pedido. O primeiro rascunho real deve ser validado com um vídeo aprovado pelo operador.

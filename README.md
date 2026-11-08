@@ -7,15 +7,13 @@ Você só **posta e marca o produto** (cerca de 2 min por vídeo, seguindo o `PO
 
 ---
 
-## ⭐ Comece aqui: Central Simples
+## Comece aqui no Linux Mint
 
-1. `instalar.bat` (só na primeira vez) → `ABRIR_PAINEL.bat`
-2. No navegador (`http://127.0.0.1:8765`), siga as 4 etapas **Produto → Vídeo → Revisar → Publicar**. O cartão **"Próximo passo"** sempre mostra o único botão que você precisa clicar.
-3. Tutorial passo a passo: [`cofre/28 - Tutorial Google Flow do zero ao vídeo publicado.md`](cofre/28%20-%20Tutorial%20Google%20Flow%20do%20zero%20ao%20v%C3%ADdeo%20publicado.md)
-4. O que mudou: [`cofre/27 - Relatório de melhorias (Central Simples).md`](cofre/27%20-%20Relat%C3%B3rio%20de%20melhorias%20(Central%20Simples).md)
-5. Ferramentas extras (Radar, Hypit, VoiceStudio, capas): link **Avançado** (`/avancado`).
+1. Rode `./instalar.sh` uma vez e abra a Central com `./abrir_painel.sh`.
+2. Em `http://127.0.0.1:8765`, siga **Produto → Vídeo → Revisar → Publicar**.
+3. Para a Shopee, use **Agendar rascunho** na etapa Publicar depois de aprovar o vídeo. O telefone recebe o MP4 por USB e salva o rascunho na Shopee. Confira a instalação do APK e o agendamento no [guia Shopee USB](docs/SHOPEE_USB_LINUX.md).
 
-Testes: `.venv\Scripts\python.exe -m unittest discover -s tests -v`
+Testes: `.venv/bin/python -m unittest discover -s tests`
 
 ---
 
@@ -54,10 +52,10 @@ Uma documentação técnica e estratégica detalhada em Markdown está disponív
 
 ---
 
-## 🖥️ Painel Visual Studio Web (`ABRIR_PAINEL.bat`) + Portal Celular Wi-Fi ⭐
+## 🖥️ Painel Visual Studio Web + Portal Celular Wi-Fi ⭐
 
 Para controlar tudo em uma interface visual completa (construída com **`Leonxlnx/taste-skill`** + **`DesignKit`**):
-- Dê dois cliques em **`ABRIR_PAINEL.bat`** (abre no PC em `http://127.0.0.1:8765` e libera no seu Wi-Fi o **Portal Celular** em `http://SEU-IP:8765/celular`).
+- Rode **`./abrir_painel.sh`** (abre no PC em `http://127.0.0.1:8765` e libera no seu Wi-Fi o **Portal Celular** em `http://SEU-IP:8765/celular`).
 - **Principais Módulos Integrados:**
   - **🧬 Hypit AI Viral Cloner (`hypit-ai/hypit`)**: Desconstrói vídeos bombásticos do TikTok/Shopee em SVML (Word-Anchored) e gera roteiros e prompts Veo 3.1 com **4 Estilos de Rosto Humano Brasileiro (Creator UGC)** segurando o produto real.
   - **🤖 Ponte API-Anything + Reverse-API (Google Flow)**: Abre o Flow, entrega o prompt automaticamente na caixa, auto-anexa a `foto_produto.jpg` via seletor e monitora o download/stream de vídeo com verificação de tempo por `ffprobe`.
@@ -70,10 +68,10 @@ Para controlar tudo em uma interface visual completa (construída com **`Leonxln
 
 ---
 
-## 🚀 1 Clique: Piloto Automático Seguro (`RODAR_TUDO_AUTOMATICO.bat`)
+## 🚀 Piloto automático de produção
 
 Se você quer que o sistema faça **tudo sozinho de uma vez só**:
-- Dê dois cliques em **`RODAR_TUDO_AUTOMATICO.bat`** (ou agende pelo `agendar_tarefa.ps1`). O padrão gera **1 vídeo local em loop, sem API paga**, adequado para uma conta TikTok nova.
+- Rode **`.venv/bin/python automatico.py --modo zero-creditos --limite 1`** para produzir um vídeo no modo local.
 - **O que ele faz sem intervenção:**
   1. Verifica se tem produtos na planilha. Se não tiver, busca produtos bombando na internet automaticamente, baixa as fotos e cria os ganchos.
   2. Roda o roteiro configurado e gera o vídeo no PC sem créditos. Para Google Flow, use explicitamente `python automatico.py --modo flow`.
@@ -84,16 +82,16 @@ Se você quer que o sistema faça **tudo sozinho de uma vez só**:
 
 ## 1. Instalação (uma vez)
 
-1. Dê dois cliques em **`instalar.bat`**.
-2. Abra o arquivo **`.env`** no Bloco de Notas e preencha:
+1. Execute **`./instalar.sh`**.
+2. Abra o arquivo **`.env`** no editor de texto e preencha:
    - `GEMINI_API_KEY` → https://aistudio.google.com/apikey (ative o faturamento para usar o Veo)
    - *(opcional)* `SHOPEE_APP_ID` / `SHOPEE_SECRET` → Shopee Afiliados → Open API
    - *(opcional)* `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` → aviso no celular quando os vídeos ficarem prontos
-3. Teste sem gastar nada: `rodar.bat --teste`
+3. Teste sem gastar nada: `./rodar.sh --teste`
 
 Para escolher o motor explicitamente:
 
-```powershell
+```bash
 python automatico.py --modo zero-creditos --loop --limite 1
 python automatico.py --modo flow --limite 1
 python automatico.py --modo api --limite 1  # pode gerar custo
@@ -102,7 +100,7 @@ python automatico.py --modo api --limite 1  # pode gerar custo
 ## 2. Minerar Produtos Bombando (100% Automático) ⚡
 
 Para não ter que caçar fotos, inventar dores e digitar na planilha à mão, use o **minerador automático**:
-- Dê dois cliques em **`0_minerar_produtos.bat`** (ou `python minerar.py`)
+- Rode **`.venv/bin/python minerar.py`**
 - Opções disponíveis:
   1. **Colar link de anúncio**: baixa a foto oficial de alta resolução, o Gemini analisa a dor exata e cadastra no `produtos.csv` com status `novo`.
   2. **Buscar na Shopee Afiliados (API)**: puxa os itens com mais vendas (`sortType: 5`), comissão alta, fotos e links prontos.
@@ -130,7 +128,7 @@ As demais colunas são preenchidas automaticamente.
 Só precisa da `GEMINI_API_KEY` **grátis** (não precisa ativar faturamento): o Gemini escreve os roteiros e os clipes são gerados com os créditos do Flow que já vêm na sua assinatura.
 
 1. Cadastre os produtos (status `novo`) e clique em **`🎬 Preparar Pacote Google Flow`** no painel
-   (ou use `rodar.bat --flow --variacoes 3`).
+   (ou use `./rodar.sh --flow --variacoes 3`).
 2. Clique em **`▶ Iniciar fila Flow`**. A Central cria a sessão, mostra a cena atual e coloca a foto de referência em `Downloads`.
 3. Na Central, clique em **Gerar no Google Flow 🤖**. A extensão (2.7) abre o [Google Flow](https://flow.google.com/), cria o projeto, ajusta vídeo 9:16, anexa a foto, cola o prompt, gera cada cena e manda o vídeo de volta para a Central, que monta o vídeo final sozinha.
 4. Depois da última cena, a montagem gera `video_final.mp4`, `legenda.txt` e `POSTAR.txt` automaticamente. O botão **`📥 Puxar Download do Flow & Montar`** fica como fallback manual.
@@ -146,10 +144,10 @@ agende tudo no **TikTok Studio** (tiktok.com/tiktokstudio, que permite agendar a
 ## 3B. Modo API (pago, 100% automático)
 
 ```
-rodar.bat                       # processa os produtos "novo" (mostra o custo e pede confirmação)
-rodar.bat --variacoes 3         # 3 vídeos com ganchos diferentes por produto
-rodar.bat --limite 1            # só 1 produto
-rodar.bat --refazer-erros       # tenta de novo os que deram erro (reaproveita os clipes já gerados)
+./rodar.sh                       # processa os produtos "novo" (mostra o custo e pede confirmação)
+./rodar.sh --variacoes 3         # 3 vídeos com ganchos diferentes por produto
+./rodar.sh --limite 1            # só 1 produto
+./rodar.sh --refazer-erros       # tenta de novo os que deram erro (reaproveita os clipes já gerados)
 ```
 
 Resultado em `saida/AAAA-MM-DD/<produto>-vN/`:
@@ -161,7 +159,7 @@ Resultado em `saida/AAAA-MM-DD/<produto>-vN/`:
 ## 4. Deixar automático todo dia
 
 No PowerShell, dentro da pasta:
-```powershell
+```bash
 .\agendar_tarefa.ps1 -Hora "06:00"
 ```
 Todo dia, no horário escolhido, ele gera os vídeos dos produtos com status `novo`, até o limite de `MAX_VIDEOS_POR_EXECUCAO`, e avisa no Telegram.
