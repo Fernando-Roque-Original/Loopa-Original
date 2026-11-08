@@ -4,54 +4,159 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calibrar toques · Shopee</title>
 <style>
+  :root {
+    --ground: #12151b; --surface-1: #1a1f28; --surface-2: #222937; --surface-3: #2c3546;
+    --border: #3a4458; --text-primary: #f3f5f8; --text-secondary: #c3cad6; --text-muted: #9aa4b5;
+    --accent: #ff7a59; --ok: #6fd39a; --zona: #7cc4ff; --radius: 10px;
+    --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; background: #141820; color: #f5f6f8; font: 16px/1.5 system-ui, sans-serif; }
-  main { max-width: 980px; margin: auto; padding: 20px; }
-  a { color: #ffae9b; }
-  h1 { margin: 8px 0; font-size: 25px; }
-  .layout { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(270px, 1fr); gap: 24px; align-items: start; }
-  .painel { background: #212733; padding: 16px; border: 1px solid #384152; border-radius: 12px; }
-  label { display: block; margin: 12px 0 6px; }
-  select, button { font: inherit; color: inherit; background: #313a4b; border: 1px solid #586679; border-radius: 7px; padding: 7px 10px; }
-  select { width: 100%; }
-  button { cursor: pointer; }
-  button:disabled { opacity: .5; cursor: default; }
-  #salvar { background: #a83422; border-color: #e96750; }
-  #visor { margin: auto; width: min(100%, 38dvh, 390px); position: relative; touch-action: none; user-select: none; cursor: crosshair; }
-  #imagem { width: 100%; height: auto; display: block; pointer-events: none; }
-  #zona { position: absolute; border: 2px solid #ffd45c; background: #ffd45c36; pointer-events: none; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--ground); color: var(--text-primary); font: 15px/1.45 system-ui, sans-serif; }
+  a { color: var(--accent); }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; background: var(--surface-3); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; }
+  button:hover:not(:disabled) { border-color: var(--text-muted); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primario { background: var(--accent); border-color: var(--accent); color: #1b0f0b; font-weight: 600; }
+  kbd { font: 12px var(--mono); background: var(--surface-3); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--text-secondary); }
+
+  header { height: 56px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-bottom: 1px solid var(--border); background: var(--surface-1); }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  .selos { margin-left: auto; display: flex; gap: 8px; }
+  .selo { font: 12px var(--mono); padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); white-space: nowrap; }
+  .selo[data-estado="ok"] { border-color: var(--ok); color: var(--ok); }
+  .selo[data-estado="alerta"] { border-color: var(--accent); color: var(--accent); }
+  .selo[data-estado="ok"]::before, .selo[data-estado="alerta"]::before { content: "● "; }
+
+  .bancada { display: grid; grid-template-columns: minmax(230px, 300px) auto minmax(260px, 340px); gap: 20px; padding: 16px 20px; height: calc(100dvh - 56px); }
+  .coluna { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+  .bloco { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+  .bloco h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); margin: 0 0 10px; font-weight: 600; }
+
+  #passos { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 0; }
+  #passos button { width: 100%; display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 8px; text-align: left;
+    background: transparent; border: 1px solid transparent; padding: 7px 8px; margin-bottom: 2px; }
+  #passos button:hover { background: var(--surface-2); }
+  #passos button[aria-current="true"] { background: var(--surface-3); border-color: var(--accent); }
+  #passos .num { font: 12px var(--mono); color: var(--text-muted); text-align: right; }
+  #passos .marca { font-size: 12px; color: var(--text-muted); }
+  #passos .feito .marca { color: var(--ok); }
+  .lista-passos { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+  .monitor-area { display: flex; justify-content: center; min-height: 0; }
+  #monitor { position: relative; height: 100%; aspect-ratio: var(--proporcao, 0.4615); max-width: 100%;
+    background: #000; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden;
+    touch-action: none; user-select: none; cursor: crosshair; }
+  #monitor.sem-sinal { cursor: default; }
+  #tela { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+  #aviso-monitor { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--text-secondary); font-size: 14px; }
+  .faixa-congelado { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: #000c; color: var(--text-primary);
+    font: 12px var(--mono); padding: 3px 10px; border-radius: 999px; border: 1px solid var(--accent); pointer-events: none; }
+
+  .zona { position: absolute; border: 2px solid var(--zona); background: #7cc4ff1f; pointer-events: none; border-radius: 3px; }
+  .zona.atual { border-color: var(--accent); background: #ff7a5926; border-style: dashed; }
+  .zona .etq { position: absolute; top: -2px; left: -2px; transform: translateY(-100%); pointer-events: auto; cursor: pointer;
+    font: 11px/1 var(--mono); padding: 3px 5px; border-radius: 3px 3px 3px 0; background: var(--zona); color: #06121d; white-space: nowrap; }
+  .zona.atual .etq { background: var(--accent); color: #1b0f0b; }
+  .zona.embaixo .etq { top: auto; bottom: -2px; transform: translateY(100%); border-radius: 0 3px 3px 3px; }
+  #selecao { position: absolute; border: 2px solid #ffd45c; background: #ffd45c33; cursor: move; box-shadow: 0 0 0 9999px #0006; }
+  #selecao .alca { position: absolute; width: 16px; height: 16px; background: #ffd45c; border: 2px solid #000; border-radius: 50%; }
+  #selecao .alca[data-a="nw"] { left: -9px; top: -9px; cursor: nwse-resize; }
+  #selecao .alca[data-a="ne"] { right: -9px; top: -9px; cursor: nesw-resize; }
+  #selecao .alca[data-a="sw"] { left: -9px; bottom: -9px; cursor: nesw-resize; }
+  #selecao .alca[data-a="se"] { right: -9px; bottom: -9px; cursor: nwse-resize; }
+
+  #passo-atual { font-size: 19px; font-weight: 600; margin: 0 0 4px; }
+  #passo-pos { font: 12px var(--mono); color: var(--text-muted); }
+  .acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .acoes .largo { grid-column: 1 / -1; }
+  #coords { font: 12px var(--mono); color: var(--text-secondary); min-height: 1.4em; margin-top: 8px; }
+  #status { min-height: 2.8em; color: var(--text-secondary); overflow-wrap: anywhere; margin: 0; }
+  #status.erro { color: var(--accent); }
+  .ajuda { color: var(--text-secondary); font-size: 13px; margin: 0; }
+  .ajuda li { margin-bottom: 4px; }
+  .ajuda ul { padding-left: 18px; margin: 0; }
+  label.chk { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); font-size: 13px; margin-top: 10px; }
   [hidden] { display: none !important; }
-  .linha { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-  #status { min-height: 3em; color: #ffcf98; overflow-wrap: anywhere; }
-  @media (max-width: 650px) { .layout { grid-template-columns: 1fr; } }
+
+  @media (max-width: 1050px) {
+    .bancada { grid-template-columns: 1fr; height: auto; }
+    #monitor { height: 80dvh; }
+    #passos { max-height: 40dvh; }
+  }
 </style>
-<main>
-  <a href="/">← Voltar à Central</a>
+
+<header>
+  <a href="/">← Central</a>
   <h1>Calibrar áreas de toque da Shopee</h1>
-  <p>Abra a etapa desejada na Shopee do celular. Capture a tela, escolha a função e arraste um retângulo por dentro do botão ou campo. Você pode calibrar só as etapas que precisa.</p>
-  <div class="layout">
-    <section class="painel">
-      <button id="capturar">Capturar tela agora</button>
-      <label><input id="ao-vivo" type="checkbox"> Atualizar enquanto navego no celular</label>
-      <label for="passo">Função da área</label>
-      <select id="passo"></select>
-      <div class="linha">
-        <button id="salvar" disabled>Salvar zona</button>
-        <button id="remover" disabled>Remover zona</button>
-      </div>
-      <p id="status" role="status"></p>
-      <p>Na execução, a Central cruza a área com o elemento identificado na Shopee. Se o botão esperado estiver fora da área, a automação para.</p>
-    </section>
-    <div id="visor" hidden aria-label="Tela da Shopee no Android">
-      <img id="imagem" alt="Captura da tela da Shopee" draggable="false">
-      <div id="zona" hidden></div>
-    </div>
+  <div class="selos">
+    <span id="selo-video" class="selo">conectando…</span>
+    <span id="selo-shopee" class="selo">Shopee ?</span>
   </div>
-</main>
+</header>
+
+<div class="bancada">
+  <section class="coluna lista-passos bloco" aria-labelledby="t-passos">
+    <h2 id="t-passos">Funções da agenda <span id="contagem"></span></h2>
+    <ol id="passos"></ol>
+  </section>
+
+  <section class="monitor-area">
+    <div id="monitor" class="sem-sinal" aria-label="Tela do Android ao vivo">
+      <canvas id="tela"></canvas>
+      <div id="camada-zonas"></div>
+      <div id="selecao" hidden>
+        <span class="alca" data-a="nw"></span><span class="alca" data-a="ne"></span>
+        <span class="alca" data-a="sw"></span><span class="alca" data-a="se"></span>
+      </div>
+      <div id="faixa" class="faixa-congelado" hidden>tela congelada</div>
+      <div id="aviso-monitor">Conectando à tela do Android pela ADB…</div>
+    </div>
+  </section>
+
+  <section class="coluna">
+    <div class="bloco">
+      <div id="passo-pos"></div>
+      <p id="passo-atual">—</p>
+      <div id="coords"></div>
+      <div class="acoes">
+        <button id="salvar" class="primario largo" disabled>Salvar área <kbd>Enter</kbd></button>
+        <button id="ajustar" class="largo" hidden>Ajustar área marcada</button>
+        <button id="descartar" disabled>Descartar <kbd>Esc</kbd></button>
+        <button id="congelar">Congelar <kbd>Espaço</kbd></button>
+        <button id="remover" class="largo" disabled>Remover área salva desta função</button>
+      </div>
+      <label class="chk"><input id="ver-todas" type="checkbox" checked> Mostrar as áreas das outras funções</label>
+    </div>
+    <div class="bloco"><p id="status" role="status"></p></div>
+    <div class="bloco ajuda">
+      <h2>Como marcar</h2>
+      <ul>
+        <li>No celular, abra a tela da Shopee onde a função aparece. A imagem aqui é ao vivo.</li>
+        <li>Escolha a função na lista (<kbd>↑</kbd> <kbd>↓</kbd>) e arraste um retângulo por dentro do botão ou campo. A tela congela enquanto você marca.</li>
+        <li>Ajuste pelas bolinhas dos cantos ou arraste o retângulo para mover. Salve com <kbd>Enter</kbd>; a lista avança para a próxima função sem área.</li>
+        <li>Clique na etiqueta ou na área desenhada para abrir e ajustar a função dela.</li>
+      </ul>
+      <p style="margin-top:10px">Na execução, a Central cruza a área com o elemento identificado na Shopee. Se o botão esperado estiver fora da área, a automação para.</p>
+    </div>
+  </section>
+</div>
+
 <script>
 const $ = (id) => document.getElementById(id);
-const visor = $('visor'), imagem = $('imagem'), zona = $('zona'), passo = $('passo'), status = $('status');
-let tela = null, salvo = {}, zonasTela = [], inicio = null, selecao = null, ocupado = false;
+const monitor = $('monitor'), tela = $('tela'), camada = $('camada-zonas');
+const caixa = $('selecao'), statusEl = $('status');
+const MIN = 0.008;
+
+let passos = [];            // [[id, nome], ...] na ordem da agenda
+let salvo = {}, telaSalva = [], telaAtual = null;
+let atual = null;           // id da função selecionada
+let selecao = null;         // [x1, y1, x2, y2] normalizado, ainda não salvo
+let arrasto = null;         // {modo, inicio, original}
+let ocupado = false, temSinal = false, shopee = null;
+
+function avisar(msg, erro = false) { statusEl.textContent = msg; statusEl.classList.toggle('erro', erro); }
 
 async function api(sufixo = '', body) {
   const res = await fetch('/api/calibrar-shopee' + sufixo, body === undefined ? {} : {
@@ -61,98 +166,355 @@ async function api(sufixo = '', body) {
   if (!res.ok || !dados.ok) throw new Error(dados.erro || 'A Central não respondeu.');
   return dados;
 }
-function desenhar(r) {
-  zona.hidden = !r;
-  if (r) Object.assign(zona.style, {left: r[0] * 100 + '%', top: r[1] * 100 + '%',
+
+/* ---------------------------------------------------------- transmissão */
+// Lê o MJPEG da Central por fetch e desenha cada quadro no canvas. Assim a
+// página sabe quando a transmissão cai (e reconecta) e congelar é só parar de desenhar.
+const ctx = tela.getContext('2d');
+const SEP = new Uint8Array([13, 10, 13, 10]);
+let controle = null, tentativa = null, congeladoFlag = false, ultimoQuadro = null, decodificando = false;
+
+function achar(buf, agulha, de = 0) {
+  outer: for (let i = de; i <= buf.length - agulha.length; i++) {
+    for (let j = 0; j < agulha.length; j++) if (buf[i + j] !== agulha[j]) continue outer;
+    return i;
+  }
+  return -1;
+}
+async function mostrar(jpeg) {
+  if (congeladoFlag || decodificando) return;
+  decodificando = true;
+  try {
+    const bmp = await createImageBitmap(new Blob([jpeg], {type: 'image/jpeg'}));
+    ultimoQuadro?.close();
+    ultimoQuadro = bmp;
+    if (!temSinal) { temSinal = true; pintarSinal(); }
+    if (!congeladoFlag) desenharQuadro();
+  } catch (_) {
+  } finally {
+    decodificando = false;
+  }
+}
+function desenharQuadro() {
+  if (!ultimoQuadro) return;
+  if (tela.width !== ultimoQuadro.width || tela.height !== ultimoQuadro.height) {
+    tela.width = ultimoQuadro.width;
+    tela.height = ultimoQuadro.height;
+    monitor.style.setProperty('--proporcao', (tela.width / tela.height).toFixed(4));
+    pintarSinal();
+  }
+  ctx.drawImage(ultimoQuadro, 0, 0);
+}
+async function conectar() {
+  clearTimeout(tentativa);
+  controle?.abort();
+  const meu = controle = new AbortController();
+  let motivo = 'A transmissão caiu. Reconectando…';
+  try {
+    const r = await fetch('/api/calibrar-shopee/ao-vivo?t=' + Date.now(), {signal: meu.signal, cache: 'no-store'});
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro || motivo);
+    const leitor = r.body.getReader();
+    let buf = new Uint8Array(0);
+    for (;;) {
+      const {value, done} = await leitor.read();
+      if (done) break;
+      const junto = new Uint8Array(buf.length + value.length);
+      junto.set(buf);
+      junto.set(value, buf.length);
+      buf = junto;
+      for (;;) {
+        const fimCab = achar(buf, SEP);
+        if (fimCab < 0) break;
+        const cab = new TextDecoder().decode(buf.subarray(0, fimCab));
+        const tam = +(/content-length:\s*(\d+)/i.exec(cab) || [])[1];
+        if (!tam) { buf = buf.subarray(fimCab + 4); continue; }
+        if (buf.length < fimCab + 4 + tam) break;
+        const jpeg = buf.slice(fimCab + 4, fimCab + 4 + tam);
+        buf = buf.subarray(fimCab + 4 + tam);
+        mostrar(jpeg).catch(() => {});
+      }
+    }
+  } catch (e) {
+    if (meu.signal.aborted) return;
+    motivo = e.message || motivo;
+  }
+  if (meu !== controle || meu.signal.aborted) return;
+  temSinal = false;
+  $('aviso-monitor').textContent = motivo;
+  pintarSinal();
+  tentativa = setTimeout(conectar, 2500);
+}
+function desconectar() { clearTimeout(tentativa); controle?.abort(); controle = null; }
+document.addEventListener('visibilitychange', () => {
+  // Aba escondida: solta a transmissão para a Central parar o espelho no celular.
+  if (document.hidden) desconectar(); else conectar();
+});
+
+function retrato() { return !tela.width || tela.height > tela.width; }
+function congeladoAtivo() { return congeladoFlag; }
+
+function pintarSinal() {
+  const selo = $('selo-video');
+  if (congeladoFlag) { selo.textContent = 'congelado'; selo.dataset.estado = 'alerta'; }
+  else if (temSinal) { selo.textContent = 'ao vivo'; selo.dataset.estado = 'ok'; }
+  else { selo.textContent = 'sem sinal'; selo.dataset.estado = 'alerta'; }
+  const aviso = $('aviso-monitor');
+  aviso.hidden = (temSinal && retrato()) || congeladoFlag;
+  if (temSinal && !retrato()) aviso.textContent = 'Deixe o celular em retrato para calibrar.';
+  monitor.classList.toggle('sem-sinal', !podeMarcar());
+  $('faixa').hidden = !congeladoFlag;
+  $('congelar').innerHTML = (congeladoFlag ? 'Voltar ao vivo' : 'Congelar') + ' <kbd>Espaço</kbd>';
+  $('congelar').disabled = !temSinal && !congeladoFlag;
+}
+function congelar() {
+  if (congeladoFlag || !temSinal) return;
+  congeladoFlag = true;
+  pintarSinal();
+}
+function aoVivo() {
+  congeladoFlag = false;
+  desenharQuadro();
+  pintarSinal();
+}
+
+async function checarShopee() {
+  if (document.hidden) return;
+  const selo = $('selo-shopee');
+  try {
+    const d = await api('/tela');
+    telaAtual = d.tela;
+    shopee = d.shopee;
+    selo.textContent = shopee ? 'Shopee em primeiro plano' : 'Shopee fora de foco';
+    selo.dataset.estado = shopee ? 'ok' : 'alerta';
+  } catch (e) {
+    shopee = null;
+    selo.textContent = 'ADB indisponível';
+    selo.dataset.estado = 'alerta';
+    selo.title = e.message;
+  }
+  desenharZonas();
+}
+setInterval(checarShopee, 2500);
+
+/* ------------------------------------------------------------ funções */
+function idx(id) { return passos.findIndex(([p]) => p === id); }
+function nomeDe(id) { return (passos[idx(id)] || [, id])[1]; }
+
+function montarLista() {
+  const ol = $('passos');
+  ol.innerHTML = '';
+  passos.forEach(([id, nome], i) => {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.id = id;
+    b.innerHTML = `<span class="num">${i + 1}</span><span class="nome"></span><span class="marca"></span>`;
+    b.querySelector('.nome').textContent = nome;
+    b.onclick = () => escolher(id);
+    li.appendChild(b);
+    ol.appendChild(li);
+  });
+}
+function pintarLista() {
+  let feitos = 0;
+  for (const b of $('passos').querySelectorAll('button')) {
+    const ok = !!salvo[b.dataset.id];
+    feitos += ok;
+    b.classList.toggle('feito', ok);
+    b.querySelector('.marca').textContent = ok ? '✓ marcada' : '—';
+    b.setAttribute('aria-current', String(b.dataset.id === atual));
+  }
+  $('contagem').textContent = `· ${feitos}/${passos.length}`;
+}
+function escolher(id, rolar = true) {
+  if (!id) return;
+  atual = id;
+  selecao = null;
+  if (rolar) $('passos').querySelector(`[data-id="${id}"]`)?.scrollIntoView({block: 'nearest'});
+  atualizar();
+}
+function proximoSemArea(depoisDe) {
+  const n = passos.length, ini = Math.max(0, idx(depoisDe));
+  for (let k = 1; k <= n; k++) {
+    const [id] = passos[(ini + k) % n];
+    if (!salvo[id]) return id;
+  }
+  return passos[Math.min(n - 1, ini + 1)][0];
+}
+
+/* -------------------------------------------------------------- zonas */
+function mesmaTela() {
+  return !telaSalva.length || !telaAtual || telaSalva.every((v, i) => v === telaAtual[i]);
+}
+function posicionar(el, r) {
+  Object.assign(el.style, {left: r[0] * 100 + '%', top: r[1] * 100 + '%',
     width: (r[2] - r[0]) * 100 + '%', height: (r[3] - r[1]) * 100 + '%'});
 }
-function atualizarZona() {
-  const mesmaTela = tela && tela.every((v, i) => v === zonasTela[i]);
-  desenhar(selecao || (mesmaTela ? salvo[passo.value] : null));
-  $('salvar').disabled = !selecao || ocupado || !passo.value;
-  $('remover').disabled = ocupado || !salvo[passo.value];
-  for (const opcao of passo.options) {
-    opcao.textContent = (salvo[opcao.value] ? '✓ ' : '') + opcao.dataset.nome;
+function desenharZonas() {
+  camada.innerHTML = '';
+  if (!mesmaTela()) return;
+  const todas = $('ver-todas').checked;
+  for (const [id, r] of Object.entries(salvo)) {
+    const eAtual = id === atual;
+    if ((!todas && !eAtual) || (eAtual && selecao)) continue;
+    const z = document.createElement('div');
+    z.className = 'zona' + (eAtual ? ' atual' : '') + (r[1] < 0.04 ? ' embaixo' : '');
+    posicionar(z, r);
+    if (eAtual) {
+      z.style.pointerEvents = 'auto';
+      z.style.cursor = 'grab';
+      z.title = 'Clique para ajustar esta área';
+      z.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        selecao = [...r];
+        congelar();
+        atualizar();
+      });
+    }
+    const etq = document.createElement('span');
+    etq.className = 'etq';
+    etq.textContent = `${idx(id) + 1} · ${nomeDe(id)}`;
+    etq.title = 'Abrir esta função';
+    etq.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); escolher(id); });
+    z.appendChild(etq);
+    camada.appendChild(z);
   }
 }
-async function capturar() {
-  if (ocupado || inicio || selecao) return;
-  ocupado = true;
-  $('capturar').disabled = true;
-  try {
-    const dados = await api('/tela');
-    tela = dados.tela;
-    imagem.src = 'data:image/png;base64,' + dados.png;
-    await imagem.decode();
-    visor.hidden = false;
-    status.textContent = 'Tela capturada. Arraste sobre o elemento a marcar.';
-  } catch (e) {
-    status.textContent = e.message;
-  } finally {
-    ocupado = false;
-    $('capturar').disabled = false;
-    atualizarZona();
-  }
+function atualizar() {
+  pintarLista();
+  desenharZonas();
+  caixa.hidden = !selecao;
+  if (selecao) posicionar(caixa, selecao);
+  const i = idx(atual);
+  $('passo-pos').textContent = atual ? `função ${i + 1} de ${passos.length}` + (salvo[atual] ? ' · já marcada' : ' · sem área') : '';
+  $('passo-atual').textContent = atual ? nomeDe(atual) : 'Escolha uma função';
+  $('coords').textContent = selecao && telaAtual
+    ? `x ${Math.round(selecao[0] * telaAtual[0])}–${Math.round(selecao[2] * telaAtual[0])} · y ${Math.round(selecao[1] * telaAtual[1])}–${Math.round(selecao[3] * telaAtual[1])} px`
+    : (atual && !mesmaTela() ? 'A resolução mudou desde a última calibração.' : '');
+  $('salvar').disabled = !selecao || ocupado || !atual;
+  $('ajustar').hidden = !salvo[atual] || !!selecao;
+  $('descartar').disabled = !selecao && !congeladoAtivo();
+  $('remover').disabled = ocupado || !atual || !salvo[atual];
+  pintarSinal();
 }
+
+/* ----------------------------------------------------------- desenho */
+function podeMarcar() { return !!atual && !ocupado && ((temSinal && retrato()) || congeladoAtivo()); }
 function ponto(e) {
-  const r = imagem.getBoundingClientRect();
-  const limite = (v) => Math.min(1, Math.max(0, v));
-  return [limite((e.clientX - r.left) / r.width), limite((e.clientY - r.top) / r.height)];
+  const r = monitor.getBoundingClientRect();
+  const lim = (v) => Math.min(1, Math.max(0, v));
+  return [lim((e.clientX - r.left) / r.width), lim((e.clientY - r.top) / r.height)];
 }
-visor.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || ocupado || !tela || !passo.value) return;
-  $('ao-vivo').checked = false;
-  inicio = ponto(e);
-  selecao = [...inicio, ...inicio];
-  visor.setPointerCapture(e.pointerId);
-  e.preventDefault();
-});
-visor.addEventListener('pointermove', (e) => {
-  if (!inicio) return;
+function normalizar(a, b) {
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+}
+monitor.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || !podeMarcar()) return;
+  congelar();
   const p = ponto(e);
-  selecao = [Math.min(inicio[0], p[0]), Math.min(inicio[1], p[1]),
-             Math.max(inicio[0], p[0]), Math.max(inicio[1], p[1])];
-  atualizarZona();
+  const alca = e.target.closest('.alca');
+  if (alca && selecao) {
+    const [x1, y1, x2, y2] = selecao, a = alca.dataset.a;
+    arrasto = {modo: 'canto', fixo: [a.includes('w') ? x2 : x1, a.includes('n') ? y2 : y1]};
+  } else if (e.target.closest('#selecao') && selecao) {
+    arrasto = {modo: 'mover', inicio: p, original: [...selecao]};
+  } else {
+    arrasto = {modo: 'novo', fixo: p};
+    selecao = [...p, ...p];
+  }
+  monitor.setPointerCapture(e.pointerId);
+  e.preventDefault();
+  atualizar();
 });
-visor.addEventListener('pointerup', () => {
-  inicio = null;
-  if (selecao && (selecao[2] - selecao[0] < .008 || selecao[3] - selecao[1] < .008)) selecao = null;
-  atualizarZona();
+monitor.addEventListener('pointermove', (e) => {
+  if (!arrasto) return;
+  const p = ponto(e);
+  if (arrasto.modo === 'mover') {
+    const [x1, y1, x2, y2] = arrasto.original;
+    const dx = Math.min(1 - x2, Math.max(-x1, p[0] - arrasto.inicio[0]));
+    const dy = Math.min(1 - y2, Math.max(-y1, p[1] - arrasto.inicio[1]));
+    selecao = [x1 + dx, y1 + dy, x2 + dx, y2 + dy];
+  } else {
+    selecao = normalizar(arrasto.fixo, p);
+  }
+  atualizar();
 });
-visor.addEventListener('pointercancel', () => { inicio = selecao = null; atualizarZona(); });
-passo.onchange = () => { selecao = null; atualizarZona(); };
-$('capturar').onclick = () => { selecao = null; capturar(); };
-$('ao-vivo').onchange = () => { if ($('ao-vivo').checked) { selecao = null; capturar(); } };
-setInterval(() => { if ($('ao-vivo').checked && !document.hidden) capturar(); }, 1500);
+function soltar() {
+  if (!arrasto) return;
+  arrasto = null;
+  if (selecao && (selecao[2] - selecao[0] < MIN || selecao[3] - selecao[1] < MIN)) {
+    selecao = null;
+    avisar('Retângulo pequeno demais. Arraste por dentro do botão ou campo.', true);
+  } else if (selecao) {
+    avisar(`Ajuste se precisar e salve como “${nomeDe(atual)}”.`);
+  }
+  atualizar();
+}
+monitor.addEventListener('pointerup', soltar);
+monitor.addEventListener('pointercancel', () => { arrasto = null; selecao = null; atualizar(); });
+
+function descartar() {
+  selecao = null;
+  arrasto = null;
+  aoVivo();
+  atualizar();
+}
 
 async function alterar(r) {
-  if (ocupado || !passo.value) return;
+  if (ocupado || !atual) return;
   ocupado = true;
-  atualizarZona();
+  atualizar();
+  const feito = atual;
   try {
-    const dados = await api('', {passo: passo.value, zona: r, tela});
+    const dados = await api('', {passo: feito, zona: r});
     salvo = dados.zonas;
-    zonasTela = dados.tela;
+    telaSalva = dados.tela;
     selecao = null;
-    status.textContent = r ? 'Zona salva.' : 'Zona removida.';
+    aoVivo();
+    if (r) {
+      const prox = proximoSemArea(feito);
+      avisar(`“${nomeDe(feito)}” salva.` + (prox !== feito && !salvo[prox] ? ` Próxima: ${nomeDe(prox)}.` : ''));
+      escolher(prox);
+    } else {
+      avisar(`Área de “${nomeDe(feito)}” removida.`);
+    }
   } catch (e) {
-    status.textContent = e.message;
+    avisar(e.message, true);
   } finally {
     ocupado = false;
-    atualizarZona();
+    atualizar();
   }
 }
+
 $('salvar').onclick = () => alterar(selecao);
-$('remover').onclick = () => alterar(null);
-api().then((dados) => {
-  salvo = dados.zonas;
-  zonasTela = dados.tela;
-  for (const [id, nome] of Object.entries(dados.passos)) {
-    const opcao = new Option(nome, id);
-    opcao.dataset.nome = nome;
-    passo.add(opcao);
+$('ajustar').onclick = () => { if (salvo[atual]) { selecao = [...salvo[atual]]; congelar(); atualizar(); } };
+$('remover').onclick = () => { if (confirm(`Remover a área de “${nomeDe(atual)}”?`)) alterar(null); };
+$('descartar').onclick = descartar;
+$('congelar').onclick = () => { congeladoAtivo() ? descartar() : congelar(); atualizar(); };
+$('ver-todas').onchange = desenharZonas;
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Enter' && selecao) { e.preventDefault(); alterar(selecao); }
+  else if (e.key === 'Escape') { e.preventDefault(); descartar(); }
+  else if (e.key === ' ') { e.preventDefault(); $('congelar').click(); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const i = idx(atual) + (e.key === 'ArrowDown' ? 1 : -1);
+    if (i >= 0 && i < passos.length) escolher(passos[i][0]);
   }
-  atualizarZona();
-}).catch((e) => { status.textContent = e.message; });
+});
+
+api().then((dados) => {
+  passos = Object.entries(dados.passos);
+  salvo = dados.zonas;
+  telaSalva = dados.tela;
+  montarLista();
+  escolher(passos.find(([id]) => !salvo[id])?.[0] || passos[0][0]);
+  avisar('Abra a Shopee no celular, escolha a função e arraste sobre o elemento.');
+}).catch((e) => avisar(e.message, true));
+checarShopee();
+conectar();
 </script>
 </html>
