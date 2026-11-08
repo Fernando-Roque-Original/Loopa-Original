@@ -23,6 +23,9 @@ def carregar() -> dict:
         return {"mapa": VERSAO_CALIBRACAO, "tela": [], "zonas": {}}
     if dados.get("mapa") != VERSAO_CALIBRACAO:
         raise ValueError("O mapa da Shopee mudou. Remova ou renomeie a calibração anterior antes de usar a agenda.")
+    dados["zonas"] = {id_: zona for id_, zona in dados["zonas"].items() if id_ in PASSOS}
+    if not dados["zonas"]:
+        dados["tela"] = []
     return dados
 
 

@@ -92,7 +92,7 @@ def macro_tiktok(salvar_rascunho: bool = True) -> dict:
     }
 
 
-def macro_shopee(salvar_rascunho: bool = True) -> dict:
+def macro_shopee(salvar_rascunho: bool = True, *, buscar_em_todos: bool = False) -> dict:
     passos = [
         # aba "Live e Vídeo" (ícone sem texto, só descrição)
         passo(desc="tab_bar_button_video_and_live", bounds=(502, 2226, 577, 2301), gesto=True, espera=3000),
@@ -119,19 +119,27 @@ def macro_shopee(salvar_rascunho: bool = True) -> dict:
         # fecha o modo de edição: toca no campo (abre o teclado e aparece o "OK" no topo) e toca em OK
         passo(view_id="et_caption", bounds=(384, 270, 1080, 563), gesto=True, espera=1500),
         passo(view_id="tv_right", texto="OK", bounds=(921, 88, 1080, 220), espera=1500),
-        # Adicionar produto → busca pelo nome → 1º resultado → Feito
         passo(view_id="ll_add_product_symbol", bounds=(381, 756, 984, 831), espera=3500),
-        # "Minhas Curtidas": o app CURTE o produto ao pegar o link de afiliado (e antes de postar),
-        # então o produto exato está aqui, no topo (Mais Recente).
-        passo(texto="Minhas Curtidas", bounds=(294, 422, 595, 470), espera=3000, estrito=True),
-        # "Adicionar" da linha cujo NOME bate com o produto do vídeo (rola procurando; nunca escolhe parecido).
-        # Plano B: se não estiver nas curtidas → aba "Todos" + busca pelo nome → procura o mesmo nome.
-        passo(texto="Adicionar", ancora="{PRODUTO}", bounds=(812, 1024, 993, 1072), gesto=True, espera=2500,
-              rolar=6, reserva_aba="Todos", reserva_busca="{BUSCA}"),
+    ]
+    if buscar_em_todos:
+        passos.extend([
+            passo(texto="Adicionar Produto", verificar=True, estrito=True),
+            passo(texto="Todos", bounds=(621, 393, 729, 437), gesto=True, espera=1400, estrito=True),
+            passo("texto", classe="android.widget.EditText", valor="{BUSCA_TODOS}", enter=True, espera=3500),
+            passo(texto="Adicionar", ancora="{PRODUTO}", gesto=True, espera=2500, rolar=6,
+                  reserva_aba="Todos", reserva_busca="{BUSCA}"),
+        ])
+    else:
+        passos.extend([
+            passo(texto="Minhas Curtidas", bounds=(294, 422, 595, 470), espera=3000, estrito=True),
+            passo(texto="Adicionar", ancora="{PRODUTO}", bounds=(812, 1024, 993, 1072), gesto=True, espera=2500,
+                  rolar=6, reserva_aba="Todos", reserva_busca="{BUSCA}"),
+        ])
+    passos.extend([
         passo(texto="Feito", bounds=(487, 2235, 594, 2295), gesto=True, espera=2500),
         # Rótulo de conteúdo gerado por IA (chave desenhada: só aceita toque de verdade)
         passo(view_id="ai_generated_toggle", bounds=(894, 1603, 1032, 1681), gesto=True, espera=1200),
-    ]
+    ])
     if salvar_rascunho:
         passos.append(passo(view_id="tv_drafts_box", texto="Rascunhos", bounds=(36, 2183, 216, 2331), espera=3000))
     return {
@@ -141,7 +149,7 @@ def macro_shopee(salvar_rascunho: bool = True) -> dict:
     }
 
 
-# A ordem corresponde à macro Shopee acima. Mude a versão se alterar os IDs ou os papéis.
+# A ordem corresponde à macro da agenda. IDs de zonas existentes mantêm o mesmo papel.
 VERSAO_CALIBRACAO = 1
 ETAPAS_SHOPEE_USB = (
     ("live_video", "Aba Live e Vídeo"),
@@ -157,7 +165,9 @@ ETAPAS_SHOPEE_USB = (
     ("legenda_editar", "Abrir edição da legenda"),
     ("legenda_ok", "Confirmar legenda (OK)"),
     ("abrir_produtos", "Abrir seletor de produtos"),
-    ("curtidas", "Aba Minhas Curtidas"),
+    (None, "Confirmar seletor de produtos aberto"),
+    ("produtos_todos", "Aba Todos"),
+    ("pesquisar_produto", "Campo Pesquisar Produtos"),
     ("adicionar_produto", "Adicionar o produto aprovado"),
     ("confirmar_produto", "Confirmar produto (Feito)"),
     ("rotulo_ia", "Rótulo de conteúdo gerado por IA"),
@@ -166,7 +176,7 @@ ETAPAS_SHOPEE_USB = (
 
 
 def macro_shopee_usb() -> dict:
-    macro = macro_shopee()
+    macro = macro_shopee(buscar_em_todos=True)
     for p, (id_, _) in zip(macro["passos"], ETAPAS_SHOPEE_USB, strict=True):
         if id_:
             p["zonaUsb"] = id_

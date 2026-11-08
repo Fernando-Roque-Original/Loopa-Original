@@ -242,6 +242,7 @@ def _enviar(item: dict) -> None:
             return
         pedido = Path(tmp) / "pedido.json"
         pedido.write_text(json.dumps({**conteudo, "id": item["id"], "tamanho": mp4.stat().st_size,
+                                      "busca_todos": roteiro.nome_curto(conteudo["produto"], max_palavras=7),
                                       "calibracao": calibracao_shopee.carregar()},
                                      ensure_ascii=False), encoding="utf-8")
         if not _mudar(item, "transferindo", "Enviando o MP4 aprovado ao Android."):

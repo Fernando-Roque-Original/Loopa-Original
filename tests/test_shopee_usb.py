@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+from app_celular.macros_prontas.gerar_macros import macro_shopee_usb
 from fabrica import shopee_usb as usb
 
 
@@ -91,6 +92,19 @@ class TestShopeeUsb(unittest.TestCase):
                 patch.object(usb.celular_adb, "_adb") as adb:
             self.assertEqual(usb._serial(), wifi["serial"])
         adb.assert_called_once_with(["connect", wifi["serial"]], timeout=5)
+
+    def test_macro_abre_todos_antes_da_busca_e_do_adicionar(self):
+        passos = macro_shopee_usb()["passos"]
+        self.assertFalse(any(p["texto"] == "Minhas Curtidas" for p in passos))
+        por_zona = {p.get("zonaUsb"): i for i, p in enumerate(passos)}
+        aba, consulta, adicionar = (por_zona[k] for k in ("produtos_todos", "pesquisar_produto", "adicionar_produto"))
+        self.assertEqual(consulta, aba + 1)
+        self.assertEqual(adicionar, consulta + 1)
+        self.assertEqual(passos[aba]["texto"], "Todos")
+        self.assertEqual(passos[consulta]["valor"], "{BUSCA_TODOS}")
+        self.assertTrue(passos[consulta]["enter"])
+        self.assertEqual(passos[adicionar]["ancora"], "{PRODUTO}")
+        self.assertEqual(passos[adicionar]["reservaAba"], "Todos")
 
     def test_calibracao_salva_zonas_de_acoes_conhecidas(self):
         cal = usb.calibracao_shopee

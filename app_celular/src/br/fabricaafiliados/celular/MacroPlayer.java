@@ -218,7 +218,10 @@ final class MacroPlayer {
             if (o == null) return null; // passo opcional: não apareceu, segue
         }
         AccessibilityNodeInfo n = esperarNo(p);
-        if (n == null && !p.reservaAba.isEmpty()) n = planoB(p);
+        if (n == null && !p.reservaAba.isEmpty()) {
+            if (usb) n = repetirBuscaEmTodos(p);
+            else n = planoB(p);
+        }
         if (n == null) {
             // guarda como estava a tela para corrigir a macro depois (pasta diagnostico)
             for (AccessibilityNodeInfo r : raizesDoApp()) Diagnostico.salvarTela(svc, r, "falhou", true);
@@ -283,6 +286,24 @@ final class MacroPlayer {
             apertarEnter(campo);
             dormir(4500);
         }
+        if (p.rolar > 0) rolarAteAchar(p);
+        return esperarNo(p);
+    }
+
+    private AccessibilityNodeInfo repetirBuscaEmTodos(Macro.Passo p) throws Cancelado {
+        String busca = Macro.substituir(p.reservaBusca, vars);
+        if (busca.isEmpty() || busca.equals(vars.get("{BUSCA_TODOS}"))) return null;
+        Macro.Passo titulo = new Macro.Passo();
+        titulo.texto = "Adicionar Produto";
+        if (buscar(titulo) == null) return null;
+        Macro.Passo consulta = new Macro.Passo();
+        consulta.tipo = Macro.TIPO_TEXTO;
+        consulta.classe = "android.widget.EditText";
+        consulta.zonaUsb = "pesquisar_produto";
+        consulta.valor = p.reservaBusca;
+        consulta.enter = true;
+        if (executarPasso(consulta) != null) return null;
+        dormir(3500);
         if (p.rolar > 0) rolarAteAchar(p);
         return esperarNo(p);
     }
@@ -498,12 +519,14 @@ final class MacroPlayer {
 
     private AccessibilityNodeInfo buscarUsb(List<AccessibilityNodeInfo> nos, Macro.Passo p) {
         if (!p.ancora.isEmpty()) return buscarProdutoUsb(nos, p);
+        boolean campo = Macro.TIPO_TEXTO.equals(p.tipo);
         List<AccessibilityNodeInfo> candidatos = filtrar(nos, n ->
-                (!p.viewId.isEmpty() || !p.texto.isEmpty() || !p.desc.isEmpty())
+                (!p.viewId.isEmpty() || !p.texto.isEmpty() || !p.desc.isEmpty() || (campo && !p.classe.isEmpty()))
+                && (p.classe.isEmpty() || p.classe.contentEquals(n.getClassName() == null ? "" : n.getClassName()))
                 && (p.viewId.isEmpty() || idBate(n.getViewIdResourceName(), p.viewId))
                 && (p.texto.isEmpty() || textoBate(n.getText(), p.texto))
                 && (p.desc.isEmpty() || textoBate(n.getContentDescription(), p.desc))
-                && (!Macro.TIPO_TEXTO.equals(p.tipo) || n.isEditable()));
+                && (!campo || n.isEditable()));
         Rect zona = zonas.get(p.zonaUsb);
         if (zona != null && candidatos.size() > 1)
             candidatos = filtrar(candidatos, n -> cruzarZona(n, zona, new Rect()));
