@@ -27,7 +27,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from fabrica import conexao_celular
+from fabrica import conexao_celular, desktop, shopee_usb
 from fabrica import agentes_virais, capas, chaves, config as cfgmod, edicao, editor_video, flow_api_anything, flow_session, hypit_cloner, jornada, locucao, nvidia_engine, planilha, publicador, radar_virais, tendencias, trilhas, whatsapp
 from fabrica import app_celular_api as appcel
 
@@ -105,28 +105,12 @@ def _salvar_preferencias(novas: dict) -> dict:
     return atual
 
 
-def _copiar_clipboard_windows(texto: str) -> bool:
-    """Copia texto diretamente para a Área de Transferência do Windows (Ctrl+V) via sistema."""
-    if not texto:
-        return False
-    try:
-        subprocess.run(
-            ["clip.exe"],
-            input=texto.encode("utf-16-le"),
-            check=False,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        return True
-    except Exception:
-        return False
-
-
 def _colocar_no_topo_downloads(origem: Path, nome_destino: str) -> str:
     """Copia um arquivo (ex: foto_produto.jpg ou video_final.mp4) para o topo da pasta Downloads do usuário."""
     if not origem or not origem.exists():
         return ""
     try:
-        pasta_dl = Path.home() / "Downloads"
+        pasta_dl = desktop.pasta_usuario("DOWNLOAD", "Downloads")
         pasta_dl.mkdir(parents=True, exist_ok=True)
         dest = pasta_dl / nome_destino
         shutil.copy2(origem, dest)
@@ -146,19 +130,10 @@ def _abrir_janela_flow_nativa() -> str:
         return "Navegador Padrão (Aba Aberta)"
     except Exception:
         pass
-    candidatos_nav = [
-        Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
-        Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
-        Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
-        Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
-    ]
-    for nav in candidatos_nav:
-        if nav.exists():
-            try:
-                subprocess.Popen([str(nav), url_flow])
-                return f"Navegador ({nav.stem})"
-            except Exception:
-                pass
+    try:
+        subprocess.Popen(["xdg-open", url_flow])
+    except OSError:
+        pass
     return "Navegador"
 
 
@@ -243,7 +218,7 @@ def _abrir_upload_tiktok() -> str:
     """Abre (ou recarrega) a página de upload do TikTok Studio no Navegador da Fábrica."""
     from fabrica import navegador
     if not navegador.disponivel():
-        return "Navegador da Fábrica fechado: abra o NAVEGADOR_FABRICA.bat (com o TikTok logado)."
+        return "Navegador da Fábrica fechado: abra o ./navegador.sh (com o TikTok logado)."
     url = "https://www.tiktok.com/tiktokstudio/upload"
 
     def ir():
@@ -357,7 +332,7 @@ def _importar_clipe_na_sessao(sessao: dict, alvo_proj: Path, arquivo: Path, cena
 
 def _loop_auto_watcher_downloads() -> None:
     """Importa somente o clipe novo da sessão Flow ativa e monta uma vez."""
-    pasta_downloads = Path.home() / "Downloads"
+    pasta_downloads = desktop.pasta_usuario("DOWNLOAD", "Downloads")
     ext_v = {".mp4", ".mov", ".webm", ".mkv"}
     while True:
         time.sleep(2.5)
@@ -529,7 +504,7 @@ def _iniciar_sessao_flow(alvo_proj: Path, auto: bool = False) -> dict:
                     sessao = r.get("session", sessao)
                 except ValueError:
                     pass
-    pasta_downloads = Path.home() / "Downloads"
+    pasta_downloads = desktop.pasta_usuario("DOWNLOAD", "Downloads")
     ext_v = {".mp4", ".mov", ".webm", ".mkv"}
     baseline = [str(p) for p in pasta_downloads.glob("*") if p.is_file() and p.suffix.lower() in ext_v] if pasta_downloads.exists() else []
     for caminho in baseline:
@@ -1197,9 +1172,14 @@ class PainelHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if rota == "/api/shopee-usb":
+            self._json({"ok": True, "itens": shopee_usb.listar()})
+            return
+
         if rota == "/api/celular/status":
             from fabrica import celular_adb
-            self._json({"ok": True, "adb": bool(celular_adb.achar_adb()), "dispositivos": celular_adb.dispositivos()})
+            self._json({"ok": True, "adb": bool(celular_adb.achar_adb()), "dispositivos": celular_adb.dispositivos(),
+                        "shopee_usb": shopee_usb.diagnostico()})
             return
 
         if rota == "/api/agenda":
@@ -1658,6 +1638,20 @@ class PainelHandler(BaseHTTPRequestHandler):
                 self._json({"ok": appcel.remover_aparelho(str(body.get("id") or ""))})
             return True
 
+        if rota == "/api/shopee-usb":
+            rel = str(body.get("video_rel") or "")
+            acao = str(body.get("acao") or "")
+            try:
+                if acao == "agendar":
+                    item = shopee_usb.agendar(rel, str(body.get("quando") or ""))
+                    self._json({"ok": True, "item": item})
+                else:
+                    shopee_usb.decidir(rel, acao)
+                    self._json({"ok": True})
+            except ValueError as e:
+                self._json({"ok": False, "erro": str(e)}, 400)
+            return True
+
         if rota in ("/api/celular/enviar", "/api/celular/mapear"):
             from fabrica import celular_adb
             if rota == "/api/celular/mapear":
@@ -1980,7 +1974,7 @@ class PainelHandler(BaseHTTPRequestHandler):
                 return True
             cenas = json.loads((pasta / "roteiro.json").read_text(encoding="utf-8")).get("cenas", [])
             prompt = cenas[cena_idx].get("prompt_veo", "") if cena_idx < len(cenas) else ""
-            _copiar_clipboard_windows(prompt)
+            desktop.copiar_texto(prompt)
             fotos = list(pasta.glob("foto_produto.*"))
             if fotos:
                 _colocar_no_topo_downloads(fotos[0], f"00_FOTO_PRODUTO_FLOW{fotos[0].suffix.lower()}")
@@ -2034,11 +2028,22 @@ class PainelHandler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "erro": "Vídeo não encontrado."}, 404)
                 return True
             pasta = pasta.parent if pasta.is_file() else pasta
-            dados = {"aprovado": bool(body.get("aprovado", True)), "nota": str(body.get("nota") or "")[:500],
+            dados = {"aprovado": body.get("aprovado") is True, "nota": str(body.get("nota") or "")[:500],
                      "data": datetime.now().strftime("%Y-%m-%d %H:%M")}
-            (pasta / jornada.REVISAO_ARQ).write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
-            if body.get("legenda") is not None:
-                (pasta / "legenda.txt").write_text(str(body.get("legenda"))[:2200], encoding="utf-8")
+            with shopee_usb.LOCK:
+                if dados["aprovado"]:
+                    video = shopee_usb.video_final(str(pasta / "video_final.mp4"))
+                    if body.get("video_mtime") is not None and body["video_mtime"] != video.stat().st_mtime:
+                        self._json({"ok": False, "erro": "O vídeo mudou. Assista à versão atual e aprove novamente."}, 409)
+                        return True
+                if body.get("legenda") is not None:
+                    (pasta / "legenda.txt").write_text(str(body.get("legenda"))[:2200], encoding="utf-8")
+                if dados["aprovado"]:
+                    dados["shopee_usb"] = shopee_usb.assinatura(video)
+                revisao = pasta / jornada.REVISAO_ARQ
+                tmp = revisao.with_suffix(".tmp")
+                tmp.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+                tmp.replace(revisao)
             _log(f"👀 Revisão {'aprovada' if dados['aprovado'] else 'reaberta'}: {pasta.name}")
             self._json({"ok": True})
             return True
@@ -2049,7 +2054,7 @@ class PainelHandler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "erro": "Vídeo não encontrado."}, 404)
                 return True
             alvo = pasta if pasta.is_file() else pasta / "video_final.mp4"
-            subprocess.Popen(["explorer.exe", f"/select,{alvo}"])
+            desktop.abrir_pasta(alvo.parent)
             self._json({"ok": True})
             return True
 
@@ -2069,6 +2074,13 @@ class PainelHandler(BaseHTTPRequestHandler):
         if not self._cliente_local() or not self._origem_permitida():
             self._json({"ok": False, "erro": "Ação bloqueada: só a Central neste PC (ou a extensão) pode executar comandos."}, 403)
             return
+        if rota in {"/api/shopee-usb", "/api/video/revisar"}:
+            origem = self.headers.get("Origin")
+            host = self.headers.get("Host", "")
+            if origem is not None and (origem != f"http://{host}" or
+                    urllib.parse.urlparse(origem).hostname not in {"127.0.0.1", "localhost", "::1"}):
+                self._json({"ok": False, "erro": "Abra a Central neste computador para revisar ou agendar."}, 403)
+                return
         try:
             body = self._ler_body_json()
             if not isinstance(body, dict):
@@ -2371,13 +2383,10 @@ class PainelHandler(BaseHTTPRequestHandler):
                 caminho = RAIZ / "saida" / "flow"
             caminho.mkdir(parents=True, exist_ok=True)
             if not body.get("somente_site"):
-                try:
-                    os.startfile(str(caminho.resolve()))
-                except Exception:
-                    subprocess.Popen(["explorer.exe", str(caminho.resolve())])
+                desktop.abrir_pasta(caminho)
             if body.get("abrir_site"):
                 _abrir_janela_flow_nativa()
-            _log(f"📂 Pasta aberta no Windows Explorer: {caminho.name}")
+            _log(f"📂 Pasta aberta no gerenciador de arquivos: {caminho.name}")
             self._json({"ok": True, "caminho": str(caminho)})
             return
 
@@ -2441,16 +2450,10 @@ class PainelHandler(BaseHTTPRequestHandler):
             foto_dl = ""
             if fotos:
                 foto_dl = _colocar_no_topo_downloads(fotos[0], f"00_FOTO_PRODUTO_FLOW{fotos[0].suffix.lower()}")
-                flow_api_anything.copiar_imagem_e_prompt(fotos[0], prompt_veo)
-            else:
-                _copiar_clipboard_windows(prompt_veo)
-            copiou_os = True
+            copiou_os = desktop.copiar_texto(prompt_veo)
 
             if abrir_pasta:
-                if fotos:
-                    subprocess.Popen(["explorer.exe", f"/select,{fotos[0]}"])
-                else:
-                    subprocess.Popen(["explorer.exe", str(alvo_proj)])
+                desktop.abrir_pasta(alvo_proj)
 
             modo_janela = ""
             if abrir_site:
@@ -2497,7 +2500,7 @@ class PainelHandler(BaseHTTPRequestHandler):
                     return
                 alvo_proj = projs[0]
 
-            pasta_downloads = Path.home() / "Downloads"
+            pasta_downloads = desktop.pasta_usuario("DOWNLOAD", "Downloads")
             ext_v = {".mp4", ".mov", ".webm", ".mkv"}
             sessao = flow_session.carregar()
             if sessao and sessao.get("status") in {"encerrada", "concluida"}:
@@ -2621,34 +2624,7 @@ class PainelHandler(BaseHTTPRequestHandler):
             return
 
         if rota == "/api/voicestudio/instalar":
-            exe = locucao.encontrar_exe_voicestudio()
-            if exe and exe.exists():
-                try:
-                    subprocess.Popen([str(exe)], shell=False)
-                except Exception:
-                    try:
-                        os.startfile(str(exe))
-                    except Exception:
-                        try:
-                            subprocess.Popen(["explorer.exe", str(exe)])
-                        except Exception:
-                            subprocess.Popen(["cmd.exe", "/c", "start", '""', str(exe)], shell=True)
-                _log(f"🎙️ Aplicativo VoiceStudio aberto no seu Windows ({exe})!")
-                self._json({"ok": True, "modo": "aberto", "exe": str(exe)})
-                return
-            setup_local = RAIZ / "VoiceStudio-Setup.exe"
-            if setup_local.exists() and setup_local.stat().st_size > 200_000_000:
-                try:
-                    os.startfile(str(setup_local))
-                except Exception:
-                    subprocess.Popen(["explorer.exe", str(setup_local)])
-                _log("🎙️ Instalador local VoiceStudio-Setup.exe iniciado!")
-                self._json({"ok": True, "modo": "instalador_local"})
-                return
-            bat = RAIZ / "INSTALAR_VOICESTUDIO.bat"
-            subprocess.Popen(["cmd.exe", "/c", "start", "", str(bat)], cwd=RAIZ)
-            _log("🎙️ Instalador oficial do VoiceStudio (debpalash/VoiceStudio) iniciado em nova janela!")
-            self._json({"ok": True, "modo": "download"})
+            self._json({"ok": False, "erro": "Use as vozes da Central na aba de locução no Linux."}, 501)
             return
 
         if rota == "/api/voicestudio/testar":
@@ -3421,13 +3397,26 @@ def main() -> int:
                 _log(f"Aviso no radar automático: {e}")
             time.sleep(3 * 3600)
 
-    threading.Thread(target=_loop_auto_radar_horario, daemon=True).start()
-    servidor = ThreadingHTTPServer(("0.0.0.0", porta), PainelHandler)
+    host = os.getenv("HOST_PAINEL", "0.0.0.0")
+    servidor = ThreadingHTTPServer((host, porta), PainelHandler)
+    if os.getenv("FABRICA_RADAR_AUTOMATICO", "1") != "0":
+        threading.Thread(target=_loop_auto_radar_horario, daemon=True).start()
+
+    def _loop_shopee_usb():
+        while True:
+            try:
+                shopee_usb.processar()
+            except Exception as e:
+                _log(f"Erro na agenda Shopee USB: {e}")
+            time.sleep(15)
+
+    threading.Thread(target=_loop_shopee_usb, daemon=True, name="shopee-usb").start()
     url = f"http://127.0.0.1:{porta}"
     url_cel = f"http://{ip_local}:{porta}/celular"
     print("=" * 65)
     print(f"  STUDIO FABRICA DE AFILIADOS (PC):      {url}")
-    print(f"  PORTAL CELULAR WI-FI (SEM TELEGRAM):   {url_cel}")
+    if host == "0.0.0.0":
+        print(f"  PORTAL CELULAR WI-FI (SEM TELEGRAM):   {url_cel}")
     print("  Pressione Ctrl+C para encerrar.")
     print("=" * 65)
     if "--sem-browser" not in sys.argv:

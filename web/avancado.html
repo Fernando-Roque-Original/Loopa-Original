@@ -155,7 +155,7 @@
 <body>
 <header class="top"><div class="top-in">
   <div class="brand"><i>⚡</i> Central Avançada <small>· Fábrica de Afiliados</small></div>
-  <span class="chip" title="A janela preta (ABRIR_PAINEL.bat) precisa estar aberta"><span class="dot" id="dCentral"></span> Central</span>
+  <span class="chip" title="A janela preta (./abrir_painel.sh) precisa estar aberta"><span class="dot" id="dCentral"></span> Central</span>
   <span class="chip" title="Extensão do Chrome conversou com a Central nos últimos 30 s"><span class="dot" id="dExt"></span> Extensão</span>
   <a class="ghost" href="/">← Central Simples</a>
 </div></header>
@@ -295,7 +295,7 @@
         <ol>
           <li><b>Remontar:</b> mudou a voz, a música ou a legenda em Áudio e voz? Remonte e compare.</li>
           <li><b>Nova capa:</b> gera a capa 9:16 com outro estilo de chamada (use como capa no TikTok/Shopee).</li>
-          <li><b>Abrir pasta:</b> mostra o vídeo, a capa e a legenda no Windows.</li>
+          <li><b>Abrir pasta:</b> mostra o vídeo, a capa e a legenda no Linux.</li>
           <li>Para revisar e publicar, use a <a href="/">Central Simples</a> (etapas 3 e 4).</li>
         </ol>
       </details>
@@ -588,7 +588,7 @@ function renderAudio() {
   renderTrilhas(p.trilhaFundo || '01_ritmo_curiosidade_uptempo');
   const vs = A.voicestudio || {};
   $('aVS').innerHTML = vs.online ? `VoiceStudio <b style="color:var(--ok)">online</b> (${esc(vs.url)}): vozes locais disponíveis.`
-    : `VoiceStudio offline. As vozes neurais da lista funcionam pela internet. <button class="btn sm" onclick="abrirVoiceStudio(this)">Abrir/instalar VoiceStudio</button>`;
+    : `VoiceStudio offline. As vozes neurais da lista funcionam pela internet.`;
 }
 function renderTrilhas(sel) {
   $('aTrilhas').innerHTML = (A.trilhas || []).map((t) => `<label class="trilha ${t.id === sel ? 'sel' : ''}"><input type="radio" name="trilha" value="${esc(t.id)}" ${t.id === sel ? 'checked' : ''} onchange="renderTrilhas(this.value)" /><span>${esc(t.nome)}</span>${t.url ? `<button class="btn sm" type="button" onclick="event.preventDefault(); tocar('${esc(t.url)}', this)">▶</button>` : '<span></span>'}</label>`).join('');
@@ -623,7 +623,6 @@ async function salvarAudio(btn) {
     toast('✔ Ajustes de áudio salvos. Para aplicar num vídeo pronto: Vídeos prontos → Remontar.');
   }, 'Salvando…');
 }
-async function abrirVoiceStudio(btn) { await comBotao(btn, async () => { await api('/api/voicestudio/instalar', {}); toast('VoiceStudio abrindo no Windows…'); }); }
 
 /* ---------- vídeos ---------- */
 let videosAssinatura = '';

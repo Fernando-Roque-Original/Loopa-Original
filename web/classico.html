@@ -1207,7 +1207,7 @@
           <button class="btn" onclick="executarAcao('gerar_flow', this)" title="Prepara o Prompt Cinematográfico Veo 3.1 + foto_produto.jpg para usar no Google Flow">
             🎬 Preparar Pacote Google Flow (Veo 3.1)
           </button>
-          <button class="btn btn-safe" onclick="importarDownloadFlow('', this)" title="Pega automaticamente o último vídeo .MP4 que você baixou na pasta Downloads do Windows, coloca no projeto e já monta o vídeo final!">
+          <button class="btn btn-safe" onclick="importarDownloadFlow('', this)" title="Pega automaticamente o último vídeo .MP4 que você baixou na pasta Downloads do Linux, coloca no projeto e já monta o vídeo final!">
             📥 Puxar Último Download do Flow & Montar
           </button>
           <label class="btn" style="cursor: pointer; gap: 6px;" title="Quando marcado, substitui o áudio do vídeo pela voz humana escolhida abaixo (VoiceStudio Local / Thalita V2 / Ava Copilot)">
@@ -1303,14 +1303,11 @@
                 <span class="status-badge safe" id="badgeVoiceStudio" style="font-size: 11px;">🟢 Voz Humana V2 & VoiceStudio Prontos</span>
               </div>
               <div style="font-size: 11.5px; color: var(--text-secondary); margin-top: 2px;">
-                Ajuste velocidade, tom, emoção e masterização acústica UGC direto na Central — ou abra o aplicativo oficial VoiceStudio no seu Windows.
+                Ajuste velocidade, tom, emoção e masterização acústica UGC direto na Central.
               </div>
             </div>
           </div>
           <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-            <button class="btn" id="btnVoiceStudio" style="font-size: 11.5px; padding: 6px 12px; font-weight: 700; border-color: rgba(255,77,45,0.4);" onclick="instalarVoiceStudio(this)" title="Abre o aplicativo oficial VoiceStudio.exe instalado no seu computador">
-              🚀 Abrir App VoiceStudio no Windows
-            </button>
             <button class="btn btn-safe" style="font-size: 11.5px; padding: 6px 12px; font-weight: 700;" onclick="salvarPadraoVoiceStudio(this)" title="Grava esta combinação de voz, velocidade e acústica como padrão para todos os próximos vídeos gerados ou remontados!">
               ⭐ Salvar como Padrão do Canal
             </button>
@@ -2175,7 +2172,7 @@
                   C:\Users\ferna\Desktop\03 - Projetos e Código\FabricaAfiliados\extensao_chrome
                 </code>
                 <button class="btn btn-primary" onclick="abrirPastaExtensaoNoExplorer()" style="padding: 6px 12px; font-size: 12px;">
-                  📂 Abrir Esta Pasta no Windows
+                  📂 Abrir Esta Pasta no Linux
                 </button>
               </div>
             </li>
@@ -2269,7 +2266,7 @@
               3. Clique no botão <strong>"+" (Adicionar imagem/frame inicial)</strong> e selecione a <strong><code>foto_produto.jpg</code></strong> da pasta que abriu. <em>(Isso garante que o vídeo gerado seja 100% idêntico ao produto real da Shopee/TikTok!).</em><br/>
               4. Nas configurações da caixa (ícone de proporção/engrenagem), selecione formato vertical <strong><code>9:16 (Portrait)</code></strong> e modelo <strong><code>Veo 3.1 - Fast</code></strong> (gasta menos créditos gratuitos do Google).<br/>
               5. Clique no campo de texto, aperte <strong><code>Ctrl + V</code></strong> e clique na setinha <strong>Generate</strong> (em algumas contas ela aparece como <strong>Iniciar geração</strong>). Se o botão estiver desativado, você ainda está na tela de Personagem: volte e abra um projeto de vídeo <strong>Frames to Video</strong> ou <strong>Ingredients to Video</strong>.<br/>
-              6. Aguarde ~40 segundos até o vídeo aparecer em movimento e clique no botão <strong>Download (⬇️)</strong> no canto do vídeo. Ele vai baixar normalmente na sua pasta <code>Downloads</code> do Windows!
+              6. Aguarde ~40 segundos até o vídeo aparecer em movimento e clique no botão <strong>Download (⬇️)</strong> no canto do vídeo. Ele vai baixar normalmente na sua pasta <code>Downloads</code> do Linux!
             </div>
 
             <div style="background: var(--surface-1); border-left: 3px solid var(--safe); padding: 10px 12px; border-radius: 4px;">
@@ -2352,7 +2349,7 @@
           </div>
           <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; line-height: 1.5;">
             <strong>📍 Como obter o <code>WHATSAPP_NUMERO</code>:</strong> Não precisa pegar em nenhum site! Basta digitar o seu próprio número de celular com <code>55</code> (Brasil) + <code>DDD</code> + número (apenas números, sem espaço nem traço). Exemplo: <code>5511999998888</code>.<br/>
-            <strong>📍 Como obter a <code>PASTA_SYNC_CELULAR</code>:</strong> Se você tiver o aplicativo do <strong>Google Drive</strong> ou <strong>OneDrive</strong> instalado no seu Windows, abra a pasta dele no Windows Explorer, clique na barra de endereço lá no topo, copie o caminho (ex: <code>C:\Users\ferna\OneDrive\VideosTikTok</code>) e cole abaixo.
+            <strong>📍 Como obter a <code>PASTA_SYNC_CELULAR</code>:</strong> Se você tiver o aplicativo do <strong>Google Drive</strong> ou <strong>OneDrive</strong> instalado no Linux, abra a pasta dele no gerenciador de arquivos, clique na barra de endereço lá no topo, copie o caminho (ex: <code>/home/usuario/VideosTikTok</code>) e cole abaixo.
           </div>
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
             <div class="field-group">
@@ -3017,7 +3014,7 @@
       try {
         await apiPost('/api/flow/abrir_pasta', { caminho, abrir_site: false });
         done('✔ Pasta Aberta!');
-        mostrarToast('📂 Pasta do Projeto Aberta!', 'Confira a janela do Windows Explorer (ou pegue a foto no topo dos seus Downloads).', 'safe', 3500);
+        mostrarToast('📂 Pasta do Projeto Aberta!', 'Confira a janela do Linux Explorer (ou pegue a foto no topo dos seus Downloads).', 'safe', 3500);
       } catch (e) {
         done();
         mostrarToast('⚠️ Erro ao abrir pasta', e.message, 'warn');
@@ -3042,7 +3039,7 @@
     async function abrirPastaExtensaoNoExplorer() {
       try {
         await apiPost('/api/flow/abrir_pasta', { caminho: 'extensao_chrome' });
-        mostrarToast('📂 Pasta Aberta', 'Pasta da extensão aberta no Windows Explorer!', 'info');
+        mostrarToast('📂 Pasta Aberta', 'Pasta da extensão aberta no gerenciador de arquivos!', 'info');
       } catch (e) {
         mostrarToast('Erro', e.message, 'warn');
       }
@@ -3604,28 +3601,6 @@
       } catch (e) {
         done();
         mostrarToast('⚠️ Erro ao testar voz', e.message, 'warn');
-      }
-    }
-
-    async function instalarVoiceStudio(btn) {
-      const done = feedbackBotao(btn, '🚀 Abrindo VoiceStudio...', 3000);
-      try {
-        const r = await apiPost('/api/voicestudio/instalar', {});
-        done('✔ VoiceStudio Aberto!');
-        if (r.modo === 'aberto') {
-          mostrarToast(
-            '🎙️ Aplicativo VoiceStudio Aberto no Windows!',
-            'O VoiceStudio Desktop oficial foi iniciado no seu PC. E lembre-se: todos os controles de voz e estúdio já estão ativos e integrados aqui na Central!',
-            'safe',
-            7000
-          );
-        } else {
-          mostrarToast('⬇️ Instalador VoiceStudio Iniciado', 'Siga as instruções na tela do seu Windows.', 'safe');
-        }
-        await atualizarEstado();
-      } catch (e) {
-        done();
-        mostrarToast('⚠️ Erro no VoiceStudio', e.message, 'warn');
       }
     }
 
@@ -4647,20 +4622,16 @@
         // Status VoiceStudio (debpalash/voicestudio) + Motor Voz Humana V2
         const vs = ESTADO.voicestudio || {};
         const bvs = document.getElementById('badgeVoiceStudio');
-        const btnVs = document.getElementById('btnVoiceStudio');
         if (bvs) {
           if (vs.online) {
             bvs.className = 'status-badge safe';
             bvs.textContent = `🟢 VoiceStudio ONLINE (Porta 3900 · Voz: ${vs.voz_ativa || 'thalita_ugc'})`;
-            if (btnVs) btnVs.textContent = '🎙️ Abrir App VoiceStudio';
           } else if (vs.instalado) {
             bvs.className = 'status-badge safe';
             bvs.textContent = `🟢 VoiceStudio Instalado + Voz Humana V2 Ativa (${vs.voz_ativa || 'thalita_ugc'})`;
-            if (btnVs) btnVs.textContent = '🚀 Abrir App VoiceStudio';
           } else {
             bvs.className = 'status-badge warn';
             bvs.textContent = '🎙️ Voz Humana V2 Ativa (VoiceStudio Opcional)';
-            if (btnVs) btnVs.textContent = '⬇️ Instalar VoiceStudio Local';
           }
         }
 

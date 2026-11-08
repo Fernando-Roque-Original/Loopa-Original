@@ -25,6 +25,8 @@ final class Galeria {
     private Galeria() {}
 
     static final String SUBPASTA = "FabricaAfiliados";
+    static final String ALBUM_USB = "FabricaUSB";
+    static final String PASTA_REL_USB = Environment.DIRECTORY_MOVIES + "/" + ALBUM_USB;
     static final String PASTA_REL = Environment.DIRECTORY_MOVIES + "/" + SUBPASTA;
 
     static final class Item {
@@ -110,16 +112,20 @@ final class Galeria {
     }
 
     private static Item gravar(Context c, String nome, InputStream in, long esperado) throws IOException {
-        if (Build.VERSION.SDK_INT >= 29) return gravarMediaStore(c, nome, in, esperado);
+        if (Build.VERSION.SDK_INT >= 29) return gravarMediaStore(c, nome, in, esperado, PASTA_REL);
         return gravarLegado(c, nome, in, esperado);
     }
 
-    private static Item gravarMediaStore(Context c, String nome, InputStream in, long esperado) throws IOException {
+    static Item importarUsb(Context c, String id, InputStream in, long tamanho) throws IOException {
+        return gravarMediaStore(c, nomeArquivo(id), in, tamanho, PASTA_REL_USB);
+    }
+
+    private static Item gravarMediaStore(Context c, String nome, InputStream in, long esperado, String pasta) throws IOException {
         ContentResolver cr = c.getContentResolver();
         ContentValues cv = new ContentValues();
         cv.put(MediaStore.MediaColumns.DISPLAY_NAME, nome);
         cv.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
-        cv.put(MediaStore.MediaColumns.RELATIVE_PATH, PASTA_REL);
+        cv.put(MediaStore.MediaColumns.RELATIVE_PATH, pasta);
         cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
         cv.put(MediaStore.Video.Media.DATE_TAKEN, System.currentTimeMillis());
         Uri uri;
@@ -184,13 +190,17 @@ final class Galeria {
      */
     static int ocultarOutros(Context c, String idAtual) {
         if (Build.VERSION.SDK_INT < 30) return 0;
+        return ocultarOutros(c, idAtual, PASTA_REL);
+    }
+
+    private static int ocultarOutros(Context c, String idAtual, String pasta) {
         mostrarTodos(c); // nunca acumula
         String atual = nomeArquivo(idAtual);
         java.util.Set<String> ocultos = new java.util.HashSet<>();
         ContentResolver cr = c.getContentResolver();
         String[] proj = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME};
         String sel = MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ? AND " + MediaStore.MediaColumns.OWNER_PACKAGE_NAME + "=?";
-        try (Cursor cur = cr.query(colecao(), proj, sel, new String[]{PASTA_REL + "%", c.getPackageName()}, null)) {
+        try (Cursor cur = cr.query(colecao(), proj, sel, new String[]{pasta + "/", c.getPackageName()}, null)) {
             while (cur != null && cur.moveToNext()) {
                 if (atual.equals(cur.getString(1))) continue;
                 Uri u = ContentUris.withAppendedId(colecao(), cur.getLong(0));
@@ -205,6 +215,17 @@ final class Galeria {
         }
         Prefs.definirOcultosGaleria(c, ocultos);
         return ocultos.size();
+    }
+
+    static boolean isolarUsb(Context c, String id, Item atual) {
+        ocultarOutros(c, id, PASTA_REL_USB);
+        String[] colunas = {MediaStore.MediaColumns._ID};
+        String filtro = MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + MediaStore.MediaColumns.IS_PENDING + "=0";
+        try (Cursor cur = c.getContentResolver().query(colecao(), colunas, filtro,
+                new String[]{PASTA_REL_USB + "/"}, null)) {
+            return cur != null && cur.moveToFirst() && cur.getLong(0) == ContentUris.parseId(atual.uri)
+                    && !cur.moveToNext();
+        }
     }
 
     /** Volta a mostrar os vídeos escondidos por {@link #ocultarOutros} (chamado no fim de cada postagem e na sincronização). */
@@ -250,7 +271,7 @@ final class Galeria {
             }
             apagar(c, it);
             try (InputStream in = new BufferedInputStream(new FileInputStream(tmp))) {
-                return gravarMediaStore(c, nome, in, tmp.length());
+                return gravarMediaStore(c, nome, in, tmp.length(), PASTA_REL);
             }
         } finally {
             //noinspection ResultOfMethodCallIgnored

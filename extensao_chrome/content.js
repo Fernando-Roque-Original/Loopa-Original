@@ -394,7 +394,7 @@
       const r = await enviarAoRadar(itens, nomeDaPagina());
       b.textContent = r.ok
         ? `✔ ${itens.length} enviados (${r.data?.novos ?? 0} novos). Role e clique de novo para mais`
-        : `⚠️ ${r.erro || r.data?.erro || 'Central fechada? Abra o ABRIR_PAINEL.bat'}`;
+        : `⚠️ ${r.erro || r.data?.erro || 'Central fechada? Abra o ./abrir_painel.sh'}`;
     };
     document.body.appendChild(b);
   }
@@ -1537,7 +1537,7 @@
       montarHud();
       if (!executando) status(extensaoInvalida
         ? '🔄 A extensão foi atualizada. Aperte <b>F5</b> nesta aba.'
-        : '🔌 Não achei a Central. Abra o <b>ABRIR_PAINEL.bat</b> e deixe a janela preta aberta.', true);
+        : '🔌 Não achei a Central. Abra o <b>./abrir_painel.sh</b> e deixe a janela preta aberta.', true);
       return;
     }
     if (statusFixo && !executando && TAREFA && JSON.stringify(r.data?.sessao?.scenes) !== JSON.stringify(TAREFA?.sessao?.scenes)) statusFixo = false;

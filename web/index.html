@@ -301,6 +301,7 @@
         <div class="row" style="margin-top:12px">
           <button class="btn primary" onclick="aprovar(this)">Aprovar e ir para publicação</button>
           <button class="btn" onclick="irPara(2, true)">Refazer vídeo</button>
+          <button class="btn" onclick="reabrirRevisao(this)">Revogar aprovação</button>
         </div>
         <div id="revOk" class="alert ok hidden">Vídeo aprovado ✔</div>
       </div>
@@ -358,18 +359,29 @@
       </div>
       <div class="card" id="cardSH">
         <div class="row" style="justify-content:space-between"><b>Shopee Vídeo</b><span class="badge" id="bSH">pendente</span></div>
+        <div class="card" style="margin:10px 0">
+          <b>Agendar rascunho via USB</b>
+          <p class="tiny">Abra o app Fábrica Celular, ative seu Serviço de Acessibilidade e deixe o Android desbloqueado no cabo.</p>
+          <label class="f" for="shUsbQuando">Data e hora na Bahia</label>
+          <input class="f" type="datetime-local" id="shUsbQuando" />
+          <div class="row" style="margin-top:8px">
+            <button class="btn primary" onclick="agendarUsb(this)">Agendar rascunho</button>
+            <button class="btn" onclick="statusCelular()">Checar USB</button>
+          </div>
+          <p class="tiny muted">Deixe a data vazia para ocupar o próximo horário livre entre 10h, 14h e 19h. A publicação é manual na Shopee.</p>
+          <div class="tiny" id="celStatus"></div>
+        </div>
+        <details class="tiny"><summary>Envio manual por galeria ou rede</summary>
         <ol class="howto tiny">
           <li><b>Jeito mais fácil (cabo USB):</b> conecte o celular no PC e clique em <b>📲 Enviar para o celular</b>. O vídeo vai direto para a <b>galeria</b> (álbum FabricaAfiliados) e a legenda para a pasta Download.
             <details class="tiny" style="margin-top:4px"><summary style="cursor:pointer">Primeira vez? Ligar a Depuração USB (1 min)</summary>
               No celular: <b>Configurações → Sobre o telefone</b> → toque <b>7 vezes</b> em <b>Número da versão</b> → volte → <b>Opções do desenvolvedor</b> → ligue <b>Depuração USB</b>. Conecte o cabo e toque em <b>Permitir</b> quando o celular perguntar.
             </details>
-            <div class="tiny" id="celStatus" style="margin-top:4px"></div></li>
+            </li>
           <li>Ou pela rede de casa: abra <b id="urlCel" style="word-break:break-all"></b> no celular e toque em <b>Baixar</b>.
             <details class="tiny" style="margin-top:4px"><summary style="cursor:pointer">Não abriu no celular?</summary>
               <div id="redesCel" style="margin:4px 0"></div>
-              1) Rode <b>LIBERAR_CELULAR.bat</b> (pasta da Fábrica) com <b>botão direito → Executar como administrador</b>: libera a porta 8765 só para a rede de casa.<br>
-              2) Ou, no Windows: Configurações → Rede → (seu Wi-Fi/Ethernet) → marque <b>Rede privada</b>.<br>
-              3) Sem rede: abra a pasta <b>Área de Trabalho → Fábrica - vídeos para postar</b> e mande o vídeo para você mesmo (WhatsApp Web, Google Drive ou cabo USB).
+              Para usar o portal, conecte os dois aparelhos à mesma rede e verifique a porta 8765 no firewall do Linux Mint.
             </details></li>
           <li>App Shopee → <b>Eu</b> → <b>Live e Vídeo</b> (ou Shopee Vídeo) → <b>+</b> → escolha o vídeo.</li>
           <li>Em <b>Adicionar produto</b>, escolha <b>exatamente</b> o produto da foto. É isso que gera a comissão. Link na legenda não conta.</li>
@@ -404,11 +416,18 @@
           </div>
         </details>
         <div class="row"><button class="btn primary" onclick="enviarCelular(this)">📲 Enviar para o celular</button><button class="btn" onclick="copiarLegenda()">Copiar legenda</button><button class="btn" onclick="publicar('shopee_pc', this)" title="Copia a legenda e abre o portal de afiliados no PC">Abrir portal de afiliados</button></div>
+        </details>
         <label class="f" for="urlSH">Link do vídeo/produto na Shopee <span class="muted">(opcional)</span></label>
         <div class="row" style="flex-wrap:nowrap"><input class="f" id="urlSH" placeholder="https://shopee.com.br/…" /><button class="btn ok" onclick="marcarPostado('shopee', this)">Postei</button></div>
       </div>
     </div>
     <div id="fim" class="alert ok hidden" style="margin-top:14px">🎉 Publicado nas duas plataformas! Responda os primeiros comentários hoje. Para o próximo vídeo, volte à etapa <b>1 · Produto</b>.</div>
+
+    <details class="card" id="shUsbFilaBox" open style="margin-top:14px;padding:10px 12px">
+      <summary><b>Agenda Shopee USB</b></summary>
+      <p class="tiny muted">Um rascunho por vez. Se o Android ficar indisponível, a Central tenta novamente por até 45 minutos.</p>
+      <div id="shUsbFila" class="tiny" aria-live="polite"></div>
+    </details>
 
     <details class="card" id="agendaBox" style="margin-top:14px;padding:10px 12px" ontoggle="if(this.open) carregarAgenda()">
       <summary style="cursor:pointer"><b>🗓️ Agenda do TikTok</b> <span class="tiny muted">(escolha dia e hora; a Fábrica agenda no TikTok Studio pelo PC)</span></summary>
@@ -929,8 +948,64 @@ async function aprovar(btn) {
   const v = videoAlvo(); if (!v) return;
   const faltam = [...document.querySelectorAll('.ck')].filter((c) => !c.checked).length;
   if (faltam && !confirm(`Faltam ${faltam} item(ns) do checklist. Aprovar mesmo assim?`)) return;
-  await comBotao(btn, async () => { await api('/api/video/revisar', { video_rel: v.video_rel, aprovado: true, legenda: $('legenda').value }); toast('Aprovado ✔ Vamos publicar.'); escolhaManual = false; await atualizar(); });
+  await comBotao(btn, async () => { await api('/api/video/revisar', { video_rel: v.video_rel, aprovado: true, video_mtime: v.video_mtime, legenda: $('legenda').value }); toast('Vídeo aprovado ✔'); escolhaManual = false; await atualizar(); });
 }
+async function reabrirRevisao(btn) {
+  const v = videoAlvo(); if (!v) return;
+  await comBotao(btn, async () => {
+    await api('/api/video/revisar', { video_rel: v.video_rel, aprovado: false });
+    toast('Aprovação revogada.'); await atualizar();
+  });
+}
+
+async function agendarUsb(btn) {
+  const v = videoAlvo(); if (!v) return;
+  await comBotao(btn, async () => {
+    await api('/api/shopee-usb', { acao: 'agendar', video_rel: v.video_rel, quando: $('shUsbQuando').value });
+    $('shUsbQuando').value = '';
+    await carregarFilaUsb();
+    toast('Rascunho agendado.');
+  });
+}
+
+let versaoFilaUsb = '';
+async function carregarFilaUsb() {
+  const caixa = $('shUsbFila');
+  try {
+    const r = await api('/api/shopee-usb');
+    const chave = JSON.stringify(r.itens);
+    if (versaoFilaUsb === chave) return;
+    versaoFilaUsb = chave;
+    caixa.replaceChildren();
+    if (!r.itens.length) { caixa.textContent = 'Nenhum rascunho agendado.'; return; }
+    for (const item of r.itens) {
+      const linha = document.createElement('div');
+      linha.className = 'card';
+      const quando = new Date(item.quando).toLocaleString('pt-BR', {
+        timeZone: 'America/Bahia', dateStyle: 'short', timeStyle: 'short'
+      });
+      linha.textContent = `${quando} · ${item.conteudo.produto} · ${item.status}. ${item.detalhe} `;
+      const acoes = item.status === 'agendado' || item.status === 'transferindo' ? [['cancelar', 'Cancelar']]
+        : item.status === 'conferir' ? [['confirmar', 'Confirmei o rascunho'], ['liberar', 'Conferi e não há rascunho']] : [];
+      for (const [acao, rotulo] of acoes) {
+        const botao = document.createElement('button');
+        botao.type = 'button';
+        botao.className = 'btn sm';
+        botao.textContent = rotulo;
+        botao.onclick = () => comBotao(botao, async () => {
+          await api('/api/shopee-usb', { acao, video_rel: item.video_rel });
+          await carregarFilaUsb();
+        });
+        linha.append(botao);
+      }
+      caixa.append(linha);
+    }
+  } catch (_) {
+    versaoFilaUsb = '';
+    caixa.textContent = 'A Central não retornou a fila USB.';
+  }
+}
+
 function abrirPastaVideo() { const v = videoAlvo(); if (v) api('/api/abrir_pasta_video', { video_rel: v.video_rel }).catch((e) => toast(e.message)); }
 async function copiarLegenda() {
   const v = videoAlvo(); const txt = $('legenda').value || v?.legenda || '';
@@ -969,7 +1044,7 @@ async function carregarAppCel() {
       + (uc.ha_s != null ? `<br>Último contato do app: há ${uc.ha_s < 120 ? uc.ha_s + ' s' : Math.round(uc.ha_s / 60) + ' min'} pelo <b>${via}</b>` : '');
     $('appCelInfo').innerHTML = (r.apk ? '' : '⚠️ O app ainda não foi compilado nesta Central.<br>')
       + ((r.aparelhos || []).length ? 'Pareados: ' + r.aparelhos.map((a) => `<b>${esc(a.aparelho)}</b> <span class="muted">(visto ${new Date(a.visto * 1000).toLocaleString('pt-BR')})</span> <button class="btn sm" onclick="removerCel('${esc(a.id)}')">remover</button>`).join(' · ') : 'Nenhum celular pareado ainda.')
-      + '<br><span class="muted">Não abre no celular? Veja “Não abriu no celular?” acima (LIBERAR_CELULAR.bat).</span>';
+      + '<br><span class="muted">Não abre no celular? Confira a conexão e a porta da Central no Linux Mint.</span>';
   } catch (e) { $('appCelInfo').textContent = '⚠️ ' + e.message; }
 }
 async function novoCodigoCel(btn) { await comBotao(btn, async () => { const r = await api('/api/celular/novo_codigo', {}); $('codCel').textContent = r.codigo; toast('Código válido por 10 minutos.'); }, '…'); }
@@ -982,10 +1057,10 @@ async function salvarAppCel() { await api('/api/preferencias', { celularAuto: $(
 async function statusCelular() {
   try {
     const r = await api('/api/celular/status');
-    const d = (r.dispositivos || [])[0];
-    $('celStatus').innerHTML = !r.adb ? '⚠️ ADB não instalado (PowerShell: <code>winget install Google.PlatformTools</code>).'
+    const d = (r.dispositivos || []).find((x) => x.usb);
+    $('celStatus').innerHTML = !r.adb ? '⚠️ ADB não encontrado. Instale com <code>sudo apt install adb</code>.'
       : !d ? '🔌 Nenhum celular no cabo agora.'
-      : d.estado === 'device' ? `✅ Celular conectado: <b>${esc(d.modelo || d.serial)}</b>`
+      : d.estado === 'device' ? `<b>${esc(d.modelo || d.serial)}</b> · ${esc(r.shopee_usb.detalhe)}`
       : '📱 Celular conectado, mas falta tocar em <b>Permitir depuração USB</b> na tela dele.';
   } catch (_) { /* ok */ }
 }
@@ -1019,10 +1094,11 @@ async function salvarGemini(btn) {
 
 async function atualizar() {
   try { J = await api('/api/jornada'); render(); }
-  catch (e) { $('nextTitle').textContent = 'A Central não respondeu'; $('nextDetail').textContent = 'Confira se a janela preta do ABRIR_PAINEL.bat continua aberta.'; }
+  catch (e) { $('nextTitle').textContent = 'A Central não respondeu'; $('nextDetail').textContent = 'Confira se a Central está rodando com ./abrir_painel.sh.'; }
 }
-atualizar().then(prefillPelaExtensao); carregarDiag();
+atualizar().then(prefillPelaExtensao); carregarDiag(); carregarFilaUsb();
 setInterval(() => { if (!document.hidden) atualizar(); }, 3000);
+setInterval(() => { if (!document.hidden && etapaVista === 4) carregarFilaUsb(); }, 6000);
 setInterval(() => { if (!document.hidden) carregarDiag(); }, 60000);
 </script>
 </body>

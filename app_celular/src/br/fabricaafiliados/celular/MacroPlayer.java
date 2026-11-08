@@ -54,11 +54,17 @@ final class MacroPlayer {
     private final Macro macro;
     private final Map<String, String> vars;
     private final Progresso progresso;
+    private final boolean usb;
     private volatile boolean cancelado;
     private int telaL, telaA;
 
     MacroPlayer(FabricaAccessibilityService svc, Macro macro, Map<String, String> vars, Progresso progresso) {
+        this(svc, macro, vars, progresso, false);
+    }
+
+    MacroPlayer(FabricaAccessibilityService svc, Macro macro, Map<String, String> vars, Progresso progresso, boolean usb) {
         this.svc = svc;
+        this.usb = usb;
         this.macro = macro;
         this.vars = vars;
         this.progresso = progresso;
@@ -151,6 +157,7 @@ final class MacroPlayer {
         }
         if (p.rolar > 0) rolarAteAchar(p);
         if (p.verificar) { // confere que um texto CONTENDO p.texto está na tela (até 15 s)
+            if (usb) return esperarNo(p) != null ? null : "Não encontrei “" + p.nomeAlvo() + "” na tela.";
             String alvo = norm(p.texto);
             long fim = SystemClock.uptimeMillis() + ESPERA_NO_MS;
             while (SystemClock.uptimeMillis() < fim) {
@@ -180,7 +187,7 @@ final class MacroPlayer {
         if (n == null) return "não encontrei “" + p.nomeAlvo() + "” na tela " + Plataforma.daRede(macro.plataforma) + ".";
         if (p.verificar) return null; // só precisava estar na tela
         // TRAVA: macro de RASCUNHO nunca toca em "Publicar/Postar" (nem por engano de tela/posição).
-        if (!"publicado".equals(macro.resultado) && ehBotaoPublicar(n)) {
+        if ((usb || !"publicado".equals(macro.resultado)) && ehBotaoPublicar(n)) {
             for (AccessibilityNodeInfo r : raizesDoApp()) Diagnostico.salvarTela(svc, r, "bloqueado", true);
             return "TRAVA DE SEGURANÇA: o passo ia tocar em “Publicar/Postar”. Parei sem tocar (esta macro só salva rascunho).";
         }
@@ -343,6 +350,12 @@ final class MacroPlayer {
     // ------------------------------------------------------------------ busca de nós
 
     private List<AccessibilityNodeInfo> raizesDoApp() {
+        if (usb) {
+            AccessibilityNodeInfo r = svc.getRootInActiveWindow();
+            if (r == null || !ehDoApp(r) || !PostagemControle.telaLiberada(svc))
+                return java.util.Collections.emptyList();
+            return java.util.Collections.singletonList(r);
+        }
         List<AccessibilityNodeInfo> raizes = new ArrayList<>();
         try {
             List<AccessibilityWindowInfo> janelas = svc.getWindows();
@@ -423,6 +436,32 @@ final class MacroPlayer {
         return melhorDist <= 450 ? melhor : null;
     }
 
+    private AccessibilityNodeInfo buscarProdutoUsb(List<AccessibilityNodeInfo> nos, Macro.Passo p) {
+        String nome = norm(Macro.substituir(p.ancora, vars));
+        List<AccessibilityNodeInfo> titulos = filtrar(nos, n -> !n.isEditable() && norm(n.getText()).equals(nome));
+        if (nome.isEmpty() || titulos.size() != 1) return null;
+        AccessibilityNodeInfo linha = titulos.get(0);
+        for (int nivel = 0; nivel < 4 && linha != null; nivel++, linha = linha.getParent()) {
+            List<AccessibilityNodeInfo> botoes = linha.findAccessibilityNodeInfosByText(p.texto);
+            if (botoes == null) continue;
+            botoes = filtrar(botoes, n -> n.isVisibleToUser() && norm(n.getText()).equals(norm(p.texto)));
+            if (botoes.size() > 1) return null;
+            if (botoes.size() == 1) return botoes.get(0);
+        }
+        return null;
+    }
+
+    private AccessibilityNodeInfo buscarUsb(List<AccessibilityNodeInfo> nos, Macro.Passo p) {
+        if (!p.ancora.isEmpty()) return buscarProdutoUsb(nos, p);
+        List<AccessibilityNodeInfo> candidatos = filtrar(nos, n ->
+                (!p.viewId.isEmpty() || !p.texto.isEmpty() || !p.desc.isEmpty())
+                && (p.viewId.isEmpty() || idBate(n.getViewIdResourceName(), p.viewId))
+                && (p.texto.isEmpty() || textoBate(n.getText(), p.texto))
+                && (p.desc.isEmpty() || textoBate(n.getContentDescription(), p.desc))
+                && (!Macro.TIPO_TEXTO.equals(p.tipo) || n.isEditable()));
+        return candidatos.size() == 1 ? candidatos.get(0) : null;
+    }
+
     static String semAcento(String s) {
         return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "");
     }
@@ -463,6 +502,7 @@ final class MacroPlayer {
     private AccessibilityNodeInfo buscar(final Macro.Passo p) {
         List<AccessibilityNodeInfo> nos = coletarNos();
         if (nos.isEmpty()) return null;
+        if (usb) return buscarUsb(nos, p);
         if (!p.ancora.isEmpty()) return buscarPelaAncora(nos, p);
         final boolean ehTexto = Macro.TIPO_TEXTO.equals(p.tipo);
         final String txt = ehTexto ? "" : p.texto;
@@ -556,6 +596,7 @@ final class MacroPlayer {
         AccessibilityNodeInfo a = n;
         for (int d = 0; a != null && d < 6; d++) {
             if (a.isClickable() && a.isEnabled()) {
+                if (usb && ehBotaoPublicar(a)) return false;
                 if (a.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
                 break;
             }
@@ -595,6 +636,7 @@ final class MacroPlayer {
     }
 
     private boolean despachar(Path path, long duracao) throws Cancelado {
+        if (usb && raizesDoApp().isEmpty()) return false;
         GestureDescription g = new GestureDescription.Builder()
                 .addStroke(new GestureDescription.StrokeDescription(path, 0, duracao))
                 .build();

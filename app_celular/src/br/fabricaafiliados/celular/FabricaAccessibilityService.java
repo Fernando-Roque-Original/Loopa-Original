@@ -38,12 +38,14 @@ public class FabricaAccessibilityService extends AccessibilityService {
     private volatile MacroPlayer player;
     private Thread threadPostagem;
     private Button overlay;
+    private UsbShopee usb;
 
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
         instancia = this;
         registrarFotoPeloCabo();
+        if (usb == null) usb = new UsbShopee(this);
         Eventos.notificar();
     }
 
@@ -91,6 +93,11 @@ public class FabricaAccessibilityService extends AccessibilityService {
     private void encerrarTudo() {
         if (instancia == this) instancia = null;
         gravador = null;
+        pararPostagem();
+        if (usb != null) {
+            usb.fechar();
+            usb = null;
+        }
         if (receptorFoto != null) {
             try {
                 unregisterReceiver(receptorFoto);
@@ -113,6 +120,7 @@ public class FabricaAccessibilityService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
+        if (usb != null) usb.aoEvento(event);
         CharSequence pkg = event.getPackageName();
         // Privacidade: ignora tudo que não for Shopee/TikTok (o próprio app também não precisa ser observado).
         if (!Plataforma.conhecido(pkg)) return;
@@ -385,6 +393,25 @@ public class FabricaAccessibilityService extends AccessibilityService {
         t.start();
         Eventos.notificar();
         return "Postando “" + v.produto + "” " + Plataforma.naRede(m.plataforma) + "…";
+    }
+
+    synchronized boolean iniciarUsb(Runnable tarefa) {
+        if (instancia != this || gravando() || postando() || !PostagemControle.telaLiberada(this)) return false;
+        threadPostagem = new Thread(tarefa, "fabrica-shopee-usb");
+        threadPostagem.start();
+        return true;
+    }
+
+    MacroPlayer.Resultado executarUsb(Macro m, java.util.Map<String, String> vars, MacroPlayer.Progresso progresso) {
+        if (instancia != this || Thread.currentThread().isInterrupted())
+            return new MacroPlayer.Resultado(false, 0, "Serviço de acessibilidade interrompido.");
+        MacroPlayer p = new MacroPlayer(this, m, vars, progresso, true);
+        player = p;
+        try {
+            return p.executar();
+        } finally {
+            player = null;
+        }
     }
 
     void pararPostagem() {

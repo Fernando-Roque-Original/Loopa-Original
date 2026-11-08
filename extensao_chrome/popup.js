@@ -14,7 +14,7 @@ async function carregar() {
   if (!r || r.status === 0) {
     $('dot').className = 'dot bad';
     $('stTxt').textContent = 'Central fechada';
-    $('stSub').textContent = 'Abra o ABRIR_PAINEL.bat e deixe a janela preta aberta.';
+    $('stSub').textContent = 'Abra o ./abrir_painel.sh e deixe a janela preta aberta.';
     ['bGerar', 'bRadar'].forEach((id) => { $(id).disabled = true; });
     return;
   }
