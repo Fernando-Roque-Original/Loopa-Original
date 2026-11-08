@@ -248,9 +248,12 @@ def _enviar(item: dict) -> None:
         if conteudo != item["conteudo"] or not _aprovado(video, conteudo) or _ja_enviado(video):
             _mudar(item, "cancelado", "A aprovação mudou, ou o vídeo já foi enviado. Confira a revisão.")
             return
+        cal = calibracao_shopee.carregar()
+        from app_celular.macros_prontas.gerar_macros import macro_shopee_personalizada
+        m_personalizada = macro_shopee_personalizada(cal)
         pedido = Path(tmp) / "pedido.json"
         pedido.write_text(json.dumps({**conteudo, "id": item["id"], "tamanho": mp4.stat().st_size,
-                                      "calibracao": calibracao_shopee.carregar()},
+                                      "calibracao": cal, "macro": m_personalizada},
                                      ensure_ascii=False), encoding="utf-8")
         if not _mudar(item, "transferindo", "Enviando o MP4 aprovado ao Android."):
             return

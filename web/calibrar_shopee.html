@@ -35,13 +35,26 @@
   .bloco h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); margin: 0 0 10px; font-weight: 600; }
 
   #passos { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 0; }
-  #passos button { width: 100%; display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 8px; text-align: left;
-    background: transparent; border: 1px solid transparent; padding: 7px 8px; margin-bottom: 2px; }
-  #passos button:hover { background: var(--surface-2); }
-  #passos button[aria-current="true"] { background: var(--surface-3); border-color: var(--accent); }
+  #passos li { display: flex; align-items: center; gap: 4px; margin-bottom: 2px; }
+  #passos button.item-passo { flex: 1; min-width: 0; display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; text-align: left;
+    background: transparent; border: 1px solid transparent; padding: 7px 8px; border-radius: var(--radius); }
+  #passos button.item-passo:hover { background: var(--surface-2); }
+  #passos button.item-passo[aria-current="true"] { background: var(--surface-3); border-color: var(--accent); }
   #passos .num { font: 12px var(--mono); color: var(--text-muted); text-align: right; }
-  #passos .marca { font-size: 12px; color: var(--text-muted); }
+  #passos .nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #passos .marca { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
   #passos .feito .marca { color: var(--ok); }
+  .tag-custom { font: 10px var(--mono); background: #7cc4ff22; color: var(--zona); border: 1px solid var(--zona); border-radius: 3px; padding: 1px 4px; margin-left: 5px; }
+  .btn-del-passo { background: none; border: 1px solid transparent; color: var(--text-muted); border-radius: 4px; padding: 5px 7px; cursor: pointer; font-size: 13px; line-height: 1; opacity: 0; transition: opacity .15s; }
+  #passos li:hover .btn-del-passo, #passos li:focus-within .btn-del-passo { opacity: 1; }
+  .btn-del-passo:hover { color: var(--accent); border-color: #ff7a5966; background: #ff7a5922; }
+  .link-subtle { font-size: 11px; padding: 3px 6px; color: var(--text-muted); border: 1px solid transparent; background: none; border-radius: 4px; cursor: pointer; }
+  .link-subtle:hover { color: var(--text-primary); border-color: var(--border); background: var(--surface-2); }
+  button.perigo { color: var(--accent); border-color: #ff7a5944; background: #ff7a5911; }
+  button.perigo:hover:not(:disabled) { border-color: var(--accent); background: #ff7a5926; }
+  .modal-fundo { position: fixed; inset: 0; background: #000a; backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 20px; }
+  .modal-box { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 22px; width: 100%; max-width: 440px; box-shadow: 0 12px 32px #000a; }
+  .modal-box h3 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
   .lista-passos { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
   .monitor-area { display: flex; justify-content: center; min-height: 0; }
@@ -98,7 +111,13 @@
 
 <div class="bancada">
   <section class="coluna lista-passos bloco" aria-labelledby="t-passos">
-    <h2 id="t-passos">Funções da agenda <span id="contagem"></span></h2>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+      <h2 id="t-passos" style="margin:0">Funções da agenda <span id="contagem"></span></h2>
+      <button type="button" id="btn-restaurar" class="link-subtle" title="Restaurar os 18 cliques originais da Shopee">Restaurar padrão</button>
+    </div>
+    <button type="button" id="btn-abrir-novo" class="primario" style="margin-bottom:10px;width:100%;font-weight:600;display:flex;align-items:center;justify-content:center;gap:6px">
+      <span style="font-size:16px;line-height:1">+</span> Adicionar clique
+    </button>
     <ol id="passos"></ol>
   </section>
 
@@ -125,7 +144,14 @@
         <button id="ajustar" class="largo" hidden>Ajustar área marcada</button>
         <button id="descartar" disabled>Descartar <kbd>Esc</kbd></button>
         <button id="congelar">Congelar <kbd>Espaço</kbd></button>
-        <button id="remover" class="largo" disabled>Remover área salva desta função</button>
+        <button id="remover" class="largo" disabled>Limpar área marcada desta função</button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;grid-column:1 / -1;margin-top:4px">
+          <button type="button" id="btn-subir" title="Mover este clique para antes na sequência">▲ Subir</button>
+          <button type="button" id="btn-descer" title="Mover este clique para depois na sequência">▼ Descer</button>
+        </div>
+        <button type="button" id="btn-retirar-passo" class="largo perigo" style="grid-column:1 / -1;margin-top:4px" disabled>
+          🗑️ Retirar clique da sequência
+        </button>
       </div>
       <label class="chk"><input id="ver-todas" type="checkbox" checked> Mostrar as áreas das outras funções</label>
     </div>
@@ -136,11 +162,28 @@
         <li>No celular, abra a tela da Shopee onde a função aparece. A imagem aqui é ao vivo.</li>
         <li>Escolha a função na lista (<kbd>↑</kbd> <kbd>↓</kbd>) e arraste um retângulo por dentro do botão ou campo. A tela congela enquanto você marca.</li>
         <li>Ajuste pelas bolinhas dos cantos ou arraste o retângulo para mover. Salve com <kbd>Enter</kbd>; a lista avança para a próxima função sem área.</li>
-        <li>Clique na etiqueta ou na área desenhada para abrir e ajustar a função dela.</li>
+        <li>Use <b>+ Adicionar clique</b> para criar novos toques ou o <b>✕</b> / <b>🗑️ Retirar</b> para excluir etapas que você não quer usar.</li>
       </ul>
       <p style="margin-top:10px">Na execução, a Central cruza a área com o elemento identificado na Shopee. Se o botão esperado estiver fora da área, a automação para.</p>
     </div>
   </section>
+</div>
+
+<div id="modal-novo-clique" class="modal-fundo" hidden>
+  <div class="modal-box">
+    <h3>Adicionar novo clique</h3>
+    <p style="font-size:13px;color:var(--text-secondary);margin:4px 0 14px">
+      Crie uma nova etapa de toque personalizada para a postagem no Android.
+    </p>
+    <label style="display:block;font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;margin-bottom:6px" for="input-nome-clique">Nome do clique / ação</label>
+    <input type="text" id="input-nome-clique" placeholder="ex.: Fechar popup, Pular aviso, Confirmar som..." style="width:100%;padding:9px 12px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:14px;color:var(--text-primary)" maxlength="50" />
+    <label style="display:block;font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;margin-bottom:6px" for="select-pos-clique">Onde inserir na sequência?</label>
+    <select id="select-pos-clique" style="width:100%;padding:9px 12px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:18px;color:var(--text-primary)"></select>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button type="button" id="btn-cancelar-novo">Cancelar</button>
+      <button type="button" id="btn-confirmar-novo" class="primario">Adicionar clique</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -148,13 +191,6 @@ const $ = (id) => document.getElementById(id);
 const monitor = $('monitor'), tela = $('tela'), camada = $('camada-zonas');
 const caixa = $('selecao'), statusEl = $('status');
 const MIN = 0.008;
-
-let passos = [];            // [[id, nome], ...] na ordem da agenda
-let salvo = {}, telaSalva = [], telaAtual = null;
-let atual = null;           // id da função selecionada
-let selecao = null;         // [x1, y1, x2, y2] normalizado, ainda não salvo
-let arrasto = null;         // {modo, inicio, original}
-let ocupado = false, temSinal = false, shopee = null;
 
 function avisar(msg, erro = false) { statusEl.textContent = msg; statusEl.classList.toggle('erro', erro); }
 
@@ -296,6 +332,30 @@ async function checarShopee() {
 }
 setInterval(checarShopee, 2500);
 
+let passos = [];            // [[id, nome], ...] na ordem da agenda
+let listaPassosMeta = [];   // [{id, nome, padrao}, ...]
+let salvo = {}, telaSalva = [], telaAtual = null;
+let atual = null;           // id da função selecionada
+let selecao = null;         // [x1, y1, x2, y2] normalizado, ainda não salvo
+let arrasto = null;         // {modo, inicio, original}
+let ocupado = false, temSinal = false, shopee = null;
+
+function carregarDadosApi(dados) {
+  passos = Object.entries(dados.passos || {});
+  listaPassosMeta = dados.passos_lista || dados.passos || [];
+  if (!Array.isArray(listaPassosMeta)) {
+    listaPassosMeta = Object.entries(dados.passos || {}).map(([id, nome]) => ({ id, nome, padrao: true }));
+  }
+  salvo = dados.zonas || {};
+  telaSalva = dados.tela || [];
+  montarLista();
+  if (!atual || !passos.some(([id]) => id === atual)) {
+    escolher(passos.find(([id]) => !salvo[id])?.[0] || passos[0]?.[0]);
+  } else {
+    atualizar();
+  }
+}
+
 /* ------------------------------------------------------------ funções */
 function idx(id) { return passos.findIndex(([p]) => p === id); }
 function nomeDe(id) { return (passos[idx(id)] || [, id])[1]; }
@@ -307,17 +367,39 @@ function montarLista() {
     const li = document.createElement('li');
     const b = document.createElement('button');
     b.type = 'button';
+    b.className = 'item-passo';
     b.dataset.id = id;
+    const meta = Array.isArray(listaPassosMeta) ? listaPassosMeta.find(m => m && m.id === id) : null;
+    const isCustom = meta && meta.padrao === false;
     b.innerHTML = `<span class="num">${i + 1}</span><span class="nome"></span><span class="marca"></span>`;
-    b.querySelector('.nome').textContent = nome;
+    const nomeEl = b.querySelector('.nome');
+    nomeEl.textContent = nome;
+    if (isCustom) {
+      const tag = document.createElement('span');
+      tag.className = 'tag-custom';
+      tag.textContent = 'custom';
+      nomeEl.appendChild(tag);
+    }
     b.onclick = () => escolher(id);
     li.appendChild(b);
+
+    const btnDel = document.createElement('button');
+    btnDel.type = 'button';
+    btnDel.className = 'btn-del-passo';
+    btnDel.innerHTML = '✕';
+    btnDel.title = `Retirar “${nome}” da sequência`;
+    btnDel.onclick = (e) => {
+      e.stopPropagation();
+      removerPasso(id);
+    };
+    li.appendChild(btnDel);
+
     ol.appendChild(li);
   });
 }
 function pintarLista() {
   let feitos = 0;
-  for (const b of $('passos').querySelectorAll('button')) {
+  for (const b of $('passos').querySelectorAll('button.item-passo')) {
     const ok = !!salvo[b.dataset.id];
     feitos += ok;
     b.classList.toggle('feito', ok);
@@ -330,7 +412,7 @@ function escolher(id, rolar = true) {
   if (!id) return;
   atual = id;
   selecao = null;
-  if (rolar) $('passos').querySelector(`[data-id="${id}"]`)?.scrollIntoView({block: 'nearest'});
+  if (rolar) $('passos').querySelector(`button.item-passo[data-id="${id}"]`)?.scrollIntoView({block: 'nearest'});
   atualizar();
 }
 function proximoSemArea(depoisDe) {
@@ -396,6 +478,9 @@ function atualizar() {
   $('ajustar').hidden = !salvo[atual] || !!selecao;
   $('descartar').disabled = !selecao && !congeladoAtivo();
   $('remover').disabled = ocupado || !atual || !salvo[atual];
+  if ($('btn-retirar-passo')) $('btn-retirar-passo').disabled = ocupado || !atual || passos.length <= 1;
+  if ($('btn-subir')) $('btn-subir').disabled = ocupado || !atual || i <= 0;
+  if ($('btn-descer')) $('btn-descer').disabled = ocupado || !atual || i < 0 || i >= passos.length - 1;
   pintarSinal();
 }
 
@@ -468,8 +553,8 @@ async function alterar(r) {
   const feito = atual;
   try {
     const dados = await api('', {passo: feito, zona: r});
-    salvo = dados.zonas;
-    telaSalva = dados.tela;
+    salvo = dados.zonas || {};
+    telaSalva = dados.tela || [];
     selecao = null;
     aoVivo();
     if (r) {
@@ -487,12 +572,126 @@ async function alterar(r) {
   }
 }
 
+async function adicionarPasso(nome, depoisDe) {
+  if (!nome || !nome.trim()) return;
+  ocupado = true;
+  avisar('Adicionando clique…');
+  try {
+    const dados = await api('', { acao: 'adicionar', nome: nome.trim(), depois_de: depoisDe });
+    carregarDadosApi(dados);
+    const novoId = passos.find(([id, n]) => n === nome.trim())?.[0] || passos[passos.length - 1]?.[0];
+    if (novoId) escolher(novoId);
+    avisar(`Clique “${nome.trim()}” adicionado! Arraste na tela ao vivo para calibrar a área.`);
+  } catch (e) {
+    avisar(e.message, true);
+  } finally {
+    ocupado = false;
+    atualizar();
+  }
+}
+
+async function removerPasso(id) {
+  if (ocupado || !id) return;
+  const nome = nomeDe(id);
+  if (!confirm(`Deseja retirar o clique “${nome}” da sequência de postagem?`)) return;
+  ocupado = true;
+  avisar(`Retirando clique “${nome}”…`);
+  try {
+    const dados = await api('', { acao: 'remover', id });
+    atual = null;
+    selecao = null;
+    carregarDadosApi(dados);
+    avisar(`Clique “${nome}” retirado da sequência.`);
+  } catch (e) {
+    avisar(e.message, true);
+  } finally {
+    ocupado = false;
+    atualizar();
+  }
+}
+
+async function moverPasso(id, direcao) {
+  if (ocupado || !id) return;
+  ocupado = true;
+  try {
+    const dados = await api('', { acao: 'mover', id, direcao });
+    carregarDadosApi(dados);
+    escolher(id);
+  } catch (e) {
+    avisar(e.message, true);
+  } finally {
+    ocupado = false;
+    atualizar();
+  }
+}
+
+async function restaurarPadrao() {
+  if (ocupado) return;
+  if (!confirm('Deseja restaurar a lista original de 18 cliques da Shopee?')) return;
+  ocupado = true;
+  avisar('Restaurando cliques originais…');
+  try {
+    const dados = await api('', { acao: 'restaurar' });
+    carregarDadosApi(dados);
+    avisar('Cliques originais restaurados com sucesso.');
+  } catch (e) {
+    avisar(e.message, true);
+  } finally {
+    ocupado = false;
+    atualizar();
+  }
+}
+
 $('salvar').onclick = () => alterar(selecao);
 $('ajustar').onclick = () => { if (salvo[atual]) { selecao = [...salvo[atual]]; congelar(); atualizar(); } };
-$('remover').onclick = () => { if (confirm(`Remover a área de “${nomeDe(atual)}”?`)) alterar(null); };
+$('remover').onclick = () => { if (confirm(`Limpar a área marcada de “${nomeDe(atual)}”?`)) alterar(null); };
 $('descartar').onclick = descartar;
 $('congelar').onclick = () => { congeladoAtivo() ? descartar() : congelar(); atualizar(); };
 $('ver-todas').onchange = desenharZonas;
+
+$('btn-abrir-novo').onclick = () => {
+  $('input-nome-clique').value = '';
+  const sel = $('select-pos-clique');
+  sel.innerHTML = '';
+  if (atual) {
+    const optAtual = document.createElement('option');
+    optAtual.value = atual;
+    optAtual.textContent = `Após o clique atual: ${idx(atual) + 1} · ${nomeDe(atual)}`;
+    sel.appendChild(optAtual);
+  }
+  const optFim = document.createElement('option');
+  optFim.value = '';
+  optFim.textContent = 'No final da sequência (antes de Publicar)';
+  sel.appendChild(optFim);
+  passos.forEach(([id, nome], i) => {
+    if (id === atual) return;
+    const opt = document.createElement('option');
+    opt.value = id;
+    opt.textContent = `Após: ${i + 1} · ${nome}`;
+    sel.appendChild(opt);
+  });
+  $('modal-novo-clique').hidden = false;
+  $('input-nome-clique').focus();
+};
+$('btn-cancelar-novo').onclick = () => { $('modal-novo-clique').hidden = true; };
+$('btn-confirmar-novo').onclick = () => {
+  const nome = $('input-nome-clique').value.trim();
+  if (!nome) {
+    alert('Informe o nome do clique.');
+    return;
+  }
+  const dep = $('select-pos-clique').value || null;
+  $('modal-novo-clique').hidden = true;
+  adicionarPasso(nome, dep);
+};
+$('input-nome-clique').onkeydown = (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); $('btn-confirmar-novo').click(); }
+  else if (e.key === 'Escape') { e.preventDefault(); $('modal-novo-clique').hidden = true; }
+};
+$('btn-retirar-passo').onclick = () => { if (atual) removerPasso(atual); };
+$('btn-restaurar').onclick = restaurarPadrao;
+$('btn-subir').onclick = () => { if (atual) moverPasso(atual, 'subir'); };
+$('btn-descer').onclick = () => { if (atual) moverPasso(atual, 'descer'); };
 
 document.addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -507,11 +706,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 api().then((dados) => {
-  passos = Object.entries(dados.passos);
-  salvo = dados.zonas;
-  telaSalva = dados.tela;
-  montarLista();
-  escolher(passos.find(([id]) => !salvo[id])?.[0] || passos[0][0]);
+  carregarDadosApi(dados);
   avisar('Abra a Shopee no celular, escolha a função e arraste sobre o elemento.');
 }).catch((e) => avisar(e.message, true));
 checarShopee();

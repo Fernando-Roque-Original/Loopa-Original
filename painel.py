@@ -1214,7 +1214,8 @@ class PainelHandler(BaseHTTPRequestHandler):
                 if rota.endswith("/tela"):
                     self._json({"ok": True, **calibracao_shopee.estado_tela(shopee_usb._serial())})
                 else:
-                    self._json({"ok": True, "passos": calibracao_shopee.PASSOS, **calibracao_shopee.carregar()})
+                    dados = calibracao_shopee.carregar()
+                    self._json({"ok": True, "passos": calibracao_shopee.obter_passos_dict(dados), **dados})
             except Exception as e:
                 self._json({"ok": False, "erro": str(e)}, 409)
             return
@@ -1687,16 +1688,39 @@ class PainelHandler(BaseHTTPRequestHandler):
 
         if rota == "/api/calibrar-shopee":
             try:
+                acao = body.get("acao")
+                if acao == "adicionar":
+                    nome = str(body.get("nome") or "").strip()
+                    depois_de = body.get("depois_de")
+                    dados = calibracao_shopee.adicionar_passo(nome, depois_de)
+                    self._json({"ok": True, "passos": calibracao_shopee.obter_passos_dict(dados), **dados})
+                    return True
+                if acao == "remover":
+                    passo_id = str(body.get("id") or body.get("passo") or "").strip()
+                    dados = calibracao_shopee.remover_passo(passo_id)
+                    self._json({"ok": True, "passos": calibracao_shopee.obter_passos_dict(dados), **dados})
+                    return True
+                if acao == "mover":
+                    passo_id = str(body.get("id") or body.get("passo") or "").strip()
+                    direcao = str(body.get("direcao") or "descer").strip()
+                    dados = calibracao_shopee.mover_passo(passo_id, direcao)
+                    self._json({"ok": True, "passos": calibracao_shopee.obter_passos_dict(dados), **dados})
+                    return True
+                if acao == "restaurar":
+                    dados = calibracao_shopee.restaurar_passos_padrao()
+                    self._json({"ok": True, "passos": calibracao_shopee.obter_passos_dict(dados), **dados})
+                    return True
+
                 zona, tela = body.get("zona"), None
                 if zona is not None:
                     if any(it["status"] in {"transferindo", "executando"} for it in shopee_usb.listar()):
-                        raise ValueError("Aguarde o rascunho atual terminar antes de calibrar.")
+                        raise ValueError("Aguarde a postagem atual terminar antes de calibrar.")
                     estado = calibracao_shopee.estado_tela(shopee_usb._serial())
                     if not estado["shopee"]:
                         raise ValueError("Deixe a Shopee em primeiro plano no Android para salvar a área.")
                     tela = estado["tela"]
                 dados = calibracao_shopee.salvar(str(body.get("passo") or ""), tela, zona)
-                self._json({"ok": True, **dados})
+                self._json({"ok": True, "passos": calibracao_shopee.obter_passos_dict(dados), **dados})
             except (ValueError, RuntimeError) as e:
                 self._json({"ok": False, "erro": str(e)}, 400)
             return True

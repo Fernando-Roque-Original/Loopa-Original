@@ -147,8 +147,12 @@ final class UsbShopee extends BroadcastReceiver {
             if (v.produto.trim().isEmpty() || v.legendaShopee.trim().isEmpty())
                 throw new IOException("Produto ou legenda ausente no pedido USB.");
             Macro m;
-            try (InputStream in = svc.getAssets().open("shopee_usb.json")) {
-                m = Macro.deJson(lerJson(in));
+            if (pedido.has("macro")) {
+                m = Macro.deJson(pedido.getJSONObject("macro"));
+            } else {
+                try (InputStream in = svc.getAssets().open("shopee_usb.json")) {
+                    m = Macro.deJson(lerJson(in));
+                }
             }
             m.calibracaoUsb = pedido.optJSONObject("calibracao");
             if (m.vazia() || !Plataforma.SHOPEE.equals(m.plataforma))

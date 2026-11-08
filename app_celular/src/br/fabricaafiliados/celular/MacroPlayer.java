@@ -63,6 +63,7 @@ final class MacroPlayer {
     private volatile boolean cancelado;
     private int telaL, telaA;
     private final Map<String, Rect> zonas = new HashMap<>();
+    private final java.util.Set<String> desativados = new java.util.HashSet<>();
 
     MacroPlayer(FabricaAccessibilityService svc, Macro macro, Map<String, String> vars, Progresso progresso) {
         this(svc, macro, vars, progresso, false);
@@ -103,6 +104,9 @@ final class MacroPlayer {
             int total = macro.passos.size();
             for (int i = 0; i < total; i++) {
                 Macro.Passo p = macro.passos.get(i);
+                if (usb && !p.zonaUsb.isEmpty() && desativados.contains(p.zonaUsb)) {
+                    continue;
+                }
                 if (progresso != null) progresso.passo(i + 1, total, p);
                 String erro = executarPasso(p);
                 if (erro != null) return new Resultado(false, i + 1, erro);
@@ -117,7 +121,17 @@ final class MacroPlayer {
     }
 
     private String carregarZonas() {
+        desativados.clear();
         JSONObject cfg = macro.calibracaoUsb;
+        if (cfg != null) {
+            JSONArray desat = cfg.optJSONArray("desativados");
+            if (desat != null) {
+                for (int i = 0; i < desat.length(); i++) {
+                    String d = desat.optString(i, "");
+                    if (!d.isEmpty()) desativados.add(d);
+                }
+            }
+        }
         JSONObject areas = cfg == null ? null : cfg.optJSONObject("zonas");
         if (!usb || areas == null || areas.length() == 0) return null;
         JSONArray tela = cfg.optJSONArray("tela");
@@ -219,6 +233,14 @@ final class MacroPlayer {
         }
         AccessibilityNodeInfo n = esperarNo(p);
         if (n == null && !usb && !p.reservaAba.isEmpty()) n = planoB(p);
+        if (n == null && usb && !p.zonaUsb.isEmpty() && zonas.containsKey(p.zonaUsb)) {
+            Rect zona = zonas.get(p.zonaUsb);
+            if (zona != null) {
+                dormir(250);
+                int x = sorteio(zona.left, zona.right - 1), y = sorteio(zona.top, zona.bottom - 1);
+                return gesto(x, y, sorteio(65, 120)) ? null : "não consegui tocar na área de “" + p.nomeAlvo() + "”.";
+            }
+        }
         if (n == null) {
             // guarda como estava a tela para corrigir a macro depois (pasta diagnostico)
             for (AccessibilityNodeInfo r : raizesDoApp()) Diagnostico.salvarTela(svc, r, "falhou", true);

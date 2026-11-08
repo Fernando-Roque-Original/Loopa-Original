@@ -187,6 +187,54 @@ def macro_shopee_usb() -> dict:
     return macro
 
 
+def macro_shopee_personalizada(calibracao: dict | None = None) -> dict:
+    """Gera a macro da Shopee respeitando cliques adicionados ou retirados pelo usuário."""
+    base = macro_shopee_usb()
+    if not calibracao or "passos" not in calibracao:
+        return base
+
+    passos_cfg = calibracao.get("passos") or []
+    if not isinstance(passos_cfg, list):
+        return base
+
+    desativados = set(calibracao.get("desativados") or [])
+    mapa_originais: dict[str, dict] = {}
+    passos_sem_zona: list[dict] = []
+    for p in base["passos"]:
+        zid = p.get("zonaUsb")
+        if zid:
+            mapa_originais[zid] = p
+        else:
+            passos_sem_zona.append(p)
+
+    novos_passos: list[dict] = []
+    for pcfg in passos_cfg:
+        if not isinstance(pcfg, dict):
+            continue
+        pid = str(pcfg.get("id") or "").strip()
+        nome = str(pcfg.get("nome") or "").strip()
+        if not pid or pid in desativados:
+            continue
+        if pid in mapa_originais:
+            p_obj = dict(mapa_originais[pid])
+            if nome:
+                p_obj["desc"] = nome
+            novos_passos.append(p_obj)
+            if pid == "album_fabrica" and len(passos_sem_zona) >= 1:
+                novos_passos.append(dict(passos_sem_zona[0]))
+            elif pid == "abrir_produtos" and len(passos_sem_zona) >= 2:
+                novos_passos.append(dict(passos_sem_zona[1]))
+        else:
+            p_custom = passo(tipo="clique", desc=nome or "Clique personalizado", gesto=True, espera=1500)
+            p_custom["zonaUsb"] = pid
+            novos_passos.append(p_custom)
+
+    base["passos"] = novos_passos
+    base["versaoCalibracao"] = calibracao.get("mapa", VERSAO_CALIBRACAO)
+    return base
+
+
+
 if __name__ == "__main__":
     salvar = "--sem-salvar" not in sys.argv
     DESTINO.mkdir(parents=True, exist_ok=True)

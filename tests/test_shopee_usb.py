@@ -132,6 +132,64 @@ class TestShopeeUsb(unittest.TestCase):
             estado = cal.estado_tela("fake-serial")
             self.assertEqual(estado, {"tela": [1080, 2340], "shopee": True})
 
+    def test_calibracao_adicionar_remover_e_mover_cliques(self):
+        cal = usb.calibracao_shopee
+        tela, zona = [1080, 2340], [0.15, 0.25, 0.35, 0.45]
+        # Adiciona um clique personalizado após "criar"
+        dados = cal.adicionar_passo("Fechar popup", depois_de="criar")
+        passos = dados["passos"]
+        novo = next((p for p in passos if p["nome"] == "Fechar popup"), None)
+        self.assertIsNotNone(novo)
+        self.assertFalse(novo["padrao"])
+        idx_criar = next(i for i, p in enumerate(passos) if p["id"] == "criar")
+        idx_novo = next(i for i, p in enumerate(passos) if p["id"] == novo["id"])
+        self.assertEqual(idx_novo, idx_criar + 1)
+
+        # Salva área para o clique personalizado
+        res = cal.salvar(novo["id"], tela, zona)
+        self.assertEqual(res["zonas"][novo["id"]], zona)
+
+        # Move o clique personalizado para baixo
+        cal.mover_passo(novo["id"], direcao="descer")
+        passos_apos_mover = cal.carregar()["passos"]
+        idx_movido = next(i for i, p in enumerate(passos_apos_mover) if p["id"] == novo["id"])
+        self.assertEqual(idx_movido, idx_novo + 1)
+
+        # Remove o clique personalizado
+        dados_removido = cal.remover_passo(novo["id"])
+        self.assertNotIn(novo["id"], [p["id"] for p in dados_removido["passos"]])
+        self.assertNotIn(novo["id"], dados_removido["zonas"])
+
+    def test_calibracao_remover_passo_padrao_e_restaurar(self):
+        cal = usb.calibracao_shopee
+        dados = cal.remover_passo("rotulo_ia")
+        self.assertNotIn("rotulo_ia", [p["id"] for p in dados["passos"]])
+        self.assertIn("rotulo_ia", dados["desativados"])
+
+        # Restaura os passos padrão
+        dados_restaurados = cal.restaurar_passos_padrao()
+        self.assertIn("rotulo_ia", [p["id"] for p in dados_restaurados["passos"]])
+        self.assertEqual(dados_restaurados["desativados"], [])
+        self.assertEqual(len(dados_restaurados["passos"]), len(cal.PASSOS_PADRAO))
+
+    def test_macro_shopee_personalizada(self):
+        from app_celular.macros_prontas.gerar_macros import macro_shopee_personalizada
+        cal = usb.calibracao_shopee
+        cal.restaurar_passos_padrao()
+        # Remove rotulo_ia e adiciona um clique custom
+        cal.remover_passo("rotulo_ia")
+        cal.adicionar_passo("Aceitar aviso", depois_de="criar")
+        dados_cal = cal.carregar()
+
+        m = macro_shopee_personalizada(dados_cal)
+        passos_zonas = [p.get("zonaUsb") for p in m["passos"] if p.get("zonaUsb")]
+        self.assertNotIn("rotulo_ia", passos_zonas)
+        custom_step = next((p for p in m["passos"] if p.get("desc") == "Aceitar aviso"), None)
+        self.assertIsNotNone(custom_step)
+        self.assertTrue(custom_step["gesto"])
+        self.assertEqual(custom_step["tipo"], "clique")
+        cal.restaurar_passos_padrao()
+
     def test_espelho_ler_mpjpeg_extrai_quadros_completos(self):
         from io import BytesIO
         from fabrica import espelho_android
