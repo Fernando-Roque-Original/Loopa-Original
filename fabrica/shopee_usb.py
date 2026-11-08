@@ -154,13 +154,19 @@ def _mudar(item: dict, status: str, detalhe: str, **campos) -> bool:
         return True
 
 
+def _dispositivo_adb() -> dict:
+    escolhido = os.getenv("FABRICA_ADB_SERIAL", "").strip()
+    candidatos = [d for d in celular_adb.dispositivos() if d["estado"] == "device"
+                  and (d["serial"] == escolhido if escolhido else d["usb"])]
+    if len(candidatos) == 1:
+        return candidatos[0]
+    if escolhido:
+        raise RuntimeError("O Android configurado está desconectado. Confira a depuração e o serial em adb devices -l.")
+    raise RuntimeError("Conecte um Android por USB ou selecione o Android pareado no Wi-Fi com FABRICA_ADB_SERIAL.")
+
+
 def _serial() -> str:
-    escolhido = os.getenv("FABRICA_ADB_SERIAL")
-    candidatos = [d["serial"] for d in celular_adb.dispositivos()
-                  if d["estado"] == "device" and d["usb"] and (not escolhido or escolhido == d["serial"])]
-    if len(candidatos) != 1:
-        raise RuntimeError("Conecte um Android autorizado via USB ou selecione-o com FABRICA_ADB_SERIAL.")
-    return candidatos[0]
+    return _dispositivo_adb()["serial"]
 
 
 def _mensagem(serial: str, acao: str, id_: str) -> tuple[int, str]:
@@ -174,9 +180,10 @@ def _mensagem(serial: str, acao: str, id_: str) -> tuple[int, str]:
 
 def diagnostico() -> dict:
     try:
-        serial = _serial()
-        codigo, detalhe = _mensagem(serial, "PRONTO", "0" * 32)
-        return {"pronto": codigo == 1, "detalhe": detalhe}
+        d = _dispositivo_adb()
+        codigo, detalhe = _mensagem(d["serial"], "PRONTO", "0" * 32)
+        return {"pronto": codigo == 1, "detalhe": detalhe, "serial": d["serial"],
+                "modelo": d["modelo"], "transporte": "USB" if d["usb"] else "Wi-Fi"}
     except (OSError, RuntimeError, TimeoutExpired) as exc:
         return {"pronto": False, "detalhe": str(exc)}
 
@@ -216,7 +223,7 @@ def _enviar(item: dict) -> None:
         pedido = Path(tmp) / "pedido.json"
         pedido.write_text(json.dumps({**conteudo, "id": item["id"], "tamanho": mp4.stat().st_size},
                                      ensure_ascii=False), encoding="utf-8")
-        if not _mudar(item, "transferindo", "Enviando o MP4 aprovado por USB."):
+        if not _mudar(item, "transferindo", "Enviando o MP4 aprovado ao Android."):
             return
         destino = f"{PASTA_USB}/{item['id']}"
         try:

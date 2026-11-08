@@ -23,7 +23,16 @@ adb install -r app_celular/dist/FabricaCelular.apk
 
 O build procura o SDK em `ANDROID_HOME`, `ANDROID_SDK_ROOT` ou `~/Android/Sdk`. Preserve a chave e sua senha em `${XDG_DATA_HOME:-~/.local/share}/fabrica-afiliados/assinatura` para futuras atualizações do APK. Use `FABRICA_KS_DIR` para configurar outro diretório privado.
 
-No Android 11 ou superior, autorize a depuração USB, abra **Fábrica Celular** e habilite o serviço em **Configurações → Acessibilidade**. Deixe a Shopee BR **3.85.37** com a sessão de afiliado pronta e conclua os avisos iniciais de câmera e galeria. Mantenha o telefone conectado, com a tela ligada e desbloqueada no horário. Use **Checar USB** na Central para verificar se o serviço está respondendo. Com mais de um dispositivo USB, defina `FABRICA_ADB_SERIAL` no `.env`.
+No Android 11 ou superior, autorize a depuração USB, abra **Fábrica Celular** e habilite o serviço em **Configurações → Acessibilidade**. Deixe a Shopee BR **3.85.37** com a sessão de afiliado pronta e conclua os avisos iniciais de câmera e galeria. Mantenha o telefone conectado, com a tela ligada e desbloqueada no horário. Use **Checar conexão do Android** na Central para verificar se o serviço está respondendo. Com mais de um dispositivo USB, defina `FABRICA_ADB_SERIAL` no `.env`.
+
+## Usar a agenda pelo Wi-Fi
+
+1. Conecte o PC e o Android à mesma rede. No Android, abra **Opções do desenvolvedor → Depuração sem fio → Parear dispositivo com código**.
+2. No PC, execute `adb pair IP:PORTA_DE_PAREAMENTO` e digite o código temporário quando solicitado.
+3. Execute `adb devices -l`. Se o telefone ainda não aparecer, use `adb connect IP:PORTA_DE_CONEXAO`, com a porta exibida na tela principal de **Depuração sem fio**.
+4. Copie a primeira coluna da linha do telefone para `FABRICA_ADB_SERIAL` no `.env`. Reinicie a Central com `systemctl --user restart fabrica-afiliados.service` e clique em **Checar conexão do Android**. O diagnóstico deve mostrar **Wi-Fi · Android pronto**.
+
+Deixe a depuração sem fio ligada e mantenha a tela do celular ligada e desbloqueada na hora agendada. O fluxo usa o pareamento ADB do Android. [Guia oficial do ADB](https://developer.android.com/tools/adb#wireless).
 
 ## Central e agenda
 
@@ -39,7 +48,7 @@ Esse serviço abre a Central em [http://127.0.0.1:8765](http://127.0.0.1:8765). 
 1. Gere ou monte o vídeo na Central.
 2. Em **Revisar**, assista ao MP4, confira o produto, edite a legenda e aprove. Vídeos aprovados em versões anteriores precisam passar por essa etapa mais uma vez. Uma alteração posterior do MP4, do nome do produto ou da legenda exige nova aprovação.
 3. Em **Publicar → Shopee Vídeo**, selecione data e hora e clique em **Agendar rascunho**. Se deixar o campo vazio, a Central ocupa o próximo horário livre entre **10h, 14h e 19h**, no fuso **America/Bahia**.
-4. Acompanhe a **Agenda Shopee USB**. O Android abre a Shopee, seleciona o vídeo do álbum **FabricaUSB**, preenche a legenda, procura o nome do produto e aciona **Rascunhos**. Abra o rascunho, confirme produto, vídeo e rótulo e publique pelo app.
+4. Acompanhe a **Agenda Shopee**. O Android abre a Shopee, seleciona o vídeo do álbum **FabricaUSB**, preenche a legenda, procura o nome do produto e aciona **Rascunhos**. Abra o rascunho, confirme produto, vídeo e rótulo e publique pelo app.
 
 A fila sobrevive ao reinício da Central. Se o celular estiver indisponível no horário, a Central tenta por até **45 minutos**. O estado **Conferir** pausa novos envios. Nesse caso, confira no Android e escolha **Confirmei o rascunho** ou **Conferi e não há rascunho** antes de seguir. A versão mapeada da Shopee é verificada antes de cada envio e mudanças de tela podem interromper o fluxo. Atualize o mapeamento da macro e recompile o APK ao validar uma nova versão.
 

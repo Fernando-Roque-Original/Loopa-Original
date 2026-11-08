@@ -360,16 +360,14 @@
       <div class="card" id="cardSH">
         <div class="row" style="justify-content:space-between"><b>Shopee Vídeo</b><span class="badge" id="bSH">pendente</span></div>
         <div class="card" style="margin:10px 0">
-          <b>Agendar rascunho via USB</b>
-          <p class="tiny">Abra o app Fábrica Celular, ative seu Serviço de Acessibilidade e deixe o Android desbloqueado no cabo.</p>
+          <b>Agendar rascunho no Android</b>
+          <p class="tiny">Abra o app Fábrica Celular, ative seu Serviço de Acessibilidade e deixe o Android desbloqueado e conectado ao PC.</p>
           <label class="f" for="shUsbQuando">Data e hora na Bahia</label>
           <input class="f" type="datetime-local" id="shUsbQuando" />
           <div class="row" style="margin-top:8px">
             <button class="btn primary" onclick="agendarUsb(this)">Agendar rascunho</button>
-            <button class="btn" onclick="statusCelular()">Checar USB</button>
           </div>
           <p class="tiny muted">Deixe a data vazia para ocupar o próximo horário livre entre 10h, 14h e 19h. A publicação é manual na Shopee.</p>
-          <div class="tiny" id="celStatus"></div>
         </div>
         <details class="tiny"><summary>Envio manual por galeria ou rede</summary>
         <ol class="howto tiny">
@@ -424,7 +422,11 @@
     <div id="fim" class="alert ok hidden" style="margin-top:14px">🎉 Publicado nas duas plataformas! Responda os primeiros comentários hoje. Para o próximo vídeo, volte à etapa <b>1 · Produto</b>.</div>
 
     <details class="card" id="shUsbFilaBox" open style="margin-top:14px;padding:10px 12px">
-      <summary><b>Agenda Shopee USB</b></summary>
+      <summary><b>Agenda Shopee</b></summary>
+      <div class="row" style="margin-top:8px">
+        <button class="btn sm" onclick="statusCelular()">Checar conexão do Android</button>
+        <span id="celStatus" class="tiny" aria-live="polite"></span>
+      </div>
       <p class="tiny muted">Um rascunho por vez. Se o Android ficar indisponível, a Central tenta novamente por até 45 minutos.</p>
       <div id="shUsbFila" class="tiny" aria-live="polite"></div>
     </details>
@@ -1057,12 +1059,13 @@ async function salvarAppCel() { await api('/api/preferencias', { celularAuto: $(
 async function statusCelular() {
   try {
     const r = await api('/api/celular/status');
-    const d = (r.dispositivos || []).find((x) => x.usb);
-    $('celStatus').innerHTML = !r.adb ? '⚠️ ADB não encontrado. Instale com <code>sudo apt install adb</code>.'
-      : !d ? '🔌 Nenhum celular no cabo agora.'
-      : d.estado === 'device' ? `<b>${esc(d.modelo || d.serial)}</b> · ${esc(r.shopee_usb.detalhe)}`
-      : '📱 Celular conectado, mas falta tocar em <b>Permitir depuração USB</b> na tela dele.';
-  } catch (_) { /* ok */ }
+    const d = r.shopee_usb;
+    const nome = d.modelo || d.serial;
+    $('celStatus').textContent = !r.adb ? 'ADB não encontrado no PC.'
+      : nome ? `${nome} (${d.transporte}) · ${d.detalhe}` : d.detalhe;
+  } catch (_) {
+    $('celStatus').textContent = 'A Central não respondeu ao diagnóstico do Android.';
+  }
 }
 async function enviarCelular(btn) {
   const v = videoAlvo(); if (!v) return;

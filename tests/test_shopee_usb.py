@@ -64,6 +64,21 @@ class TestShopeeUsb(unittest.TestCase):
         usb.decidir(self.rel, "confirmar")
         self.assertEqual(usb.listar()[0]["status"], "rascunho")
 
+    def test_wifi_exige_selecao_explicita(self):
+        wifi = {"serial": "192.168.2.42:37119", "estado": "device", "modelo": "Redmi", "usb": False}
+        cabo = {"serial": "redmi", "estado": "device", "modelo": "Redmi", "usb": True}
+        with patch.object(usb.celular_adb, "dispositivos", return_value=[wifi, cabo]), \
+                patch.dict(usb.os.environ, {"FABRICA_ADB_SERIAL": ""}):
+            self.assertEqual(usb._serial(), cabo["serial"])
+        with patch.object(usb.celular_adb, "dispositivos", return_value=[wifi, cabo]), \
+                patch.dict(usb.os.environ, {"FABRICA_ADB_SERIAL": wifi["serial"]}), \
+                patch.object(usb, "_mensagem", return_value=(1, "Android pronto.")):
+            self.assertEqual(usb.diagnostico()["transporte"], "Wi-Fi")
+        with patch.object(usb.celular_adb, "dispositivos", return_value=[wifi]), \
+                patch.dict(usb.os.environ, {"FABRICA_ADB_SERIAL": ""}):
+            with self.assertRaisesRegex(RuntimeError, "selecione"):
+                usb._serial()
+
     def test_proximo_horario_padrao_usa_fuso_da_bahia(self):
         self.aprovar()
         quando = datetime.fromisoformat(usb.agendar(self.rel)["quando"])
