@@ -163,6 +163,20 @@ public class FabricaAccessibilityService extends AccessibilityService {
         }
     }
 
+    /** Abre o app da rede pelo "Compartilhar" com o ARQUIVO exato do vídeo (o app abre já com ele). */
+    boolean compartilharVideo(String pacote, String uri) {
+        if (!Plataforma.conhecido(pacote) || uri == null || !uri.startsWith("content://")) return false;
+        Intent i = new Intent(Intent.ACTION_SEND).setType("video/mp4").setPackage(pacote)
+                .putExtra(Intent.EXTRA_STREAM, android.net.Uri.parse(uri));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(i);
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     /** Abre um endereço (ex.: página do produto) direto no app da rede. Só pacotes conhecidos. */
     boolean abrirUrl(String pacote, String url) {
         if (!Plataforma.conhecido(pacote) || url == null || !url.startsWith("https://")) return false;
@@ -386,6 +400,7 @@ public class FabricaAccessibilityService extends AccessibilityService {
         String rede = Plataforma.nome(pl);
         PostagemControle.reportar(c, v.id, pl, "postando", "Celular iniciou a postagem " + Plataforma.naRede(pl));
         Notificacoes.postando(c, rede, "Preparando o vídeo “" + v.produto + "”…");
+        String uriVideo;
         try {
             Galeria.Item it = Galeria.localizar(c, v.id);
             if (it == null || (v.tamanho > 0 && it.tamanho != v.tamanho)) {
@@ -395,23 +410,29 @@ public class FabricaAccessibilityService extends AccessibilityService {
             it = Galeria.tornarMaisRecente(c, v.id);
             Prefs.atualizarLocal(c, v.id, "uri", it.uri.toString());
             Prefs.atualizarLocal(c, v.id, "tamanho", it.tamanho);
+            uriVideo = it.uri.toString();
         } catch (IOException e) {
             terminar(v, m, automatico, new MacroPlayer.Resultado(false, 0,
                     "Não consegui preparar o vídeo: " + CentralApi.mensagemAmigavel(e)));
             return;
         }
         copiarTexto("Legenda", v.legendaPara(pl));
-        MacroPlayer p = new MacroPlayer(this, m, v.variaveis(pl), (numero, total, passo) -> {
+        java.util.Map<String, String> vars = v.variaveis(pl);
+        vars.put("{VIDEO_URI}", uriVideo); // o arquivo EXATO deste vídeo (TikTok abre por ele)
+        MacroPlayer p = new MacroPlayer(this, m, vars, (numero, total, passo) -> {
             String txt = "Passo " + numero + " de " + total + ": " + passo.descricao();
             Notificacoes.postando(c, rede, "“" + v.produto + "”\n" + txt);
             PostagemControle.reportar(c, v.id, pl, "postando", txt);
         });
         player = p;
+        // Shopee escolhe pela galeria: no álbum FabricaAfiliados fica visível SÓ o vídeo da vez.
+        if (!m.compartilharVideo) Galeria.ocultarOutros(c, v.id);
         MacroPlayer.Resultado r;
         try {
             r = p.executar();
         } finally {
             player = null;
+            Galeria.mostrarTodos(c);
         }
         terminar(v, m, automatico, r);
     }

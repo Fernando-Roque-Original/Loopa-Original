@@ -258,8 +258,12 @@ def montar_fila(videos: list[dict], aprovado, nome_curto) -> list[dict]:
         if not pendente_em or not aprovado(pasta):
             continue
         produto = v.get("id")
+        url_produto = ""
         try:
-            produto = json.loads((pasta / "produto.json").read_text(encoding="utf-8")).get("produto") or produto
+            pj = json.loads((pasta / "produto.json").read_text(encoding="utf-8"))
+            produto = pj.get("produto") or produto
+            u = str(pj.get("link_shopee") or "")
+            url_produto = u if u.startswith("https://shopee.com.br/") else ""  # página do produto (curtir antes de postar)
         except (OSError, json.JSONDecodeError):
             pass
         mp4 = Path(v["video_path"])
@@ -270,6 +274,7 @@ def montar_fila(videos: list[dict], aprovado, nome_curto) -> list[dict]:
             "legenda_shopee": legenda_curta(v.get("legenda", "")),
             "busca": nome_curto(produto),
             "link": v.get("link_afiliado", ""),
+            "url_produto": url_produto,
             "video": f"/m/video?id={v['id']}",
             "tamanho": mp4.stat().st_size if mp4.exists() else 0,
             "atualizado": mp4.stat().st_mtime if mp4.exists() else 0,

@@ -233,6 +233,13 @@ final class PostagemControle {
             }
             return;
         }
+        // Shopee: curte o produto antes (uma vez) para ele aparecer em “Minhas Curtidas” na hora de escolher.
+        if (Plataforma.SHOPEE.equals(pl) && !v.urlProduto.isEmpty() && !Prefs.marcaLocal(c, v.id, "curtido", pl)) {
+            Notificacoes.postando(c, "Shopee", "Curtindo o produto “" + v.produto + "” (para achá-lo certo)…");
+            boolean ok = LinkAfiliado.curtir(s, v.urlProduto);
+            log("curtir " + v.id + ": " + ok);
+            Prefs.definirMarcaLocal(c, v.id, "curtido", pl, true); // mesmo se falhar: a postagem tem o plano B (busca)
+        }
         Macro m = Macro.carregar(c, pl);
         String r = m == null ? "sem macro " + pl : s.iniciarPostagem(v, m, true);
         log("iniciar: " + r);

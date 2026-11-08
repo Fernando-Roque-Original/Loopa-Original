@@ -66,6 +66,15 @@ final class Prefs {
                 .apply();
     }
 
+    // ---------- Vídeos da Fábrica escondidos durante uma postagem (Galeria.ocultarOutros) ----------
+    static java.util.Set<String> ocultosGaleria(Context c) {
+        return new java.util.HashSet<>(sp(c).getStringSet("ocultos_galeria", new java.util.HashSet<>()));
+    }
+
+    static void definirOcultosGaleria(Context c, java.util.Set<String> s) {
+        sp(c).edit().putStringSet("ocultos_galeria", new java.util.HashSet<>(s)).commit();
+    }
+
     static void limparPareamento(Context c) {
         sp(c).edit().remove("token").apply();
     }

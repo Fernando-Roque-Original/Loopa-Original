@@ -24,7 +24,8 @@ TIKTOK = "com.zhiliaoapp.musically"
 
 def passo(tipo="clique", *, view_id="", texto="", desc="", dica="", valor="", bounds=(0, 0, 0, 0),
           classe="", gesto=False, espera=0, enter=False, indice=-1, opcional=False, ancora="",
-          pacote=SHOPEE, comeca=False, ligar=False, rolar=0):
+          pacote=SHOPEE, comeca=False, ligar=False, rolar=0, reserva_aba="", reserva_busca="",
+          estrito=False, verificar=False):
     p = {
         "tipo": tipo, "valor": valor, "valorOriginal": valor,
         "viewId": f"{pacote}:id/{view_id}" if view_id else "",
@@ -48,6 +49,13 @@ def passo(tipo="clique", *, view_id="", texto="", desc="", dica="", valor="", bo
         p["ligar"] = True
     if rolar:
         p["rolar"] = rolar
+    if reserva_aba:
+        p["reservaAba"] = reserva_aba
+        p["reservaBusca"] = reserva_busca
+    if estrito:
+        p["estrito"] = True
+    if verificar:
+        p["verificar"] = True
     return p
 
 
@@ -56,16 +64,11 @@ def macro_tiktok(salvar_rascunho: bool = True) -> dict:
     então a macro usa textos/descrições (Criar, Vídeos, Avançar, Rascunhos) e só ids legíveis."""
     t = dict(pacote=TIKTOK)
     passos = [
-        passo(desc="Criar", bounds=(432, 2208, 648, 2355), espera=3500, **t),
-        # galeria (miniatura no canto de baixo)
-        passo(view_id="upload_hot_area", bounds=(0, 2124, 204, 2328), espera=2500, **t),
-        # espera a grade carregar as miniaturas (com pressa o toque na bolinha não marca nada)
-        passo(desc="Vídeos", bounds=(239, 232, 447, 367), espera=4000, **t),
-        # 1º vídeo da grade (o app deixa o vídeo da fila como o mais recente): bolinha de seleção
-        passo(classe="android.widget.Button", bounds=(258, 391, 342, 463), gesto=True, espera=1200, **t),
-        # o botão se chama "Avançar" ou "Próximo (1)" conforme a versão/teste do TikTok
-        passo(texto="Avançar||Próximo", comeca=True, bounds=(552, 2175, 1044, 2307), espera=5000, **t),
-        # editor → Avançar / Próximo
+        # O app ABRE O TIKTOK PELO "COMPARTILHAR" COM O ARQUIVO EXATO do vídeo (compartilharVideo):
+        # nada de "1º vídeo da galeria" — o TikTok grava cópias de rascunhos em DCIM/Camera que
+        # passavam na frente e faziam postar o vídeo errado. Folha "Compartilhe no TikTok" → Vídeo.
+        passo(texto="Vídeo", bounds=(154, 2134, 446, 2216), espera=5000, estrito=True, **t),
+        # editor → Avançar / Próximo (o nome muda entre versões/testes A/B)
         passo(texto="Avançar||Próximo", comeca=True, bounds=(702, 2154, 887, 2214), espera=4000, **t),
         # legenda
         passo("texto", dica="Adicionar descrição...", valor="{LEGENDA}", bounds=(48, 245, 615, 710),
@@ -85,7 +88,7 @@ def macro_tiktok(salvar_rascunho: bool = True) -> dict:
     return {
         "versao": 2, "criadaEm": int(time.time() * 1000), "resultado": "rascunho",
         "referencia": "feita no PC (telas reais do TikTok 45.4)", "plataforma": "tiktok",
-        "pacote": TIKTOK, "passos": passos,
+        "pacote": TIKTOK, "compartilharVideo": True, "passos": passos,
     }
 
 
@@ -97,10 +100,16 @@ def macro_shopee(salvar_rascunho: bool = True) -> dict:
         passo(desc="click top right create icon", bounds=(966, 136, 1038, 208), gesto=True, espera=2500),
         # câmera → Biblioteca
         passo(view_id="ll_gallery_entrance", bounds=(784, 1724, 940, 1969), espera=1500),
-        # filtro "Vídeo" da galeria
-        passo(desc="Vídeo", bounds=(360, 259, 720, 391), espera=1500),
-        # 1º vídeo (o app deixa o vídeo da fila como o mais recente)
-        passo(view_id="ll_check", bounds=(159, 394, 267, 502), indice=1, espera=1000),
+        # ÁLBUM "FabricaAfiliados": só os vídeos da Fábrica (as cópias que o TikTok/Shopee gravam
+        # em DCIM/Camera ficam de fora). O app deixa o vídeo da vez como o mais novo do álbum.
+        passo(view_id="tv_pick_title", bounds=(316, 88, 709, 256), espera=1500),
+        # ESTRITO: só o álbum com esse nome (antes caía no álbum mais perto — "Screen recordings")
+        passo(view_id="tv_folder_name", texto="FabricaAfiliados", bounds=(276, 2097, 1080, 2230), rolar=8, espera=2000,
+              estrito=True),
+        # confere que o álbum aberto é mesmo o FabricaAfiliados (se não for, PARA)
+        passo(view_id="tv_pick_title", texto="FabricaAfiliados", bounds=(316, 88, 709, 256), verificar=True, estrito=True),
+        # 1º vídeo do álbum — durante a postagem só o vídeo da vez fica visível nele
+        passo(view_id="ll_check", bounds=(159, 259, 267, 367), indice=1, espera=1000),
         passo(view_id="tv_pick_top_next", bounds=(750, 1981, 1044, 2065), espera=4000),
         # editor → Próximo (comprime o vídeo)
         passo(view_id="tv_compress", bounds=(791, 2140, 1020, 2224), espera=5000),
@@ -112,12 +121,13 @@ def macro_shopee(salvar_rascunho: bool = True) -> dict:
         passo(view_id="tv_right", texto="OK", bounds=(921, 88, 1080, 220), espera=1500),
         # Adicionar produto → busca pelo nome → 1º resultado → Feito
         passo(view_id="ll_add_product_symbol", bounds=(381, 756, 984, 831), espera=3500),
-        passo("texto", dica="Pesquisar Produtos", valor="{BUSCA}", bounds=(138, 266, 1005, 322),
-              classe="android.widget.EditText", enter=True, espera=4500),
-        # "Adicionar" da linha cujo nome bate com o produto do vídeo (a ordem dos resultados muda)
-        # o produto exato pode estar mais abaixo nos resultados: rola até 8 vezes procurando o NOME
-        # (nunca escolhe um parecido — é o produto certo que gera a comissão)
-        passo(texto="Adicionar", ancora="{PRODUTO}", bounds=(812, 1024, 993, 1072), gesto=True, espera=2500, rolar=8),
+        # "Minhas Curtidas": o app CURTE o produto ao pegar o link de afiliado (e antes de postar),
+        # então o produto exato está aqui, no topo (Mais Recente).
+        passo(texto="Minhas Curtidas", bounds=(294, 422, 595, 470), espera=3000, estrito=True),
+        # "Adicionar" da linha cujo NOME bate com o produto do vídeo (rola procurando; nunca escolhe parecido).
+        # Plano B: se não estiver nas curtidas → aba "Todos" + busca pelo nome → procura o mesmo nome.
+        passo(texto="Adicionar", ancora="{PRODUTO}", bounds=(812, 1024, 993, 1072), gesto=True, espera=2500,
+              rolar=6, reserva_aba="Todos", reserva_busca="{BUSCA}"),
         passo(texto="Feito", bounds=(487, 2235, 594, 2295), gesto=True, espera=2500),
         # Rótulo de conteúdo gerado por IA (chave desenhada: só aceita toque de verdade)
         passo(view_id="ai_generated_toggle", bounds=(894, 1603, 1032, 1681), gesto=True, espera=1200),

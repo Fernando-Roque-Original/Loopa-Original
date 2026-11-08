@@ -48,6 +48,7 @@ final class Sincronizador {
     }
 
     private static String executar(Context c) {
+        Galeria.mostrarTodos(c); // se uma postagem foi interrompida, devolve os vídeos escondidos
         JSONObject fila;
         try {
             fila = CentralApi.fila(c);

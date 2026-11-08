@@ -74,7 +74,14 @@ final class MacroPlayer {
             telaL = t[0];
             telaA = t[1];
             String pacote = Plataforma.pacoteInstalado(svc, macro.plataforma, macro.pacote);
-            boolean aberto = pacote != null && (macro.abrirUrl.isEmpty() ? svc.abrirApp(pacote) : svc.abrirUrl(pacote, macro.abrirUrl));
+            boolean aberto;
+            if (pacote != null && macro.compartilharVideo) {
+                String uri = vars.get("{VIDEO_URI}");
+                if (uri == null || uri.isEmpty()) return new Resultado(false, 0, "Não sei qual é o arquivo do vídeo para compartilhar.");
+                aberto = svc.compartilharVideo(pacote, uri);
+            } else {
+                aberto = pacote != null && (macro.abrirUrl.isEmpty() ? svc.abrirApp(pacote) : svc.abrirUrl(pacote, macro.abrirUrl));
+            }
             if (!aberto)
                 return new Resultado(false, 0, "Não consegui abrir o app " + Plataforma.daRede(macro.plataforma) + ". Ele está instalado?");
             if (!esperarApp()) return new Resultado(false, 0, "O app " + Plataforma.daRede(macro.plataforma) + " não apareceu na tela (o celular está desbloqueado?).");
@@ -164,6 +171,7 @@ final class MacroPlayer {
             if (o == null) return null; // passo opcional: não apareceu, segue
         }
         AccessibilityNodeInfo n = esperarNo(p);
+        if (n == null && !p.reservaAba.isEmpty()) n = planoB(p);
         if (n == null) {
             // guarda como estava a tela para corrigir a macro depois (pasta diagnostico)
             for (AccessibilityNodeInfo r : raizesDoApp()) Diagnostico.salvarTela(svc, r, "falhou", true);
@@ -171,6 +179,11 @@ final class MacroPlayer {
         }
         if (n == null) return "não encontrei “" + p.nomeAlvo() + "” na tela " + Plataforma.daRede(macro.plataforma) + ".";
         if (p.verificar) return null; // só precisava estar na tela
+        // TRAVA: macro de RASCUNHO nunca toca em "Publicar/Postar" (nem por engano de tela/posição).
+        if (!"publicado".equals(macro.resultado) && ehBotaoPublicar(n)) {
+            for (AccessibilityNodeInfo r : raizesDoApp()) Diagnostico.salvarTela(svc, r, "bloqueado", true);
+            return "TRAVA DE SEGURANÇA: o passo ia tocar em “Publicar/Postar”. Parei sem tocar (esta macro só salva rascunho).";
+        }
         if (p.ligar && jaLigado(n)) return null; // chave já ligada: tocar desligaria
         switch (p.tipo) {
             case Macro.TIPO_TEXTO: {
@@ -192,6 +205,56 @@ final class MacroPlayer {
                 }
                 return clicar(n) ? null : "não consegui tocar em “" + p.nomeAlvo() + "”.";
         }
+    }
+
+    /**
+     * Plano B da âncora (ex.: o produto não está em “Minhas Curtidas”): toca na aba reserva
+     * (“Todos”), escreve a busca, aperta Buscar e procura o MESMO nome de novo (rolando).
+     */
+    private AccessibilityNodeInfo planoB(Macro.Passo p) throws Cancelado {
+        AccessibilityNodeInfo aba = null;
+        for (AccessibilityNodeInfo x : coletarNos())
+            if (!x.isEditable() && norm(x.getText()).equals(norm(p.reservaAba))) { aba = x; break; }
+        if (aba == null) return null;
+        if (!clicar(aba)) {
+            Rect r = new Rect();
+            aba.getBoundsInScreen(r);
+            gesto(r.centerX(), r.centerY(), 80);
+        }
+        dormir(2500);
+        String busca = Macro.substituir(p.reservaBusca, vars);
+        if (!busca.isEmpty()) {
+            AccessibilityNodeInfo campo = null;
+            for (AccessibilityNodeInfo x : coletarNos()) if (x.isEditable()) { campo = x; break; }
+            if (campo == null || !digitar(campo, busca)) return null;
+            dormir(400);
+            apertarEnter(campo);
+            dormir(4500);
+        }
+        if (p.rolar > 0) rolarAteAchar(p);
+        return esperarNo(p);
+    }
+
+    private static final java.util.Set<String> PALAVRAS_PUBLICAR = new java.util.HashSet<>(java.util.Arrays.asList(
+            "publicar", "postar", "post", "publish", "publicar agora", "postar agora", "compartilhar agora", "agendar"));
+
+    /** O nó (ou um filho/neto dele, ex.: botão com ícone + texto) é um botão de publicar? */
+    private static boolean ehBotaoPublicar(AccessibilityNodeInfo n) {
+        if (n == null) return false;
+        if (PALAVRAS_PUBLICAR.contains(norm(n.getText())) || PALAVRAS_PUBLICAR.contains(norm(n.getContentDescription())))
+            return true;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo f = n.getChild(i);
+            if (f == null) continue;
+            if (PALAVRAS_PUBLICAR.contains(norm(f.getText())) || PALAVRAS_PUBLICAR.contains(norm(f.getContentDescription())))
+                return true;
+            for (int j = 0; j < f.getChildCount(); j++) {
+                AccessibilityNodeInfo g = f.getChild(j);
+                if (g != null && (PALAVRAS_PUBLICAR.contains(norm(g.getText())) || PALAVRAS_PUBLICAR.contains(norm(g.getContentDescription()))))
+                    return true;
+            }
+        }
+        return false;
     }
 
     /** Para o diagnóstico: o que a busca enxergou quando não achou o passo. */
@@ -407,6 +470,14 @@ final class MacroPlayer {
         if (!p.viewId.isEmpty() && !txt.isEmpty()) {
             c = filtrar(nos, n -> idBate(MacroRecorder.s(n.getViewIdResourceName()), p.viewId) && textoBate(n.getText(), txt));
             if (!c.isEmpty()) return melhor(c, p);
+        }
+        // Passo ESTRITO (álbum, aba, botão crítico): só serve o elemento com o TEXTO certo.
+        // Nunca cai para "mesmo id/mesma classe perto da posição" — foi assim que a Shopee abriu
+        // o álbum "Screen recordings" no lugar de "FabricaAfiliados" e postou o vídeo errado.
+        if (p.estrito) {
+            if (!p.viewId.isEmpty() || txt.isEmpty()) return null;
+            c = filtrar(nos, n -> textoBate(n.getText(), txt));
+            return c.isEmpty() ? null : melhor(c, p);
         }
         if (!p.viewId.isEmpty()) {
             c = filtrar(nos, n -> idBate(MacroRecorder.s(n.getViewIdResourceName()), p.viewId));

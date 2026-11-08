@@ -178,6 +178,52 @@ final class Galeria {
     }
 
     /**
+     * Durante a postagem, deixa SÓ o vídeo da vez visível no álbum FabricaAfiliados: os outros vídeos
+     * da Fábrica ficam "pendentes" (invisíveis para a Shopee/TikTok) até {@link #mostrarTodos}.
+     * Só mexe em arquivos criados por este app. Android 11+ (abaixo disso não faz nada).
+     */
+    static int ocultarOutros(Context c, String idAtual) {
+        if (Build.VERSION.SDK_INT < 30) return 0;
+        mostrarTodos(c); // nunca acumula
+        String atual = nomeArquivo(idAtual);
+        java.util.Set<String> ocultos = new java.util.HashSet<>();
+        ContentResolver cr = c.getContentResolver();
+        String[] proj = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME};
+        String sel = MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ? AND " + MediaStore.MediaColumns.OWNER_PACKAGE_NAME + "=?";
+        try (Cursor cur = cr.query(colecao(), proj, sel, new String[]{PASTA_REL + "%", c.getPackageName()}, null)) {
+            while (cur != null && cur.moveToNext()) {
+                if (atual.equals(cur.getString(1))) continue;
+                Uri u = ContentUris.withAppendedId(colecao(), cur.getLong(0));
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                try {
+                    if (cr.update(u, cv, null, null) > 0) ocultos.add(u.toString());
+                } catch (RuntimeException ignored) {
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        Prefs.definirOcultosGaleria(c, ocultos);
+        return ocultos.size();
+    }
+
+    /** Volta a mostrar os vídeos escondidos por {@link #ocultarOutros} (chamado no fim de cada postagem e na sincronização). */
+    static void mostrarTodos(Context c) {
+        java.util.Set<String> ocultos = Prefs.ocultosGaleria(c);
+        if (ocultos.isEmpty()) return;
+        ContentResolver cr = c.getContentResolver();
+        for (String s : ocultos) {
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            try {
+                cr.update(Uri.parse(s), cv, null, null);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        Prefs.definirOcultosGaleria(c, new java.util.HashSet<>());
+    }
+
+    /**
      * Recria o vídeo na galeria para que ele seja o MAIS RECENTE — assim a macro, que toca na
      * primeira miniatura da galeria do app, escolhe o vídeo certo.
      */

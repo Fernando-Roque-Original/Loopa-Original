@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-08 – v3.4 – Vídeo certo e produto certo, com certeza (+ trava contra publicar)
+- **TikTok** abre pelo **Compartilhar** com o **arquivo exato** do vídeo (nunca “1º da galeria”).
+- **Shopee** escolhe no álbum **FabricaAfiliados** (passo **estrito** + conferência do título) e, durante a postagem, **só o vídeo da vez fica visível** no álbum.
+- Produto: o app **curta** o produto (ao pegar o link e antes de postar) e escolhe em **Minhas Curtidas** pelo nome exato; plano B: Todos + busca.
+- **Trava**: macro de rascunho nunca toca em Publicar/Postar/Agendar.
+- Novos campos de macro: `compartilharVideo`, `estrito`, `reservaAba`/`reservaBusca`. Fila do celular traz `url_produto`.
+- Testado no celular real com gravação de tela: suporte de fone → Shopee (álbum com 1 vídeo, produto de Minhas Curtidas 19,5%, IA ✓) e TikTok (Compartilhar, IA ✓).
+- Incidente registrado em [[31 - Erros, correções e limitações (log)]]: um vídeo da cola foi **publicado** no TikTok por engano durante os testes da versão anterior.
+
 ## 2026-11-08 – v3.3 – Celular fora de casa pelo Tailscale
 - **🌐 Conexão do celular** na Central (App Fábrica Celular): **Automático**, **Só pela mesma rede** ou **Só pelo Tailscale**. Mostra os dois endereços, os celulares do Tailscale (🟢 online) e por onde o app falou por último.
 - App: recebe os endereços na sincronização e **troca sozinho** de endereço quando um não responde (só em erro de rede). Passo 1 mostra “Conectado ao PC (Tailscale / mesma rede / cabo USB)”.

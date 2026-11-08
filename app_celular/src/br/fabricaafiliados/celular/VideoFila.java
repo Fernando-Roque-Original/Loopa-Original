@@ -22,6 +22,8 @@ final class VideoFila {
     String legendaShopee = "";
     String busca = "";
     String link = "";
+    /** Página do produto na Shopee (sem link de afiliado): usada para curtir antes de postar. */
+    String urlProduto = "";
     String video = "";
     long tamanho;
     double atualizado;
@@ -38,6 +40,7 @@ final class VideoFila {
         v.legendaShopee = o.optString("legenda_shopee", "");
         v.busca = o.optString("busca", "");
         v.link = o.optString("link", "");
+        v.urlProduto = o.optString("url_produto", "");
         v.video = o.optString("video", "");
         v.tamanho = o.optLong("tamanho", 0L);
         v.atualizado = o.optDouble("atualizado", 0d);

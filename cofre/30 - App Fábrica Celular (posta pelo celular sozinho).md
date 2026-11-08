@@ -22,10 +22,12 @@ Se algum vídeo falhar, toque em **Fazer tudo agora** de novo: o lote dá **mais
 4. **Permissão de toque**: Configurações → Acessibilidade → Apps instalados → **Fábrica Celular** → Ligar. (Só você pode ligar: é uma chave de segurança do Android.)
 5. Pronto: os **caminhos** (macros) da Shopee e do TikTok vêm prontos da Central (`/m/macros`). Não precisa gravar nada.
 
-## O que o app faz em cada rede
-**Shopee (16 passos):** Live e Vídeo → + → vídeo mais novo → legenda curta (≤150) → **Adicionar produto** → busca pelo nome → escolhe o produto **pelo nome mais parecido** com o do vídeo → liga **Rótulo de conteúdo gerado por IA** → **Rascunhos**.
+## O que o app faz em cada rede (v3.4 — vídeo e produto com certeza)
+**Shopee:** (antes, uma vez) **curte o produto** → Live e Vídeo → + → Biblioteca → álbum **FabricaAfiliados** (passo estrito + conferência; durante a postagem só o vídeo da vez fica visível no álbum) → legenda curta (≤150) → **Adicionar produto** → **Minhas Curtidas** → **Adicionar** na linha com o **nome exato** (plano B: aba Todos + busca) → liga **Rótulo de conteúdo gerado por IA** → **Rascunhos**.
 
-**TikTok (12 passos):** Criar → galeria → Vídeos → marca o 1º vídeo → **Avançar/Próximo** → **Avançar/Próximo** → legenda → **Mais opções** → liga **Conteúdo gerado por IA** (só se estiver desligado; confirma “Ativar”) → Voltar → **Rascunhos**.
+**TikTok:** abre pelo **Compartilhar com o arquivo exato** do vídeo → **Vídeo** → **Avançar/Próximo** → legenda → **Mais opções** → liga **Conteúdo gerado por IA** (só se estiver desligado; confirma “Ativar”) → Voltar → **Rascunhos**.
+
+**Trava de segurança:** em macro de rascunho o app **nunca** toca em “Publicar/Postar/Agendar”; se uma tela inesperada levar a isso, ele para e avisa.
 
 O TikTok troca nomes e ids entre versões e testes A/B (ex.: “Avançar” virou “Próximo (1)”). Por isso a macro procura por **texto/descrição**, aceita alternativas (`Avançar||Próximo`) e só usa ids legíveis.
 

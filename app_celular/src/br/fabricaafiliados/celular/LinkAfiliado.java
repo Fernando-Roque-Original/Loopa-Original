@@ -39,6 +39,7 @@ final class LinkAfiliado {
         m.plataforma = Plataforma.SHOPEE;
         m.pacote = SHOPEE;
         m.abrirUrl = url;
+        m.passos.add(passoCurtir());
         Macro.Passo share = new Macro.Passo();
         share.viewId = SHOPEE + ":id/buttonActionBarIconItem";
         share.esq = 684; share.topo = 111; share.dir = 804; share.base = 231;
@@ -56,6 +57,33 @@ final class LinkAfiliado {
         copiar.esperaMs = 1200;
         m.passos.add(copiar);
         return m;
+    }
+
+    /**
+     * Curte o produto (coração da página). Só toca se ainda NÃO estiver curtido: curtido, a Shopee
+     * troca o id para "buttonItemLiked" e o passo (opcional) é pulado — nunca descurte.
+     * Assim, na postagem, o produto exato aparece em “Minhas Curtidas”.
+     */
+    static Macro.Passo passoCurtir() {
+        Macro.Passo like = new Macro.Passo();
+        like.viewId = "buttonItemLike";
+        like.esq = 996; like.topo = 1356; like.dir = 1044; like.base = 1404;
+        like.telaL = 1080; like.telaA = 2400;
+        like.gesto = true;
+        like.opcional = true;
+        like.esperaMs = 1200;
+        return like;
+    }
+
+    /** Só curte o produto (para vídeos cujo link já existia antes desta versão). Rodar fora da thread principal. */
+    static boolean curtir(FabricaAccessibilityService svc, String url) {
+        if (svc == null || url == null || !url.startsWith("https://")) return false;
+        Macro m = new Macro();
+        m.plataforma = Plataforma.SHOPEE;
+        m.pacote = SHOPEE;
+        m.abrirUrl = url;
+        m.passos.add(passoCurtir());
+        return new MacroPlayer(svc, m, Collections.emptyMap(), null).executar().ok;
     }
 
     /** Busca os pedidos na Central e pega os links um por um. Rodar fora da thread principal. */

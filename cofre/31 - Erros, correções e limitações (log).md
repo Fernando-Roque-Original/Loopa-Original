@@ -16,6 +16,15 @@
 2. **Ritmo baixo:** poucos vídeos por hora, com pausas. Se o aviso aparecer, pare por algumas horas.
 3. **Veo pela API do Gemini (pago):** o caminho oficial para automação total, sem navegador (`fabrica/video.py`, chave `GEMINI_API_KEY`). Cobra por segundo de vídeo.
 
+## 2026-11-08 (tarde) · VÍDEO ERRADO e PUBLICAÇÃO indevida — corrigido (v3.4)
+| Problema | Causa | Correção |
+|---|---|---|
+| **TikTok publicou** o vídeo da cola (público, ~10:22) em vez de salvar rascunho | Caminho antigo pela galeria + sobras de edição do TikTok (“Continuar editando esta publicação?”) levaram a uma tela onde um toque virou publicação | **Trava de segurança**: macro de rascunho **nunca** toca em “Publicar/Postar/Agendar” (nem em filho do botão); se cair nisso, para e salva a tela em `diagnostico/tela_*_bloqueado_*`. |
+| Rascunho com o **vídeo errado** (cola no lugar do suporte) | A macro pegava “o 1º vídeo da galeria”; o TikTok grava **cópias** dos rascunhos/publicações em `DCIM/Camera`, mais novas que o vídeo da Fábrica (e as duas tinham 20 s) | **TikTok**: o app abre o TikTok pelo **Compartilhar** com o **arquivo exato** (`SystemShareActivity`) — não escolhe na galeria. |
+| Shopee abriu o álbum **“Screen recordings”** e usou um vídeo de jiu-jitsu | O passo do álbum, sem achar “FabricaAfiliados” na tela, aceitava “qualquer álbum perto da posição gravada” | **Passo estrito** (só o texto exato; rola até achar; senão para) + **conferência** do título do álbum + durante a postagem **só o vídeo da vez fica visível** no álbum (os outros ficam “pendentes”, invisíveis, e voltam no fim). |
+| Produto: o exato não aparecia na busca (só parecidos de 1,5%) | Busca da Shopee por relevância | O app **curte** o produto (só se ainda não curtido: id `buttonItemLike` → `buttonItemLiked`) e, na postagem, escolhe em **“Minhas Curtidas”** pelo **nome exato**; plano B: aba “Todos” + busca + mesmo nome. |
+| Não conferi qual vídeo entrou no rascunho | Teste olhava só “ok” | Testes agora gravam a tela a cada 3–4 s e conferem vídeo, produto e rótulo de IA. |
+
 ## 2026-11-08 (tarde) · Teste completo pelo Tailscale
 | Problema | Causa | Correção |
 |---|---|---|

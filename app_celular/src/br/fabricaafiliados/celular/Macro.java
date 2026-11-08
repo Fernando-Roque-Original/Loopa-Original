@@ -46,6 +46,8 @@ final class Macro {
     String pacote = "";
     /** Se preenchido, abre este endereço no app (em vez da tela inicial). */
     String abrirUrl = "";
+    /** Abre o app pelo "Compartilhar" do Android com o ARQUIVO exato do vídeo (nunca "o 1º da galeria"). */
+    boolean compartilharVideo;
     final List<Passo> passos = new ArrayList<>();
 
     /** Um passo: o alvo (identidade do nó) e a ação. */
@@ -77,6 +79,12 @@ final class Macro {
         boolean comeca;               // texto/desc do nó só precisa COMEÇAR com o gravado (descrições longas)
         boolean ligar;                // chave (switch): só toca se estiver DESLIGADA
         int rolar;                    // desliza a tela para cima até N vezes procurando o alvo
+        /** Plano B da âncora: se o alvo não estiver na lista, toca nesta aba (ex.: "Todos"),
+         *  escreve {@link #reservaBusca} no campo de busca, aperta Buscar e procura de novo. */
+        String reservaAba = "";
+        String reservaBusca = "";
+        /** Só aceita o elemento cujo TEXTO bate (sem cair para id/classe/posição parecidos). */
+        boolean estrito;
 
         Passo copia() {
             Passo p = new Passo();
@@ -88,6 +96,7 @@ final class Macro {
             p.telaL = telaL; p.telaA = telaA; p.editavel = editavel; p.tempo = tempo;
             p.gesto = gesto; p.esperaMs = esperaMs; p.enter = enter; p.opcional = opcional; p.ancora = ancora; p.verificar = verificar;
             p.comeca = comeca; p.ligar = ligar; p.rolar = rolar;
+            p.reservaAba = reservaAba; p.reservaBusca = reservaBusca; p.estrito = estrito;
             return p;
         }
 
@@ -122,6 +131,9 @@ final class Macro {
             if (comeca) o.put("comeca", true);
             if (ligar) o.put("ligar", true);
             if (rolar > 0) o.put("rolar", rolar);
+            if (!reservaAba.isEmpty()) o.put("reservaAba", reservaAba);
+            if (!reservaBusca.isEmpty()) o.put("reservaBusca", reservaBusca);
+            if (estrito) o.put("estrito", true);
             return o;
         }
 
@@ -160,6 +172,9 @@ final class Macro {
             p.comeca = o.optBoolean("comeca", false);
             p.ligar = o.optBoolean("ligar", false);
             p.rolar = Math.max(0, Math.min(10, o.optInt("rolar", 0)));
+            p.reservaAba = o.optString("reservaAba", "");
+            p.reservaBusca = o.optString("reservaBusca", "");
+            p.estrito = o.optBoolean("estrito", false);
             return p;
         }
 
@@ -227,6 +242,7 @@ final class Macro {
         o.put("referencia", referencia);
         o.put("plataforma", plataforma);
         o.put("pacote", pacote);
+        if (compartilharVideo) o.put("compartilharVideo", true);
         JSONArray arr = new JSONArray();
         for (Passo p : passos) arr.put(p.paraJson());
         o.put("passos", arr);
@@ -241,6 +257,7 @@ final class Macro {
         m.referencia = o.optString("referencia", "");
         m.plataforma = Plataforma.normalizar(o.optString("plataforma", Plataforma.SHOPEE));
         m.pacote = o.optString("pacote", "");
+        m.compartilharVideo = o.optBoolean("compartilharVideo", false);
         JSONArray arr = o.optJSONArray("passos");
         if (arr != null)
             for (int i = 0; i < arr.length(); i++) {
