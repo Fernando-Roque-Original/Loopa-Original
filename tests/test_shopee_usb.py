@@ -79,6 +79,17 @@ class TestShopeeUsb(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "selecione"):
                 usb._serial()
 
+    def test_redescobre_o_android_pareado_em_outro_endereco(self):
+        serial = "adb-redmi-id._adb-tls-connect._tcp"
+        wifi = {"serial": "192.168.2.42:37119", "estado": "device", "modelo": "Redmi", "usb": False}
+        anuncio = "=;wlan0;IPv4;adb-redmi-id;_adb-tls-connect._tcp;local;Android.local;192.168.2.42;37119;"
+        with patch.dict(usb.os.environ, {"FABRICA_ADB_SERIAL": serial}), \
+                patch.object(usb.celular_adb.subprocess, "check_output", return_value=anuncio), \
+                patch.object(usb.celular_adb, "dispositivos", side_effect=[[], [wifi]]), \
+                patch.object(usb.celular_adb, "_adb") as adb:
+            self.assertEqual(usb._serial(), wifi["serial"])
+        adb.assert_called_once_with(["connect", wifi["serial"]], timeout=5)
+
     def test_proximo_horario_padrao_usa_fuso_da_bahia(self):
         self.aprovar()
         quando = datetime.fromisoformat(usb.agendar(self.rel)["quando"])

@@ -156,10 +156,26 @@ def _mudar(item: dict, status: str, detalhe: str, **campos) -> bool:
 
 def _dispositivo_adb() -> dict:
     escolhido = os.getenv("FABRICA_ADB_SERIAL", "").strip()
-    candidatos = [d for d in celular_adb.dispositivos() if d["estado"] == "device"
-                  and (d["serial"] == escolhido if escolhido else d["usb"])]
+    conectados = [d for d in celular_adb.dispositivos() if d["estado"] == "device"]
+    candidatos = [d for d in conectados if d["serial"] == escolhido] if escolhido else [d for d in conectados if d["usb"]]
     if len(candidatos) == 1:
         return candidatos[0]
+    if escolhido.endswith("." + celular_adb.SERVICO_WIFI):
+        ultimo_endereco = os.getenv("FABRICA_ADB_WIFI_ENDERECO", "").strip()
+        atual = next((d for d in conectados if not d["usb"] and d["serial"] == ultimo_endereco), None)
+        if atual is not None:
+            return atual
+        endereco = celular_adb.endereco_wifi(escolhido) or ultimo_endereco
+    else:
+        endereco = ""
+    if endereco:
+        atual = next((d for d in conectados if not d["usb"] and d["serial"] == endereco), None)
+        if atual is not None:
+            return atual
+        celular_adb._adb(["connect", endereco], timeout=5)
+        for d in celular_adb.dispositivos():
+            if d["serial"] == endereco and d["estado"] == "device":
+                return d
     if escolhido:
         raise RuntimeError("O Android configurado está desconectado. Confira a depuração e o serial em adb devices -l.")
     raise RuntimeError("Conecte um Android por USB ou selecione o Android pareado no Wi-Fi com FABRICA_ADB_SERIAL.")

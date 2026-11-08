@@ -6,6 +6,7 @@ conectado e "Permitir depuração USB" aceito na primeira vez.
 from __future__ import annotations
 
 import os
+from ipaddress import IPv4Address
 import shutil
 import subprocess
 import time
@@ -14,6 +15,9 @@ from pathlib import Path
 
 PASTA_NO_CELULAR = "/sdcard/DCIM/FabricaAfiliados"
 LEGENDA_NO_CELULAR = "/sdcard/Download"
+SERVICO_WIFI = "_adb-tls-connect._tcp"
+
+
 def achar_adb() -> str | None:
     no_path = shutil.which("adb")
     if no_path:
@@ -52,6 +56,31 @@ def dispositivos() -> list[dict]:
         lista.append({"serial": partes[0], "estado": partes[1], "modelo": modelo.replace("_", " "),
                       "usb": any(p.startswith("usb:") for p in partes[2:])})
     return lista
+
+
+def endereco_wifi(serial: str) -> str | None:
+    """Resolve o nome do Android já pareado pelo Avahi quando o ADB não descobre mDNS."""
+    nome, separador, servico = serial.partition(".")
+    if not separador or servico != SERVICO_WIFI or not nome.startswith("adb-"):
+        return None
+    try:
+        saida = subprocess.check_output(["avahi-browse", "-prt", SERVICO_WIFI], text=True, timeout=4)
+    except subprocess.TimeoutExpired as exc:
+        saida = (exc.stdout or b"").decode("utf-8", errors="replace")
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    for linha in saida.splitlines():
+        campos = linha.split(";")
+        if len(campos) < 9 or campos[0] != "=" or campos[3:5] != [nome, SERVICO_WIFI]:
+            continue
+        try:
+            ip = IPv4Address(campos[7])
+            porta = int(campos[8])
+            if 0 < porta < 65536:
+                return f"{ip}:{porta}"
+        except ValueError:
+            continue
+    return None
 
 
 def _pronto(serial: str | None) -> str:
