@@ -24,6 +24,16 @@ CATALOGO: list[dict] = [
         "passos": ["Entre com sua conta Google", "Clique em 'Create API key'", "Copie a chave (começa com AIza…) e cole aqui"],
     },
     {
+        "grupo": "essencial", "chaves": ["AI_BASE_URL", "AI_API_KEY", "AI_MODELO"],
+        "obrigatorias": ["AI_BASE_URL"],
+        "nome": "9Router / OpenAI Personalizado",
+        "libera": "Roteia prompts e roteiros para o 9Router (local em http://localhost:20128/v1), OpenRouter, DeepSeek, Claude ou Ollama.",
+        "custo": "Conforme seus provedores no 9Router / OpenRouter (ou local grátis)",
+        "link": "https://github.com",
+        "passos": ["Inicie o 9Router (ex.: http://localhost:20128/v1) ou outro roteador OpenAI",
+                   "Cole a URL base (AI_BASE_URL), a chave se houver (AI_API_KEY) e o modelo (AI_MODELO)"],
+    },
+    {
         "grupo": "essencial", "chaves": ["SHOPEE_APP_ID", "SHOPEE_SECRET"], "nome": "Shopee Afiliados · Open API",
         "libera": "Seu link de afiliado gerado sozinho + Radar com vendas, nota e comissão REAIS.",
         "custo": "Grátis (precisa ser afiliado aprovado; a Shopee libera a API sob pedido)",
@@ -104,5 +114,7 @@ def listar(env: dict[str, str] | None = None) -> list[dict]:
         for k in item["chaves"]:
             v = (env.get(k) or "").strip()
             campos.append({"chave": k, "configurada": bool(v), "final": v[-4:] if len(v) > 8 else ""})
-        saida.append({**item, "campos": campos, "pronta": all(c["configurada"] for c in campos)})
+        obrigatorias = item.get("obrigatorias") or item["chaves"]
+        pronta = all(bool((env.get(k) or "").strip()) for k in obrigatorias)
+        saida.append({**item, "campos": campos, "pronta": pronta})
     return saida

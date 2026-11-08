@@ -17,86 +17,93 @@ class Roteiro(BaseModel):
     hashtags: list[str]
 
 
-PROMPT = """Você é um dos maiores especialistas em roteiros UGC virais de alta conversão do TikTok Shop e Shopee Vídeo (Brasil).
-Sua missão é criar roteiros com ritmo hipnótico, linguagem 100% natural brasileira de criador de conteúdo (sem tom robótico ou publicitário formal) e ganchos nos primeiros 2 segundos que impedem o usuário de rolar o feed.
+PROMPT = """Você é um dos maiores especialistas em roteiros UGC virais de alta conversão do TikTok Shop e Shopee Vídeo (Brasil), seguindo a estrutura ugc-ecommerce-prompt-creator.
+Sua missão é criar roteiros com ritmo hipnótico, linguagem 100% natural brasileira de criador de conteúdo e ganchos no milissegundo zero (Action-First / Result-First) que prendem a atenção instantaneamente.
 
 Produto: {produto}
-Preço: R$ {preco}
 Dor/problema que resolve: {dor}
 Detalhes reais do produto: {detalhes}
 {nota_imagem}
 
-Crie um vídeo vertical com EXATAMENTE {n} cenas de 8 segundos ({total}s no total), em português do Brasil,
-tom informal de "achadinho".
+Crie um vídeo vertical com EXATAMENTE {n} cenas de 8 a 10 segundos ({total}s no total), em português do Brasil,
+estilo UGC POV cinético com foco exclusivo em mãos e produto.
 
-ESTRUTURA DE ALTA CONVERSÃO (r/TikTokshop Framework):
-- Comece NO MEIO DA AÇÃO (Result-First / Action-First): nada de "oi gente, hoje vou mostrar".
-- Escolha 1 das 5 fórmulas de gancho comprovadas para abrir o vídeo:
+REGRA DE OURO (PROIBIÇÃO ABSOLUTA DE PREÇO):
+- NUNCA, SOB NENHUMA HIPÓTESE, FALE OU CITE PREÇO, VALORES EM REAIS, CENTAVOS, CUSTOS ESPECÍFICOS OU "MENOS DE X REAIS" NA FALA, NO TEXTO OU NO PROMPT. Preços mudam dinamicamente e a plataforma pune divergências.
+
+ESTRUTURA DE ALTA CONVERSÃO:
+- Comece NO MILISSEGUNDO ZERO (Result-First / Action-First): zero saudações, nada de "oi gente" ou introduções lentas.
+- Escolha 1 das 5 fórmulas comprovadas para o gancho inicial:
   1. Lacuna de Curiosidade: "Quase ninguém usa isso do jeito certo..."
   2. Quebra de Padrão: "Parece proibido de tão prático, mas..."
-  3. Opinião Impopular: "90% dos itens de casa são dinheiro jogado fora, menos esse."
-  4. Desafio Direto: "Se você ainda sofre com {dor}, para agora."
-  5. Atalho Inteligente: "O jeito mais preguiçoso de resolver {dor} em 3 segundos."
-- Em seguida: agite o problema -> mostre o produto resolvendo sem esforço -> fale do custo-benefício -> chamada ("toca no carrinho laranja").
+  3. Opinião Impopular: "90% dos itens dessa categoria são dinheiro jogado fora, menos esse."
+  4. Desafio Direto: "Se você ainda sofre com {dor}, para tudo agora."
+  5. Atalho Inteligente: "O jeito mais rápido de resolver {dor} sem esforço."
+- Em seguida: agite o problema -> mostre o produto resolvendo na prática -> chamada para ação padrão ("Clica no carrinho").
 
 REGRAS OBRIGATÓRIAS:
-- Não exagere nem invente funções, resultados, tamanho, cor ou material que o produto não tem.
+- Não invente funções, resultados, tamanho, cor ou material que o produto não tem.
 - Não cite marcas de terceiros, celebridades ou influenciadores.
 - Nada de promessas de saúde, emagrecimento, dinheiro fácil ou "milagre".
-- Não diga "link na bio"; diga "carrinho laranja" ou "link do produto".
-- NUNCA use emoji, símbolos, listas, números de tabela/medidas nem copie a descrição da loja na fala ou no prompt.
-- Cada cena tem uma fala DIFERENTE: cena 1 = gancho/problema, meio = produto em ação, última = custo-benefício + chamada.
-- Na fala, chame o produto de um jeito curto e natural (como uma pessoa falaria), nunca pelo título inteiro do anúncio.
+- Não diga "link na bio"; use sempre "Clica no carrinho" ou "Clica no carrinho e garante o seu".
+- NUNCA use emoji na fala ou no prompt.
+- Cada cena tem uma fala DIFERENTE. Na última cena, encerre com a chamada para ação ("Clica no carrinho").
+- Na fala, chame o produto de um jeito curto e natural, nunca pelo título inteiro do anúncio.
 {evitar}
 
 Para cada cena:
-- "fala": o que a narradora diz em PT-BR, no máximo 18 palavras (precisa caber em 8s).
-- "prompt_veo": prompt EM INGLÊS para o gerador de vídeo Veo. Vertical 9:16, UGC filmado com celular, realista,
-  luz natural, cena concreta (mãos ou pessoa usando o produto exatamente como na imagem de referência),
-  movimento de câmera leve. Use a imagem anexada como referência principal e única do produto; não invente outro modelo. SEM texto na tela, SEM legendas, SEM logotipos. O produto deve manter
-  exatamente a mesma aparência, cor e tamanho da referência. Termine SEMPRE com:
+- "fala": o que a narradora diz em PT-BR, no máximo 18 palavras, ritmo direto e comercial. NUNCA fale preço.
+- "prompt_veo": prompt EM INGLÊS para o gerador de vídeo Veo (Google Flow).
+  FORMATO: Vertical 9:16, 10s, 30fps.
+  ESTILO VISUAL: Kinetic UGC POV video shot on smartphone, dynamic first-person perspective, natural lighting, high realism.
+  ENQUADRAMENTO OBRIGATÓRIO: Restrito estritamente a MÃOS e PRODUTO (STRICTLY HANDS AND PRODUCT ONLY). NUNCA mostre rostos humanos, cabeças ou corpos inteiros (NO visible human faces, NO heads, NO full bodies).
+  BLINDAGEM: SEM marcas d'água de redes sociais (no TikTok/Shopee watermarks), SEM elementos de interface, SEM texto na tela, SEM legendas embutidas, SEM logotipos.
+  FILTRO DE COPYRIGHT: Anonimização visual de logos de terceiros e franquias.
+  FIDELIDADE: Keep the exact product from the reference image with 100% visual fidelity: same shape, color, texture and size.
+  Termine SEMPRE com:
   Audio: {voz} says in Brazilian Portuguese: "<a fala da cena>". Natural ambient sound, no music.
 
 Também gere:
 - "gancho_tela": texto da tela nos primeiros 3s (máx. 6 palavras, sem emoji).
-- "cta_tela": texto da tela no final (máx. 6 palavras, sem emoji), ex.: "Toca no carrinho laranja".
-- "legenda": legenda do post (1 a 2 frases, PT-BR, convidando a comprar).
-- "hashtags": exatamente 5 hashtags com #, incluindo #achadinhos.
+- "cta_tela": "Clica no carrinho" (ou máx. 5 palavras, sem emoji).
+- "legenda": legenda do post com foco 100% em SEO com palavras-chave de busca do nicho. ZERO EMOJIS e limite estrito de MENOS DE 150 CARACTERES (contando espaços e hashtags).
+- "hashtags": de 3 a 5 hashtags com # (ex.: #achadinhos #shopee #utilidades).
 """
 
-PROMPT_LOOP = """Você é especialista em vídeos virais de "Loop Perfeito" no TikTok Brasil (foco em bater 0 a 1.000 seguidores no nicho de achadinhos).
+PROMPT_LOOP = """Você é especialista em vídeos virais de "Loop Perfeito" no TikTok Brasil (foco em bater 0 a 1.000 seguidores no nicho de achadinhos), seguindo a estrutura ugc-ecommerce-prompt-creator.
 
 Produto em destaque: {produto}
 Problema cotidiano que resolve: {dor}
 Detalhes reais do produto: {detalhes}
 {nota_imagem}
 
-Crie um vídeo curto vertical em LOOP PERFEITO com EXATAMENTE {n} cena(s) de 8 segundos ({total}s no total), em português do Brasil.
+Crie um vídeo curto vertical em LOOP PERFEITO com EXATAMENTE {n} cena(s) de 8 a 10 segundos ({total}s no total), em português do Brasil.
+
+REGRA DE OURO (PROIBIÇÃO ABSOLUTA DE PREÇO):
+- NUNCA, SOB NENHUMA HIPÓTESE, FALE OU CITE PREÇO, VALORES EM REAIS OU CENTAVOS.
 
 ESTRUTURA DE LOOP PERFEITO (OBRIGATÓRIA):
 - O final da última fala DEVE se conectar gramaticalmente com a primeira palavra da primeira fala, de modo que quem assiste não perceba onde o vídeo terminou e assista 2x seguidas!
-  Exemplo de Loop:
-  Início da fala: "...por isso todo mundo está trocando o jeito antigo por esse achadinho que resolve {dor} em segundos, e o motivo é simples: é..." -> volta pro início ("...por isso todo mundo...").
-- Gere curiosidade imediata nos primeiros 2 segundos.
-- Como a conta ainda está crescendo (0 a 1.000 seguidores), NÃO fale de preço nem de carrinho; foque na utilidade chocante do item e em fazer a pessoa SEGUIR o perfil e COMENTAR.
+- Comece no milissegundo zero com curiosidade imediata.
+- Foque na utilidade chocante do item e em fazer a pessoa SEGUIR o perfil e COMENTAR.
 
 REGRAS OBRIGATÓRIAS:
 - Não invente funções irreais, tamanho, cor ou material que o produto não tem.
 - Nada de promessas de saúde, emagrecimento ou milagre.
-- NUNCA use emoji, símbolos, listas, números de tabela/medidas nem copie a descrição da loja na fala ou no prompt.
-- Cada cena tem uma fala DIFERENTE; chame o produto de um jeito curto e natural, nunca pelo título inteiro do anúncio.
+- NUNCA use emoji, símbolos ou listas na fala ou no prompt.
+- Cada cena tem uma fala DIFERENTE; chame o produto de um jeito curto e natural.
 {evitar}
 
 Para cada cena:
-- "fala": o que a narradora diz em PT-BR, entre 14 e 18 palavras, construída em loop infinito.
-- "prompt_veo": prompt EM INGLÊS para o Veo. Vertical 9:16, UGC filmado com celular, realista, iluminação natural, mãos demonstrando o produto exatamente como na imagem de referência em ação contínua que favoreça visual loop. Use a imagem anexada como referência principal e única do produto; não invente outro modelo. SEM texto na tela, SEM logotipos. Termine SEMPRE com:
+- "fala": o que a narradora diz em PT-BR, entre 14 e 18 palavras, construída em loop infinito. NUNCA fale preço.
+- "prompt_veo": prompt EM INGLÊS para o Veo. Vertical 9:16, 10s, 30fps, kinetic UGC POV handheld smartphone video. Strictly hands and product in action (NO visible faces, NO heads, NO bodies). No watermarks, no logos, no on-screen text. Keep the exact product from the reference image with 100% visual fidelity: same shape, color, texture and size. Termine SEMPRE com:
   Audio: {voz} says in Brazilian Portuguese: "<a fala da cena>". Natural ambient sound, no music.
 
 Também gere:
-- "gancho_tela": gancho de curiosidade nos primeiros 3s (máx. 6 palavras, sem emoji), ex.: "Para de fazer isso em casa" ou "Como eu não conhecia isso antes".
+- "gancho_tela": gancho de curiosidade nos primeiros 3s (máx. 6 palavras, sem emoji).
 - "cta_tela": chamada para seguir/comentar (máx. 6 palavras, sem emoji), ex.: "Segue para mais achadinhos".
-- "legenda": pergunta engajadora que incentive comentários (para responder em vídeo depois) + convite para seguir o perfil.
-- "hashtags": exatamente 5 hashtags do nicho com #, incluindo #achadinhos.
+- "legenda": pergunta engajadora focada em SEO e comentários. ZERO EMOJIS e MENOS DE 150 CARACTERES.
+- "hashtags": exatamente 3 a 5 hashtags do nicho com #, incluindo #achadinhos.
 """
 
 
@@ -115,7 +122,6 @@ def _texto_prompt(
     molde = PROMPT_LOOP if modo_loop else PROMPT
     return molde.format(
         produto=f'{produto["produto"]} (na fala, chame de: "{nome_curto(produto["produto"])}")',
-        preco=produto["preco"] or "?",
         dor=_limpar_emojis(produto["dor"] or "") or "?",
         detalhes=limpar_detalhes(produto["detalhes"] or "") or "-",
         nota_imagem=nota,
@@ -136,49 +142,84 @@ def gerar(
     imagem: tuple[bytes, str] | None,
     modo_loop: bool = False,
 ) -> Roteiro:
-    from google.genai import types
+    from fabrica import ia_cliente
 
-    partes: list = [_texto_prompt(produto, n, voz, ganchos_evitar, imagem is not None, modo_loop=modo_loop)]
-    if imagem:
-        partes.insert(0, types.Part.from_bytes(data=imagem[0], mime_type=imagem[1]))
+    cfg_ia = ia_cliente.obter_config_ia()
+    prompt_txt = _texto_prompt(produto, n, voz, ganchos_evitar, imagem is not None, modo_loop=modo_loop)
 
-    modelos_tentativa = []
-    for m in [modelo, "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.1-flash-lite"]:
-        if m and m not in modelos_tentativa:
-            modelos_tentativa.append(m)
-
-    ultimo_erro = None
-    for mod_atual in modelos_tentativa:
+    # 1. Tenta 9Router / gateway OpenAI-compatível se configurado
+    if cfg_ia.get("endpoint"):
         try:
-            resp = client.models.generate_content(
-                model=mod_atual,
-                contents=partes,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=Roteiro,
-                    temperature=1.0,
-                ),
+            print(f"   [ia] Gerando roteiro com 9Router/OpenAI ({cfg_ia['endpoint']}, modelo={cfg_ia['modelo']})...")
+            img_bytes = imagem[0] if imagem else None
+            img_mime = imagem[1] if imagem else "image/jpeg"
+            roteiro_ia = ia_cliente.gerar_com_openai_compatible(
+                endpoint=cfg_ia["endpoint"],
+                api_key=cfg_ia["api_key"],
+                modelo=cfg_ia["modelo"],
+                prompt_texto=prompt_txt,
+                imagem_bytes=img_bytes,
+                imagem_mime=img_mime,
             )
-            roteiro = resp.parsed if isinstance(resp.parsed, Roteiro) else Roteiro.model_validate_json(resp.text)
-            if roteiro and roteiro.cenas:
-                if len(roteiro.cenas) < n:
+            if roteiro_ia and roteiro_ia.cenas:
+                if len(roteiro_ia.cenas) < n:
                     complemento = gerar_teste(produto, n, len(ganchos_evitar) + 1, modo_loop=modo_loop)
-                    roteiro.cenas.extend(complemento.cenas[len(roteiro.cenas):n])
-                while len(roteiro.cenas) < n:
-                    roteiro.cenas.append(roteiro.cenas[-1].model_copy(deep=True))
-                roteiro.cenas = roteiro.cenas[:n]
-                return limpar_roteiro(roteiro, produto, modo_loop=modo_loop)
+                    roteiro_ia.cenas.extend(complemento.cenas[len(roteiro_ia.cenas):n])
+                while len(roteiro_ia.cenas) < n:
+                    roteiro_ia.cenas.append(roteiro_ia.cenas[-1].model_copy(deep=True))
+                roteiro_ia.cenas = roteiro_ia.cenas[:n]
+                return limpar_roteiro(roteiro_ia, produto, modo_loop=modo_loop)
         except Exception as e:
-            ultimo_erro = e
-            print(f"   [aviso] Modelo {mod_atual} ocupou/indisponível ({str(e)[:70]}), tentando próximo Gemini gratuito...")
+            print(f"   [aviso] Falha no provedor IA/9Router ({e}), tentando Gemini ou gerador local...")
 
-    print(f"   [aviso] Todos os modelos Gemini falharam ({ultimo_erro}), usando gerador local otimizado.")
-    return gerar_teste(produto, n, len(ganchos_evitar) + 1, modo_loop=modo_loop)
+    # 2. Tenta Gemini nativo se cliente disponível
+    if client is not None:
+        from google.genai import types
+
+        partes: list = [prompt_txt]
+        if imagem:
+            partes.insert(0, types.Part.from_bytes(data=imagem[0], mime_type=imagem[1]))
+
+        modelos_tentativa = []
+        for m in [modelo, "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.1-flash-lite"]:
+            if m and m not in modelos_tentativa:
+                modelos_tentativa.append(m)
+
+        ultimo_erro = None
+        for mod_atual in modelos_tentativa:
+            try:
+                resp = client.models.generate_content(
+                    model=mod_atual,
+                    contents=partes,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=Roteiro,
+                        temperature=1.0,
+                    ),
+                )
+                roteiro = resp.parsed if isinstance(resp.parsed, Roteiro) else Roteiro.model_validate_json(resp.text)
+                if roteiro and roteiro.cenas:
+                    if len(roteiro.cenas) < n:
+                        complemento = gerar_teste(produto, n, len(ganchos_evitar) + 1, modo_loop=modo_loop)
+                        roteiro.cenas.extend(complemento.cenas[len(roteiro.cenas):n])
+                    while len(roteiro.cenas) < n:
+                        roteiro.cenas.append(roteiro.cenas[-1].model_copy(deep=True))
+                    roteiro.cenas = roteiro.cenas[:n]
+                    return limpar_roteiro(roteiro, produto, modo_loop=modo_loop)
+            except Exception as e:
+                ultimo_erro = e
+                print(f"   [aviso] Modelo {mod_atual} ocupou/indisponível ({str(e)[:70]}), tentando próximo Gemini gratuito...")
+
+        print(f"   [aviso] Todos os modelos Gemini falharam ({ultimo_erro}), usando gerador local otimizado.")
+
+    # 3. Fallback: gerador local sem IA
+    reserva = gerar_teste(produto, n, len(ganchos_evitar) + 1, modo_loop=modo_loop)
+    return limpar_roteiro(reserva, produto, modo_loop=modo_loop)
 
 
 def gerar_teste(produto: dict, n: int, variacao: int, modo_loop: bool = False, _sem_filtro: bool = False) -> Roteiro:
-    """Roteiro reserva (sem Gemini): falas curtas e diferentes por cena, feitas só com
-    benefícios LIMPOS do produto (sem emoji, sem passo a passo de compra, sem tabelas)."""
+    """Roteiro reserva (sem IA): falas curtas e diferentes por cena, feitas só com
+    benefícios LIMPOS do produto, sem citar preço, estilo kinetic UGC POV hands-only."""
     nome = nome_curto(produto.get("produto", ""))
     detalhes = limpar_detalhes(produto.get("detalhes", ""))
     primeira = (nome.split() or [""])[0]
@@ -188,7 +229,6 @@ def gerar_teste(produto: dict, n: int, variacao: int, modo_loop: bool = False, _
         beneficios = [b.replace("serve para", "servem para").replace("é feita de", "são feitas de") for b in beneficios]
     if not beneficios:  # a descrição não diz nada útil: fala neutra, sem inventar função
         beneficios = ["olha como fica na prática"]
-    preco = str(produto.get("preco") or "").strip()
     dor = _limpar_emojis(str(produto.get("dor") or "")).strip()
     # A "dor" às vezes já é uma pergunta-gancho ("Você ainda...?"): aí ela abre o vídeo.
     if dor.endswith("?") and len(dor.split()) <= 16 and "problema que" not in dor.lower():
@@ -207,12 +247,10 @@ def gerar_teste(produto: dict, n: int, variacao: int, modo_loop: bool = False, _
     if len(beneficios) > 1:
         falas.append(_limitar_palavras(f"E ainda {beneficios[1]}."))
     if modo_loop:
-        final = "Segue o perfil e comenta EU QUERO que eu te mostro mais."
-    elif preco:
-        final = f"E custa só {preco} reais. Toca no carrinho laranja e garanta já."
+        final = "Segue o perfil e comenta EU QUERO para mais."
     else:
-        final = "Toca no carrinho laranja e garanta antes que acabe."
-    # n cenas: abertura, demonstração(ões) e fechamento — sempre falas diferentes.
+        final = "Clica no carrinho e garante o seu antes que acabe."
+    # n cenas: abertura, demonstração(ões) e fechamento — sempre falas diferentes, NUNCA com preço.
     if n == 1:
         falas_cena = [_limitar_palavras(f"{abertura} {beneficios[0]}. {final}", 22)]
     else:
@@ -224,14 +262,10 @@ def gerar_teste(produto: dict, n: int, variacao: int, modo_loop: bool = False, _
             falas_cena = [_limitar_palavras(f"{abertura} {beneficios[0]}.", 20), _limitar_palavras(final)]
 
     tomadas = [
-        "Opening shot: a young Brazilian woman holds the product from the reference image close to the camera, "
-        "slight push-in, surprised and curious expression",
-        "Hands-on demonstration: close-up of hands using the product from the reference image exactly as intended, "
-        "showing texture and real details, gentle handheld movement",
-        "Detail shot: slow orbit around the product from the reference image, then the woman uses it naturally "
-        "in her routine",
-        "Closing shot: the woman smiles at the camera holding the product from the reference image, "
-        "points down toward the screen, warm and confident",
+        "Opening kinetic UGC POV shot: first-person perspective, hands holding and presenting the product from the reference image, dynamic slight push-in, bright natural daylight. Strictly hands and product only (no visible face, no head, no body).",
+        "Hands-on kinetic demonstration: POV close-up of hands actively testing and demonstrating the product from the reference image in a real-life situation, showing material texture and seamless smooth operation. Strictly hands and product only.",
+        "Action shot: first-person perspective hands interacting with the product from the reference image, demonstrating practical benefits and quality finish. Strictly hands and product only.",
+        "Closing kinetic shot: first-person hands presenting the ready-to-use product from the reference image, dynamic angle, natural ambient lighting. Strictly hands and product only.",
     ]
     # maiúscula no começo e depois de ponto
     falas_cena = [_re.sub(r"([.!?]\s+)([a-zà-ú])", lambda m: m.group(1) + m.group(2).upper(), f[:1].upper() + f[1:])
@@ -240,18 +274,22 @@ def gerar_teste(produto: dict, n: int, variacao: int, modo_loop: bool = False, _
     for i, fala in enumerate(falas_cena):
         tomada = tomadas[0] if i == 0 else (tomadas[-1] if i == len(falas_cena) - 1 else tomadas[1 + (i - 1) % 2])
         cenas.append(Cena(fala=fala, prompt_veo=(
-            f"Vertical 9:16 handheld smartphone UGC video, bright modern Brazilian home, natural daylight. {tomada}. "
-            f"Keep the exact product from the reference image ({nome}) with 100% visual fidelity: same shape, color and size. "
-            f"No on-screen text, no captions, no logos. "
+            f"Vertical 9:16, 10s, 30fps, kinetic UGC POV handheld smartphone video. {tomada} "
+            f"Keep the exact product from the reference image ({nome}) with 100% visual fidelity: same shape, color, texture and size. "
+            f"No on-screen text, no captions, no logos, no watermarks, no human faces. "
             f"Audio: a friendly young Brazilian woman says in Brazilian Portuguese: \"{fala}\". Natural ambient sound, no music."
         )))
+    legenda_texto = (
+        f"Achadinho aprovado: {nome} na prática. Segue e comenta!"
+        if modo_loop else
+        f"Testei {nome}: {beneficios[0]}. Clica no carrinho!"
+    )
     r = Roteiro(
         gancho_tela=gancho,
         cenas=cenas,
-        cta_tela="Segue para mais achadinhos" if modo_loop else "Toca no carrinho laranja",
-        legenda=(f"Você também precisava disso? Testei {nome} e aprovei. Segue o perfil e comenta EU QUERO!"
-                 if modo_loop else f"Testei {nome} e aprovei: {beneficios[0]}. Toca no produto marcado no vídeo!"),
-        hashtags=["#achadinhos", "#shopeevideo", "#achadinhosdashopee", "#utilidades", "#tiktokmefezcomprar"],
+        cta_tela="Segue para mais" if modo_loop else "Clica no carrinho",
+        legenda=legenda_texto,
+        hashtags=["#achadinhos", "#shopeevideo", "#utilidades"],
     )
     return r
 
@@ -358,23 +396,85 @@ def _beneficios(detalhes_limpos: str) -> list[str]:
     return saida
 
 
+def _remover_mencoes_preco(texto: str) -> str:
+    """Garante que NENHUMA menção de preço ou valores em reais passe para o roteiro."""
+    if not texto:
+        return ""
+    # Remove expressões como "e custa só 29 reais", "por apenas R$ 50,00", "custa 19 reais", "R$ 49,90"
+    t = _re.sub(r"\b(?:e\s+)?(?:custa|custando|sai\s+por|por\s+apenas|apenas|só|so)\s+(?:r\$|\$)?\s*\d+(?:[.,]\d{1,2})?\s*(?:reais|centavos)?\.?", "", texto, flags=_re.I)
+    t = _re.sub(r"(?:r\$|\$)\s*\d+(?:[.,]\d{1,2})?", "", t, flags=_re.I)
+    t = _re.sub(r"\b\d+\s+reais\b", "", t, flags=_re.I)
+    t = _re.sub(r"\s{2,}", " ", t).strip(" ,;.-")
+    return t
+
+
 def limpar_roteiro(r: "Roteiro", produto: dict, modo_loop: bool = False) -> "Roteiro":
-    """Passa a resposta (Gemini ou reserva) por um filtro: sem emoji nas falas e textos de
-    tela, prompt do Veo sem símbolos e falas diferentes entre as cenas."""
-    r.gancho_tela = _limitar_palavras(_limpar_emojis(r.gancho_tela), 7).rstrip(".")
-    r.cta_tela = _limitar_palavras(_limpar_emojis(r.cta_tela), 7).rstrip(".")
+    """Passa a resposta (IA ou reserva) por filtros rigorosos da skill ugc-ecommerce-prompt-creator:
+    - Zero emojis em falas, telas e legendas.
+    - Zero menção a preço de produtos em qualquer cena.
+    - Prompts do Veo blindados (9:16 vertical, 10s, 30fps, kinetic UGC POV hands-and-product only, sem rostos, sem marcas d'água).
+    - Legenda 100% SEO com limite estrito de menos de 150 caracteres.
+    """
     reserva = gerar_teste(produto, len(r.cenas), 1, modo_loop=modo_loop, _sem_filtro=True)
+
+    gancho = _limitar_palavras(_limpar_emojis(r.gancho_tela or ""), 6).rstrip(" .!?;:")
+    r.gancho_tela = gancho or reserva.gancho_tela
+
+    cta = _limitar_palavras(_limpar_emojis(r.cta_tela or ""), 6).rstrip(" .!?;:")
+    r.cta_tela = cta or ("Segue para mais" if modo_loop else "Clica no carrinho")
+
     vistas: set[str] = set()
     for i, c in enumerate(r.cenas):
-        c.fala = _limitar_palavras(_SIMBOLOS.sub(" ", _limpar_emojis(c.fala)).replace("  ", " "), 22)
-        if c.fala.lower() in vistas or len(c.fala) < 8:  # cena repetida: troca por uma fala diferente
-            c.fala = reserva.cenas[min(i, len(reserva.cenas) - 1)].fala
-            c.prompt_veo = reserva.cenas[min(i, len(reserva.cenas) - 1)].prompt_veo
-        vistas.add(c.fala.lower())
-        c.prompt_veo = _re.sub(r"\s+", " ", _SIMBOLOS.sub(" ", _limpar_emojis(c.prompt_veo))).strip()
-        # O Veo precisa ser lembrado em TODA cena de copiar o produto da foto de referência.
-        if "reference image" not in c.prompt_veo.lower():
-            fidelidade = ("Keep the exact product from the reference image with 100% visual fidelity: same shape, color and size. "
-                          "No on-screen text, no captions, no logos. ")
-            c.prompt_veo = c.prompt_veo.replace("Audio:", fidelidade + "Audio:", 1) if "Audio:" in c.prompt_veo else c.prompt_veo + " " + fidelidade
+        # 1. Limpeza da fala: sem emojis, sem símbolos e SEM MENÇÃO DE PREÇO
+        fala_limpa = _SIMBOLOS.sub(" ", _limpar_emojis(c.fala or "")).replace("  ", " ")
+        fala_limpa = _remover_mencoes_preco(fala_limpa)
+        fala_limpa = _limitar_palavras(fala_limpa, 22)
+        if not fala_limpa or len(fala_limpa) < 8 or fala_limpa.lower() in vistas:
+            fala_limpa = reserva.cenas[min(i, len(reserva.cenas) - 1)].fala
+        vistas.add(fala_limpa.lower())
+        c.fala = fala_limpa
+
+        # 2. Blindagem e formatação do prompt Veo (Google Flow)
+        p = _remover_mencoes_preco(_re.sub(r"\s+", " ", _SIMBOLOS.sub(" ", _limpar_emojis(c.prompt_veo or "")))).strip()
+        p_lower = p.lower()
+        if "9:16" not in p_lower:
+            p = f"Vertical 9:16, 10s, 30fps. {p}"
+        if "hands" not in p_lower or "face" not in p_lower:
+            p = f"{p} Strictly hands and product only (no visible human faces, no heads, no full bodies)."
+        if "watermark" not in p_lower:
+            p = f"{p} No watermarks, no logos, no on-screen text, no UI icons."
+        if "reference image" not in p_lower:
+            nome_p = nome_curto(produto.get("produto", ""))
+            p = f"{p} Keep the exact product from the reference image ({nome_p}) with 100% visual fidelity: same shape, color, texture and size."
+        if "audio:" not in p_lower:
+            p = f"{p} Audio: a friendly young Brazilian woman says in Brazilian Portuguese: \"{c.fala}\". Natural ambient sound, no music."
+        c.prompt_veo = p
+
+    # 3. Legenda e Hashtags: foco 100% SEO, ZERO emojis, estritamente < 150 caracteres
+    leg = _remover_mencoes_preco(_limpar_emojis(r.legenda or "")).strip()
+    if not leg:
+        nome_p = nome_curto(produto.get("produto", ""))
+        leg = f"Achadinho aprovado: {nome_p} na prática. Segue e comenta!" if modo_loop else f"Testei {nome_p} e aprovei. Clica no carrinho!"
+
+    tags = []
+    for t in (r.hashtags or ["#achadinhos", "#shopeevideo", "#utilidades"]):
+        t_clean = _re.sub(r"[^\w#]", "", _limpar_emojis(t))
+        if t_clean and not t_clean.startswith("#"):
+            t_clean = f"#{t_clean}"
+        if t_clean and t_clean not in tags:
+            tags.append(t_clean)
+    if not tags:
+        tags = ["#achadinhos", "#shopeevideo", "#utilidades"]
+    r.hashtags = tags[:4]
+
+    tags_str = " ".join(r.hashtags)
+    max_leg_len = 145 - len(tags_str)
+    if max_leg_len < 30:
+        r.hashtags = r.hashtags[:2]
+        tags_str = " ".join(r.hashtags)
+        max_leg_len = 145 - len(tags_str)
+    if len(leg) > max_leg_len:
+        leg = leg[:max_leg_len].rsplit(" ", 1)[0].rstrip(" ,;.-")
+    r.legenda = leg
+
     return r

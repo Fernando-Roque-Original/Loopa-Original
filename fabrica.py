@@ -95,7 +95,7 @@ def link_afiliado(cfg, produto: dict, teste: bool) -> str:
 
 def obter_roteiro(pasta: Path, client, cfg, produto: dict, variacao: int, ganchos: list[str],
                   imagem, teste: bool) -> roteiro.Roteiro:
-    """Gera o roteiro com Gemini, ou usa o construtor inteligente de prompts se sem chave."""
+    """Gera o roteiro com IA (9Router / OpenAI / Gemini), ou gerador local sem IA."""
     arq = pasta / "roteiro.json"
     if arq.exists():
         r = roteiro.Roteiro.model_validate_json(arq.read_text(encoding="utf-8"))
@@ -103,11 +103,11 @@ def obter_roteiro(pasta: Path, client, cfg, produto: dict, variacao: int, gancho
     else:
         modo_str = "Loop Perfeito (0->1k seguidores)" if cfg.modo_loop else "Venda Direta"
         n = cfg.clipes_por_video
-        if teste or client is None:
-            print(f"   roteiro: gerando prompts cinematográficos Veo 3.1 [{modo_str}]...")
+        if teste:
+            print(f"   roteiro: gerando prompts Veo 3.1 locais [{modo_str}]...")
             r = roteiro.gerar_teste(produto, n, variacao, modo_loop=cfg.modo_loop)
         else:
-            print(f"   roteiro: gerando com Gemini [{modo_str}]...")
+            print(f"   roteiro: gerando com IA [{modo_str}]...")
             r = roteiro.gerar(client, cfg.modelo_texto, produto, n, cfg.voz, ganchos, imagem, modo_loop=cfg.modo_loop)
         arq.write_text(r.model_dump_json(indent=2), encoding="utf-8")
     print(f"   gancho: {r.gancho_tela}")
@@ -116,7 +116,10 @@ def obter_roteiro(pasta: Path, client, cfg, produto: dict, variacao: int, gancho
 
 
 def escrever_arquivos_post(pasta: Path, produto: dict, r: roteiro.Roteiro, link: str) -> None:
-    legenda = f"{r.legenda}\n\n{' '.join(r.hashtags)}"
+    tags = " ".join(r.hashtags) if r.hashtags else ""
+    legenda = f"{r.legenda} {tags}".strip()
+    if len(legenda) >= 150:
+        legenda = legenda[:145].rsplit(" ", 1)[0].rstrip(" ,;.-")
     (pasta / "legenda.txt").write_text(legenda, encoding="utf-8")
     id_tt = produto.get("id_tiktok_shop", "")
     checklist = f"""COMO POSTAR ESTE VÍDEO

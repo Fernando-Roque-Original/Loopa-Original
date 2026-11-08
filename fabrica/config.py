@@ -67,6 +67,9 @@ class Config:
     pasta_sync_celular: str
     nvidia_api_key: str
     nvidia_modelo_vision: str
+    ai_base_url: str = ""
+    ai_api_key: str = ""
+    ai_modelo: str = ""
 
     @property
     def largura_altura(self) -> tuple[int, int]:
@@ -106,4 +109,7 @@ def carregar() -> Config:
         pasta_sync_celular=_txt("PASTA_SYNC_CELULAR"),
         nvidia_api_key=_txt("NVIDIA_API_KEY"),
         nvidia_modelo_vision=_txt("NVIDIA_MODELO_VISION", "meta/llama-3.2-90b-vision-instruct"),
+        ai_base_url=_txt("AI_BASE_URL", _txt("OPENAI_BASE_URL")),
+        ai_api_key=_txt("AI_API_KEY", _txt("OPENAI_API_KEY")),
+        ai_modelo=_txt("AI_MODELO", _txt("OPENAI_MODEL", "default")),
     )

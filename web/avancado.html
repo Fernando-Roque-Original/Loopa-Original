@@ -703,7 +703,7 @@ async function rodarAgentes(btn) {
 }
 
 /* ---------- chaves ---------- */
-const NAO_SECRETAS = new Set(['WHATSAPP_NUMERO', 'PASTA_SYNC_CELULAR', 'VOICESTUDIO_URL', 'WHATSAPP_INSTANCIA', 'WHATSAPP_API_URL']);
+const NAO_SECRETAS = new Set(['WHATSAPP_NUMERO', 'PASTA_SYNC_CELULAR', 'VOICESTUDIO_URL', 'WHATSAPP_INSTANCIA', 'WHATSAPP_API_URL', 'AI_BASE_URL', 'AI_MODELO']);
 async function carregarChaves() {
   try { K = await api('/api/chaves'); } catch (e) { $('kLista').innerHTML = `<div class="empty">⚠️ ${esc(e.message)}</div>`; return; }
   $('kLista').innerHTML = K.grupos.map(([g, titulo]) => {
