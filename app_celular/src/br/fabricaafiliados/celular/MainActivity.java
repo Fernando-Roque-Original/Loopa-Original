@@ -51,7 +51,8 @@ public class MainActivity extends Activity {
     private EditText edMax;
     private Button btProcurar, btSync;
     private boolean preenchendo;
-    private TextView tvPasso1, tvPasso2, tvPasso3;
+    private TextView tvPasso1, tvPasso2, tvPasso3, tvAjudaConexao;
+    private LinearLayout cartaoFilaApp;
     private Button btPasso1, btPasso2;
     private LinearLayout avancado;
     private Button btAvancado;
@@ -121,8 +122,9 @@ public class MainActivity extends Activity {
         LinearLayout c0 = Ui.cartao(this, raiz, "Comece aqui (só na 1ª vez)");
         tvPasso1 = Ui.texto(this, "", 15, Ui.COR_TEXTO, true);
         c0.addView(tvPasso1);
-        c0.addView(Ui.texto(this, "Liga o celular à Central do PC: no mesmo Wi‑Fi ou de qualquer lugar pelo Tailscale (escolha na Central → App Fábrica Celular → Conexão). Use o código de 6 números que aparece na Central.", 13, Ui.COR_SUAVE, false));
-        btPasso1 = Ui.botao(this, "Conectar ao PC", v -> procurar());
+        tvAjudaConexao = Ui.texto(this, "", 13, Ui.COR_SUAVE, false);
+        c0.addView(tvAjudaConexao);
+        btPasso1 = Ui.botao(this, "Parear a fila do app", v -> procurar());
         c0.addView(btPasso1);
         tvPasso2 = Ui.texto(this, "", 15, Ui.COR_TEXTO, true);
         c0.addView(tvPasso2);
@@ -134,7 +136,8 @@ public class MainActivity extends Activity {
         c0.addView(Ui.texto(this, "O caminho da postagem vem pronto da Central. Se a Shopee mudar as telas, use “Aprender” nas opções avançadas.", 13, Ui.COR_SUAVE, false));
 
         // ---------- Dia a dia: um botão faz tudo ----------
-        LinearLayout cDia = Ui.cartao(this, raiz, "Dia a dia");
+        LinearLayout cDia = Ui.cartao(this, raiz, "Fila sincronizada pelo app");
+        cartaoFilaApp = cDia;
         cDia.addView(Ui.texto(this, "Busca os vídeos aprovados no PC, pega seus links de afiliado na Shopee e salva TODOS os vídeos novos como RASCUNHO na Shopee (com produto e rótulo de IA) e no TikTok (com rótulo de IA), um de cada vez. Deixe o celular desbloqueado e não mexa nele enquanto trabalha.", 13, Ui.COR_SUAVE, false));
         cDia.addView(Ui.botaoPrimario(this, "▶ Fazer tudo agora", v -> fazerTudo()));
         cDia.addView(Ui.botao(this, "Postar o próximo no TikTok", v -> postarProximo(Plataforma.TIKTOK)));
@@ -154,7 +157,7 @@ public class MainActivity extends Activity {
         raiz = avancado;
 
         // Conexão
-        LinearLayout c1 = Ui.cartao(this, raiz, "Conexão com a Central");
+        LinearLayout c1 = Ui.cartao(this, raiz, "Sincronização da fila do app");
         tvConexao = Ui.texto(this, "", 14, Ui.COR_TEXTO, false);
         tvSync = Ui.texto(this, "", 13, Ui.COR_SUAVE, false);
         c1.addView(tvConexao);
@@ -294,17 +297,24 @@ public class MainActivity extends Activity {
             else tvSync.setText("Ainda não sincronizou.");
 
             String via = base.contains("://100.") ? " (Tailscale)" : (base.contains("127.0.0.1") ? " (cabo USB)" : " (mesma rede)");
-            tvPasso1.setText((par ? "✅ 1. Conectado ao PC" + via : "⬜ 1. Conectar ao PC"));
-            tvPasso1.setTextColor(par ? Ui.COR_OK : Ui.COR_ALERTA);
-            btPasso1.setVisibility(par ? View.GONE : View.VISIBLE);
+            String transporteAdb = FabricaAccessibilityService.transporteCentral();
+            boolean adb = !transporteAdb.isEmpty();
+            tvPasso1.setText(adb ? "✅ 1. Conectado ao PC via " + transporteAdb + " (ADB)"
+                    : par ? "✅ 1. Conectado ao PC" + via : "⬜ 1. Aguardando a Central no PC");
+            tvPasso1.setTextColor(adb || par ? Ui.COR_OK : Ui.COR_ALERTA);
+            tvAjudaConexao.setText(adb ? "A agenda de rascunhos da Shopee é controlada na Central do PC."
+                    : "Para a agenda da Shopee, abra a Central no PC e toque em “Checar conexão do Android”. A fila do app tem pareamento próprio.");
+            btPasso1.setVisibility(adb || par ? View.GONE : View.VISIBLE);
+            cartaoFilaApp.setVisibility(adb && !par ? View.GONE : View.VISIBLE);
             boolean acess = FabricaAccessibilityService.instancia != null;
             tvPasso2.setText(acess ? "✅ 2. Permissão de toque ligada" : "⬜ 2. Ligar a permissão de toque (acessibilidade)");
             tvPasso2.setTextColor(acess ? Ui.COR_OK : Ui.COR_ALERTA);
             btPasso2.setVisibility(acess ? View.GONE : View.VISIBLE);
             Macro ms = Macro.carregar(this, Plataforma.SHOPEE);
             boolean temMacro = ms != null && !ms.vazia();
-            tvPasso3.setText(temMacro ? "✅ 3. Caminho da Shopee pronto" : "⬜ 3. Caminho da Shopee: conecte e toque em Fazer tudo (ele vem da Central)");
-            tvPasso3.setTextColor(temMacro ? Ui.COR_OK : Ui.COR_ALERTA);
+            tvPasso3.setText(adb ? "3. Agende um rascunho na Central"
+                    : temMacro ? "✅ 3. Caminho da Shopee pronto" : "⬜ 3. Caminho da Shopee: conecte e toque em Fazer tudo (ele vem da Central)");
+            tvPasso3.setTextColor(adb || temMacro ? Ui.COR_OK : Ui.COR_ALERTA);
 
             FabricaAccessibilityService s = FabricaAccessibilityService.instancia;
             if (s != null) {

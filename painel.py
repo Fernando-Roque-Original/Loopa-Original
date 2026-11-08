@@ -3410,6 +3410,12 @@ def main() -> int:
                 _log(f"Erro na agenda Shopee USB: {e}")
             time.sleep(15)
 
+    def _loop_conexao_android():
+        while True:
+            shopee_usb.diagnostico()
+            time.sleep(15)
+
+    threading.Thread(target=_loop_conexao_android, daemon=True, name="conexao-android").start()
     threading.Thread(target=_loop_shopee_usb, daemon=True, name="shopee-usb").start()
     url = f"http://127.0.0.1:{porta}"
     url_cel = f"http://{ip_local}:{porta}/celular"

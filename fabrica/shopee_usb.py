@@ -185,9 +185,12 @@ def _serial() -> str:
     return _dispositivo_adb()["serial"]
 
 
-def _mensagem(serial: str, acao: str, id_: str) -> tuple[int, str]:
-    out = celular_adb._adb(["shell", "am", "broadcast", "--user", "current", "-a", f"{PACOTE}.USB_{acao}",
-                            "-p", PACOTE, "--es", "id", id_], serial, timeout=15)
+def _mensagem(serial: str, acao: str, id_: str, transporte: str = "") -> tuple[int, str]:
+    args = ["shell", "am", "broadcast", "--user", "current", "-a", f"{PACOTE}.USB_{acao}",
+            "-p", PACOTE, "--es", "id", id_]
+    if transporte:
+        args += ["--es", "transporte", transporte]
+    out = celular_adb._adb(args, serial, timeout=15)
     m = re.search(r"Broadcast completed: result=(\d+)(?:, data=\"(.*)\")?", out)
     if not m or int(m[1]) == 0:
         raise RuntimeError("Abra Fábrica Celular e ative o Serviço de Acessibilidade.")
@@ -197,9 +200,10 @@ def _mensagem(serial: str, acao: str, id_: str) -> tuple[int, str]:
 def diagnostico() -> dict:
     try:
         d = _dispositivo_adb()
-        codigo, detalhe = _mensagem(d["serial"], "PRONTO", "0" * 32)
+        transporte = "USB" if d["usb"] else "Wi-Fi"
+        codigo, detalhe = _mensagem(d["serial"], "PRONTO", "0" * 32, transporte)
         return {"pronto": codigo == 1, "detalhe": detalhe, "serial": d["serial"],
-                "modelo": d["modelo"], "transporte": "USB" if d["usb"] else "Wi-Fi"}
+                "modelo": d["modelo"], "transporte": transporte}
     except (OSError, RuntimeError, TimeoutExpired) as exc:
         return {"pronto": False, "detalhe": str(exc)}
 

@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 
@@ -20,12 +22,15 @@ import java.nio.charset.StandardCharsets;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 
-/** Transporte USB sem rede. Só o shell autorizado (permissão DUMP) entrega pedidos. */
+/** Transporte ADB por USB ou Wi-Fi. Só o shell autorizado (permissão DUMP) entrega pedidos. */
 final class UsbShopee extends BroadcastReceiver {
     private static final String PREFIXO = "br.fabricaafiliados.celular.USB_";
     private static final int PRONTO = 1, ESPERA = 2, RODANDO = 3, RASCUNHO = 4, CONFERIR = 5, ERRO = 6;
     private final FabricaAccessibilityService svc;
     private final SharedPreferences resultados;
+    private final Handler principal = new Handler(Looper.getMainLooper());
+    private final Runnable expirarConexao = () -> definirTransporte("");
+    private String transporte = "";
     private volatile boolean reproduzindo, confirmado;
 
     UsbShopee(FabricaAccessibilityService svc) {
@@ -40,7 +45,26 @@ final class UsbShopee extends BroadcastReceiver {
     }
 
     void fechar() {
+        principal.removeCallbacks(expirarConexao);
         svc.unregisterReceiver(this);
+    }
+
+    String transporte() {
+        return transporte;
+    }
+
+    private void definirTransporte(String via) {
+        if (!via.equals(transporte)) {
+            transporte = via;
+            Eventos.notificar();
+        }
+    }
+
+    private void registrarConexao(String via) {
+        if (!"USB".equals(via) && !"Wi-Fi".equals(via)) return;
+        definirTransporte(via);
+        principal.removeCallbacks(expirarConexao);
+        principal.postDelayed(expirarConexao, 50_000);
     }
 
     void aoEvento(AccessibilityEvent evento) {
@@ -59,6 +83,7 @@ final class UsbShopee extends BroadcastReceiver {
         String id = i.getStringExtra("id");
         if (!isOrderedBroadcast() || id == null || !id.matches("[a-f0-9]{32}")) return;
         String acao = i.getAction();
+        if ((PREFIXO + "PRONTO").equals(acao)) registrarConexao(i.getStringExtra("transporte"));
         String anterior = resultados.getString(id, "");
         if ((PREFIXO + "STATUS").equals(acao)) {
             if (anterior.isEmpty()) responder(CONFERIR, "Pedido sem retorno no Android. Confira os rascunhos.");

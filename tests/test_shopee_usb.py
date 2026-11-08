@@ -72,8 +72,9 @@ class TestShopeeUsb(unittest.TestCase):
             self.assertEqual(usb._serial(), cabo["serial"])
         with patch.object(usb.celular_adb, "dispositivos", return_value=[wifi, cabo]), \
                 patch.dict(usb.os.environ, {"FABRICA_ADB_SERIAL": wifi["serial"]}), \
-                patch.object(usb, "_mensagem", return_value=(1, "Android pronto.")):
+                patch.object(usb, "_mensagem", return_value=(1, "Android pronto.")) as mensagem:
             self.assertEqual(usb.diagnostico()["transporte"], "Wi-Fi")
+            mensagem.assert_called_once_with(wifi["serial"], "PRONTO", "0" * 32, "Wi-Fi")
         with patch.object(usb.celular_adb, "dispositivos", return_value=[wifi]), \
                 patch.dict(usb.os.environ, {"FABRICA_ADB_SERIAL": ""}):
             with self.assertRaisesRegex(RuntimeError, "selecione"):

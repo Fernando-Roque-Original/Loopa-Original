@@ -49,6 +49,11 @@ public class FabricaAccessibilityService extends AccessibilityService {
         Eventos.notificar();
     }
 
+    static String transporteCentral() {
+        FabricaAccessibilityService s = instancia;
+        return s == null || s.usb == null ? "" : s.usb.transporte();
+    }
+
     static final String ACAO_FOTO_TELA = "br.fabricaafiliados.celular.FOTO_TELA";
     private android.content.BroadcastReceiver receptorFoto;
 

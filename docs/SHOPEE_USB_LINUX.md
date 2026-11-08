@@ -30,7 +30,7 @@ No Android 11 ou superior, autorize a depuração USB, abra **Fábrica Celular**
 1. Conecte o PC e o Android à mesma rede. No Android, abra **Opções do desenvolvedor → Depuração sem fio → Parear dispositivo com código**.
 2. No PC, execute `adb pair IP:PORTA_DE_PAREAMENTO` e digite o código temporário quando solicitado.
 3. Execute `adb devices -l`. Se o telefone ainda não aparecer, use `adb connect IP:PORTA_DE_CONEXAO`, com a porta exibida na tela principal de **Depuração sem fio**.
-4. Copie a primeira coluna da linha do telefone para `FABRICA_ADB_SERIAL` no `.env`. Reinicie a Central com `systemctl --user restart fabrica-afiliados.service` e clique em **Checar conexão do Android**. O diagnóstico deve mostrar **Wi-Fi · Android pronto**.
+4. Copie a primeira coluna da linha do telefone para `FABRICA_ADB_SERIAL` no `.env`. Reinicie a Central com `systemctl --user restart fabrica-afiliados.service` e clique em **Checar conexão do Android**. O diagnóstico deve mostrar **Wi-Fi · Android pronto**. Na tela inicial do Fábrica Celular, o primeiro passo passa a mostrar **Conectado ao PC via Wi-Fi (ADB)**.
 
 No Mint com `avahi-utils`, use o nome estável `adb-…._adb-tls-connect._tcp` em `FABRICA_ADB_SERIAL` para localizar o mesmo Android quando o IP ou a porta mudar. Obtenha o nome em `avahi-browse -rt _adb-tls-connect._tcp`, usando a instância do seu aparelho seguida de `._adb-tls-connect._tcp`. Ao mudar de Wi-Fi, autorize a depuração na nova rede e conecte os dois aparelhos a ela. Se a rede não anunciar o aparelho, atualize `FABRICA_ADB_WIFI_ENDERECO` com o IP e a porta de conexão mostrados no Android e reinicie a Central.
 
