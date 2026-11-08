@@ -18,7 +18,6 @@ Integra os conceitos de:
 """
 from __future__ import annotations
 
-import base64
 import json
 import shutil
 import subprocess

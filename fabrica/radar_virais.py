@@ -309,7 +309,7 @@ def raspar_thedailyvirals_scrapling(limite: int = 3) -> list[dict]:
                 continue
             encontrados.append({
                 "produto": t,
-                "preco": "49,90",
+                "preco": "",
                 "dor": "problema recorrente do dia a dia resolvido em segundos",
                 "detalhes": "produto em alta no radar TheDailyVirals",
                 "foto": "fotos/exemplo.jpg",
@@ -427,7 +427,7 @@ def buscar_apify_tiktok_trends(apify_token: str, keyword: str = "achadinhos", li
                 if desc:
                     saida.append({
                         "produto": desc[:55],
-                        "preco": "39,90",
+                        "preco": "",
                         "dor": "problema resolvido no vídeo viral do TikTok",
                         "detalhes": desc[:160],
                         "foto": "fotos/exemplo.jpg",
@@ -441,7 +441,44 @@ def buscar_apify_tiktok_trends(apify_token: str, keyword: str = "achadinhos", li
     return []
 
 
-def descobrir_produtos_em_alta(nicho: str = "todos", quantidade: int = 3, existentes: set[str] | None = None) -> list[dict]:
+def _do_radar_de_tendencias(nicho: str, quantidade: int, existentes_norm: set[str]) -> list[dict]:
+    try:
+        from fabrica import tendencias
+        fila = tendencias.fila_para_piloto("" if nicho in ("", "todos", "viral", "virais") else nicho)
+        if not fila and nicho not in ("", "todos", "viral", "virais"):
+            fila = tendencias.fila_para_piloto("")  # nicho sem itens: usa o radar todo
+    except Exception as e:  # noqa: BLE001 - o radar é opcional
+        print(f"   [radar] Radar de tendências indisponível: {e}")
+        return []
+    saida: list[dict] = []
+    for c in fila:
+        nome = str(c.get("produto") or "").strip()
+        if not nome or nome.lower() in existentes_norm:
+            continue
+        foto = baixar_foto_real(c["foto"], _slug(nome))
+        if not foto:
+            continue
+        preco = f"{c['preco']:.2f}".replace(".", ",") if c.get("preco") else ""
+        saida.append({
+            "produto": nome[:90],
+            "preco": preco,
+            "dor": gerar_gancho_3s(nome, ""),
+            "detalhes": "Radar: " + ", ".join(c.get("motivos", [])),
+            "foto": foto,
+            "link_shopee": c.get("link") or c.get("link_busca", ""),
+            "comissao": f"{c['comissao']:g}" if c.get("comissao") else "",
+            "fonte": "Radar de Tendências · " + ("em ascensão" if c.get("rotulo") == "ascensao" else "em alta"),
+            "_radar_id": c["id"],
+        })
+        if len(saida) >= quantidade:
+            break
+    if saida:
+        print(f"   [radar] {len(saida)} produto(s) do Radar de Tendências (dados reais).")
+    return saida
+
+
+def descobrir_produtos_em_alta(nicho: str = "todos", quantidade: int = 3, existentes: set[str] | None = None,
+                               somente_reais: bool = True) -> list[dict]:
     """Orquestrador multi-fonte de produtos virais (Sem precisar colar link!):
     1. Tenta Bright Data (`gd_l1villgoiiidt09ci`) se `BRIGHTDATA_API_TOKEN` estiver no `.env`
     2. Tenta Apify se `APIFY_API_TOKEN` estiver no `.env`
@@ -451,6 +488,14 @@ def descobrir_produtos_em_alta(nicho: str = "todos", quantidade: int = 3, existe
     """
     existentes_norm = {e.lower().strip() for e in (existentes or set())}
     resultados: list[dict] = []
+
+    # 0. Radar de Tendências (dados reais: vendas, crescimento, comissão, foto do anúncio).
+    #    Prioriza quem está EM ASCENSÃO, depois quem está EM ALTA.
+    resultados.extend(_do_radar_de_tendencias(nicho, quantidade, existentes_norm))
+    if somente_reais:
+        # As outras fontes abaixo não trazem anúncio nem foto reais (só nomes,
+        # links de busca e foto de exemplo): viravam "produtos" falsos na fila.
+        return resultados[:quantidade]
 
     bd_token = (os.getenv("BRIGHTDATA_API_TOKEN") or "").strip()
     if bd_token:

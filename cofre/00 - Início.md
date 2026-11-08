@@ -5,7 +5,10 @@ Documentação do projeto **FabricaAfiliados**: vídeos de produto gerados com I
 > Este cofre funciona no **Obsidian** (abra a pasta `cofre` como vault) e também em qualquer editor Markdown.
 
 ## 🚀 Começo rápido
-1. [[21 - Tutorial Completo (Quem Gera o Video e Passo a Passo Google Flow)]] ⭐ **NOVO: Quem gera o vídeo & Como usar o Flow**
+0. [[28 - Tutorial Google Flow do zero ao vídeo publicado]] ⭐⭐ **COMECE AQUI: do zero ao vídeo publicado (Central Simples)**
+0. [[27 - Relatório de melhorias (Central Simples)]]: o que mudou em 06/11/2026 e por quê
+0. [[29 - Central Avançada (radar, áudio, automação e chaves)]] ⭐ **Radar de produtos virais, voz/música e onde colar cada chave de API**
+1. [[21 - Tutorial Completo (Quem Gera o Video e Passo a Passo Google Flow)]] (versão anterior, tela antiga em `/avancado`)
 2. [[20 - Guia Simplificado da Central e Quais APIs Usar]] ⭐ **NOVO: Onde pegar cada API e como usar a Central**
 3. [[02 - Instalação e configuração]]
 4. [[04 - Modo Flow (grátis)]]
@@ -38,6 +41,10 @@ Documentação do projeto **FabricaAfiliados**: vídeos de produto gerados com I
 | [[22 - Clonador Hypit AI e Rosto Humano UGC]] | Clonagem de vídeos bombásticos via SVML Word-Anchoring e Prompts Veo 3.1 com Creator Brasileiro UGC |
 | [[23 - Automação 100% Google Flow e Verificador de Postagens]] | Motor 100% autônomo (API-Anything + Reverse-API-Engineer), Bookmarklet, Hydration Anti-Flicker e Verificador TikTok + Shopee |
 | [[24 - Capas 9x16 de Alto CTR e Trilha Sonora com Auto-Ducking]] | Gerador 1080x1920 Safe Zones, Pillow local, 4 Estilos de Headline e Trilha Sonora com Ducking Nativo FFmpeg |
+| [[29 - Central Avançada (radar, áudio, automação e chaves)]] | Radar Em alta / Em ascensão, áudio -14 LUFS, automação e chaves de API |
+| [[30 - App Fábrica Celular (posta pelo celular sozinho)]] | ⭐ App do celular: “Fazer tudo agora” salva rascunhos na Shopee e no TikTok |
+| [[31 - Erros, correções e limitações (log)]] | Diário de erros e correções + limitação “atividade incomum” do Google Flow |
+| [[32 - Agenda do TikTok (agendar pelo PC)]] | Dia e hora por vídeo, N vídeos por dia, agendamento automático no TikTok Studio |
 | [[Changelog]] | Histórico de mudanças |
 
 ## ⚡ Comandos

@@ -1,0 +1,42 @@
+# 31 · Erros, correções e limitações (log)
+
+> Diário dos problemas encontrados ao testar o fluxo completo de verdade (celular real + Flow + TikTok Studio), com a causa e o que foi feito. Mais recente primeiro.
+
+## ⛔ Limitação do Google Flow: “Notamos uma atividade incomum”
+**O que aparece:** “Notamos uma atividade incomum. As extensões do navegador que modificam a página podem causar problemas.” e o botão “Tentar de novo”. A geração da cena para.
+
+**Por quê:** é a **proteção antirrobô do Google**. Ela aparece quando o Flow percebe muitas gerações seguidas comandadas por extensão/automação (cliques sintéticos, painel injetado na página, depurador do Chrome ligado).
+
+**O que a Fábrica faz (e o que NÃO faz):**
+- A extensão **para o piloto** e avisa (🛑) assim que vê a mensagem. **Nunca** clica em “Tentar de novo” sozinha.
+- A Fábrica **não tenta disfarçar** a automação (“clique humanizado”, esconder a extensão etc.). Burlar a detecção viola os termos do Google e arrisca **bloquear a sua conta Google** inteira (Flow, Gmail, Drive).
+
+**Caminhos que funcionam:**
+1. **Grátis, semi-automático (recomendado):** a Fábrica prepara o projeto, a imagem e o prompt; **você toca na setinha →** de cada cena. Baixar, montar, aprovar e mandar ao celular continua automático.
+2. **Ritmo baixo:** poucos vídeos por hora, com pausas. Se o aviso aparecer, pare por algumas horas.
+3. **Veo pela API do Gemini (pago):** o caminho oficial para automação total, sem navegador (`fabrica/video.py`, chave `GEMINI_API_KEY`). Cobra por segundo de vídeo.
+
+## 2026-11-08 · App celular
+| Problema | Causa | Correção |
+|---|---|---|
+| Permissão de toque sumiu sozinha | `adb shell am force-stop` (e “Forçar parada”) no Samsung **desliga** o serviço de acessibilidade | Nunca forçar parada; reabrir só com `am start`. Aviso no app e aqui. Só o usuário pode religar. |
+| “Postagem cancelada por você” no meio do TikTok | `adb shell uiautomator dump` (usado para olhar a tela) **interrompe** a acessibilidade | Não usar uiautomator durante a postagem; ver a tela por `screencap` ou pelo broadcast `FOTO_TELA`. |
+| “Fazer tudo agora” pulava o TikTok | Seguia a chave escondida “Postar no TikTok também” (desligada) | O lote sempre faz Shopee **e** TikTok (a chave vale só para a postagem automática). Texto explicativo no app. |
+| Vídeo que falhou nunca mais era tentado | Marca local “tentado” (anti-loop) valia também para o botão manual | Cada toque em **Fazer tudo agora** limpa “tentado” = mais uma chance; status antigos “erro/postando” da Central não bloqueiam o lote. |
+| TikTok parava no passo 5 (“não encontrei Avançar”) | O TikTok mudou o botão para **“Próximo (1)”** (teste A/B) | Passo aceita alternativas: `Avançar||Próximo` + “começa com”. |
+| TikTok parava no passo 7 (legenda) | A grade da galeria ainda carregava quando a macro tocou na bolinha do 1º vídeo → nada marcado, “Avançar” desabilitado | Espera maior depois da aba **Vídeos** (2 → 4 s). |
+| Lote dizia “Salvando 2 rascunho(s)” e não abria nada | Saídas silenciosas: erro engolido (`catch ignored`), postagem manual em andamento não encadeava a próxima, retorno de `iniciarPostagem` ignorado | Registro `FabricaLote` em cada decisão; erro vira notificação; se ocupado, confere de novo em 15 s; vigia de 40 s reinicia se nada começou; postagem manual durante o lote continua a fila. |
+| Link de afiliado: “não encontrei Comissão de Afiliados” (cola) | Produto/página sem a folha de comissão naquele momento | Fica para a próxima rodada; a Central só aceita link com o **seu** `an_…`. |
+
+## 2026-11-08 · Extensão / Flow
+| Problema | Causa | Correção |
+|---|---|---|
+| Flow ignorava o clique no → | O 1º clique logo depois de colar o prompt era engolido; a faixa “está depurando” empurrava a página e o clique errava o botão | Espera 2,5 s, repete o clique real e recalcula a posição do botão depois da faixa aparecer. |
+| Flow: “atividade incomum” | Ver a limitação acima | Para e avisa; nunca contorna. |
+
+## 2026-11-08 · TikTok Studio (PC)
+| Problema | Causa | Correção |
+|---|---|---|
+| Sem “Salvar rascunho” no site | A conta não tem rascunho no TikTok Studio web | Rascunho fica pelo app do celular; no PC, **agendamento** (ver [[32 - Agenda do TikTok (agendar pelo PC)]]). |
+| Clique por script em “Programar” não marcava | O site (React) ignora `element.click()` | Clique real (protocolo do Chrome) em tudo que muda estado. |
+| Janela “Permitir que o vídeo seja salvo para publicação agendada?” | Consentimento único da conta para agendar | Aceito uma vez com autorização do usuário; a extensão clica em **Permitir** se aparecer de novo. |

@@ -58,6 +58,17 @@ __pycache__/
 Thumbs.db
 desktop.ini
 
-# --- Scratch scripts tempor·rios ---
+# --- Scratch scripts tempor√°rios ---
 scratch/
 
+
+# --- App do celular: chave de assinatura, senha e APKs compilados ---
+*.keystore
+*.jks
+keystore.senha
+*.apk
+
+# --- Locais / ferramentas ---
+.superpowers/
+Executar
+cofre/.obsidian/workspace*.json

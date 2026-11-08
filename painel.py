@@ -9,6 +9,7 @@ Inicia um painel visual completo em http://127.0.0.1:8765 para controlar:
 """
 from __future__ import annotations
 
+import base64
 import json
 import mimetypes
 import os
@@ -26,9 +27,16 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from fabrica import agentes_virais, capas, config as cfgmod, edicao, flow_api_anything, flow_session, hypit_cloner, locucao, nvidia_engine, planilha, publicador, radar_virais, trilhas, whatsapp
+from fabrica import agentes_virais, capas, chaves, config as cfgmod, edicao, editor_video, flow_api_anything, flow_session, hypit_cloner, jornada, locucao, nvidia_engine, planilha, publicador, radar_virais, tendencias, trilhas, whatsapp
+from fabrica import app_celular_api as appcel
 
 RAIZ = cfgmod.RAIZ
+# Origens que podem chamar a API com o navegador. Qualquer outro site aberto no
+# Chrome NÃO pode ler suas chaves nem disparar ações na Central (anti-CSRF).
+_ORIGENS_PERMITIDAS = ("https://labs.google", "https://flow.google.com", "https://shopee.com.br")
+_CHAVES_SECRETAS = re.compile(r"KEY|SECRET|TOKEN|SENHA|PASSWORD", re.I)
+_MASCARA = "••••"
+_EXT_CONTATO = {"ts": 0.0}
 WEB_DIR = RAIZ / "web"
 PLANILHA = RAIZ / "produtos.csv"
 ENV_PATH = RAIZ / ".env"
@@ -166,6 +174,177 @@ def _arquivo_estavel(caminho: Path, intervalo_s: float = 1.5) -> bool:
         return False
 
 
+_RADAR = {"rodando": False}
+PASTA_PARA_POSTAR = Path.home() / "Desktop" / "Fábrica - vídeos para postar"
+TIKTOK_PENDENTE = RAIZ / "saida" / "tiktok_pendente.json"
+
+
+def _copiar_para_postar(video_path: Path) -> Path | None:
+    """Copia o vídeo final para a Área de Trabalho, com o nome do produto (antes ele
+    ficava escondido em saida/… e no meio da pasta Downloads)."""
+    try:
+        PASTA_PARA_POSTAR.mkdir(parents=True, exist_ok=True)
+        destino = PASTA_PARA_POSTAR / f"{video_path.parent.name}.mp4"
+        shutil.copy2(video_path, destino)
+        return destino
+    except OSError as exc:
+        _log(f"⚠️ Não consegui copiar o vídeo para a Área de Trabalho: {exc}")
+        return None
+
+
+def _salvar_pendente_tiktok(video_path: Path, legenda: str) -> None:
+    produto = video_path.parent.name
+    try:
+        produto = json.loads((video_path.parent / "produto.json").read_text(encoding="utf-8")).get("produto") or produto
+    except (OSError, json.JSONDecodeError):
+        pass
+    rel = str(video_path.resolve().relative_to(RAIZ.resolve())).replace("\\", "/")
+    TIKTOK_PENDENTE.write_text(json.dumps({
+        "video_rel": rel, "video_url": _url_midia(str(video_path)), "legenda": legenda, "produto": produto,
+        "nome_arquivo": f"{video_path.parent.name}.mp4", "criado": time.time(),
+        # caminho no disco: a extensão entrega o arquivo ao TikTok pelo protocolo do Chrome
+        # (igual a escolher o arquivo à mão) — o SDK do TikTok derruba uploads feitos por script
+        "arquivo_abs": str((PASTA_PARA_POSTAR / f"{video_path.parent.name}.mp4") if (PASTA_PARA_POSTAR / f"{video_path.parent.name}.mp4").exists() else video_path.resolve()),
+        # padrão: a extensão salva como RASCUNHO sozinha (você revisa e publica no app do TikTok)
+        "modo": "rascunho" if _ler_preferencias().get("tiktokModo", "rascunho") == "rascunho" else "manual",
+    }, ensure_ascii=False), encoding="utf-8")
+
+
+def _agenda_candidatos() -> list[dict]:
+    """Vídeos aprovados que ainda não foram publicados/agendados no TikTok (para a agenda)."""
+    st = appcel._status_app()
+    saida = []
+    for v in _cacheado("videos", 8, publicador.listar_videos_prontos):
+        pasta = Path(v["pasta"])
+        if v.get("postado_tiktok") or not jornada._ler_json(pasta / jornada.REVISAO_ARQ).get("aprovado"):
+            continue
+        produto = v["id"]
+        try:
+            produto = json.loads((pasta / "produto.json").read_text(encoding="utf-8")).get("produto") or produto
+        except (OSError, json.JSONDecodeError):
+            pass
+        rel = str(Path(v["video_path"]).resolve().relative_to(RAIZ.resolve())).replace("\\", "/")
+        saida.append({"video_rel": rel, "id": v["id"], "produto": produto,
+                      "tiktok": (st.get(f"{v['id']}::tiktok") or {}).get("etapa", "pendente")})
+    return saida
+
+
+def _abrir_upload_tiktok() -> str:
+    """Abre (ou recarrega) a página de upload do TikTok Studio no Navegador da Fábrica."""
+    from fabrica import navegador
+    if not navegador.disponivel():
+        return "Navegador da Fábrica fechado: abra o NAVEGADOR_FABRICA.bat (com o TikTok logado)."
+    url = "https://www.tiktok.com/tiktokstudio/upload"
+
+    def ir():
+        pw, nav = navegador._conectar()
+        try:
+            abas = [p for p in navegador._paginas(nav) if "tiktok.com/tiktokstudio" in p.url]
+            p = abas[0] if abas else nav.contexts[0].new_page()
+            p.goto(url, wait_until="domcontentloaded")
+            p.bring_to_front()
+        finally:
+            pw.stop()
+    threading.Thread(target=ir, daemon=True).start()
+    return ""
+
+
+def _agenda_enviar_proximo(simular: bool = False) -> dict:
+    """Prepara o próximo vídeo da agenda para a extensão agendar no TikTok Studio."""
+    from fabrica import agenda_tiktok as ag
+    prox = ag.proximo()
+    if not prox:
+        atras = ag.atrasados()
+        msg = (f"{len(atras)} vídeo(s) com horário que já passou: dê uma nova data (ou “Distribuir automático”)."
+               if atras else "Nenhum vídeo com data dentro dos próximos 10 dias para agendar.")
+        return {"ok": False, "erro": msg}
+    rel, it = prox
+    video = _resolver_em_saida(rel)
+    if not video or not video.exists():
+        ag.marcar(rel, "erro", "Vídeo não encontrado no PC")
+        return {"ok": False, "erro": f"Vídeo não encontrado: {rel}"}
+    legenda = (video.parent / "legenda.txt").read_text(encoding="utf-8") if (video.parent / "legenda.txt").exists() else ""
+    _copiar_para_postar(video)
+    _salvar_pendente_tiktok(video, legenda)
+    pend = json.loads(TIKTOK_PENDENTE.read_text(encoding="utf-8"))
+    pend.update({"modo": "agendar", "agendar_em": it["quando"], "continuar": not simular, "simular": simular})
+    TIKTOK_PENDENTE.write_text(json.dumps(pend, ensure_ascii=False), encoding="utf-8")
+    ag.marcar(rel, "enviando", "Preenchendo no TikTok Studio")
+    _log(f"🗓️ TikTok: agendando {video.parent.name} para {it['quando']} pelo TikTok Studio…")
+    return {"ok": True, "video_rel": rel, "quando": it["quando"]}
+
+
+def _url_midia(caminho: str) -> str:
+    """Caminho absoluto dentro do projeto → endereço /midia/... (vazio se não der)."""
+    if not caminho:
+        return ""
+    try:
+        rel = Path(caminho).resolve().relative_to(RAIZ.resolve())
+    except (ValueError, OSError):
+        return ""
+    return "/midia/" + urllib.parse.quote(str(rel).replace("\\", "/"))
+
+
+def _iniciar_coleta_radar(nicho: str = "", manual: bool = False) -> bool:
+    """Roda todas as fontes do radar em segundo plano (não usa a fila de tarefas)."""
+    with _LOCK:
+        if _RADAR["rodando"]:
+            return False
+        _RADAR["rodando"] = True
+
+    def worker():
+        _log("📡 Radar: coletando produtos (Shopee API, Google Trends, Apify, Bright Data)…")
+        try:
+            dados = tendencias.coletar_tudo(nicho, log=_log, pelo_navegador=bool(_ler_preferencias().get("coletaNavegador", True)),
+                                            intervalo_navegador_s=0 if manual else 2 * 3600)
+            _log(f"✔ Radar atualizado: {len(dados['em_alta'])} em alta · {len(dados['ascensao'])} com crescimento medido.")
+        except Exception as exc:  # noqa: BLE001
+            _log(f"✖ Radar: {exc}")
+        finally:
+            with _LOCK:
+                _RADAR["rodando"] = False
+
+    threading.Thread(target=worker, daemon=True).start()
+    return True
+
+
+def _importar_clipe_na_sessao(sessao: dict, alvo_proj: Path, arquivo: Path, cena_idx: int) -> dict:
+    """Valida o clipe, salva como <cena>.mp4, avança a fila e monta quando todas
+    as cenas chegam. Usado pelo Auto-Watcher (pasta Downloads) e pelo envio
+    direto da extensão (/api/flow/clipe_enviar)."""
+    sid = sessao["session_id"]
+    # BUG antigo: era chamado com `cena_idx=` (parâmetro inexistente). A exceção
+    # era engolida e o Auto-Watcher NUNCA importava os downloads do Flow.
+    flow_session.registrar_evento(sid, "download_iniciado", scene_idx=cena_idx, filename=arquivo.name)
+    destino_nome = f"{cena_idx + 1}.mp4"
+    try:
+        res_ver = flow_api_anything.verificar_tempo_e_salvar_clipe(
+            arquivo,
+            alvo_proj,
+            log_fn=_log,
+            disparar_montagem=False,
+            destino_nome=destino_nome,
+            duracao_min_s=1.0,
+            duracao_max_s=60.0,
+        )
+    except Exception as exc:
+        flow_session.marcar_arquivo_observado(sid, str(arquivo))
+        flow_session.registrar_evento(sid, "erro_cena", scene_idx=cena_idx, filename=arquivo.name, detalhe=str(exc))
+        _log(f"⚠️ Clipe rejeitado na cena {cena_idx + 1}: {exc}")
+        return {"ok": False, "erro": str(exc)}
+    flow_session.marcar_arquivo_observado(sid, str(arquivo))
+    flow_session.registrar_evento(sid, "clip_capturado", scene_idx=cena_idx, filename=destino_nome,
+                                  duration_s=res_ver["duracao_s"], detalhe=f"{arquivo.name} capturado")
+    _log(f"✔ Cena {cena_idx + 1} capturada ({res_ver['duracao_s']}s) → {alvo_proj.name}/{destino_nome}")
+    _WATCHER_FLOW["ultimo_importado"] = f"{arquivo.name} ({res_ver['duracao_s']}s) -> {alvo_proj.name}/{destino_nome}"
+    atualizada = flow_session.carregar(sid)
+    if atualizada:
+        _WATCHER_FLOW["cena_idx"] = atualizada.get("current_scene", cena_idx)
+    if flow_session.precisa_montagem(atualizada):
+        _disparar_montagem_sessao(sid, alvo_proj)
+    return {"ok": True, "cena": cena_idx, "duracao_s": res_ver["duracao_s"], "session": flow_session.carregar(sid)}
+
+
 def _loop_auto_watcher_downloads() -> None:
     """Importa somente o clipe novo da sessão Flow ativa e monta uma vez."""
     pasta_downloads = Path.home() / "Downloads"
@@ -174,7 +353,9 @@ def _loop_auto_watcher_downloads() -> None:
         time.sleep(2.5)
         try:
             sessao = flow_session.carregar()
-            if not _WATCHER_FLOW.get("ativo") or not sessao or not pasta_downloads.exists():
+            # A sessão fica salva em disco: mesmo depois de reabrir a Central, a
+            # fila ativa continua sendo vigiada (antes dependia de memória).
+            if not sessao or not pasta_downloads.exists():
                 continue
             if sessao.get("status") in {"encerrada", "concluida", "montando"}:
                 continue
@@ -201,7 +382,8 @@ def _loop_auto_watcher_downloads() -> None:
                 if _WATCHER_FLOW.get("ambiguidade") != aviso:
                     _WATCHER_FLOW["ambiguidade"] = aviso
                     _log(f"ℹ️ Auto-Watcher: {aviso}")
-            _WATCHER_FLOW["ambiguidade"] = ""
+            else:
+                _WATCHER_FLOW["ambiguidade"] = ""
             candidato_atual = min(candidatos, key=lambda p: p.stat().st_mtime)
             if not _arquivo_estavel(candidato_atual):
                 continue
@@ -214,54 +396,12 @@ def _loop_auto_watcher_downloads() -> None:
             if not _dentro_de(alvo_proj, pasta_flow) or not alvo_proj.exists():
                 flow_session.registrar_evento(sessao["session_id"], "sessao_erro", detalhe="Projeto Flow da sessão não existe mais.")
                 continue
-            cena_idx = int(sessao.get("current_scene", 0))
-            flow_session.registrar_evento(sessao["session_id"], "download_iniciado", cena_idx=cena_idx, filename=mais_novo.name)
-            destino_nome = f"{cena_idx + 1}.mp4"
-            try:
-                res_ver = flow_api_anything.verificar_tempo_e_salvar_clipe(
-                    mais_novo,
-                    alvo_proj,
-                    log_fn=_log,
-                    disparar_montagem=False,
-                    destino_nome=destino_nome,
-                    duracao_min_s=1.0,
-                    duracao_max_s=60.0,
-                )
-            except Exception as exc:
-                flow_session.marcar_arquivo_observado(sessao["session_id"], str(mais_novo))
-                flow_session.registrar_evento(
-                    sessao["session_id"],
-                    "erro_cena",
-                    scene_idx=cena_idx,
-                    filename=mais_novo.name,
-                    detalhe=str(exc),
-                )
-                _log(f"⚠️ Clipe rejeitado na cena {cena_idx + 1}: {exc}")
-                continue
-            flow_session.marcar_arquivo_observado(sessao["session_id"], str(mais_novo))
-            flow_session.registrar_evento(
-                sessao["session_id"],
-                "clip_capturado",
-                scene_idx=cena_idx,
-                filename=destino_nome,
-                duration_s=res_ver["duracao_s"],
-                detalhe=f"{mais_novo.name} capturado",
-            )
-            _WATCHER_FLOW["ultimo_importado"] = f"{mais_novo.name} ({res_ver['duracao_s']}s) -> {alvo_proj.name}/{destino_nome}"
-            atualizada = flow_session.carregar(sessao["session_id"])
-            if atualizada:
-                _WATCHER_FLOW["cena_idx"] = atualizada.get("current_scene", cena_idx)
-            if flow_session.precisa_montagem(atualizada):
-                flow_session.registrar_evento(sessao["session_id"], "montagem_iniciada")
-                aceitou = _rodar_em_background(
-                    f"Auto-Montagem Flow ({alvo_proj.name})",
-                    [sys.executable, "fabrica.py", "--montar", "--dublar", "--projeto-flow", alvo_proj.name],
-                    on_finish=lambda ok, _code, sid=sessao["session_id"]: flow_session.registrar_evento(sid, "montagem_concluida" if ok else "montagem_erro", detalhe="Montagem finalizada" if ok else "A montagem retornou erro."),
-                )
-                if not aceitou:
-                    flow_session.registrar_evento(sessao["session_id"], "montagem_erro", detalhe="Outra tarefa já está em execução; tente montar novamente.")
+            _importar_clipe_na_sessao(sessao, alvo_proj, mais_novo, int(sessao.get("current_scene", 0)))
         except Exception as exc:
-            _log(f"⚠️ Auto-Watcher Flow aguardando recuperação: {exc}")
+            msg = f"⚠️ Auto-Watcher Flow aguardando recuperação: {exc}"
+            if _WATCHER_FLOW.get("ultimo_erro") != msg:  # não inunda o registro a cada 2,5 s
+                _WATCHER_FLOW["ultimo_erro"] = msg
+                _log(msg)
 
 
 def _log(msg: str) -> None:
@@ -313,12 +453,211 @@ def _rodar_em_background(nome: str, cmd: list[str], on_finish=None) -> bool:
         except Exception as e:
             _log(f"✖ Erro ao executar {nome}: {e}")
         finally:
+            _CACHE.pop("videos", None)  # vídeo novo aparece na hora na tela avançada
             with _LOCK:
                 _TAREFA_ATIVA["rodando"] = False
                 _TAREFA_ATIVA["comando"] = ""
 
     threading.Thread(target=worker, daemon=True).start()
     return True
+
+
+_CACHE: dict[str, tuple[float, object]] = {}
+
+
+def _cacheado(chave: str, ttl_s: float, fn):
+    """A tela avançada consulta /api/estado a cada 2,5 s. Antes isso pingava a API
+    da NVIDIA (até 6 s), o VoiceStudio e rodava ffprobe em todos os vídeos A CADA
+    consulta. Agora cada fonte lenta é recalculada no máximo a cada `ttl_s`."""
+    agora = time.time()
+    hit = _CACHE.get(chave)
+    if hit and agora - hit[0] < ttl_s:
+        return hit[1]
+    valor = fn()
+    _CACHE[chave] = (agora, valor)
+    return valor
+
+
+def _env_mascarado() -> dict[str, str]:
+    """Versão do .env segura para enviar ao navegador: segredos viram ••••1234."""
+    saida = {}
+    for k, v in _ler_env_dict().items():
+        if v and _CHAVES_SECRETAS.search(k):
+            saida[k] = f"{_MASCARA}{v[-4:]}" if len(v) > 8 else _MASCARA
+        else:
+            saida[k] = v
+    return saida
+
+
+def _iniciar_sessao_flow(alvo_proj: Path, auto: bool = False) -> dict:
+    """Cria (ou reaproveita) a sessão Flow do pacote e congela a linha de base de Downloads."""
+    scene_count, cenas = 1, []
+    rot_arq = alvo_proj / "roteiro.json"
+    if rot_arq.exists():
+        try:
+            rot = json.loads(rot_arq.read_text(encoding="utf-8"))
+            cenas = rot.get("cenas", []) if isinstance(rot.get("cenas", []), list) else []
+            scene_count = max(1, len(cenas))
+        except Exception:
+            pass
+    ativa = flow_session.carregar()
+    if ativa and ativa.get("status") not in flow_session.TERMINAL_SESSION_STATES and ativa.get("projeto_id") != alvo_proj.name:
+        # Só pode haver uma fila por vez: a anterior é encerrada (os clipes ficam salvos).
+        flow_session.encerrar(ativa["session_id"], "Substituída por uma nova fila.")
+    resultado = flow_session.iniciar(alvo_proj.name, scene_count, cenas, auto=auto)
+    if not resultado.get("ok"):
+        return resultado
+    sessao = resultado["session"]
+    # Cenas cujo clipe já está na pasta contam como capturadas (retomar sem refazer).
+    pasta_clipes = alvo_proj / "COLOQUE_OS_CLIPES_AQUI"
+    if not resultado.get("reused") and pasta_clipes.exists():
+        for idx in range(scene_count):
+            if (pasta_clipes / f"{idx + 1}.mp4").exists():
+                try:
+                    r = flow_session.registrar_evento(sessao["session_id"], "clip_capturado", scene_idx=idx,
+                                                      filename=f"{idx + 1}.mp4", detalhe="clipe já existente")
+                    sessao = r.get("session", sessao)
+                except ValueError:
+                    pass
+    pasta_downloads = Path.home() / "Downloads"
+    ext_v = {".mp4", ".mov", ".webm", ".mkv"}
+    baseline = [str(p) for p in pasta_downloads.glob("*") if p.is_file() and p.suffix.lower() in ext_v] if pasta_downloads.exists() else []
+    for caminho in baseline:
+        flow_session.marcar_arquivo_observado(sessao["session_id"], caminho)
+    _WATCHER_FLOW.update({
+        "ativo": True,
+        "projeto_id": alvo_proj.name,
+        "session_id": sessao["session_id"],
+        "desde": sessao["started_at_epoch"],
+        "cena_idx": sessao.get("current_scene", 0),
+        "arquivos_vistos": set(baseline),
+    })
+    fotos = list(alvo_proj.glob("foto_produto.*"))
+    if fotos:
+        _colocar_no_topo_downloads(fotos[0], f"00_FOTO_PRODUTO_FLOW{fotos[0].suffix.lower()}")
+    if flow_session.precisa_montagem(flow_session.carregar(sessao["session_id"])):
+        _disparar_montagem_sessao(sessao["session_id"], alvo_proj)
+    return {"ok": True, "session": flow_session.carregar(sessao["session_id"]) or sessao, "reused": resultado.get("reused", False)}
+
+
+def _afiliado_id() -> str:
+    """Seu ID de afiliado (an_...): da preferência ou aprendido de um link seu já salvo."""
+    pid = str(_ler_preferencias().get("afiliadoId") or "")
+    if pid:
+        return pid
+    try:
+        for l in planilha.ler(PLANILHA) if PLANILHA.exists() else []:
+            link = l.get("link_afiliado", "")
+            if str(l.get("link_afiliado_proprio", "")).lower() in {"1", "true", "sim"} and "s.shopee.com.br" in link:
+                pid = appcel.afiliado_do_destino(appcel.resolver_link_curto(link))
+                if pid:
+                    _salvar_preferencias({"afiliadoId": pid})
+                    _log(f"🔑 ID de afiliado aprendido do seu link salvo: {pid}")
+                    return pid
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
+
+
+def _pedidos_link_afiliado() -> list[dict]:
+    """Produtos que ainda não têm o SEU link de afiliado e têm o endereço do anúncio."""
+    pedidos = []
+    for l in planilha.ler(PLANILHA) if PLANILHA.exists() else []:
+        if str(l.get("link_afiliado_proprio", "")).lower() in {"1", "true", "sim"}:
+            continue
+        if (l.get("status") or "") == "postado":
+            continue
+        url = (l.get("link_shopee") or "").strip()
+        item = appcel.item_da_url(url)
+        if not item:
+            continue
+        pedidos.append({"id": jornada.slug(l.get("produto", "")), "produto": l.get("produto", ""),
+                        "url": f"https://shopee.com.br/product/{item[0]}/{item[1]}"})
+    return pedidos[:10]
+
+
+def _receber_link_afiliado(pid: str, link: str, erro: str) -> tuple[dict, int]:
+    linhas = planilha.ler(PLANILHA) if PLANILHA.exists() else []
+    linha = next((l for l in linhas if jornada.slug(l.get("produto", "")) == pid), None)
+    if not linha:
+        return {"ok": False, "erro": "Produto não encontrado na Central."}, 404
+    nome = linha.get("produto", "")[:60]
+    if erro or not link:
+        _log(f"📱 Link de afiliado de “{nome}” falhou no celular: {erro or 'link vazio'}")
+        return {"ok": False, "erro": erro or "link vazio"}, 200
+    esperado = _afiliado_id()
+    ok, msg, afiliado = appcel.conferir_link_afiliado(link, linha.get("link_shopee", ""), esperado)
+    if not ok:
+        _log(f"⚠️ Link do celular RECUSADO para “{nome}”: {msg} ({link})")
+        return {"ok": False, "erro": msg}, 200
+    if not esperado and afiliado:
+        _salvar_preferencias({"afiliadoId": afiliado})
+    linha["link_afiliado"] = link
+    linha["link_afiliado_proprio"] = "1"
+    planilha.salvar(PLANILHA, linhas)
+    # vídeos já feitos desse produto passam a usar o link novo
+    for pj in (RAIZ / "saida").rglob("produto.json"):
+        try:
+            d = json.loads(pj.read_text(encoding="utf-8"))
+            if jornada.slug(d.get("produto", "")) == pid:
+                d["link_afiliado"] = link
+                pj.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            continue
+    _CACHE.pop("videos", None)
+    _log(f"🔗 Link de afiliado do celular salvo para “{nome}”: {link} ({msg})")
+    return {"ok": True, "link": link, "afiliado": afiliado}, 200
+
+
+def _quer_dublar() -> bool:
+    """True = narra com a voz da Central (VoiceStudio/neural). False = mantém o áudio
+    que o Veo/Flow gerou no próprio clipe. ANTES a montagem da fila do Flow e o botão
+    "Montar vídeo" mandavam --dublar SEMPRE, ignorando essa escolha."""
+    return bool(_ler_preferencias().get("dublar", True))
+
+
+def _cmd_montar(projeto: str, dublar: bool | None = None) -> list[str]:
+    cmd = [sys.executable, "fabrica.py", "--montar", "--projeto-flow", projeto]
+    if _quer_dublar() if dublar is None else dublar:
+        cmd.append("--dublar")
+    return cmd
+
+
+def _disparar_montagem_sessao(session_id: str, alvo_proj: Path) -> bool:
+    flow_session.registrar_evento(session_id, "montagem_iniciada")
+    _log("🔊 Áudio da montagem: " + ("voz narrada pela Central" if _quer_dublar() else "áudio original do Flow (Veo)"))
+    aceitou = _rodar_em_background(
+        f"Montagem do vídeo ({alvo_proj.name})",
+        _cmd_montar(alvo_proj.name),
+        on_finish=lambda ok, _code, sid=session_id: flow_session.registrar_evento(
+            sid, "montagem_concluida" if ok else "montagem_erro",
+            detalhe="Montagem finalizada" if ok else "A montagem retornou erro. Veja o registro de atividade."),
+    )
+    if not aceitou:
+        flow_session.registrar_evento(session_id, "montagem_erro", detalhe="Outra tarefa já está em execução; clique em Montar vídeo de novo em instantes.")
+    return aceitou
+
+
+def _pasta_flow_do_produto(produto_id: str) -> Path | None:
+    prod = next((p for p in jornada.listar_produtos() if p["id"] == produto_id), None)
+    if not prod:
+        return None
+    pasta = next((Path(p["pasta"]) for p in prod["pastas"] if p["tipo"] == "flow" and p["tem_roteiro"]), None)
+    return pasta
+
+
+def _resolver_em_saida(caminho_raw: str) -> Path | None:
+    """Resolve um caminho vindo do navegador e garante que está dentro de saida/."""
+    if not caminho_raw:
+        return None
+    p = Path(caminho_raw)
+    if not p.is_absolute():
+        p = RAIZ / p
+    try:
+        p = p.resolve()
+    except OSError:
+        return None
+    return p if _dentro_de(p, RAIZ / "saida") and p.exists() else None
 
 
 def _ler_env_dict() -> dict[str, str]:
@@ -336,6 +675,21 @@ def _ler_env_dict() -> dict[str, str]:
 
 
 def _salvar_env_dict(novos: dict[str, str]) -> None:
+    # Nunca grava a máscara "••••1234" por cima da chave real; aceita só chaves válidas.
+    def _valor_ok(k: str, v: str) -> bool:
+        # A máscara pode chegar corrompida (�): foi assim que a chave do Gemini virou lixo.
+        if v.startswith(_MASCARA) or "•" in v or "�" in v:
+            return False
+        # Chaves/tokens de API são sempre ASCII: qualquer outra coisa é lixo colado.
+        return not (_CHAVES_SECRETAS.search(k) and v and not v.isascii())
+
+    novos = {
+        str(k).strip(): str(v).replace("\n", " ").replace("\r", " ").strip()
+        for k, v in (novos or {}).items()
+        if re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", str(k).strip()) and _valor_ok(str(k).strip(), str(v).strip())
+    }
+    if not novos:
+        return
     caminho_base = ENV_PATH if ENV_PATH.exists() else (RAIZ / ".env.example")
     linhas = caminho_base.read_text(encoding="utf-8", errors="replace").splitlines() if caminho_base.exists() else []
     chaves_vistas = set()
@@ -498,24 +852,59 @@ class PainelHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args) -> None:  # silencia log HTTP padrão
         return
 
+    def _cliente_local(self) -> bool:
+        return (self.client_address[0] if self.client_address else "") in {"127.0.0.1", "::1", "localhost"}
+
+    def _origem_permitida(self) -> bool:
+        """Sem Origin (curl/scripts/mesma aba) ou origem da própria Central/extensão/Flow."""
+        origem = (self.headers.get("Origin") or "").strip()
+        if not origem or origem == "null":
+            return True
+        if origem.startswith("chrome-extension://"):
+            return True
+        if origem in _ORIGENS_PERMITIDAS:
+            return True
+        host = urllib.parse.urlparse(origem).hostname or ""
+        return host in {"127.0.0.1", "localhost"}
+
+    def _cors_origem(self) -> str:
+        origem = (self.headers.get("Origin") or "").strip()
+        return origem if origem and self._origem_permitida() else "http://127.0.0.1:" + os.getenv("PORTA_PAINEL", "8765")
+
     def _json(self, dados: dict, status: int = 200) -> None:
         corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(corpo)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Origin", self._cors_origem())
+        self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(corpo)
 
     def do_OPTIONS(self) -> None:
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Origin", self._cors_origem())
+        self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
         self.end_headers()
+
+    def _servir_html(self, arq: Path) -> None:
+        if not arq.exists():
+            self._json({"erro": f"{arq.name} não encontrado"}, 404)
+            return
+        conteudo = arq.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(conteudo)))
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+        self.end_headers()
+        self.wfile.write(conteudo)
 
     def _ler_body_json(self) -> dict:
         try:
@@ -529,9 +918,338 @@ class PainelHandler(BaseHTTPRequestHandler):
         raw = self.rfile.read(tam).decode("utf-8", errors="replace")
         return json.loads(raw) if raw else {}
 
+    # ------------------------------------------------------------------
+    # App "Fábrica Celular" (rede de casa, protegido por token). /m/*
+    # ------------------------------------------------------------------
+    def _rotas_app_celular(self, metodo: str, rota: str, parsed) -> bool:
+        if not rota.startswith("/m/"):
+            return False
+        from fabrica import app_celular_api as appcel
+        from fabrica import roteiro as roteiro_mod
+        if metodo == "GET" and rota == "/m/ping":
+            self._json({"ok": True, "app": "fabrica-afiliados", "versao": "1", "nome": appcel.nome_pc()})
+            return True
+        if metodo == "GET" and rota == "/m/app.apk":
+            if not appcel.APK.exists():
+                self._json({"ok": False, "erro": "O app ainda não foi compilado (app_celular/build.ps1)."}, 404)
+                return True
+            dados = appcel.APK.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.android.package-archive")
+            self.send_header("Content-Disposition", 'attachment; filename="FabricaCelular.apk"')
+            self.send_header("Content-Length", str(len(dados)))
+            self.end_headers()
+            self.wfile.write(dados)
+            return True
+        if metodo == "POST" and rota == "/m/parear":
+            try:
+                body = self._ler_body_json()
+            except Exception:  # noqa: BLE001
+                body = {}
+            status, res = appcel.parear(str(body.get("codigo") or ""), str(body.get("aparelho") or ""))
+            if status == 200:
+                _log(f"📱 Celular pareado: {body.get('aparelho') or 'Celular'}")
+            self._json(res, status)
+            return True
+        aparelho = appcel.autenticar(self.headers.get("X-Fabrica-Token", ""))
+        if not aparelho:
+            self._json({"ok": False, "erro": "Celular não pareado (ou removido). Pareie de novo com o código da Central."}, 401)
+            return True
+        if metodo == "GET" and rota == "/m/pedidos_link":
+            self._json({"ok": True, "pedidos": _pedidos_link_afiliado()})
+            return True
+        if metodo == "POST" and rota == "/m/link":
+            body = self._ler_body_json()
+            self._json(*_receber_link_afiliado(str(body.get("id") or ""), str(body.get("link") or ""), str(body.get("erro") or "")))
+            return True
+        if metodo == "GET" and rota == "/m/macros":
+            self._json({"ok": True, "macros": appcel.macros_prontas()})
+            return True
+        if metodo == "GET" and rota == "/m/fila":
+            prefs = _ler_preferencias()
+            videos = _cacheado("videos", 8, publicador.listar_videos_prontos)
+            aprovado = lambda pasta: bool(jornada._ler_json(pasta / jornada.REVISAO_ARQ).get("aprovado"))  # noqa: E731
+            fila = appcel.montar_fila(videos, aprovado, roteiro_mod.nome_curto)
+            self._json({"ok": True, "videos": fila, "auto": bool(prefs.get("celularAuto", False)),
+                        "max_dia": int(prefs.get("celularMaxDia", 3) or 3)})
+            return True
+        if metodo == "GET" and rota == "/m/video":
+            vid = urllib.parse.parse_qs(parsed.query).get("id", [""])[0]
+            videos = _cacheado("videos", 8, publicador.listar_videos_prontos)
+            alvo = next((Path(v["video_path"]) for v in videos if v["id"] == vid), None)
+            if not alvo or not alvo.exists() or not _dentro_de(alvo, RAIZ / "saida"):
+                self._json({"ok": False, "erro": "Vídeo não encontrado."}, 404)
+                return True
+            tamanho = alvo.stat().st_size
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(tamanho))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            enviados = 0
+            try:
+                with open(alvo, "rb") as f:
+                    while True:
+                        bloco = f.read(256 * 1024)
+                        if not bloco:
+                            break
+                        self.wfile.write(bloco)
+                        enviados += len(bloco)
+                self.wfile.flush()
+            except Exception as exc:  # noqa: BLE001 - registra para diagnosticar o celular
+                _log(f"⚠️ Download do celular interrompido em {enviados}/{tamanho} bytes: {exc}")
+            return True
+        if metodo == "POST" and rota == "/m/status":
+            try:
+                body = self._ler_body_json()
+                plataforma = str(body.get("plataforma") or "shopee")
+                appcel.registrar_status(str(body.get("id") or ""), str(body.get("etapa") or ""), str(body.get("detalhe") or ""), plataforma)
+            except Exception as exc:  # noqa: BLE001
+                self._json({"ok": False, "erro": str(exc)[:200]}, 400)
+                return True
+            etapa = body.get("etapa")
+            _log(f"📱 {aparelho.get('aparelho')} [{plataforma}]: {body.get('id')} → {etapa}" + (f" ({body.get('detalhe')})" if body.get("detalhe") else ""))
+            if etapa in ("rascunho", "publicado"):
+                videos = _cacheado("videos", 8, publicador.listar_videos_prontos)
+                alvo = next((Path(v["video_path"]) for v in videos if v["id"] == body.get("id")), None)
+                if alvo:
+                    publicador.verificar_e_confirmar_postagem(video_path=alvo, plataforma=plataforma, postado=(etapa == "publicado"), url_post="")
+                    _CACHE.pop("videos", None)
+            self._json({"ok": True})
+            return True
+        self._json({"ok": False, "erro": "Rota do app não encontrada."}, 404)
+        return True
+
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         rota = parsed.path
+        try:
+            if self._rotas_app_celular("GET", rota, parsed):
+                return
+        except Exception as exc:  # noqa: BLE001 - nunca derruba a conexão do celular sem resposta
+            import traceback
+            _log(f"✖ Rota do celular {rota} falhou: {exc} | {traceback.format_exc().splitlines()[-3:]}")
+            self._json({"ok": False, "erro": f"Erro na Central: {exc}"}, 500)
+            return
+
+        # O celular na rede Wi-Fi só acessa o portal e os vídeos. A API (que
+        # contém configurações) fica restrita a este PC e a origens confiáveis.
+        if rota.startswith("/api/") and (not self._cliente_local() or not self._origem_permitida()):
+            self._json({"ok": False, "erro": "Acesso à API permitido somente neste PC."}, 403)
+            return
+        if rota == "/api/flow/tarefa_ativa":
+            _EXT_CONTATO["ts"] = time.time()
+
+        if rota == "/api/jornada":
+            qs = urllib.parse.parse_qs(parsed.query)
+            prefs = _ler_preferencias()
+            produto_id = (qs.get("produto", [""])[0] or prefs.get("produtoAtivo", "")).strip()
+            sessao = flow_session.carregar()
+            if sessao and sessao.get("status") in flow_session.TERMINAL_SESSION_STATES:
+                sessao = None
+            with _LOCK:
+                tarefa = dict(_TAREFA_ATIVA)
+                logs = list(_LOGS[-40:])
+            dados = jornada.calcular(produto_id, sessao, tarefa)
+            porta = int(os.getenv("PORTA_PAINEL", "8765"))
+            dados.update({
+                "ok": True,
+                "sessao_flow": sessao,
+                "tarefa": tarefa,
+                "logs": logs,
+                "escudo": publicador.status_escudo_antiban(),
+                "extensao_ts": _EXT_CONTATO["ts"],
+                "url_celular": f"http://{whatsapp.obter_ip_local()}:{porta}/celular",
+                "redes_celular": [{**d, "url": f"http://{d['ip']}:{porta}/celular"} for d in whatsapp.listar_ips_locais()],
+                "gemini_configurado": bool(_ler_env_dict().get("GEMINI_API_KEY")),
+                "audio_narrado": _quer_dublar(),
+            })
+            self._json(dados)
+            return
+
+        if rota == "/api/diagnostico":
+            self._json({"ok": True, **jornada.diagnostico(_EXT_CONTATO["ts"])})
+            return
+
+        if rota == "/api/radar":
+            nicho = urllib.parse.parse_qs(parsed.query).get("nicho", [""])[0]
+            dados = tendencias.listar(nicho)
+            dados["coletando"] = _RADAR["rodando"]
+            dados["fila_piloto"] = len(tendencias.fila_para_piloto(nicho))
+            dados["pedido_navegador"] = tendencias.status_pedido()
+            dados["coleta_navegador"] = bool(_ler_preferencias().get("coletaNavegador", True))
+            self._json(dados)
+            return
+
+        if rota == "/estudio":
+            self._servir_html(WEB_DIR / "estudio.html")
+            return
+
+        if rota == "/api/estudio":
+            video = _resolver_em_saida(urllib.parse.parse_qs(parsed.query).get("video", [""])[0])
+            if not video or video.name != "video_final.mp4":
+                self._json({"ok": False, "erro": "Vídeo não encontrado."}, 404)
+                return
+            pasta = video.parent
+            pasta_clipes = pasta / jornada.PASTA_CLIPES
+            clipes = sorted(pasta_clipes.glob("*.mp4"), key=lambda p: (len(p.stem), p.stem)) if pasta_clipes.exists() else []
+            if not clipes:
+                self._json({"ok": False, "erro": "Este vídeo não tem cenas separadas (só vídeos do Google Flow abrem no Estúdio)."}, 422)
+                return
+            try:
+                rot = json.loads((pasta / "roteiro.json").read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                rot = {}
+            try:
+                midias = editor_video.gerar_midias_estudio(pasta, clipes)
+            except Exception as exc:  # noqa: BLE001
+                self._json({"ok": False, "erro": f"Não consegui preparar as miniaturas: {exc}"}, 500)
+                return
+            falas = [c.get("fala", "") for c in rot.get("cenas", [])]
+            prefs = _ler_preferencias()
+            cenas = [{
+                "cena": m["cena"], "duracao": m["duracao"], "url": _url_midia(str(clipes[m["cena"] - 1])),
+                "thumbs": _url_midia(str(m["thumbs"])) + f"?v={int(m['thumbs'].stat().st_mtime)}",
+                "wave": _url_midia(str(m["wave"])) + f"?v={int(m['wave'].stat().st_mtime)}",
+                "quadros": m["quadros"], "fala": falas[m["cena"] - 1] if m["cena"] - 1 < len(falas) else "",
+            } for m in midias]
+            plano = editor_video.ler_edicao(pasta).get("timeline")
+            padrao = {
+                "clipes": [{"cena": c["cena"], "inicio": 0, "fim": c["duracao"], "audio": "padrao", "volume": 1, "fade_in": 0, "fade_out": 0} for c in cenas],
+                "musica": {"id": prefs.get("trilhaFundo", ""), "volume": float(prefs.get("volumeTrilha", 0.08) or 0.08)},
+                "gancho": rot.get("gancho_tela", ""), "cta": rot.get("cta_tela", ""),
+                "legenda": prefs.get("modoLegenda", "karaoke"),
+            }
+            produto = {}
+            try:
+                produto = json.loads((pasta / "produto.json").read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                pass
+            self._json({
+                "ok": True, "video": str(video.relative_to(RAIZ)).replace("\\", "/"),
+                "produto": produto.get("produto") or pasta.name, "cenas": cenas,
+                "timeline": plano or padrao, "padrao": padrao, "tem_plano": bool(plano),
+                "trilhas": [{**t, "url": _url_midia(t.get("caminho", ""))} for t in trilhas.listar_trilhas()],
+                "audio_padrao": "narrado" if _quer_dublar() else "original",
+                "video_url": _url_midia(str(video)) + f"?v={int(video.stat().st_mtime)}",
+            })
+            return
+
+        if rota == "/api/editor":
+            video = _resolver_em_saida(urllib.parse.parse_qs(parsed.query).get("video_rel", [""])[0])
+            if not video or video.name != "video_final.mp4":
+                self._json({"ok": False, "erro": "Vídeo não encontrado."}, 404)
+                return
+            pasta = video.parent
+            edicao_atual = editor_video.ler_edicao(pasta)
+            falas = []
+            try:
+                falas = [c.get("fala", "") for c in json.loads((pasta / "roteiro.json").read_text(encoding="utf-8")).get("cenas", [])]
+            except (OSError, json.JSONDecodeError):
+                pass
+            pasta_clipes = pasta / jornada.PASTA_CLIPES
+            clipes = sorted((p for p in pasta_clipes.glob("*.mp4")), key=lambda p: (len(p.stem), p.stem)) if pasta_clipes.exists() else []
+            cenas = []
+            for i, c in enumerate(clipes, start=1):
+                cenas.append({
+                    "n": i,
+                    "url": _url_midia(str(c)),
+                    "duracao": editor_video.duracao(c),
+                    "fala": falas[i - 1] if i - 1 < len(falas) else "",
+                    "edicao": (edicao_atual.get("cenas") or {}).get(str(i), {}),
+                })
+            self._json({
+                "ok": True,
+                "duracao": editor_video.duracao(video),
+                "tem_original": (pasta / editor_video.ORIGINAL).exists(),
+                "final": edicao_atual.get("final"),
+                "cenas": cenas,
+                "por_cena": _dentro_de(pasta, RAIZ / "saida" / "flow") and bool(cenas),
+                "audio_padrao": "narrado" if _quer_dublar() else "original",
+            })
+            return
+
+        if rota == "/api/celular/app":
+            from fabrica import app_celular_api as appcel
+            porta = int(os.getenv("PORTA_PAINEL", "8765"))
+            prefs = _ler_preferencias()
+            self._json({
+                "ok": True, "codigo": appcel.codigo_atual(), "aparelhos": appcel.aparelhos(),
+                "apk": appcel.APK.exists(), "nome_pc": appcel.nome_pc(),
+                "redes": [{**d, "url_apk": f"http://{d['ip']}:{porta}/m/app.apk"} for d in whatsapp.listar_ips_locais()],
+                "auto": bool(prefs.get("celularAuto", False)), "max_dia": int(prefs.get("celularMaxDia", 3) or 3),
+            })
+            return
+
+        if rota == "/api/celular/status":
+            from fabrica import celular_adb
+            self._json({"ok": True, "adb": bool(celular_adb.achar_adb()), "dispositivos": celular_adb.dispositivos()})
+            return
+
+        if rota == "/api/agenda":
+            from fabrica import agenda_tiktok as ag
+            self._json({"ok": True, "config": ag.config(), "itens": ag.listar(_agenda_candidatos()),
+                        "atrasados": len(ag.atrasados())})
+            return
+
+        if rota == "/api/tiktok/pendente":
+            # A extensão pergunta, na página de upload do TikTok Studio, se há vídeo para postar.
+            _EXT_CONTATO["ts"] = time.time()
+            pend = None
+            try:
+                pend = json.loads(TIKTOK_PENDENTE.read_text(encoding="utf-8"))
+                if time.time() - float(pend.get("criado", 0)) > 6 * 3600:
+                    pend = None
+            except (OSError, json.JSONDecodeError):
+                pend = None
+            self._json({"ok": True, "pendente": pend})
+            return
+
+        if rota == "/api/radar/pedido_coleta":
+            # A extensão pergunta a cada 2 min se há buscas da Shopee para abrir.
+            _EXT_CONTATO["ts"] = time.time()
+            pedido = tendencias.pegar_pedido_coleta() if _ler_preferencias().get("coletaNavegador", True) else None
+            if pedido:
+                _log(f"📡 Extensão buscando {len(pedido['urls'])} páginas da Shopee no seu Chrome: {', '.join(pedido['termos'])}.")
+            self._json({"ok": True, "pedido": pedido})
+            return
+
+        if rota == "/api/chaves":
+            self._json({"ok": True, "grupos": chaves.GRUPOS, "itens": chaves.listar(_ler_env_dict())})
+            return
+
+        if rota == "/api/painel_avancado":
+            # Estado leve da Central Avançada (sem os cálculos pesados de /api/estado).
+            with _LOCK:
+                tarefa = dict(_TAREFA_ATIVA)
+                logs = list(_LOGS[-80:])
+            prefs = _ler_preferencias()
+            self._json({
+                "ok": True,
+                "tarefa": tarefa,
+                "logs": logs,
+                "videos": _cacheado("videos", 8, publicador.listar_videos_prontos),
+                "escudo": publicador.status_escudo_antiban(),
+                "preferencias": prefs,
+                "trilhas": [{**t, "url": _url_midia(t.get("caminho", ""))} for t in trilhas.listar_trilhas()],
+                "estilos_capa": capas.ESTILOS_HEADLINE,
+                "vozes": {k: {"nome": v.get("nome", k)} for k, v in locucao.PERFIS_VOZ_HUMANA.items()},
+                "presets_voz": {k: {"nome": v.get("nome", k), "descricao": v.get("descricao", "")} for k, v in locucao.PRESETS_ACUSTICOS.items()},
+                "voicestudio": _cacheado("voicestudio", 30, locucao.status_voicestudio),
+                "historico": publicador.ler_historico(),
+                "extensao_ts": _EXT_CONTATO["ts"],
+                "radar_coletando": _RADAR["rodando"],
+                "chaves_prontas": sum(1 for c in chaves.listar(_ler_env_dict()) if c["pronta"]),
+            })
+            return
+
+        if rota == "/avancado":
+            self._servir_html(WEB_DIR / "avancado.html")
+            return
+
+        if rota == "/classico":
+            self._servir_html(WEB_DIR / "classico.html")
+            return
 
         if rota == "/api/produto/capturado":
             item_id = urllib.parse.parse_qs(parsed.query).get("item_id", [""])[0]
@@ -581,7 +1299,6 @@ class PainelHandler(BaseHTTPRequestHandler):
             proj_req = (qs.get("projeto_id", [""])[0]).strip()
             cena_req = qs.get("cena_idx", [None])[0]
 
-            pasta_flow = RAIZ / "saida" / "flow"
             projs = _pastas_flow_validas()
             if not projs:
                 self._json({"tem_tarefa": False, "todos_projetos": []})
@@ -590,14 +1307,18 @@ class PainelHandler(BaseHTTPRequestHandler):
             alvo = None
             if proj_req:
                 alvo = next((p for p in projs if p.name == proj_req), None)
+            sessao_disco = flow_session.carregar()
+            if not alvo and sessao_disco and sessao_disco.get("status") not in flow_session.TERMINAL_SESSION_STATES:
+                alvo = next((p for p in projs if p.name == sessao_disco.get("projeto_id")), None)
             if not alvo and _WATCHER_FLOW.get("projeto_id"):
                 alvo = next((p for p in projs if p.name == _WATCHER_FLOW.get("projeto_id")), None)
             if not alvo:
                 alvo = projs[0]
 
             cena_idx = int(cena_req) if cena_req is not None else int(_WATCHER_FLOW.get("cena_idx", 0))
-            sessao_ativa = flow_session.carregar()
-            if sessao_ativa and sessao_ativa.get("status") != "ativa":
+            sessao_ativa = sessao_disco
+            if sessao_ativa and (sessao_ativa.get("status") in flow_session.TERMINAL_SESSION_STATES
+                                 or sessao_ativa.get("projeto_id") != alvo.name):
                 sessao_ativa = None
             if sessao_ativa and sessao_ativa.get("projeto_id") == alvo.name and cena_req is None:
                 cena_idx = int(sessao_ativa.get("current_scene", cena_idx))
@@ -700,9 +1421,9 @@ class PainelHandler(BaseHTTPRequestHandler):
             produtos = planilha.ler(PLANILHA) if PLANILHA.exists() else []
             for p in produtos:
                 p["lucro_info"] = agentes_virais.calcular_lucro_e_trendscore(p)
-            videos = publicador.listar_videos_prontos()
+            videos = _cacheado("videos", 8, publicador.listar_videos_prontos)
             escudo = publicador.status_escudo_antiban()
-            env_atual = _ler_env_dict()
+            env_atual = _env_mascarado()
             porta = int(os.getenv("PORTA_PAINEL", "8765"))
             ip_local = whatsapp.obter_ip_local()
             with _LOCK:
@@ -715,9 +1436,9 @@ class PainelHandler(BaseHTTPRequestHandler):
                 "produtos": produtos,
                 "videos": videos,
                 "projetos_flow": _listar_projetos_flow(),
-                "voicestudio": locucao.status_voicestudio(),
+                "voicestudio": _cacheado("voicestudio", 30, locucao.status_voicestudio),
                 "gemini_status": agentes_virais.verificar_status_gemini(),
-                "nvidia_status": nvidia_engine.status_nvidia(),
+                "nvidia_status": _cacheado("nvidia", 300, nvidia_engine.status_nvidia),
                 "memoria_agentes": agentes_virais.ler_memoria(),
                 "escudo": escudo,
                 "env": env_atual,
@@ -763,7 +1484,16 @@ class PainelHandler(BaseHTTPRequestHandler):
         if rota.startswith("/midia/"):
             rel = urllib.parse.unquote(rota[len("/midia/"):]).lstrip("/\\")
             alvo = (RAIZ / rel).resolve()
-            if not _dentro_de(alvo, RAIZ) or not alvo.exists() or not alvo.is_file():
+            # Só pastas de mídia. ANTES servia QUALQUER arquivo do projeto, inclusive
+            # o .env com as chaves, para qualquer aparelho na mesma rede Wi-Fi.
+            pastas_midia = (RAIZ / "saida", RAIZ / "fotos", RAIZ / "fabrica" / "trilhas")
+            permitido = any(_dentro_de(alvo, p) for p in pastas_midia) and not any(
+                parte.startswith(".") for parte in alvo.relative_to(RAIZ.resolve()).parts
+            ) if _dentro_de(alvo, RAIZ) else False
+            if not permitido or alvo.suffix.lower() in {".env", ".py", ".bat", ".ps1", ".pem", ".key"}:
+                self.send_error(HTTPStatus.NOT_FOUND, "Arquivo não encontrado")
+                return
+            if not alvo.exists() or not alvo.is_file():
                 self.send_error(HTTPStatus.NOT_FOUND, "Arquivo não encontrado")
                 return
             mime = mimetypes.guess_type(alvo.name)[0] or "application/octet-stream"
@@ -842,16 +1572,508 @@ class PainelHandler(BaseHTTPRequestHandler):
 
         self.send_error(HTTPStatus.NOT_FOUND, "Rota não encontrada")
 
+    # ------------------------------------------------------------------
+    # Rotas da Central Simples (jornada guiada). Retorna True se tratou.
+    # ------------------------------------------------------------------
+    def _rotas_agenda(self, rota: str, body: dict) -> bool:
+        """Agenda do TikTok: datas por vídeo, distribuição automática e envio ao TikTok Studio."""
+        if not rota.startswith("/api/agenda/"):
+            return False
+        from fabrica import agenda_tiktok as ag
+        try:
+            if rota == "/api/agenda/config":
+                cfg = ag.salvar_config(body.get("por_dia", 1), body.get("horarios") or [], str(body.get("inicio") or ""))
+                self._json({"ok": True, "config": cfg})
+            elif rota == "/api/agenda/definir":
+                rel = str(body.get("video_rel") or "")
+                cand = {c["video_rel"]: c for c in _agenda_candidatos()}
+                if rel not in cand:
+                    raise ValueError("Vídeo não está na lista (precisa estar aprovado e ainda não postado no TikTok).")
+                self._json({"ok": True, "item": ag.definir(rel, str(body.get("quando") or ""), cand[rel]["produto"])})
+            elif rota == "/api/agenda/distribuir":
+                n = ag.distribuir(_agenda_candidatos())
+                _log(f"🗓️ Agenda do TikTok: {n} vídeo(s) receberam data automática.")
+                self._json({"ok": True, "datados": n})
+            elif rota == "/api/agenda/simulado":
+                # teste: a extensão preencheu tudo e NÃO clicou em Agendar
+                ag.marcar(str(body.get("video_rel") or ""), "planejado", "Simulação OK (preenchido, sem agendar)")
+                TIKTOK_PENDENTE.unlink(missing_ok=True)
+                _log("🧪 Agenda do TikTok: simulação OK (não agendou).")
+                self._json({"ok": True})
+            elif rota == "/api/agenda/enviar":
+                r = _agenda_enviar_proximo(simular=bool(body.get("simular")))
+                if r.get("ok"):
+                    aviso = _abrir_upload_tiktok()
+                    if aviso:
+                        r = {"ok": False, "erro": aviso}
+                self._json(r)
+            elif rota == "/api/agenda/erro":
+                # a extensão não conseguiu agendar: registra o motivo e para a sequência
+                rel = str(body.get("video_rel") or "")
+                ag.marcar(rel, "erro", str(body.get("erro") or "erro no TikTok Studio"))
+                TIKTOK_PENDENTE.unlink(missing_ok=True)
+                _log(f"✖ Agenda do TikTok: {rel} — {body.get('erro')}")
+                self._json({"ok": True})
+            else:
+                return False
+        except ValueError as exc:
+            self._json({"ok": False, "erro": str(exc)}, 400)
+        return True
+
+    def _rotas_jornada(self, rota: str, body: dict, py: str) -> bool:
+        if rota == "/api/flow/diagnostico":
+            # Retrato técnico da tela do Flow quando a extensão falha (sem textos do usuário).
+            arq = RAIZ / "saida" / "flow" / "diagnostico_extensao.jsonl"
+            arq.parent.mkdir(parents=True, exist_ok=True)
+            registro = {"em": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), **{k: body.get(k) for k in
+                        ("motivo", "url", "agente", "videos", "botoes_video", "cta_download", "extra")}}
+            with arq.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(registro, ensure_ascii=False)[:8000] + "\n")
+            _EXT_CONTATO["ts"] = time.time()
+            _log(f"🔎 Diagnóstico do Flow salvo ({body.get('motivo')}): agente={body.get('agente')} · vídeos={len(body.get('videos') or [])}.")
+            self._json({"ok": True})
+            return True
+
+        if rota in ("/api/celular/novo_codigo", "/api/celular/remover"):
+            from fabrica import app_celular_api as appcel
+            if rota == "/api/celular/novo_codigo":
+                self._json({"ok": True, **appcel.novo_codigo()})
+            else:
+                self._json({"ok": appcel.remover_aparelho(str(body.get("id") or ""))})
+            return True
+
+        if rota in ("/api/celular/enviar", "/api/celular/mapear"):
+            from fabrica import celular_adb
+            if rota == "/api/celular/mapear":
+                res = celular_adb.mapear_tela(RAIZ / "saida" / "celular" / "telas")
+                _log(f"📸 Tela do celular mapeada: {Path(res['imagem']).name}")
+                self._json(res)
+                return True
+            video = _resolver_em_saida(str(body.get("video_rel") or ""))
+            if not video:
+                self._json({"ok": False, "erro": "Vídeo não encontrado."}, 404)
+                return True
+            legenda = (video.parent / "legenda.txt").read_text(encoding="utf-8") if (video.parent / "legenda.txt").exists() else ""
+            res = celular_adb.enviar_video(video, legenda, video.parent.name)
+            _log(f"📲 Vídeo enviado para a galeria do celular pelo cabo: {res['no_celular']}")
+            self._json(res)
+            return True
+
+        if rota in ("/api/tiktok/concluido", "/api/tiktok/cancelar"):
+            video = _resolver_em_saida(str(body.get("video_rel") or ""))
+            TIKTOK_PENDENTE.unlink(missing_ok=True)
+            if rota == "/api/tiktok/cancelar" or not video:
+                self._json({"ok": True})
+                return True
+            if body.get("rascunho"):
+                # rascunho não é postagem: registra o estado para a fila não repetir
+                appcel.registrar_status(video.parent.name, "rascunho", "Rascunho salvo no TikTok pelo PC", "tiktok")
+                _CACHE.pop("videos", None)
+                _log(f"📝 TikTok: rascunho salvo pelo TikTok Studio ({video.parent.name}). Publique pelo app do TikTok quando quiser.")
+                self._json({"ok": True, "rascunho": True})
+                return True
+            st = publicador.verificar_e_confirmar_postagem(video_path=video, plataforma="tiktok", postado=True, url_post="")
+            _CACHE.pop("videos", None)
+            _log(f"✅ TikTok: {'agendado' if body.get('agendado') else 'publicado'} pelo TikTok Studio ({video.parent.name}).")
+            resp = {"ok": True, "status_plataformas": st}
+            if body.get("agendado"):
+                from fabrica import agenda_tiktok as ag
+                rel = str(body.get("video_rel") or "")
+                ag.marcar(rel, "agendado", f"Agendado no TikTok para {body.get('quando') or ''}".strip())
+                appcel.registrar_status(video.parent.name, "agendado", "Agendado no TikTok pelo PC", "tiktok")
+                if body.get("continuar"):
+                    prox = _agenda_enviar_proximo()
+                    resp["proximo"] = bool(prox.get("ok"))  # a extensão abre o upload de novo
+                    if not prox.get("ok"):
+                        _log(f"🗓️ Agenda do TikTok: fim da sequência ({prox.get('erro')})")
+            self._json(resp)
+            return True
+
+        if rota in ("/api/estudio/exportar", "/api/estudio/resetar"):
+            video = _resolver_em_saida(str(body.get("video") or ""))
+            if not video or video.name != "video_final.mp4" or not _dentro_de(video, RAIZ / "saida" / "flow"):
+                self._json({"ok": False, "erro": "Vídeo do Google Flow não encontrado."}, 404)
+                return True
+            pasta = video.parent
+            if rota == "/api/estudio/resetar":
+                dados = editor_video.ler_edicao(pasta)
+                dados.pop("timeline", None)
+                editor_video.salvar_edicao(pasta, dados)
+                self._json({"ok": True})
+                return True
+            pasta_clipes = pasta / jornada.PASTA_CLIPES
+            clipes = sorted(pasta_clipes.glob("*.mp4"), key=lambda p: (len(p.stem), p.stem))
+            duracoes = {i: editor_video.duracao(c) for i, c in enumerate(clipes, start=1)}
+            plano = editor_video.salvar_timeline(pasta, body.get("timeline") or {}, duracoes)
+            (pasta / jornada.REVISAO_ARQ).unlink(missing_ok=True)
+            _CACHE.pop("videos", None)
+            if not _rodar_em_background(f"Exportar do Estúdio ({pasta.name})", _cmd_montar(pasta.name) + ["--remontar"]):
+                self._json({"ok": False, "erro": "Já existe uma tarefa rodando. Espere terminar e exporte de novo."}, 409)
+                return True
+            total = round(sum(c["fim"] - c["inicio"] for c in plano["clipes"]), 1)
+            _log(f"🎬 Estúdio: exportando {pasta.name} ({len(plano['clipes'])} clipes, ~{total}s).")
+            self._json({"ok": True, "duracao_prevista": total})
+            return True
+
+        if rota in ("/api/editor/final", "/api/editor/desfazer", "/api/editor/cenas"):
+            video = _resolver_em_saida(str(body.get("video_rel") or ""))
+            if not video or video.name != "video_final.mp4":
+                self._json({"ok": False, "erro": "Vídeo não encontrado."}, 404)
+                return True
+            pasta = video.parent
+            if _TAREFA_ATIVA["rodando"]:
+                self._json({"ok": False, "erro": "Espere a tarefa atual terminar (barra 'trabalhando…')."}, 409)
+                return True
+            (pasta / jornada.REVISAO_ARQ).unlink(missing_ok=True)  # vídeo mudou: revisar de novo
+            _CACHE.pop("videos", None)
+            if rota == "/api/editor/final":
+                res = editor_video.editar_final(video, body.get("inicio", 0), body.get("fim"), bool(body.get("suavizar", True)))
+                _log(f"✂️ Vídeo final cortado: {res['duracao']}s (original {res['original']}s).")
+                self._json(res)
+            elif rota == "/api/editor/desfazer":
+                res = editor_video.desfazer_final(video)
+                _log("↩️ Cortes do vídeo final desfeitos.")
+                self._json(res)
+            else:
+                if not _dentro_de(pasta, RAIZ / "saida" / "flow"):
+                    self._json({"ok": False, "erro": "Ajuste por cena só existe para vídeos do Google Flow."}, 422)
+                    return True
+                cenas = editor_video.salvar_cenas(pasta, body.get("cenas") or [])
+                cmd = _cmd_montar(pasta.name) + ["--remontar"]
+                if not _rodar_em_background(f"Remontar com os cortes ({pasta.name})", cmd):
+                    self._json({"ok": False, "erro": "Já existe uma tarefa rodando."}, 409)
+                    return True
+                _log(f"✂️ Remontando {pasta.name} com {len(cenas)} cena(s) ajustada(s).")
+                self._json({"ok": True, "cenas": cenas})
+            return True
+
+        if rota == "/api/radar/atualizar":
+            iniciou = _iniciar_coleta_radar(str(body.get("nicho") or ""), manual=True)
+            self._json({"ok": True, "iniciou": iniciou, "mensagem": "Coletando…" if iniciou else "Já está coletando."})
+            return True
+
+        if rota == "/api/radar/candidatos":
+            itens = body.get("itens") if isinstance(body.get("itens"), list) else []
+            res = tendencias.registrar(itens[:200], "Extensão · " + str(body.get("pagina") or "Shopee")[:40])
+            tendencias.anotar_extensao(len(itens))
+            _EXT_CONTATO["ts"] = time.time()
+            pagina = str(body.get("pagina") or "")
+            if itens:
+                _log(f"📡 Radar: {len(itens)} produtos lidos pela extensão em {pagina[:50]} ({res['novos']} novos).")
+            else:
+                _log(f"⚠️ Radar: nenhum produto em '{pagina[:80]}'. Se a Shopee pediu login/verificação, entre na sua conta da Shopee no Chrome.")
+            self._json(res)
+            return True
+
+        if rota == "/api/radar/descartar":
+            ok = tendencias.descartar(str(body.get("id") or ""), not body.get("desfazer"))
+            self._json({"ok": ok}, 200 if ok else 404)
+            return True
+
+        if rota == "/api/radar/usar":
+            c = tendencias.obter(str(body.get("id") or ""))
+            if not c:
+                self._json({"ok": False, "erro": "Produto do radar não encontrado."}, 404)
+                return True
+            if not c.get("foto"):
+                self._json({"ok": False, "erro": "Esse item não tem foto. Abra o anúncio e cadastre pela Central Simples."}, 422)
+                return True
+            link = c.get("link") or ""
+            cfg = cfgmod.carregar()
+            if link and cfg.shopee_app_id and cfg.shopee_secret:
+                try:
+                    from fabrica import shopee as shopee_api
+                    link = shopee_api.gerar_link(cfg.shopee_app_id, cfg.shopee_secret, link, ["radar"]) or link
+                except Exception as exc:  # noqa: BLE001 - sem link próprio o produto ainda é cadastrado
+                    _log(f"⚠️ Radar: não consegui gerar seu link de afiliado ({str(exc)[:100]}).")
+            corpo = {
+                "produto": c.get("produto", "")[:90],
+                "link": link or c.get("link_busca", ""),
+                "link_anuncio": c.get("link", ""),
+                "foto": c.get("foto", ""),
+                "preco": f"{c['preco']:.2f}".replace(".", ",") if c.get("preco") else "",
+                "detalhes": f"Radar: {', '.join(tendencias.metricas(c)['motivos'])}",
+            }
+            _log(f"➕ Radar → produto '{corpo['produto'][:50]}' enviado para a Central Simples.")
+            tendencias.marcar_usado(c["id"])
+            return self._rotas_jornada("/api/produto/salvar", corpo, py)
+
+        if rota == "/api/jornada/produto_ativo":
+            _salvar_preferencias({"produtoAtivo": str(body.get("id") or "").strip()})
+            self._json({"ok": True})
+            return True
+
+        if rota == "/api/produto/salvar":
+            nome = str(body.get("produto") or "").strip()
+            link_colado = str(body.get("link") or "").strip()
+            link_anuncio = str(body.get("link_anuncio") or "").strip() or link_colado
+            foto = str(body.get("foto") or "").strip()
+            id_original = str(body.get("id_original") or "").strip()
+            if not nome:
+                self._json({"ok": False, "erro": "Informe o nome do produto."}, 400)
+                return True
+            if not foto:
+                self._json({"ok": False, "erro": "Falta a foto real do produto. Clique em 'Ler dados do anúncio' ou cole o endereço da imagem."}, 400)
+                return True
+            if jornada._FOTO_SUSPEITA.search(foto):
+                self._json({"ok": False, "erro": "Essa imagem é um selo/ícone da Shopee, não o produto. Capture de novo com a extensão atualizada ou cole a imagem grande do anúncio."}, 422)
+                return True
+            if re.match(r"^https?://", foto, flags=re.I):
+                foto_url = re.sub(r"_tn(?=$|[?#])", "", foto)  # miniatura -> imagem grande
+                foto_local = radar_virais.baixar_foto_real(foto_url, jornada.slug(nome)) or radar_virais.baixar_foto_real(foto, jornada.slug(nome))
+                if not foto_local:
+                    self._json({"ok": False, "erro": "Não consegui baixar essa foto. Confira se é a imagem do produto e tente de novo."}, 422)
+                    return True
+                foto = foto_local
+            elif not (RAIZ / foto).is_file():
+                self._json({"ok": False, "erro": "O arquivo da foto não existe na pasta do projeto."}, 422)
+                return True
+            link_af = link_colado if jornada.eh_link_afiliado(link_colado) else str(body.get("link_afiliado") or "").strip()
+            linhas = planilha.ler(PLANILHA) if PLANILHA.exists() else []
+            alvo_id = id_original or jornada.slug(nome)
+            existente = next((l for l in linhas if jornada.slug(l.get("produto", "")) == alvo_id), None)
+            dados = {
+                "produto": nome,
+                "preco": str(body.get("preco") or "").strip(),
+                "dor": str(body.get("dor") or "").strip() or radar_virais.gerar_gancho_3s(nome, str(body.get("detalhes") or "")),
+                "detalhes": str(body.get("detalhes") or "").strip()[:1500],
+                "foto": foto,
+                "link_shopee": link_anuncio,
+                "link_afiliado": link_af,
+                "link_afiliado_proprio": "1" if link_af else "",
+                "data": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            }
+            if existente:
+                existente.update(dados)
+                if existente.get("status") in {"", "erro", "pausado"}:
+                    existente["status"] = "novo"
+                _log(f"✏️ Produto atualizado: {nome}")
+            else:
+                nova = {c: "" for c in planilha.COLUNAS}
+                nova.update(dados)
+                nova.update({"status": "novo", "variacoes_feitas": "0"})
+                linhas.insert(0, nova)
+                _log(f"➕ Produto adicionado: {nome}")
+            planilha.salvar(PLANILHA, linhas)
+            _salvar_preferencias({"produtoAtivo": jornada.slug(nome)})
+            self._json({"ok": True, "id": jornada.slug(nome), "link_afiliado_ok": bool(link_af)})
+            return True
+
+        if rota == "/api/produto/remover":
+            pid = str(body.get("id") or "").strip()
+            linhas = planilha.ler(PLANILHA) if PLANILHA.exists() else []
+            restantes = [l for l in linhas if jornada.slug(l.get("produto", "")) != pid]
+            if len(restantes) == len(linhas):
+                self._json({"ok": False, "erro": "Produto não encontrado."}, 404)
+                return True
+            planilha.salvar(PLANILHA, restantes)
+            _log(f"🗑️ Produto removido da lista (os vídeos em saida/ foram mantidos): {pid}")
+            self._json({"ok": True})
+            return True
+
+        if rota == "/api/produto/gerar":
+            pid = str(body.get("id") or "").strip()
+            modo = str(body.get("modo") or "flow").strip()
+            prod = next((p for p in jornada.listar_produtos() if p["id"] == pid), None)
+            if not prod:
+                self._json({"ok": False, "erro": "Produto não encontrado. Adicione-o primeiro."}, 404)
+                return True
+            if not prod["foto_ok"]:
+                self._json({"ok": False, "erro": prod["foto_msg"]}, 422)
+                return True
+            _salvar_preferencias({"produtoAtivo": pid})
+            if modo == "local":
+                cmd = [py, "fabrica.py", "--zero-creditos", "--produto", pid]
+                nome_tarefa = f"Gerar vídeo no PC ({prod['produto'][:40]})"
+                on_finish = None
+            else:
+                cmd = [py, "fabrica.py", "--flow", "--produto", pid]
+                nome_tarefa = f"Criar roteiro e prompts do Flow ({prod['produto'][:40]})"
+
+                def on_finish(ok, _code, pid=pid):
+                    if not ok:
+                        return
+                    pasta = _pasta_flow_do_produto(pid)
+                    if pasta:
+                        res = _iniciar_sessao_flow(pasta)
+                        _log("▶ Roteiro pronto. Clique em 'Gerar no Google Flow' na Central: a extensão faz o resto sozinha." if res.get("ok") else f"⚠️ {res.get('erro')}")
+            if body.get("nova"):
+                cmd.append("--nova-variacao")
+            if not _rodar_em_background(nome_tarefa, cmd, on_finish=on_finish):
+                self._json({"ok": False, "erro": "Já existe uma tarefa rodando. Aguarde terminar (veja 'Atividade')."}, 409)
+                return True
+            self._json({"ok": True})
+            return True
+
+        if rota == "/api/flow/iniciar_produto":
+            pid = str(body.get("id") or "").strip()
+            pasta = _pasta_flow_do_produto(pid) if pid else None
+            if not pasta:
+                self._json({"ok": False, "erro": "Este produto ainda não tem roteiro do Flow. Clique em 'Criar roteiro e prompts'."}, 404)
+                return True
+            _salvar_preferencias({"produtoAtivo": pid})
+            res = _iniciar_sessao_flow(pasta, auto=bool(body.get("auto", True)))
+            sess = res.get("session") or {}
+            cenas_s = sess.get("scenes") or []
+            idx_atual = int(sess.get("current_scene", 0))
+            if res.get("ok") and 0 <= idx_atual < len(cenas_s) and cenas_s[idx_atual].get("state") == "erro":
+                # "Tentar de novo": devolve a cena travada/falha para a fila do piloto automático.
+                res = {**res, "session": flow_session.registrar_evento(sess["session_id"], "retry_cena", scene_idx=idx_atual)["session"]}
+            if res.get("ok") and res.get("session", {}).get("auto"):
+                _log(f"🤖 Piloto automático do Flow ligado para {pasta.name}: a extensão vai gerar cada cena sozinha.")
+            self._json(res)
+            return True
+
+        if rota == "/api/flow/clipe_enviar":
+            # A extensão baixa o vídeo pronto direto da página do Flow e manda
+            # para cá: não depende da pasta Downloads nem de clicar em Download.
+            sessao = flow_session.carregar(str(body.get("session_id") or "").strip() or None)
+            if not sessao or sessao.get("status") in flow_session.TERMINAL_SESSION_STATES:
+                self._json({"ok": False, "erro": "Nenhuma fila ativa para receber o clipe."}, 409)
+                return True
+            alvo = RAIZ / "saida" / "flow" / str(sessao.get("projeto_id", ""))
+            if not _dentro_de(alvo, RAIZ / "saida" / "flow") or not alvo.exists():
+                self._json({"ok": False, "erro": "Pacote do Flow da fila não existe mais."}, 404)
+                return True
+            cena_idx = int(body.get("scene_idx", sessao.get("current_scene", 0)))
+            if cena_idx < len(sessao.get("scenes", [])) and sessao["scenes"][cena_idx].get("state") == "capturado":
+                self._json({"ok": True, "idempotente": True, "session": sessao})
+                return True
+            try:
+                dados = base64.b64decode(str(body.get("video_b64") or ""), validate=False)
+            except Exception:
+                dados = b""
+            if len(dados) < 30_000:
+                self._json({"ok": False, "erro": "Arquivo de vídeo vazio ou incompleto."}, 422)
+                return True
+            recebidos = alvo / "_recebidos_flow"
+            recebidos.mkdir(parents=True, exist_ok=True)
+            arq = recebidos / f"cena{cena_idx + 1}_{int(time.time())}.mp4"
+            arq.write_bytes(dados)
+            _EXT_CONTATO["ts"] = time.time()
+            res = _importar_clipe_na_sessao(sessao, alvo, arq, cena_idx)
+            self._json(res, 200 if res.get("ok") else 422)
+            return True
+
+        if rota == "/api/flow/copiar_cena":
+            projeto_id = str(body.get("projeto_id") or "").strip()
+            cena_idx = max(0, int(body.get("cena_idx", 0)))
+            pasta = RAIZ / "saida" / "flow" / projeto_id
+            if not projeto_id or not _dentro_de(pasta, RAIZ / "saida" / "flow") or not (pasta / "roteiro.json").exists():
+                self._json({"ok": False, "erro": "Pacote do Flow não encontrado."}, 404)
+                return True
+            cenas = json.loads((pasta / "roteiro.json").read_text(encoding="utf-8")).get("cenas", [])
+            prompt = cenas[cena_idx].get("prompt_veo", "") if cena_idx < len(cenas) else ""
+            _copiar_clipboard_windows(prompt)
+            fotos = list(pasta.glob("foto_produto.*"))
+            if fotos:
+                _colocar_no_topo_downloads(fotos[0], f"00_FOTO_PRODUTO_FLOW{fotos[0].suffix.lower()}")
+            self._json({"ok": True, "prompt": prompt})
+            return True
+
+        if rota == "/api/montar":
+            pid = str(body.get("id") or "").strip()
+            pasta = _pasta_flow_do_produto(pid) if pid else None
+            projeto_id = str(body.get("projeto_id") or "").strip()
+            if not pasta and projeto_id:
+                cand = RAIZ / "saida" / "flow" / projeto_id
+                pasta = cand if _dentro_de(cand, RAIZ / "saida" / "flow") and cand.exists() else None
+            if not pasta:
+                self._json({"ok": False, "erro": "Nenhum pacote do Flow para montar."}, 404)
+                return True
+            sessao = flow_session.carregar()
+            sid = ""
+            if sessao and sessao.get("projeto_id") == pasta.name and sessao.get("status") not in flow_session.TERMINAL_SESSION_STATES:
+                sid = sessao["session_id"]
+            # Clique do usuário = monta de novo (ex.: trocou o áudio). O vídeo novo precisa
+            # ser revisado outra vez, então a aprovação antiga é desfeita.
+            cmd = [py, "fabrica.py", "--montar", "--remontar", "--projeto-flow", pasta.name]
+            if bool(body.get("dublar", _quer_dublar())):
+                cmd.append("--dublar")
+            if (pasta / "video_final.mp4").exists():
+                (pasta / jornada.REVISAO_ARQ).unlink(missing_ok=True)
+            _log("🔊 Áudio da montagem: " + ("voz narrada pela Central" if "--dublar" in cmd else "áudio original do Flow (Veo)"))
+
+            def fim(ok, _code, sid=sid):
+                if sid:
+                    try:
+                        flow_session.registrar_evento(sid, "montagem_concluida" if ok else "montagem_erro",
+                                                      detalhe="Montagem finalizada" if ok else "A montagem retornou erro.")
+                    except ValueError:
+                        pass
+            if not _rodar_em_background(f"Montagem do vídeo ({pasta.name})", cmd, on_finish=fim):
+                self._json({"ok": False, "erro": "Já existe uma tarefa rodando. Aguarde terminar."}, 409)
+                return True
+            if sid:
+                try:
+                    flow_session.registrar_evento(sid, "montagem_iniciada")  # evita montagem dupla pelo Auto-Watcher
+                except ValueError:
+                    pass
+            self._json({"ok": True})
+            return True
+
+        if rota == "/api/video/revisar":
+            pasta = _resolver_em_saida(str(body.get("video_rel") or body.get("pasta") or ""))
+            if not pasta:
+                self._json({"ok": False, "erro": "Vídeo não encontrado."}, 404)
+                return True
+            pasta = pasta.parent if pasta.is_file() else pasta
+            dados = {"aprovado": bool(body.get("aprovado", True)), "nota": str(body.get("nota") or "")[:500],
+                     "data": datetime.now().strftime("%Y-%m-%d %H:%M")}
+            (pasta / jornada.REVISAO_ARQ).write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+            if body.get("legenda") is not None:
+                (pasta / "legenda.txt").write_text(str(body.get("legenda"))[:2200], encoding="utf-8")
+            _log(f"👀 Revisão {'aprovada' if dados['aprovado'] else 'reaberta'}: {pasta.name}")
+            self._json({"ok": True})
+            return True
+
+        if rota == "/api/abrir_pasta_video":
+            pasta = _resolver_em_saida(str(body.get("video_rel") or ""))
+            if not pasta:
+                self._json({"ok": False, "erro": "Vídeo não encontrado."}, 404)
+                return True
+            alvo = pasta if pasta.is_file() else pasta / "video_final.mp4"
+            subprocess.Popen(["explorer.exe", f"/select,{alvo}"])
+            self._json({"ok": True})
+            return True
+
+        return False
+
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         rota = parsed.path
         try:
+            if self._rotas_app_celular("POST", rota, parsed):
+                return
+        except Exception as exc:  # noqa: BLE001 - nunca derruba a conexão do celular sem resposta
+            import traceback
+            _log(f"✖ Rota do celular {rota} falhou: {exc} | {traceback.format_exc().splitlines()[-3:]}")
+            self._json({"ok": False, "erro": f"Erro na Central: {exc}"}, 500)
+            return
+        if not self._cliente_local() or not self._origem_permitida():
+            self._json({"ok": False, "erro": "Ação bloqueada: só a Central neste PC (ou a extensão) pode executar comandos."}, 403)
+            return
+        try:
             body = self._ler_body_json()
+            if not isinstance(body, dict):
+                raise ValueError("o corpo precisa ser um objeto JSON")
         except Exception as e:
             self._json({"ok": False, "erro": f"JSON inválido: {e}"}, 400)
             return
+        if rota in {"/api/produto/capturado", "/api/flow/sessao/evento", "/api/flow/selecionar_projeto"}:
+            _EXT_CONTATO["ts"] = time.time()
 
         py = sys.executable
+
+        try:
+            if self._rotas_agenda(rota, body):
+                return
+            if self._rotas_jornada(rota, body, py):
+                return
+        except Exception as exc:  # noqa: BLE001
+            _log(f"✖ Erro em {rota}: {exc}")
+            self._json({"ok": False, "erro": str(exc)[:300]}, 500)
+            return
 
         if rota == "/api/executar":
             acao = body.get("acao", "")
@@ -951,8 +2173,10 @@ class PainelHandler(BaseHTTPRequestHandler):
                 "detalhes": (body.get("detalhes") or "").strip(),
                 "foto": (body.get("foto") or "").strip(),
                 "link_shopee": (body.get("link_shopee") or "").strip(),
-                "link_afiliado": (body.get("link_afiliado") or "").strip(),
-                "link_afiliado_proprio": "1" if (body.get("link_afiliado") or "").strip() else "",
+                # Só é "link afiliado próprio" se for de fato um link de afiliado
+                # (s.shopee.com.br / utm de afiliados). Link comum do anúncio não gera comissão.
+                "link_afiliado": (body.get("link_afiliado") or "").strip() if jornada.eh_link_afiliado(body.get("link_afiliado") or "") else "",
+                "link_afiliado_proprio": "1" if jornada.eh_link_afiliado(body.get("link_afiliado") or "") else "",
                 "status": "novo",
                 "variacoes_feitas": "0",
                 "data": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -962,6 +2186,9 @@ class PainelHandler(BaseHTTPRequestHandler):
                 return
             if not nova["foto"]:
                 self._json({"ok": False, "erro": "Foto real do produto é obrigatória. Capture o anúncio ou informe uma imagem antes de cadastrar."}, 400)
+                return
+            if jornada._FOTO_SUSPEITA.search(nova["foto"]):
+                self._json({"ok": False, "erro": "Essa imagem é um selo/ícone da Shopee, não o produto. Recarregue a extensão e capture de novo."}, 422)
                 return
             link_shopee = nova["link_shopee"]
             parsed_link = urllib.parse.urlparse(link_shopee)
@@ -1008,6 +2235,9 @@ class PainelHandler(BaseHTTPRequestHandler):
             imagem = str(body.get("foto_url") or "").strip()
             if imagem and urllib.parse.urlparse(imagem).scheme not in {"https", "http"}:
                 imagem = ""
+            if imagem and jornada._FOTO_SUSPEITA.search(imagem):
+                imagem = ""  # selo/ícone da interface Shopee, nunca a foto do produto
+            imagem = re.sub(r"_tn(?=$|[?#])", "", imagem)  # miniatura -> imagem grande
             dados_capturados = {
                 "captura_versao": str(body.get("captura_versao") or "").strip()[:16],
                 "shop_id": shop_id,
@@ -1052,7 +2282,10 @@ class PainelHandler(BaseHTTPRequestHandler):
             video_path = video_path.resolve()
             forcar = bool(body.get("forcar", False))
             escudo = publicador.status_escudo_antiban()
-            if not escudo["pode_postar"] and not forcar:
+            # O limite de cadência protege a conta NOVA do TikTok. Abrir o
+            # assistente da Shopee/WhatsApp não publica nada no TikTok.
+            canal_tiktok = canal in {"studio", "api_inbox", "api_direto"}
+            if canal_tiktok and not escudo["pode_postar"] and not forcar:
                 self._json({"ok": False, "erro": f"Escudo Anti-Ban ativo: {escudo['motivo_bloqueio']}"}, 429)
                 return
             if not _dentro_de(video_path, RAIZ / "saida") or not video_path.is_file():
@@ -1063,9 +2296,13 @@ class PainelHandler(BaseHTTPRequestHandler):
             cfg = cfgmod.carregar()
             try:
                 if canal == "studio":
-                    res = publicador.abrir_assistente_studio(video_path, legenda)
-                    dl_mp4 = _colocar_no_topo_downloads(video_path, f"00_VIDEO_PRONTO_{video_path.parent.name}.mp4")
-                    res["download_topo"] = dl_mp4
+                    # Cópia num lugar FÁCIL de achar (Área de Trabalho) + pedido para a extensão
+                    # preencher o TikTok Studio sozinha (vídeo, legenda e rótulo de IA).
+                    copia = _copiar_para_postar(video_path)
+                    _salvar_pendente_tiktok(video_path, legenda)
+                    res = publicador.abrir_assistente_studio(copia or video_path, legenda)
+                    res["arquivo"] = str(copia or video_path)
+                    res["pasta"] = str((copia or video_path).parent)
                     capa_p = video_path.parent / "capa_9x16.png"
                     if capa_p.exists():
                         res["download_capa"] = _colocar_no_topo_downloads(capa_p, f"00_CAPA_9x16_{video_path.parent.name}.png")
@@ -1291,12 +2528,12 @@ class PainelHandler(BaseHTTPRequestHandler):
                 if flow_session.precisa_montagem(atualizada):
                     flow_session.registrar_evento(sessao["session_id"], "montagem_iniciada")
                     cmd = [py, "fabrica.py", "--montar", "--projeto-flow", alvo_proj.name]
-                    if body.get("dublar", True):
+                    if bool(body.get("dublar", _quer_dublar())):
                         cmd.append("--dublar")
                     _rodar_em_background(f"Montar Vídeo Flow ({alvo_proj.name})", cmd)
             else:
                 cmd = [py, "fabrica.py", "--montar"]
-                if body.get("dublar", True):
+                if bool(body.get("dublar", _quer_dublar())):
                     cmd.append("--dublar")
                 _rodar_em_background(f"Montar Vídeo Flow ({alvo_proj.name})", cmd)
             self._json({"ok": True, "arquivo_importado": mais_recente.name, "projeto": alvo_proj.name, "sessao": flow_session.carregar(sessao["session_id"]) if sessao_da_pasta else None})
@@ -1331,11 +2568,18 @@ class PainelHandler(BaseHTTPRequestHandler):
                 except Exception as e:
                     _log(f"✖ Erro ao gerar clipe local: {e}")
 
-            _gerar_e_montar()
-            cmd = [py, "fabrica.py", "--montar"]
-            if body.get("dublar", False):
-                cmd.append("--dublar")
-            _rodar_em_background(f"Renderizar & Montar na Central ({alvo_proj.name})", cmd)
+            # Antes: gerava os clipes DENTRO da requisição (a tela congelava) e o
+            # --montar sem projeto remontava todos os pacotes. Agora roda em
+            # segundo plano e monta só este pacote.
+            def _em_segundo_plano(proj=alvo_proj, dublar=bool(body.get("dublar", False))):
+                _gerar_e_montar()
+                cmd = [py, "fabrica.py", "--montar", "--projeto-flow", proj.name]
+                if dublar:
+                    cmd.append("--dublar")
+                if not _rodar_em_background(f"Renderizar & Montar na Central ({proj.name})", cmd):
+                    _log("⚠️ Outra tarefa estava rodando; clique em Montar vídeo quando ela terminar.")
+
+            threading.Thread(target=_em_segundo_plano, daemon=True).start()
             self._json({"ok": True, "projeto": alvo_proj.name})
             return
 
@@ -1481,7 +2725,7 @@ class PainelHandler(BaseHTTPRequestHandler):
             produtos = planilha.ler(PLANILHA) if PLANILHA.exists() else []
             prod_alvo = next((p for p in produtos if (p.get("status") or "").lower() == "novo"), produtos[0] if produtos else None)
             nicho = (body.get("nicho") or "casa, cozinha e utilidades").strip()
-            _log(f"🤖 Acionando Esquadrão Gratuito (Last30Days + TikTok-Trends + Agency-Agents + ViralMint + OpenMontage) c/ Gemini 3.6...")
+            _log("🤖 Acionando Esquadrão Gratuito (Last30Days + TikTok-Trends + Agency-Agents + ViralMint + OpenMontage) c/ Gemini 3.6...")
             res = agentes_virais.executar_esquadrao_agentes(nicho=nicho, produto_alvo=prod_alvo)
             _log(f"💎 Relatório ViralMint concluído ({res.get('modelo_gemini')}): Lucro estimado R$ {res['metricas_lucro']['lucro_10k_views_brl']} a cada 10k views!")
             self._json({"ok": True, "resultado": res})
@@ -1498,41 +2742,9 @@ class PainelHandler(BaseHTTPRequestHandler):
             if not alvo_proj or not _dentro_de(alvo_proj, pasta_flow) or not alvo_proj.exists():
                 self._json({"ok": False, "erro": "Nenhum pacote Google Flow encontrado."}, 404)
                 return
-            scene_count = 1
-            cenas = []
-            rot_arq = alvo_proj / "roteiro.json"
-            if rot_arq.exists():
-                try:
-                    rot = json.loads(rot_arq.read_text(encoding="utf-8"))
-                    cenas = rot.get("cenas", []) if isinstance(rot.get("cenas", []), list) else []
-                    scene_count = max(1, len(cenas))
-                except Exception:
-                    pass
-            resultado = flow_session.iniciar(alvo_proj.name, scene_count, cenas)
-            if resultado.get("ok"):
-                sessao = resultado["session"]
-                # Congela a linha de base da pasta Downloads no início da fila.
-                # Arquivos antigos ou sobras de outra geração nunca entram na
-                # cena atual por engano.
-                pasta_downloads = Path.home() / "Downloads"
-                ext_v = {".mp4", ".mov", ".webm", ".mkv"}
-                baseline = []
-                if pasta_downloads.exists():
-                    baseline = [str(p) for p in pasta_downloads.glob("*") if p.is_file() and p.suffix.lower() in ext_v]
-                for caminho in baseline:
-                    flow_session.marcar_arquivo_observado(sessao["session_id"], caminho)
-                _WATCHER_FLOW.update({
-                    "ativo": True,
-                    "projeto_id": alvo_proj.name,
-                    "session_id": sessao["session_id"],
-                    "desde": sessao["started_at_epoch"],
-                    "cena_idx": sessao.get("current_scene", 0),
-                    "arquivos_vistos": set(baseline),
-                })
-                fotos = list(alvo_proj.glob("foto_produto.*"))
-                if fotos:
-                    _colocar_no_topo_downloads(fotos[0], f"00_FOTO_PRODUTO_FLOW{fotos[0].suffix.lower()}")
-            self._json(resultado)
+            # Antes: se existisse outra fila ativa, a Central recusava e o usuário
+            # ficava preso. Agora a fila antiga é encerrada (clipes preservados).
+            self._json(_iniciar_sessao_flow(alvo_proj))
             return
 
         if rota == "/api/flow/sessao/evento":
@@ -1657,14 +2869,12 @@ class PainelHandler(BaseHTTPRequestHandler):
 
         if rota == "/api/capa/gerar":
             video_path_raw = str(body.get("video_path") or body.get("pasta") or body.get("slug") or "").strip()
-            video_path = Path(video_path_raw)
-            if not video_path.exists() and video_path_raw:
-                cand1 = Path("saida/flow") / video_path_raw
-                cand2 = Path("saida/prontos") / video_path_raw
-                if cand1.exists():
-                    video_path = cand1
-                elif cand2.exists():
-                    video_path = cand2
+            # Antes usava caminhos relativos ao diretório atual e aceitava qualquer pasta do disco.
+            video_path = _resolver_em_saida(video_path_raw) or _resolver_em_saida(f"saida/flow/{video_path_raw}") \
+                or _resolver_em_saida(f"saida/prontos/{video_path_raw}")
+            if not video_path:
+                self._json({"ok": False, "erro": "Vídeo/pasta não encontrado dentro de saida/."}, 404)
+                return
             estilo_id = (body.get("estilo_id") or body.get("estilo") or "curiosidade").strip()
             gancho_custom = (body.get("gancho") or "").strip()
             preco_custom = (body.get("preco") or "39,90").strip()
@@ -1689,11 +2899,11 @@ class PainelHandler(BaseHTTPRequestHandler):
             return
 
         if rota == "/api/publicar/verificar":
-            video_path = Path(body.get("video_path", ""))
+            video_path = _resolver_em_saida(str(body.get("video_path", "")))
             plataforma = (body.get("plataforma") or "tiktok").strip()
             postado = bool(body.get("postado", True))
             url_post = (body.get("url_post") or "").strip()
-            if not video_path.exists():
+            if not video_path:
                 self._json({"ok": False, "erro": "Vídeo não encontrado."}, 404)
                 return
             try:
@@ -2002,6 +3212,7 @@ class PainelHandler(BaseHTTPRequestHandler):
                 if candidatos:
                     pasta_alvo = candidatos[0]
 
+            _CACHE.pop("videos", None)
             if not pasta_alvo or not pasta_alvo.exists():
                 self._json({"ok": False, "erro": "Vídeo ou pasta não encontrado."}, 404)
                 return
@@ -2119,14 +3330,17 @@ class PainelHandler(BaseHTTPRequestHandler):
                 linhas.insert(0, novo_reg)
             planilha.salvar(PLANILHA, linhas)
 
-            # Cria pacote no Estúdio Flow via subprocesso confiavel
-            res = subprocess.run([py, "fabrica.py", "--flow", "--limite", "1"], capture_output=True, text=True, cwd=RAIZ)
-            _log(f"🚀 Próxima tendência '{prod_nome}' minerada e enviada para o Estúdio!")
+            # Cria o pacote SÓ deste produto, em segundo plano (sem travar a tela).
+            _rodar_em_background(
+                f"Pacote Flow da tendência ({prod_nome[:40]})",
+                [py, "fabrica.py", "--flow", "--produto", jornada.slug(prod_nome)],
+            )
+            _log(f"🚀 Próxima tendência '{prod_nome}' enviada para o Estúdio (atenção: confira foto e link reais antes de postar).")
             self._json({
                 "ok": True,
                 "produto": prod_nome,
-                "preco": prod_alvo.get("preco", "39,90"),
-                "log": res.stdout[:200]
+                "preco": prod_alvo.get("preco", ""),
+                "log": "Em andamento",
             })
             return
 
@@ -2148,13 +3362,17 @@ class PainelHandler(BaseHTTPRequestHandler):
             alvo["status"] = "novo"
             planilha.salvar(PLANILHA, linhas)
 
-            res = subprocess.run([py, "fabrica.py", "--flow", "--limite", "1"], capture_output=True, text=True, cwd=RAIZ)
-            _log(f"🎬 Card do produto '{alvo['produto']}' criado com sucesso no Estúdio!")
-            self._json({
-                "ok": True,
-                "produto": alvo["produto"],
-                "log": res.stdout[:200]
-            })
+            # Antes: rodava `--flow --limite 1`, que pegava o PRIMEIRO produto "novo"
+            # (não necessariamente o clicado) e travava a requisição até o Gemini responder.
+            iniciou = _rodar_em_background(
+                f"Criar card no Estúdio ({alvo['produto'][:40]})",
+                [py, "fabrica.py", "--flow", "--produto", jornada.slug(alvo["produto"])],
+            )
+            if not iniciou:
+                self._json({"ok": False, "erro": "Já existe uma tarefa rodando. Aguarde terminar."}, 409)
+                return
+            _log(f"🎬 Criando card do produto '{alvo['produto']}' no Estúdio…")
+            self._json({"ok": True, "produto": alvo["produto"], "log": "Em andamento"})
             return
 
         if rota == "/api/preferencias":
@@ -2176,13 +3394,16 @@ def main() -> int:
     threading.Thread(target=_loop_auto_watcher_downloads, daemon=True).start()
 
     def _loop_auto_radar_horario():
+        # Cada leitura vira um ponto no histórico de vendas: é assim que o radar
+        # descobre quem está CRESCENDO (tende a viralizar). A cada 3 h.
+        time.sleep(90)
         while True:
             try:
-                time.sleep(3600)  # A cada 1 hora
-                hypit_cloner.atualizar_tendencias_virais_ao_vivo(forcar=False)
-                _log("🕒 [Auto-Radar 1h] Radar horário atualizou tendências virais em segundo plano.")
-            except Exception as e:
-                _log(f"Aviso no auto-radar horário: {e}")
+                if _ler_preferencias().get("radarAutomatico", True):
+                    _iniciar_coleta_radar()
+            except Exception as e:  # noqa: BLE001
+                _log(f"Aviso no radar automático: {e}")
+            time.sleep(3 * 3600)
 
     threading.Thread(target=_loop_auto_radar_horario, daemon=True).start()
     servidor = ThreadingHTTPServer(("0.0.0.0", porta), PainelHandler)

@@ -151,8 +151,12 @@ def normalizar(
     velocidade_voz: str | None = None,
     pitch_voz: str | None = None,
     preset_acustico: str | None = None,
+    silenciar: bool = False,
 ) -> None:
     """Deixa todos os clipes com o mesmo tamanho, fps e áudio (necessário para juntar).
+
+    - `silenciar=True` (editor: "som da cena = mudo"): descarta o áudio do clipe e não
+      gera voz; a cena fica só com a música de fundo da montagem.
 
     - Se `forcar_dublagem=True` (ex.: usuário quer dublar o vídeo do Google Flow com o VoiceStudio)
       ou se o clipe baixado não tiver trilha de áudio, gera a locução via `locucao.gerar_voz()`
@@ -169,6 +173,9 @@ def normalizar(
     marcas_json = destino.parent / f"marcas_{destino.stem}.json"
     usou_tts = False
     dur_audio = 0.0
+    if silenciar:
+        tem_audio = False
+        fala_fallback = ""
     precisa_gerar_voz = (not tem_audio or forcar_dublagem) and bool(fala_fallback.strip())
 
     if precisa_gerar_voz:
@@ -233,6 +240,22 @@ def _quebrar(texto: str, largura: int = 18) -> str:
     return "\n".join(textwrap.wrap(texto.strip(), largura)) or " "
 
 
+def _preferencias() -> dict:
+    try:
+        from fabrica import config as cfgmod
+        p = cfgmod.RAIZ / "saida" / "preferencias_usuario.json"
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    except Exception:  # noqa: BLE001 - preferências são opcionais
+        return {}
+
+
+def _float_pref(valor, padrao: float, minimo: float, maximo: float) -> float:
+    try:
+        return max(minimo, min(maximo, float(str(valor).replace(",", "."))))
+    except (TypeError, ValueError):
+        return padrao
+
+
 def montar(
     pasta: Path,
     clipes: list[str],
@@ -245,8 +268,9 @@ def montar(
     saida: str = "video_final.mp4",
     falas: list[str] | None = None,
     trilha_id: str | None = None,
-    volume_trilha: float = 0.08,
+    volume_trilha: float | None = None,
     modo_legenda: str | None = None,
+    loudness_lufs: float | None = None,
 ) -> Path:
     """Junta os clipes (já normalizados, dentro de `pasta`) e queima gancho limpo (sem caixa cinza),
     legendas .ASS na zona segura, CTA, selo discreto e trilha sonora viral com auto-ducking.
@@ -319,8 +343,8 @@ def montar(
     if modo_legenda_final in ("ambos", "gancho_topo") and gancho_limpo:
         if modo_legenda_final == "ambos":
             estilo_gancho = (
-                f"fontfile=fonte.ttf:expansion=none:fontcolor=white:borderw=3:bordercolor=black:"
-                f"box=1:boxcolor=black@0.65:boxborderw=8:line_spacing=8:text_align=C:x=(w-text_w)/2"
+                "fontfile=fonte.ttf:expansion=none:fontcolor=white:borderw=3:bordercolor=black:"
+                "box=1:boxcolor=black@0.65:boxborderw=8:line_spacing=8:text_align=C:x=(w-text_w)/2"
             )
         else:
             estilo_gancho = estilo
@@ -354,6 +378,17 @@ def montar(
 
     caminho_trilha = trilhas.obter_caminho_trilha(trilha_id) if trilha_id and trilha_id != "sem_musica" else None
 
+    # Volume da trilha e loudness final vêm das preferências (aba Áudio da Central
+    # Avançada). ANTES o volume escolhido era ignorado na montagem principal.
+    prefs_audio = _preferencias()
+    if volume_trilha is None:
+        volume_trilha = _float_pref(prefs_audio.get("volumeTrilha"), 0.08, 0.0, 0.5)
+    if loudness_lufs is None:
+        loudness_lufs = _float_pref(prefs_audio.get("loudnessAlvo"), -14.0, -24.0, -9.0)
+    # Padrão das redes (TikTok/Reels/Shorts ≈ -14 LUFS, pico -1,5 dBTP): todos os
+    # vídeos saem com o mesmo volume percebido, sem estourar no celular.
+    master = f"loudnorm=I={loudness_lufs:.1f}:TP=-1.5:LRA=11"
+
     cmd: list = ["ffmpeg", "-y"]
     for c in clipes:
         cmd += ["-i", c]
@@ -365,18 +400,19 @@ def montar(
             f"[ca]asplit=2[ca_voice][ca_sc];"
             f"[{n}:a]volume={volume_trilha:.3f}[bg_raw];"
             f"[bg_raw][ca_sc]sidechaincompress=threshold=0.06:ratio=7:attack=35:release=280[bg_ducked];"
-            f"[ca_voice][bg_ducked]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+            f"[ca_voice][bg_ducked]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[mix];"
+            f"[mix]{master}[aout]"
         )
         filtro = f"{entradas}concat=n={n}:v=1:a=1[cv][ca];[cv]{','.join(filtros_v)}[v];{filtro_audio}"
         mapa_audio = "[aout]"
     else:
-        filtro = f"{entradas}concat=n={n}:v=1:a=1[cv][ca];[cv]{','.join(filtros_v)}[v]"
-        mapa_audio = "[ca]"
+        filtro = f"{entradas}concat=n={n}:v=1:a=1[cv][ca];[cv]{','.join(filtros_v)}[v];[ca]{master}[aout]"
+        mapa_audio = "[aout]"
 
     cmd += ["-filter_complex", filtro, "-map", "[v]", "-map", mapa_audio,
             "-map_metadata", "-1",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", saida]
+            "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", saida]
     _run(cmd, cwd=pasta)
 
     # Gera automaticamente a Capa 9:16 de Alto CTR para TikTok e Shopee

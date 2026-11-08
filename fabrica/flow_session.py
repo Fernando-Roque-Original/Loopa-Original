@@ -58,6 +58,7 @@ def _normalizar(sessao: dict[str, Any]) -> dict[str, Any]:
     sessao.setdefault("montage_started", False)
     sessao.setdefault("montage_finished", False)
     sessao.setdefault("current_scene", 0)
+    sessao.setdefault("auto", False)
     sessao.setdefault("scene_count", len(sessao.get("scenes", [])) or 1)
     cenas = sessao.setdefault("scenes", [])
     while len(cenas) < int(sessao["scene_count"]):
@@ -117,7 +118,10 @@ def carregar(session_id: str | None = None) -> dict[str, Any] | None:
         return sessao
 
 
-def iniciar(projeto_id: str, scene_count: int, cenas: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def iniciar(projeto_id: str, scene_count: int, cenas: list[dict[str, Any]] | None = None,
+            auto: bool = False) -> dict[str, Any]:
+    """Cria a fila de cenas. `auto=True` libera a extensão para gerar cada cena
+    sozinha no Google Flow (sem clicar em nada); `False` = só modo guiado."""
     projeto_id = str(projeto_id or "").strip()
     if not projeto_id:
         raise ValueError("projeto_id é obrigatório")
@@ -129,6 +133,10 @@ def iniciar(projeto_id: str, scene_count: int, cenas: list[dict[str, Any]] | Non
         ativa = carregar()
         if ativa and ativa.get("status") not in TERMINAL_SESSION_STATES:
             if ativa.get("projeto_id") == projeto_id:
+                if auto and not ativa.get("auto"):
+                    ativa["auto"] = True
+                    ativa["updated_at"] = _iso()
+                    _salvar(ativa)
                 return {"ok": True, "session": ativa, "reused": True}
             return {"ok": False, "conflict": True, "session": ativa, "erro": "Já existe uma sessão Flow ativa."}
         agora = _agora()
@@ -149,6 +157,7 @@ def iniciar(projeto_id: str, scene_count: int, cenas: list[dict[str, Any]] | Non
             "scene_count": scene_count,
             "current_scene": 0,
             "status": "ativa",
+            "auto": bool(auto),
             "created_at": _iso(agora),
             "updated_at": _iso(agora),
             "started_at_epoch": agora,

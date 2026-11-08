@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="btn_inicio" type="id" />
+    <item name="btn_eu" type="id" />
+    <item name="btn_shopee_video" type="id" />
+    <item name="btn_criar" type="id" />
+    <item name="item_video" type="id" />
+    <item name="txt_video" type="id" />
+    <item name="edit_legenda" type="id" />
+    <item name="btn_add_produto" type="id" />
+    <item name="txt_produto" type="id" />
+    <item name="btn_rascunho" type="id" />
+    <item name="btn_publicar" type="id" />
+    <item name="edit_busca" type="id" />
+    <item name="btn_buscar" type="id" />
+    <item name="item_produto" type="id" />
+</resources>

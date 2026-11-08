@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 from fabrica import config as cfgmod
@@ -163,9 +162,11 @@ Responda ESTRITAMENTE em JSON válido com este formato:
 
     if not isinstance(relatorio_ia, dict):
         relatorio_ia = {
+            # Sem a IA não há dado de mercado: o texto é uma orientação, não uma estatística.
             "radar_30dias": (
-                f"Nos últimos 30 dias (Reddit + TikTok Brasil), vídeos mostrando '{nome_prod}' resolvendo "
-                f"'{dor_prod}' nos primeiros 2 segundos tiveram +310% de cliques no carrinho por estar abaixo de R$ 60."
+                f"Sem análise de IA (configure a GEMINI_API_KEY). Orientação geral: mostre '{nome_prod}' "
+                f"resolvendo '{dor_prod}' já nos 2 primeiros segundos. Para dados reais de vendas e "
+                "crescimento, use o Radar de produtos."
             ),
             "hashtags_quentes": ["#achadinhos", "#tiktokmefezcomprar", "#shopeevideo", "#dicasdecasa", "#utilidadesdomesticas"],
             "ganchos_agency": [

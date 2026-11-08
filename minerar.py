@@ -117,7 +117,7 @@ def enriquecer_item_com_shopee(cfg, item: dict) -> dict:
     nome = str(item.get("produto") or "").strip()
     try:
         candidatos = shopee.buscar_produtos_em_alta(
-            cfg.shopee_app_id, cfg.shopee_secret, nome, limite=8, ordenacao=5
+            cfg.shopee_app_id, cfg.shopee_secret, nome, limite=8, ordenacao=1
         )
     except Exception as e:  # noqa: BLE001
         item["obs"] = f"Radar sem link exato: erro na Open API Shopee ({str(e)[:120]})"
@@ -150,7 +150,7 @@ def enriquecer_item_com_shopee(cfg, item: dict) -> dict:
     item["link_afiliado"] = gerar_link_afiliado_seguro(cfg, origem, nome)
     item["link_afiliado_proprio"] = "true" if item["link_afiliado"] else "false"
     item["preco"] = str(escolhido.get("price") or item.get("preco") or "").replace(".", ",")
-    item["comissao"] = str(escolhido.get("commissionRate") or item.get("comissao") or "")
+    item["comissao"] = shopee.comissao_pct(escolhido) or str(item.get("comissao") or "")
     item["obs"] = (
         ("Link afiliado seu gerado pela Shopee Open API; " if item["link_afiliado"] else "Anúncio encontrado pela Shopee Open API, mas link afiliado seu ainda não foi gerado; ")
         + f"oferta={escolhido.get('productName', '')}; vendas={escolhido.get('sales', 'n/d')}; "
@@ -160,7 +160,7 @@ def enriquecer_item_com_shopee(cfg, item: dict) -> dict:
 
 
 def processar_por_url(client, cfg, url: str) -> None:
-    print(f"\n[1/3] Acessando link com Scrapling (D4Vinci/Scrapling) e extraindo metadados...")
+    print("\n[1/3] Acessando link com Scrapling (D4Vinci/Scrapling) e extraindo metadados...")
     meta_scrap = radar_virais.extrair_url_com_scrapling(url)
     meta = analisador.extrair_metadados_url(url)
     if meta_scrap.get("titulo_bruto") and not meta.get("titulo"):
@@ -172,7 +172,7 @@ def processar_por_url(client, cfg, url: str) -> None:
     foto_relativa = ""
     foto_local = None
     if meta.get("imagem_url"):
-        print(f"[2/3] Baixando imagem de alta resolução...")
+        print("[2/3] Baixando imagem de alta resolução...")
         try:
             foto_local = baixar_imagem(meta["imagem_url"], meta["titulo"])
             foto_relativa = f"fotos/{foto_local.name}"
@@ -180,7 +180,7 @@ def processar_por_url(client, cfg, url: str) -> None:
         except Exception as e:
             print(f"   [aviso] Falha ao baixar imagem: {e}")
 
-    print(f"[3/3] Gemini analisando dor de conversão e detalhes...")
+    print("[3/3] Gemini analisando dor de conversão e detalhes...")
     if client:
         analise = analisador.analisar_produto(
             client=client,
@@ -261,29 +261,38 @@ def processar_shopee_api(client, cfg, termo: str, limite: int) -> None:
             "link_shopee": origem_api,
             "link_afiliado": link_seu,
             "link_afiliado_proprio": "true" if link_seu else "false",
-            "comissao": str(item.get("commissionRate", "")),
-            "fonte": "Shopee Open API · Mais populares",
+            "comissao": shopee.comissao_pct(item),
+            "fonte": "Shopee Open API · Mais vendidos",
             "obs": (
-                "Fonte: Shopee Open API · Mais populares; "
+                "Fonte: Shopee Open API · Mais vendidos; "
                 f"vendas={item.get('sales', 'n/d')}; avaliação={item.get('ratingStar', 'n/d')}"
             ),
         })
 
 
-def processar_radar_virais(nicho: str = "todos", quantidade: int = 3, cfg=None) -> None:
-    """Descobre e cadastra produtos em alta (TheDailyVirals / Scrapling / Bright Data / Apify) sem precisar colar link."""
+def processar_radar_virais(nicho: str = "todos", quantidade: int = 3, cfg=None, somente_reais: bool = True) -> int:
+    """Cadastra produtos do Radar de Tendências (dados reais). Devolve quantos ENTRARAM.
+    Com somente_reais=False também usa as fontes antigas (nomes sem anúncio e catálogo de exemplos)."""
+    from fabrica import tendencias
     linhas = planilha.ler(PLANILHA) if PLANILHA.exists() else []
     existentes = {l["produto"] for l in linhas if l.get("produto")}
-    print(f"\n[Radar Virais] Buscando {quantidade} produto(s) em alta (Nicho: '{nicho}') via Scrapling / TheDailyVirals / Bright Data / Apify...")
-    achados = radar_virais.descobrir_produtos_em_alta(nicho=nicho, quantidade=quantidade, existentes=existentes)
+    print(f"\n[Radar] Buscando {quantidade} produto(s) reais no Radar de Tendências (nicho: '{nicho}')...")
+    achados = radar_virais.descobrir_produtos_em_alta(nicho=nicho, quantidade=quantidade, existentes=existentes,
+                                                      somente_reais=somente_reais)
     if not achados:
-        print("Nenhum novo produto encontrado no radar.")
-        return
+        print("[Radar] Fila vazia: nenhum produto real disponível no radar.")
+        return 0
+    antes = len(linhas)
     for item in achados:
-        if cfg is not None:
+        radar_id = item.pop("_radar_id", "")
+        if cfg is not None and cfg.shopee_app_id and cfg.shopee_secret:
             item = enriquecer_item_com_shopee(cfg, item)
-        print(f"   🔥 [{item.get('fonte', 'Radar')}] {item['produto']} (R$ {item['preco']})")
+        print(f"   🔥 [{item.get('fonte', 'Radar')}] {item['produto']} (R$ {item.get('preco') or '?'})")
         adicionar_produto_na_planilha(item)
+        if radar_id:
+            tendencias.marcar_usado(radar_id)
+    depois = len(planilha.ler(PLANILHA)) if PLANILHA.exists() else 0
+    return max(0, depois - antes)
 
 
 def enriquecer_links_existentes(cfg, limite: int = 50) -> int:

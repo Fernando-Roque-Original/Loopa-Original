@@ -23,14 +23,59 @@ from pathlib import Path
 import requests
 
 
-def obter_ip_local() -> str:
-    """Descobre o IP da máquina na rede Wi-Fi local (ex: 192.168.1.15) para acesso pelo celular."""
+_CACHE_IPS: dict = {"t": 0.0, "ips": []}
+
+
+def _ip_pela_rota() -> str:
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("8.8.8.8", 80))
             return s.getsockname()[0]
     except Exception:
         return "127.0.0.1"
+
+
+def _rede_domestica(ip: str) -> bool:
+    if ip.startswith(("192.168.", "10.")):
+        return True
+    partes = ip.split(".")
+    return len(partes) == 4 and partes[0] == "172" and partes[1].isdigit() and 16 <= int(partes[1]) <= 31
+
+
+def listar_ips_locais() -> list[dict]:
+    """Todos os IPs do PC na rede de casa, com o tipo de rede do Windows (Privada/Pública).
+    Rede PÚBLICA = o Firewall bloqueia o celular. Fica em cache por 5 min."""
+    import json
+    import subprocess
+    import time as _t
+    if _t.time() - _CACHE_IPS["t"] < 300 and _CACHE_IPS["ips"]:
+        return _CACHE_IPS["ips"]
+    ips: list[dict] = []
+    try:
+        cmd = ("$p=@{}; Get-NetConnectionProfile | ForEach-Object { $p[$_.InterfaceAlias]=[string]$_.NetworkCategory }; "
+               "Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254*' } | "
+               "ForEach-Object { [pscustomobject]@{ip=$_.IPAddress; interface=$_.InterfaceAlias; categoria=$p[$_.InterfaceAlias]} } | ConvertTo-Json -Compress")
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True, timeout=8).stdout.strip()
+        dados = json.loads(out) if out else []
+        dados = dados if isinstance(dados, list) else [dados]
+        ips = [{"ip": d.get("ip", ""), "interface": d.get("interface", ""), "categoria": d.get("categoria") or ""}
+               for d in dados if _rede_domestica(str(d.get("ip", "")))]
+    except Exception:
+        ips = []
+    if not ips:
+        ip = _ip_pela_rota()
+        ips = [{"ip": ip, "interface": "", "categoria": ""}]
+    # Privada primeiro (o Firewall libera), depois cabo antes de Wi-Fi.
+    ips.sort(key=lambda d: (d["categoria"] != "Private", "wi-fi" in d["interface"].lower() or "wlan" in d["interface"].lower()))
+    _CACHE_IPS.update(t=_t.time(), ips=ips)
+    return ips
+
+
+def obter_ip_local() -> str:
+    """IP para o celular abrir a Central. Prefere a rede PRIVADA (antes usava a rota
+    padrão, que podia cair no Wi-Fi marcado como Pública — bloqueado pelo Firewall)."""
+    ips = listar_ips_locais()
+    return ips[0]["ip"] if ips else _ip_pela_rota()
 
 
 def limpar_numero(numero: str) -> str:

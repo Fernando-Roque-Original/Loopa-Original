@@ -44,37 +44,50 @@ def gerar_link(app_id: str, secret: str, url_produto: str, sub_ids: list[str]) -
     return dados["generateShortLink"]["shortLink"]
 
 
+# productOfferV2 (Open API Shopee Afiliados). Referência pública:
+# github.com/RenanGalvao/saapi (queries/product_offer_v2.py) e bcat95/shopee-aff.
+#   sortType: 1 = relevância · 2 = MAIS VENDIDOS · 3 = preço ↓ · 4 = preço ↑ · 5 = MAIOR COMISSÃO
+#   listType: 0 = todos · 1 = maior comissão · 2 = TOP PERFORMANCE · 3/4 = categoria · 5 = loja
+# BUG antigo: pedia o campo `price` (não existe no V2 → a API devolvia erro) e
+# usava sortType 5 achando que era "mais vendidos" (é "maior comissão").
+ORDEM_MAIS_VENDIDOS = 2
+ORDEM_MAIOR_COMISSAO = 5
+LISTA_TODOS = 0
+LISTA_TOP_PERFORMANCE = 2
+
+
+def comissao_pct(no: dict) -> str:
+    """commissionRate vem como fração ("0.14"); a planilha guarda porcentagem ("14")."""
+    try:
+        v = float(str(no.get("commissionRate") or "0").replace(",", "."))
+    except ValueError:
+        return ""
+    if v <= 0:
+        return ""
+    v = v * 100 if v <= 1 else v
+    return f"{v:.1f}".rstrip("0").rstrip(".")
+
+
 def buscar_produtos_em_alta(
     app_id: str,
     secret: str,
     palavra_chave: str = "",
     limite: int = 10,
-    ordenacao: int = 5,
+    ordenacao: int = ORDEM_MAIS_VENDIDOS,
+    lista: int | None = None,
+    pagina: int = 1,
 ) -> list[dict]:
-    """Busca produtos na Shopee Afiliados.
-
-    ordenacao: 5 = Mais Populares / Bombando, 2 = Maior Comissão, 1 = Recentes.
-    """
+    """Busca ofertas reais na Shopee Afiliados (vendas, nota, comissão, foto e link
+    de afiliado pronto em `offerLink`). Cada nó ganha `price` = priceMin para
+    manter compatibilidade com o código antigo."""
+    if lista is None:
+        lista = LISTA_TODOS if palavra_chave else LISTA_TOP_PERFORMANCE
     query = """
-    query GetTrendingProducts($keyword: String, $limit: Int, $sortType: Int) {
-      productOfferV2(
-        keyword: $keyword,
-        listType: 1,
-        sortType: $sortType,
-        page: 1,
-        limit: $limit
-      ) {
+    query Ofertas($keyword: String, $limit: Int, $sortType: Int, $listType: Int, $page: Int) {
+      productOfferV2(keyword: $keyword, listType: $listType, sortType: $sortType, page: $page, limit: $limit) {
         nodes {
-          itemId
-          productName
-          price
-          sales
-          ratingStar
-          commissionRate
-          commission
-          productLink
-          offerLink
-          imageUrl
+          itemId shopId productName priceMin priceMax sales ratingStar
+          commissionRate commission priceDiscountRate productLink offerLink imageUrl shopName
         }
       }
     }
@@ -83,6 +96,11 @@ def buscar_produtos_em_alta(
         "keyword": palavra_chave or None,
         "limit": min(50, max(1, limite)),
         "sortType": ordenacao,
+        "listType": lista,
+        "page": max(1, pagina),
     }
     dados = _executar(app_id, secret, query, variables)
-    return dados.get("productOfferV2", {}).get("nodes", []) or []
+    nos = dados.get("productOfferV2", {}).get("nodes", []) or []
+    for no in nos:
+        no.setdefault("price", no.get("priceMin") or no.get("priceMax") or "")
+    return nos

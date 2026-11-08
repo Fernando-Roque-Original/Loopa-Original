@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Central Avançada · Fábrica de Afiliados</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23EE4D2D'/><path d='M9 21l5-6 4 4 5-8' stroke='white' stroke-width='3' fill='none'/></svg>" />
+<style>
+  :root {
+    --bg: #F6F5F2; --surface: #FFFFFF; --surface-2: #F1EFEA; --line: #E3E0D8;
+    --text: #1B1A17; --muted: #6B675E; --accent: #EE4D2D; --accent-soft: #FDEBE6;
+    --ok: #1E8E5A; --ok-soft: #E3F4EB; --warn: #B7791F; --warn-soft: #FBF1DD; --bad: #C53030; --bad-soft: #FBE4E4;
+    --info: #2B6CB0; --info-soft: #E6EFFA;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 6px 24px rgba(0,0,0,.05);
+    --r: 14px; --nav: 232px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111214; --surface: #1A1B1E; --surface-2: #222327; --line: #2E3035;
+      --text: #F2F1EE; --muted: #A3A09A; --accent: #FF5A3C; --accent-soft: #3A1E18;
+      --ok: #4CC38A; --ok-soft: #173326; --warn: #E3A64A; --warn-soft: #3A2D16; --bad: #F07171; --bad-soft: #3B1C1C;
+      --info: #7FB2EE; --info-soft: #172536;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 28px rgba(0,0,0,.25);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .muted { color: var(--muted); } .tiny { font-size: 12.5px; } .hidden { display: none !important; }
+
+  /* topo */
+  header.top { position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  .top-in { padding: 10px 16px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -.01em; margin-right: auto; white-space: nowrap; }
+  .brand i { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; color: #fff; font-style: normal; font-size: 14px; }
+  .brand small { font-weight: 600; color: var(--muted); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; display: inline-block; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .ghost { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 6px 11px; font-size: 13px; text-decoration: none; white-space: nowrap; }
+  .ghost:hover { border-color: var(--muted); }
+
+  /* estrutura */
+  .shell { display: grid; grid-template-columns: var(--nav) minmax(0, 1fr); min-height: calc(100vh - 53px); }
+  .shell > * { min-width: 0; }
+  html, body { overflow-x: hidden; }
+  nav.side { border-right: 1px solid var(--line); padding: 14px 10px; position: sticky; top: 53px; height: calc(100vh - 53px); overflow: auto; }
+  nav.side button { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; background: none; border-radius: 10px; padding: 9px 10px; text-align: left; color: var(--muted); font-weight: 600; font-size: 14px; }
+  nav.side button .ic { width: 22px; text-align: center; }
+  nav.side button .sub { display: block; font-weight: 400; font-size: 11.5px; }
+  nav.side button:hover { background: var(--surface-2); color: var(--text); }
+  nav.side button.on { background: var(--accent-soft); color: var(--text); box-shadow: inset 3px 0 0 var(--accent); }
+  nav.side .grp { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: 12px 10px 4px; }
+  main { padding: 20px 24px 90px; max-width: 1100px; min-width: 0; }
+  section.sec { display: none; } section.sec.on { display: block; }
+  h1 { font-size: 24px; letter-spacing: -.02em; margin: 0 0 4px; line-height: 1.2; }
+  h2 { font-size: 17px; margin: 22px 0 8px; letter-spacing: -.01em; }
+  .lead { color: var(--muted); margin: 0 0 14px; max-width: 760px; }
+
+  /* guia */
+  details.guia { background: var(--info-soft); border: 1px solid color-mix(in srgb, var(--info) 30%, transparent); border-radius: 12px; padding: 10px 14px; margin: 0 0 16px; }
+  details.guia summary { cursor: pointer; font-weight: 700; color: var(--info); list-style: none; }
+  details.guia summary::-webkit-details-marker { display: none; }
+  details.guia summary::before { content: "📘 "; }
+  details.guia ol { margin: 8px 0 4px; padding-left: 20px; } details.guia li { margin: 3px 0; }
+  details.guia .quando { margin: 6px 0 0; font-size: 13.5px; }
+
+  /* blocos */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; box-shadow: var(--shadow); min-width: 0; }
+  .grid { display: grid; gap: 12px; } .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .gauto { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .between { justify-content: space-between; }
+  .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 8px 13px; font-weight: 600; font-size: 14px; display: inline-flex; gap: 6px; align-items: center; text-decoration: none; }
+  .btn:hover { border-color: var(--muted); }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.pri:hover { filter: brightness(1.06); }
+  .btn.sm { padding: 5px 10px; font-size: 13px; border-radius: 8px; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 9px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+  .badge.ok { background: var(--ok-soft); color: var(--ok); } .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .badge.bad { background: var(--bad-soft); color: var(--bad); } .badge.hot { background: var(--accent-soft); color: var(--accent); }
+  .badge.info { background: var(--info-soft); color: var(--info); }
+  .alert { background: var(--warn-soft); color: var(--text); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+  .empty { text-align: center; padding: 28px 16px; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--r); background: var(--surface); }
+  .empty b { color: var(--text); }
+  label.f { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+  label.f span.h { font-weight: 400; color: var(--muted); font-size: 12px; }
+  input[type=text], input[type=password], input[type=number], input[type=url], select, textarea { width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 9px; padding: 8px 10px; font-size: 14px; }
+  textarea { resize: vertical; min-height: 70px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 12px; }
+  .tabs button { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 13px; font-weight: 600; font-size: 13.5px; color: var(--muted); }
+  .tabs button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+
+  /* radar */
+  .prod { display: grid; grid-template-rows: auto 1fr auto; gap: 8px; }
+  .prod .ph { aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--surface-2); position: relative; }
+  .prod .ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .prod .ph .badge { position: absolute; left: 8px; top: 8px; }
+  .prod .nm { font-weight: 700; font-size: 14px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .meter { display: grid; grid-template-columns: 74px 1fr 30px; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .meter i { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; display: block; }
+  .meter i b { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+  .meter.asc i b { background: var(--ok); }
+  .why { display: flex; gap: 4px; flex-wrap: wrap; } .why span { font-size: 11.5px; background: var(--surface-2); border-radius: 6px; padding: 1px 6px; }
+  .warns { font-size: 12px; color: var(--warn); }
+  .fontes { display: grid; gap: 6px; }
+  .fonte { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 13.5px; }
+  .fonte small { display: block; color: var(--muted); font-size: 12px; }
+
+  /* listas */
+  table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  table.t th, table.t td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.t th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  .vid { display: grid; grid-template-columns: 96px 1fr; gap: 12px; }
+  .vid .th { width: 96px; aspect-ratio: 9/16; border-radius: 10px; overflow: hidden; background: #000; }
+  .vid .th img, .vid .th video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .trilha { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+  .trilha.sel { border-color: var(--accent); background: var(--accent-soft); }
+  .key { display: grid; gap: 10px; align-content: start; }
+  .key ol { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+  .pw { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+  pre.log { background: #0f1115; color: #d7dbe2; border-radius: 10px; padding: 12px; font: 12px/1.45 ui-monospace, Consolas, monospace; max-height: 340px; overflow: auto; white-space: pre-wrap; margin: 0; }
+
+  /* barra trabalhando + toast */
+  .running { position: fixed; left: 50%; transform: translateX(-50%); bottom: 16px; z-index: 40; background: var(--text); color: var(--bg); border-radius: 999px; padding: 9px 16px; font-size: 13.5px; display: none; gap: 10px; align-items: center; max-width: calc(100% - 32px); box-shadow: var(--shadow); }
+  .running.on { display: flex; }
+  .running .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: g .8s linear infinite; flex: none; }
+  .running span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @keyframes g { to { transform: rotate(360deg); } }
+  #toast { position: fixed; right: 16px; top: 64px; z-index: 50; display: grid; gap: 8px; max-width: min(380px, calc(100% - 32px)); }
+  #toast div { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow); font-size: 14px; }
+
+  /* celular */
+  @media (max-width: 860px) {
+    .shell { grid-template-columns: minmax(0, 1fr); }
+    nav.side { max-width: 100vw; }
+    .top-in .chip:nth-of-type(2) { display: none; }
+    nav.side { position: sticky; top: 0; z-index: 25; height: auto; display: flex; gap: 4px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px; background: var(--bg); }
+    nav.side .grp { display: none; }
+    nav.side button { width: auto; white-space: nowrap; padding: 7px 11px; }
+    nav.side button .sub { display: none; }
+    nav.side button.on { box-shadow: inset 0 -3px 0 var(--accent); }
+    main { padding: 16px 16px 90px; }
+    .g2, .g3 { grid-template-columns: 1fr; }
+    .brand small { display: none; }
+  }
+</style>
+</head>
+<body>
+<header class="top"><div class="top-in">
+  <div class="brand"><i>⚡</i> Central Avançada <small>· Fábrica de Afiliados</small></div>
+  <span class="chip" title="A janela preta (ABRIR_PAINEL.bat) precisa estar aberta"><span class="dot" id="dCentral"></span> Central</span>
+  <span class="chip" title="Extensão do Chrome conversou com a Central nos últimos 30 s"><span class="dot" id="dExt"></span> Extensão</span>
+  <a class="ghost" href="/">← Central Simples</a>
+</div></header>
+
+<div class="shell">
+  <nav class="side" id="nav">
+    <button data-s="inicio"><span class="ic">🏁</span><span>Início<span class="sub">o que dá para fazer</span></span></button>
+    <div class="grp">Descobrir</div>
+    <button data-s="radar"><span class="ic">📡</span><span>Radar de produtos<span class="sub">em alta e em ascensão</span></span></button>
+    <div class="grp">Produzir</div>
+    <button data-s="audio"><span class="ic">🎙️</span><span>Áudio e voz<span class="sub">voz, trilha, volume</span></span></button>
+    <button data-s="videos"><span class="ic">🎬</span><span>Vídeos prontos<span class="sub">remontar, capa</span></span></button>
+    <div class="grp">Publicar</div>
+    <button data-s="publicar"><span class="ic">🛡️</span><span>Publicação segura<span class="sub">escudo e histórico</span></span></button>
+    <div class="grp">Automatizar</div>
+    <button data-s="automacao"><span class="ic">🤖</span><span>Automação<span class="sub">piloto e agentes</span></span></button>
+    <div class="grp">Configurar</div>
+    <button data-s="chaves"><span class="ic">🔑</span><span>Chaves de API<span class="sub">onde conseguir cada uma</span></span></button>
+    <button data-s="sistema"><span class="ic">🩺</span><span>Sistema<span class="sub">saúde e registro</span></span></button>
+  </nav>
+
+  <main>
+    <!-- INÍCIO -->
+    <section class="sec" id="s-inicio">
+      <h1>O que você quer fazer agora?</h1>
+      <p class="lead">A <a href="/">Central Simples</a> leva um produto do cadastro até a postagem. Aqui ficam as ferramentas para <b>achar produtos melhores</b>, <b>deixar o áudio profissional</b> e <b>automatizar</b>. Cada área tem um guia azul explicando o passo a passo.</p>
+      <div class="grid g2">
+        <button class="card" style="text-align:left" onclick="irPara('radar')"><b>📡 Achar produtos que vão bombar</b><p class="muted tiny" style="margin:4px 0 0">Vendas, crescimento por dia e comissão reais. Separa o que já está em alta do que está subindo agora.</p></button>
+        <button class="card" style="text-align:left" onclick="irPara('audio')"><b>🎙️ Deixar a voz e a música do seu jeito</b><p class="muted tiny" style="margin:4px 0 0">Escolha a voz, ouça antes, ajuste trilha e volume no padrão do TikTok.</p></button>
+        <button class="card" style="text-align:left" onclick="irPara('automacao')"><b>🤖 Colocar no automático</b><p class="muted tiny" style="margin:4px 0 0">Piloto que gera vídeos sozinho e radar que atualiza a cada 3 horas.</p></button>
+        <button class="card" style="text-align:left" onclick="irPara('chaves')"><b>🔑 Ligar mais recursos</b><p class="muted tiny" style="margin:4px 0 0">Onde conseguir cada chave de API (a maioria é grátis) e onde colar.</p></button>
+      </div>
+      <h2>Checklist de configuração</h2>
+      <div class="card"><div id="checklist" class="grid" style="gap:8px"></div></div>
+    </section>
+
+    <!-- RADAR -->
+    <section class="sec" id="s-radar">
+      <h1>📡 Radar de produtos</h1>
+      <p class="lead">Junta produtos de fontes reais e dá duas notas de 0 a 100: <b>Em alta</b> (já vende muito) e <b>Em ascensão</b> (vendas crescendo rápido, ainda sem saturar). Cada nota mostra o porquê.</p>
+      <details class="guia" data-g="radar" open>
+        <summary>Como usar o radar</summary>
+        <ol>
+          <li><b>Alimente o radar</b> de um destes jeitos (pode usar os dois):
+            <br>• <b>Grátis, agora:</b> no Chrome, abra uma busca ou categoria da Shopee (ex.: “organizador”, ordenado por <i>Mais vendidos</i>), role a página e clique no botão laranja <b>📡 Mandar para o Radar</b> no canto da tela.
+            <br>• <b>Automático sem chave:</b> deixe ligada a <b>Coleta automática pelo meu Chrome</b> e clique em <b>Atualizar agora</b>. Com o Chrome aberto, a extensão abre algumas buscas de “mais vendidos” em segundo plano e traz os produtos (1 a 2 min).
+            <br>• <b>Automático com chave:</b> cole a <b>Shopee Open API</b> em <a href="#chaves" onclick="irPara('chaves')">Chaves de API</a> (dados mais completos: comissão e nota).</li>
+          <li><b>Espere a 2ª leitura</b> (6 horas ou mais depois). É ela que mostra quem está <b>crescendo</b>. O radar relê sozinho a cada 3 h se a Central estiver aberta.</li>
+          <li>Escolha na aba <b>🚀 Em ascensão</b> (melhor chance de viralizar) ou <b>🔥 Em alta</b>, confira os motivos e clique em <b>Usar este produto</b>. Ele vai para a Central Simples pronto para virar vídeo.</li>
+        </ol>
+        <p class="quando"><b>Dica:</b> prefira nota ≥ 4,7, comissão ≥ 10% e preço até R$ 120. “Muito concorrido” = grave um ângulo diferente.</p>
+      </details>
+
+      <div class="grid g2" style="align-items:start">
+        <div class="card">
+          <div class="row between"><b>Fontes</b><span class="tiny muted" id="rUltima"></span></div>
+          <div class="fontes" id="rFontes" style="margin-top:8px"></div>
+        </div>
+        <div class="card">
+          <b>Atualizar</b>
+          <div class="row" style="margin-top:8px">
+            <select id="rNicho" style="max-width:200px" onchange="carregarRadar()"></select>
+            <button class="btn pri" id="btnRadar" onclick="atualizarRadar(this)">↻ Atualizar agora</button>
+          </div>
+          <p class="tiny muted" style="margin:8px 0 0" id="rResumo"></p>
+          <label class="row" style="font-size:13.5px;margin-top:8px"><input type="checkbox" id="rNav" onchange="salvarPrefs({ coletaNavegador: this.checked }, 'Coleta pelo Chrome ' + (this.checked ? 'ligada' : 'desligada'))" /> Coleta automática pelo meu Chrome (sem chave): a extensão abre até 6 buscas da Shopee em segundo plano, lê e fecha</label>
+          <div class="tiny" id="rPedido" style="margin-top:6px"></div>
+        </div>
+      </div>
+
+      <div class="tabs" id="rTabs" style="margin-top:16px">
+        <button data-t="oportunidade" title="Vende bem e quase ninguém fez vídeo: menos concorrência de afiliados">💎 Oportunidade <span id="cOpo"></span></button>
+        <button data-t="ascensao">🚀 Em ascensão <span id="cAsc"></span></button>
+        <button data-t="em_alta">🔥 Em alta <span id="cAlta"></span></button>
+        <button data-t="buscas">🔎 Buscas no Google <span id="cBus"></span></button>
+        <button data-t="videos">🎬 Vídeos virais <span id="cVid"></span></button>
+      </div>
+      <div id="rLista"></div>
+    </section>
+
+    <!-- ÁUDIO -->
+    <section class="sec" id="s-audio">
+      <h1>🎙️ Áudio e voz</h1>
+      <p class="lead">Vale para os próximos vídeos e quando você clicar em <b>Remontar</b> em Vídeos prontos.</p>
+      <details class="guia" data-g="audio" open>
+        <summary>Como deixar o áudio profissional</summary>
+        <ol>
+          <li><b>Voz:</b> escolha uma voz, ajuste velocidade e tom, clique em <b>▶ Ouvir amostra</b>. Gostou? <b>Salvar como voz padrão</b>.</li>
+          <li><b>Trilha:</b> ouça as músicas (▶) e escolha uma. O volume da música abaixa sozinho quando a voz fala (<i>ducking</i>).</li>
+          <li><b>Volume final:</b> deixe em <b>-14 LUFS</b>, o padrão do TikTok, Reels e Shorts. Todos os vídeos saem com o mesmo volume, sem estourar.</li>
+          <li>Clique em <b>Salvar ajustes de áudio</b>. Para aplicar num vídeo já pronto: <a href="#videos" onclick="irPara('videos')">Vídeos prontos</a> → <b>Remontar</b>.</li>
+        </ol>
+      </details>
+      <div class="grid g2" style="align-items:start">
+        <div class="card grid" style="gap:10px">
+          <b>Voz do narrador</b>
+          <label class="f">Voz <select id="aVoz"></select></label>
+          <label class="f">Velocidade <span class="h" id="aVelTxt"></span><input type="range" id="aVel" min="0.85" max="1.25" step="0.01" oninput="$('aVelTxt').textContent = fmtVel(this.value)" /></label>
+          <label class="f">Tom <select id="aTom">
+            <option value="-3Hz">Mais grave (-3)</option><option value="-2Hz">-2</option><option value="-1Hz">Levemente grave (-1)</option>
+            <option value="+0Hz">Natural (0)</option><option value="+1Hz">Levemente agudo (+1)</option><option value="+2Hz">+2</option><option value="+3Hz">Mais agudo (+3)</option>
+          </select></label>
+          <label class="f">Tratamento da voz <select id="aPreset"></select><span class="h" id="aPresetDesc"></span></label>
+          <label class="f">Frase de teste <textarea id="aTexto">Gente, olha esse achadinho que chegou aqui em casa! Resolve em dois segundos e custa menos de trinta reais.</textarea></label>
+          <div class="row"><button class="btn" onclick="testarVoz(this)">▶ Ouvir amostra</button><button class="btn pri" onclick="salvarVoz(this)">Salvar como voz padrão</button></div>
+          <audio id="aPlayer" controls class="hidden" style="width:100%"></audio>
+          <div class="tiny muted" id="aVS"></div>
+        </div>
+        <div class="card grid" style="gap:10px">
+          <b>Música e mixagem</b>
+          <div id="aTrilhas" class="grid" style="gap:6px"></div>
+          <audio id="aPrev" class="hidden"></audio>
+          <label class="f">Volume da música <span class="h" id="aVolTxt"></span><input type="range" id="aVolume" min="0" max="0.3" step="0.01" oninput="$('aVolTxt').textContent = Math.round(this.value * 100) + '% (a voz fica sempre por cima)'" /></label>
+          <label class="f">Volume final (loudness) <select id="aLoud">
+            <option value="-14">-14 LUFS · padrão TikTok/Reels/Shorts (recomendado)</option>
+            <option value="-16">-16 LUFS · mais suave</option>
+            <option value="-12">-12 LUFS · mais alto</option>
+          </select></label>
+          <label class="f">Legenda na tela <select id="aLegenda">
+            <option value="karaoke">Karaokê (palavra por palavra)</option>
+            <option value="ambos">Karaokê + gancho no topo</option>
+            <option value="gancho_topo">Só o gancho no topo</option>
+            <option value="limpo">Sem texto</option>
+          </select></label>
+          <label class="row" style="font-size:14px"><input type="checkbox" id="aDublar" /> Narrar com a voz escolhida (desligado = usa o áudio original do Veo)</label>
+          <button class="btn pri" onclick="salvarAudio(this)">Salvar ajustes de áudio</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- VÍDEOS -->
+    <section class="sec" id="s-videos">
+      <h1>🎬 Vídeos prontos</h1>
+      <p class="lead">Todos os vídeos montados. Use <b>Remontar</b> para aplicar a voz, trilha e legenda atuais sem gerar as cenas de novo (não gasta créditos).</p>
+      <details class="guia" data-g="videos">
+        <summary>Quando usar cada botão</summary>
+        <ol>
+          <li><b>Remontar:</b> mudou a voz, a música ou a legenda em Áudio e voz? Remonte e compare.</li>
+          <li><b>Nova capa:</b> gera a capa 9:16 com outro estilo de chamada (use como capa no TikTok/Shopee).</li>
+          <li><b>Abrir pasta:</b> mostra o vídeo, a capa e a legenda no Windows.</li>
+          <li>Para revisar e publicar, use a <a href="/">Central Simples</a> (etapas 3 e 4).</li>
+        </ol>
+      </details>
+      <div class="row" style="margin-bottom:10px"><label class="f" style="min-width:220px">Estilo da capa <select id="vEstilo"></select></label></div>
+      <div id="vLista" class="grid g2"></div>
+    </section>
+
+    <!-- PUBLICAR -->
+    <section class="sec" id="s-publicar">
+      <h1>🛡️ Publicação segura</h1>
+      <p class="lead">O <b>Escudo</b> segura o ritmo de postagem de conta nova do TikTok (a Shopee não conta no limite).</p>
+      <details class="guia" data-g="publicar">
+        <summary>Regras que protegem a conta</summary>
+        <ol>
+          <li>Dias 1 a 3: <b>1 vídeo por dia</b>. Dias 4 a 7: até 2. Depois: até 3. Sempre <b>4 h</b> entre posts.</li>
+          <li>Marque <b>“Conteúdo gerado por IA”</b> no TikTok em todo vídeo feito com IA.</li>
+          <li>Na Shopee, a comissão só conta com o <b>produto anexado</b> no vídeo (link na legenda não conta).</li>
+          <li>Ajuste abaixo há quantos dias a sua conta existe, para o limite ficar certo.</li>
+        </ol>
+      </details>
+      <div class="grid g2" style="align-items:start">
+        <div class="card" id="pEscudo"></div>
+        <div class="card grid" style="gap:8px">
+          <b>Idade da conta TikTok</b>
+          <div class="row"><input type="number" id="pDias" min="1" max="999" style="max-width:110px" /><span class="muted">dias</span><button class="btn sm" onclick="salvarIdade(this)">Salvar</button></div>
+          <span class="tiny muted">Conta criada hoje = 1.</span>
+        </div>
+      </div>
+      <h2>Últimas publicações</h2>
+      <div class="card" style="overflow:auto"><table class="t"><thead><tr><th>Quando</th><th>Canal</th><th>Vídeo</th></tr></thead><tbody id="pHist"></tbody></table></div>
+    </section>
+
+    <!-- AUTOMAÇÃO -->
+    <section class="sec" id="s-automacao">
+      <h1>🤖 Automação</h1>
+      <p class="lead">Deixe a Central trabalhar sozinha. Comece sempre pelo <b>modo sem créditos</b> para testar.</p>
+      <details class="guia" data-g="auto" open>
+        <summary>Qual automação usar</summary>
+        <ol>
+          <li><b>Radar automático:</b> relê as fontes a cada 3 h e mede o crescimento. Deixe ligado.</li>
+          <li><b>Piloto automático:</b> pega os produtos “novos” da lista, cria roteiro e monta o vídeo. No modo <b>Sem créditos</b> usa a foto + voz + legenda (grátis). No modo <b>Flow</b> prepara as cenas para o piloto da extensão gerar no Google Flow.</li>
+          <li><b>Esquadrão de IA:</b> pede ao Gemini ganchos, hashtags e uma dica de conversão para o próximo produto.</li>
+        </ol>
+        <p class="quando">O modo <b>API Veo</b> gera vídeo pela API paga do Google e <b>cobra no cartão</b>: use só se souber o custo.</p>
+      </details>
+      <div class="grid g2" style="align-items:start">
+        <div class="card grid" style="gap:10px">
+          <b>Piloto automático de vídeos</b>
+          <div id="uFila"></div>
+          <label class="f">Modo <select id="uModo">
+            <option value="zero-creditos">Sem créditos (foto + voz + legenda) · grátis</option>
+            <option value="flow">Google Flow (prepara as cenas; a extensão gera)</option>
+            <option value="api">API Veo (pago por segundo)</option>
+          </select></label>
+          <label class="f">Quantos produtos por rodada <input type="number" id="uLimite" min="1" max="10" value="1" /></label>
+          <label class="row" style="font-size:14px"><input type="checkbox" id="uLoop" /> Vídeo curto de 8 s em loop (bom para conta nova)</label>
+          <label class="row" style="font-size:14px"><input type="checkbox" id="uTeste" /> Só testar (não gasta nada)</label>
+          <button class="btn pri" onclick="ligarPiloto(this)">▶ Rodar piloto</button>
+          <span class="tiny muted">O piloto só usa produtos <b>reais</b> da fila do radar (com foto e anúncio). Se a fila estiver vazia, ele para e avisa em vez de inventar produto.</span>
+        </div>
+        <div class="card grid" style="gap:10px">
+          <b>Radar automático</b>
+          <label class="row" style="font-size:14px"><input type="checkbox" id="uRadarAuto" onchange="salvarPrefs({ radarAutomatico: this.checked }, 'Radar automático ' + (this.checked ? 'ligado' : 'desligado'))" /> Reler as fontes a cada 3 horas</label>
+          <span class="tiny muted">Funciona enquanto a janela preta da Central estiver aberta.</span>
+          <hr style="border:0;border-top:1px solid var(--line);width:100%" />
+          <b>Esquadrão de IA (Gemini)</b>
+          <label class="f">Nicho <input type="text" id="uNicho" value="casa, cozinha e utilidades" /></label>
+          <button class="btn" onclick="rodarAgentes(this)">💡 Pedir ganchos e hashtags</button>
+          <div id="uAgentes" class="tiny"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHAVES -->
+    <section class="sec" id="s-chaves">
+      <h1>🔑 Chaves de API</h1>
+      <p class="lead">Cole aqui as chaves conforme for conseguindo. <b>Nenhuma é obrigatória</b> para começar; cada uma liga um recurso. Elas ficam só no arquivo <code>.env</code> do seu PC e aparecem mascaradas.</p>
+      <details class="guia" data-g="chaves" open>
+        <summary>Por onde começar</summary>
+        <ol>
+          <li><b>Google Gemini</b> (grátis, 2 min): melhora roteiros, ganchos e prompts.</li>
+          <li><b>Shopee Open API</b> (grátis, a Shopee aprova em alguns dias): link de afiliado automático e radar com vendas reais.</li>
+          <li>O resto é opcional: ligue quando precisar.</li>
+        </ol>
+        <p class="quando">Para trocar uma chave, cole a nova e salve. Para manter a atual, deixe o campo vazio.</p>
+      </details>
+      <div id="kLista"></div>
+    </section>
+
+    <!-- SISTEMA -->
+    <section class="sec" id="s-sistema">
+      <h1>🩺 Sistema</h1>
+      <p class="lead">Saúde do ambiente e registro de tudo que a Central fez.</p>
+      <div class="grid g2" style="align-items:start">
+        <div class="card"><div class="row between"><b>Diagnóstico</b><button class="btn sm" onclick="carregarDiag()">↻</button></div><div id="sDiag" class="grid" style="gap:8px;margin-top:8px"></div></div>
+        <div class="card grid" style="gap:8px">
+          <b>Atalhos</b>
+          <a class="btn sm" href="/cofre/28%20-%20Tutorial%20Google%20Flow%20do%20zero%20ao%20v%C3%ADdeo%20publicado.md" target="_blank">📖 Tutorial completo</a>
+          <a class="btn sm" href="/classico">🗂️ Tela clássica (ferramentas antigas: Hypit, Flow API, NVIDIA)</a>
+          <a class="btn sm" href="/celular" target="_blank">📱 Portal do celular</a>
+        </div>
+      </div>
+      <h2>Registro de atividade</h2>
+      <pre class="log" id="sLog"></pre>
+    </section>
+  </main>
+</div>
+
+<div class="running" id="running"><span class="spin"></span><span id="runTxt">Trabalhando…</span></div>
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => n == null ? '?' : n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' mi' : n >= 1e3 ? (n / 1e3).toFixed(1).replace('.', ',').replace(',0', '') + ' mil' : String(Math.round(n));
+const brl = (v) => v ? 'R$ ' + Number(v).toFixed(2).replace('.', ',') : '';
+const fmtVel = (v) => { const p = Math.round((Number(v) - 1) * 100); return (p >= 0 ? '+' : '') + p + '% ' + (p === 0 ? '(normal)' : p > 0 ? '(mais rápida)' : '(mais lenta)'); };
+let A = null, R = null, K = null, abaRadar = 'oportunidade', secAtual = '';
+
+function toast(msg, ms = 4500) { const d = document.createElement('div'); d.innerHTML = msg; $('toast').appendChild(d); setTimeout(() => d.remove(), ms); }
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.erro || j.mensagem || `Erro ${r.status}`);
+  return j;
+}
+async function comBotao(btn, fn, txt = 'Aguarde…') {
+  const orig = btn?.innerHTML; if (btn) { btn.disabled = true; btn.innerHTML = txt; }
+  try { await fn(); } catch (e) { toast('⚠️ ' + esc(e.message), 7000); } finally { if (btn) { btn.disabled = false; btn.innerHTML = orig; } }
+}
+async function salvarPrefs(p, msg) { try { await api('/api/preferencias', p); if (msg) toast('✔ ' + msg); } catch (e) { toast('⚠️ ' + esc(e.message)); } }
+
+/* ---------- navegação ---------- */
+function irPara(s) {
+  if (!$('s-' + s)) s = 'inicio';
+  secAtual = s;
+  document.querySelectorAll('section.sec').forEach((x) => x.classList.toggle('on', x.id === 's-' + s));
+  document.querySelectorAll('nav.side button').forEach((b) => b.classList.toggle('on', b.dataset.s === s));
+  if (location.hash !== '#' + s) history.replaceState(null, '', '#' + s);
+  window.scrollTo({ top: 0 });
+  if (s === 'radar') carregarRadar();
+  if (s === 'automacao') api('/api/radar').then((r) => { R = r; renderFila(); }).catch(() => {});
+  if (s === 'chaves') carregarChaves();
+  if (s === 'sistema') carregarDiag();
+  if (s === 'audio' || s === 'videos') renderTudo();
+}
+document.querySelectorAll('nav.side button').forEach((b) => b.onclick = () => irPara(b.dataset.s));
+window.addEventListener('hashchange', () => irPara(location.hash.slice(1)));
+// guias: lembra se você fechou
+document.querySelectorAll('details.guia').forEach((d) => {
+  try { const v = localStorage.getItem('guia_' + d.dataset.g); if (v !== null) d.open = v === '1'; } catch (_) {}
+  d.addEventListener('toggle', () => { try { localStorage.setItem('guia_' + d.dataset.g, d.open ? '1' : '0'); } catch (_) {} });
+});
+
+/* ---------- estado geral ---------- */
+async function atualizar() {
+  try {
+    A = await api('/api/painel_avancado');
+    $('dCentral').className = 'dot ok';
+  } catch (_) { $('dCentral').className = 'dot bad'; return; }
+  const extOn = A.extensao_ts && (Date.now() / 1000 - A.extensao_ts) < 30;
+  $('dExt').className = 'dot ' + (extOn ? 'ok' : 'warn');
+  const t = A.tarefa || {};
+  const ocupado = t.rodando || A.radar_coletando;
+  $('running').classList.toggle('on', !!ocupado);
+  if (ocupado) $('runTxt').textContent = (t.rodando ? t.comando : 'Radar coletando produtos…') + ' · ' + ((A.logs || []).slice(-1)[0] || '').replace(/^\[[\d:]+\]\s*/, '');
+  const log = $('sLog'); const fim = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+  log.textContent = (A.logs || []).join('\n'); if (fim) log.scrollTop = log.scrollHeight;
+  renderChecklist(); renderPublicar();
+  if (!primeiraVez) return;
+  primeiraVez = false; renderTudo();
+}
+let primeiraVez = true;
+function renderTudo() { if (!A) return; renderAudio(); renderVideos(); }
+
+function renderChecklist() {
+  const p = A.preferencias || {};
+  const itens = [
+    [A.chaves_prontas > 0, 'Pelo menos uma chave de API configurada', 'chaves', `${A.chaves_prontas} configurada(s)`],
+    [A.extensao_ts && (Date.now() / 1000 - A.extensao_ts) < 3600, 'Extensão do Chrome conectada na última hora', 'sistema', 'Recarregue a extensão (versão 3.1) em chrome://extensions'],
+    [R && R.total > 0, 'Radar com produtos', 'radar', R ? `${R.total} produto(s)` : 'Abra o Radar'],
+    [!!p.vozAtiva, 'Voz padrão escolhida', 'audio', p.vozAtiva || ''],
+    [(A.videos || []).length > 0, 'Pelo menos um vídeo pronto', 'videos', `${(A.videos || []).length} vídeo(s)`],
+  ];
+  $('checklist').innerHTML = itens.map(([ok, txt, s, det]) => `<div class="row between"><span>${ok ? '✅' : '⬜'} ${esc(txt)} <span class="tiny muted">${esc(det)}</span></span>${ok ? '' : `<button class="btn sm" onclick="irPara('${s}')">Resolver</button>`}</div>`).join('');
+}
+
+/* ---------- radar ---------- */
+async function carregarRadar() {
+  try {
+    const nicho = $('rNicho').value || '';
+    R = await api('/api/radar' + (nicho ? '?nicho=' + encodeURIComponent(nicho) : ''));
+  } catch (e) { $('rLista').innerHTML = `<div class="empty">⚠️ ${esc(e.message)}</div>`; return; }
+  if (!$('rNicho').options.length) $('rNicho').innerHTML = R.nichos.map((n) => `<option value="${n === 'todos' ? '' : esc(n)}">${n === 'todos' ? 'Todos os nichos' : esc(n[0].toUpperCase() + n.slice(1))}</option>`).join('');
+  $('rUltima').textContent = R.ultima_coleta ? 'última coleta ' + R.ultima_coleta : '';
+  $('rFontes').innerHTML = R.fontes.map((f) => `<div class="fonte"><span class="dot ${f.ativa ? 'ok' : ''}"></span><div>${esc(f.nome)}<small>${f.ativa ? esc(f.ultimo || 'ativa') : esc(f.como_ativar)}</small></div>${f.ativa ? '<span class="badge ok">ativa</span>' : (f.chave === 'shopee_api' || f.chave === 'apify' || f.chave === 'brightdata') ? `<button class="btn sm" onclick="irPara('chaves')">Ativar</button>` : ''}</div>`).join('');
+  $('btnRadar').disabled = !!R.coletando;
+  $('btnRadar').innerHTML = R.coletando ? '⏳ Coletando…' : '↻ Atualizar agora';
+  $('rResumo').innerHTML = `${R.total} produtos no radar · <b>${R.fila_piloto}</b> prontos na fila do piloto · ${R.ascensao.length} com crescimento medido · ${R.aguardando_2a_leitura} aguardando a 2ª leitura.`;
+  $('rNav').checked = !!R.coleta_navegador;
+  const ped = R.pedido_navegador || {};
+  $('rPedido').innerHTML = ped.estado === 'aguardando_extensao' ? '⏳ Pedido de coleta esperando a extensão (o Chrome precisa estar aberto com a extensão 3.1; ela confere a cada 2 min).'
+    : ped.estado === 'entregue' ? `✔ Extensão buscou: ${esc((ped.termos || []).join(', '))}. Os produtos aparecem aqui em 1–2 min.` : '';
+  renderFila();
+  if (ped.estado === 'aguardando_extensao' || ped.estado === 'entregue') setTimeout(() => secAtual === 'radar' && !R.coletando && carregarRadar(), 15000);
+  $('cOpo').textContent = `(${(R.oportunidade || []).length})`;
+  $('cAsc').textContent = `(${R.ascensao.length})`; $('cAlta').textContent = `(${R.em_alta.length})`;
+  $('cBus').textContent = `(${R.buscas.length})`; $('cVid').textContent = `(${R.videos.length})`;
+  renderRadarLista();
+  if (R.coletando) setTimeout(() => secAtual === 'radar' && carregarRadar(), 5000);
+}
+document.querySelectorAll('#rTabs button').forEach((b) => b.onclick = () => { abaRadar = b.dataset.t; renderRadarLista(); });
+function renderRadarLista() {
+  document.querySelectorAll('#rTabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === abaRadar));
+  const box = $('rLista');
+  if (abaRadar === 'buscas') {
+    box.innerHTML = R.buscas.length ? `<div class="card" style="overflow:auto"><table class="t"><thead><tr><th>Termo subindo no Google (Brasil)</th><th>Buscas</th><th></th></tr></thead><tbody>${R.buscas.map((b) => `<tr><td>${b.parece_produto ? '🛍️ ' : ''}${esc(b.termo)}</td><td>${esc(b.buscas)}</td><td><a class="btn sm" href="${esc(b.link_shopee)}" target="_blank" rel="noopener">Ver na Shopee ↗</a></td></tr>`).join('')}</tbody></table><p class="tiny muted">🛍️ = parece produto. Use como ideia: abra na Shopee, ordene por <i>Mais vendidos</i> e clique em 📡 para mandar ao radar.</p></div>`
+      : `<div class="empty">Clique em <b>Atualizar agora</b> para buscar os termos em alta no Google (grátis, sem chave).</div>`;
+    return;
+  }
+  if (abaRadar === 'videos') {
+    box.innerHTML = R.videos.length ? `<div class="card" style="overflow:auto"><table class="t"><thead><tr><th>Vídeo</th><th>Views</th><th>Curtidas</th><th></th></tr></thead><tbody>${R.videos.map((v) => `<tr><td>${esc(v.texto)}<div class="tiny muted">@${esc(v.autor)} · ${esc(v.data)}</div></td><td><b>${fmt(v.views)}</b></td><td>${fmt(v.curtidas)}</td><td><a class="btn sm" href="${esc(v.url)}" target="_blank" rel="noopener">Assistir ↗</a></td></tr>`).join('')}</tbody></table><p class="tiny muted">Assista aos 3 primeiros segundos dos mais vistos: copie o <b>formato do gancho</b>, nunca o vídeo.</p></div>`
+      : `<div class="empty">Precisa da chave <b>Apify</b> (plano grátis). <button class="btn sm" onclick="irPara('chaves')">Configurar</button></div>`;
+    return;
+  }
+  const lista = abaRadar === 'oportunidade' ? (R.oportunidade || []) : abaRadar === 'ascensao' ? R.ascensao : R.em_alta;
+  if (!lista.length) {
+    box.innerHTML = abaRadar === 'oportunidade'
+      ? `<div class="empty"><b>Ainda sem medição de concorrência.</b><br>O radar procura no TikTok quantos vídeos já existem de cada produto que vende bem (precisa da chave <b>Apify</b>). Clique em <b>Atualizar agora</b>.</div>`
+      : abaRadar === 'ascensao'
+      ? `<div class="empty"><b>Ainda não dá para medir crescimento.</b><br>O radar precisa de <b>duas leituras</b> do mesmo produto com 6 h ou mais de diferença (${R.aguardando_2a_leitura} aguardando).<br>Deixe a Central aberta (relê a cada 3 h) ou mande a mesma busca da Shopee de novo mais tarde.</div>`
+      : `<div class="empty"><b>Radar vazio.</b><br>Abra uma busca da Shopee no Chrome e clique em <b>📡 Mandar para o Radar</b>, ou ative a Shopee Open API em <a href="#chaves" onclick="irPara('chaves')">Chaves de API</a>.</div>`;
+    return;
+  }
+  const rot = { oportunidade: '<span class="badge ok">💎 oportunidade</span>', ascensao: '<span class="badge ok">🚀 em ascensão</span>', em_alta: '<span class="badge hot">🔥 em alta</span>', observando: '<span class="badge">👀 observando</span>' };
+  box.innerHTML = `<div class="grid gauto">${lista.map((c) => `<div class="card prod">
+    <div class="ph">${c.foto ? `<img loading="lazy" src="${esc(c.foto)}" alt="" onerror="this.style.display='none'" />` : ''}${rot[c.rotulo] || ''}</div>
+    <div class="grid" style="gap:6px;align-content:start">
+      <div class="nm" title="${esc(c.produto)}">${esc(c.produto)}</div>
+      <div class="row between"><b>${brl(c.preco)}</b><span class="tiny muted">${esc(c.nicho || '')}</span></div>
+      <div class="meter"><span>Em alta</span><i><b style="width:${c.em_alta}%"></b></i><span>${c.em_alta}</span></div>
+      ${c.videos_concorrentes != null ? `<div class="meter"><span>Oportun.</span><i><b style="width:${c.oportunidade}%"></b></i><span>${c.oportunidade}</span></div><div class="tiny"><b>${c.videos_concorrentes}</b> vídeo(s) no TikTok sobre ele ${c.videos_concorrentes <= 5 ? '· 🟢 pouca concorrência' : c.videos_concorrentes <= 10 ? '· 🟡 média' : '· 🔴 muita'}</div>` : ''}
+      <div class="meter asc"><span>Ascensão</span><i><b style="width:${c.ascensao}%"></b></i><span>${c.vendas_dia == null ? '–' : c.ascensao}</span></div>
+      <div class="why">${c.motivos.map((m) => `<span>${esc(m)}</span>`).join('')}</div>
+      ${c.alertas.length ? `<div class="warns">⚠ ${c.alertas.map(esc).join(' · ')}</div>` : ''}
+      <div class="tiny muted">Fonte: ${esc((c.fontes || []).join(', '))} · ${c.leituras} leitura(s)</div>
+    </div>
+    <div class="row">
+      <button class="btn pri sm" onclick="usarProduto('${esc(c.id)}', this)">Usar este produto</button>
+      <a class="btn sm" href="${esc(c.link || c.link_busca)}" target="_blank" rel="noopener">Shopee ↗</a>
+      <button class="btn sm" title="Esconder do radar" onclick="descartar('${esc(c.id)}')">✕</button>
+    </div></div>`).join('')}</div>`;
+}
+async function atualizarRadar(btn) {
+  await comBotao(btn, async () => { await api('/api/radar/atualizar', { nicho: $('rNicho').value }); toast('📡 Coletando… pode levar de 10 s a alguns minutos (Bright Data é mais lento).'); setTimeout(carregarRadar, 1500); }, 'Iniciando…');
+}
+async function usarProduto(id, btn) {
+  await comBotao(btn, async () => {
+    const r = await api('/api/radar/usar', { id });
+    toast(`✔ Produto enviado para a Central Simples${r.link_afiliado_ok ? '' : '. Falta o seu link de afiliado: confira no passo 1'}. <a href="/">Abrir →</a>`, 9000);
+  }, 'Enviando…');
+}
+async function descartar(id) { try { await api('/api/radar/descartar', { id }); carregarRadar(); } catch (e) { toast('⚠️ ' + esc(e.message)); } }
+
+function renderFila() {
+  if (!R) return;
+  $('uFila').innerHTML = R.fila_piloto > 0
+    ? `<div class="badge ok" style="justify-self:start">Fila do radar: ${R.fila_piloto} produto(s) reais prontos</div>`
+    : `<div class="alert">⏸ <b>Fila do radar vazia.</b> O piloto não tem produto real para usar. <button class="btn sm" onclick="irPara('radar')">Abrir o Radar</button> e clique em <b>Atualizar agora</b> (com a coleta pelo Chrome ligada) ou mande uma busca da Shopee com o botão 📡.</div>`;
+}
+
+/* ---------- áudio ---------- */
+let audioPronto = false;
+function renderAudio() {
+  if (audioPronto || !A) return;
+  audioPronto = true;
+  const p = A.preferencias || {};
+  $('aVoz').innerHTML = Object.entries(A.vozes || {}).map(([id, v]) => `<option value="${esc(id)}">${esc(v.nome)}</option>`).join('');
+  $('aVoz').value = p.vozAtiva || p.vozHumana || 'thalita_ugc';
+  $('aVel').value = Number(p.vozVelocidade) || 1.0; $('aVelTxt').textContent = fmtVel($('aVel').value);
+  $('aTom').value = p.vozPitch || '-1Hz';
+  $('aPreset').innerHTML = Object.entries(A.presets_voz || {}).map(([id, v]) => `<option value="${esc(id)}">${esc(v.nome)}</option>`).join('');
+  $('aPreset').value = p.vozPresetMaster || 'ugc_quente';
+  const descPreset = () => { $('aPresetDesc').textContent = (A.presets_voz[$('aPreset').value] || {}).descricao || ''; };
+  $('aPreset').onchange = descPreset; descPreset();
+  $('aVolume').value = p.volumeTrilha ?? 0.08; $('aVolume').oninput();
+  $('aLoud').value = String(p.loudnessAlvo ?? -14);
+  $('aLegenda').value = p.modoLegenda || 'karaoke';
+  $('aDublar').checked = p.dublar !== false;
+  renderTrilhas(p.trilhaFundo || '01_ritmo_curiosidade_uptempo');
+  const vs = A.voicestudio || {};
+  $('aVS').innerHTML = vs.online ? `VoiceStudio <b style="color:var(--ok)">online</b> (${esc(vs.url)}): vozes locais disponíveis.`
+    : `VoiceStudio offline. As vozes neurais da lista funcionam pela internet. <button class="btn sm" onclick="abrirVoiceStudio(this)">Abrir/instalar VoiceStudio</button>`;
+}
+function renderTrilhas(sel) {
+  $('aTrilhas').innerHTML = (A.trilhas || []).map((t) => `<label class="trilha ${t.id === sel ? 'sel' : ''}"><input type="radio" name="trilha" value="${esc(t.id)}" ${t.id === sel ? 'checked' : ''} onchange="renderTrilhas(this.value)" /><span>${esc(t.nome)}</span>${t.url ? `<button class="btn sm" type="button" onclick="event.preventDefault(); tocar('${esc(t.url)}', this)">▶</button>` : '<span></span>'}</label>`).join('');
+}
+function tocar(url, btn) {
+  const a = $('aPrev');
+  if (a.dataset.url === url && !a.paused) { a.pause(); btn.textContent = '▶'; return; }
+  document.querySelectorAll('#aTrilhas button').forEach((b) => b.textContent = '▶');
+  a.src = url; a.dataset.url = url; a.volume = 0.6; a.play(); btn.textContent = '⏸';
+  a.onended = () => { btn.textContent = '▶'; };
+}
+function dadosVoz() { return { perfil: $('aVoz').value, velocidade: $('aVel').value, pitch: $('aTom').value, preset_acustico: $('aPreset').value }; }
+async function testarVoz(btn) {
+  await comBotao(btn, async () => {
+    const r = await api('/api/voicestudio/testar', { ...dadosVoz(), texto: $('aTexto').value });
+    const pl = $('aPlayer'); pl.classList.remove('hidden'); pl.src = r.audio_url + '?t=' + Date.now(); pl.play();
+  }, 'Gerando voz…');
+}
+async function salvarVoz(btn) {
+  await comBotao(btn, async () => {
+    const v = dadosVoz();
+    await api('/api/voicestudio/salvar_padrao', { ...v, velocidade: String(v.velocidade) });
+    await api('/api/preferencias', { vozAtiva: v.perfil, vozHumana: v.perfil, vozVelocidade: String(v.velocidade), vozPitch: v.pitch, vozPresetMaster: v.preset_acustico });
+    toast('✔ Voz padrão salva. Vale para os próximos vídeos.');
+  }, 'Salvando…');
+}
+async function salvarAudio(btn) {
+  const trilha = document.querySelector('input[name=trilha]:checked')?.value;
+  await comBotao(btn, async () => {
+    await api('/api/preferencias', { trilhaFundo: trilha, volumeTrilha: Number($('aVolume').value), loudnessAlvo: Number($('aLoud').value), modoLegenda: $('aLegenda').value, dublar: $('aDublar').checked });
+    A.preferencias = { ...A.preferencias, trilhaFundo: trilha, volumeTrilha: Number($('aVolume').value), loudnessAlvo: Number($('aLoud').value), modoLegenda: $('aLegenda').value, dublar: $('aDublar').checked };
+    toast('✔ Ajustes de áudio salvos. Para aplicar num vídeo pronto: Vídeos prontos → Remontar.');
+  }, 'Salvando…');
+}
+async function abrirVoiceStudio(btn) { await comBotao(btn, async () => { await api('/api/voicestudio/instalar', {}); toast('VoiceStudio abrindo no Windows…'); }); }
+
+/* ---------- vídeos ---------- */
+let videosAssinatura = '';
+function renderVideos() {
+  if (!A) return;
+  if (!$('vEstilo').options.length) $('vEstilo').innerHTML = Object.entries(A.estilos_capa || {}).map(([id, v]) => `<option value="${esc(id)}">${esc(v.nome || id)}</option>`).join('');
+  const vids = A.videos || [];
+  const ass = vids.map((v) => v.video_rel + v.data_criacao + v.postado_tiktok + v.postado_shopee).join('|');
+  if (ass === videosAssinatura) return; videosAssinatura = ass;
+  $('vLista').innerHTML = vids.length ? vids.map((v) => `<div class="card vid">
+    <div class="th">${v.thumb_rel ? `<img loading="lazy" src="/midia/${encodeURI(v.thumb_rel)}?v=${encodeURIComponent(v.data_criacao)}" alt="" />` : ''}</div>
+    <div class="grid" style="gap:6px;align-content:start;min-width:0">
+      <b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(v.id)}</b>
+      <span class="tiny muted">${esc(v.data_criacao)} · ${v.duracao_s}s · ${v.tamanho_mb} MB</span>
+      <div class="row">${v.postado_tiktok ? '<span class="badge ok">TikTok ✔</span>' : '<span class="badge">TikTok</span>'}${v.postado_shopee ? '<span class="badge ok">Shopee ✔</span>' : '<span class="badge">Shopee</span>'}${v.link_afiliado_configurado ? '' : '<span class="badge warn">sem link afiliado</span>'}</div>
+      ${v.gancho ? `<span class="tiny">“${esc(v.gancho)}”</span>` : ''}
+      <div class="row">
+        <a class="btn sm" href="/midia/${encodeURI(v.video_rel)}" target="_blank">▶ Assistir</a>
+        ${v.video_rel.startsWith('saida/flow/') ? `<a class="btn sm" href="/estudio?video=${encodeURIComponent(v.video_rel)}">🎬 Estúdio</a>` : ''}
+        <a class="btn sm" href="/?editar=${encodeURIComponent(v.video_rel)}">✂️ Ajuste rápido</a>
+        <button class="btn sm" onclick="remontar('${esc(v.video_rel)}', this)">🔁 Remontar</button>
+        <button class="btn sm" onclick="novaCapa('${esc(v.video_rel)}', this)">🖼️ Nova capa</button>
+        <button class="btn sm" onclick="api('/api/abrir_pasta_video', { video_rel: '${esc(v.video_rel)}' }).catch((e) => toast(esc(e.message)))">📂</button>
+      </div>
+    </div></div>`).join('')
+    : `<div class="empty" style="grid-column:1/-1">Nenhum vídeo pronto ainda. Faça o primeiro na <a href="/">Central Simples</a>.</div>`;
+}
+async function remontar(rel, btn) {
+  const p = A.preferencias || {};
+  await comBotao(btn, async () => {
+    await api('/api/video/remontar', { video_path: rel, modo_legenda: p.modoLegenda || 'karaoke', trilha_id: p.trilhaFundo, volume_trilha: p.volumeTrilha ?? 0.08, voz_id: p.vozAtiva || '', fonte_audio: p.dublar === false ? 'original' : 'dublado' });
+    toast('✔ Vídeo remontado com o áudio atual.'); videosAssinatura = ''; await atualizar(); renderVideos();
+  }, 'Remontando (até 1 min)…');
+}
+async function novaCapa(rel, btn) {
+  await comBotao(btn, async () => { await api('/api/capa/gerar', { video_path: rel, estilo_id: $('vEstilo').value }); toast('✔ Capa nova gerada.'); videosAssinatura = ''; await atualizar(); renderVideos(); }, 'Gerando…');
+}
+
+/* ---------- publicação ---------- */
+function renderPublicar() {
+  const e = A.escudo || {};
+  $('pEscudo').innerHTML = `<div class="row between"><b>Escudo de cadência (TikTok)</b>${e.pode_postar ? '<span class="badge ok">pode postar agora</span>' : '<span class="badge warn">aguarde</span>'}</div>
+    <p style="margin:8px 0 4px">Conta no <b>dia ${esc(e.dias_conta)}</b> · ${esc(e.estagio || '')}</p>
+    <p class="muted" style="margin:0">Hoje: <b>${esc(e.posts_hoje ?? 0)}/${esc(e.limite_dia ?? 1)}</b> posts.${e.motivo_bloqueio ? ' ' + esc(e.motivo_bloqueio) : ''}</p>`;
+  if (document.activeElement !== $('pDias')) $('pDias').value = e.dias_conta || 1;
+  const posts = ((A.historico || {}).posts || []).slice(-15).reverse();
+  $('pHist').innerHTML = posts.length ? posts.map((p) => `<tr><td>${esc(p.data)}</td><td>${esc(p.canal)}</td><td class="tiny">${esc((p.video || p.arquivo || '').split(/[\\/]/).slice(-2).join('/'))}</td></tr>`).join('') : '<tr><td colspan="3" class="muted">Nenhuma publicação registrada ainda.</td></tr>';
+}
+async function salvarIdade(btn) { await comBotao(btn, async () => { await api('/api/antiban/idade', { dias: Number($('pDias').value) || 1 }); toast('✔ Idade da conta atualizada.'); atualizar(); }); }
+
+/* ---------- automação ---------- */
+async function ligarPiloto(btn) {
+  const modo = $('uModo').value;
+  if (modo === 'api' && !$('uTeste').checked && !confirm('O modo API Veo cobra por segundo de vídeo no seu cartão do Google Cloud. Continuar?')) return;
+  await comBotao(btn, async () => {
+    await api('/api/executar', { acao: 'piloto_automatico', modo, limite: Number($('uLimite').value) || 1, loop: $('uLoop').checked, teste: $('uTeste').checked });
+    toast('▶ Piloto rodando. Acompanhe na barra preta lá embaixo e em Sistema → Registro.');
+  }, 'Iniciando…');
+}
+async function rodarAgentes(btn) {
+  await comBotao(btn, async () => {
+    const r = (await api('/api/agentes/executar', { nicho: $('uNicho').value })).resultado;
+    const rel = r.relatorio || {};
+    $('uAgentes').innerHTML = `<div class="card" style="box-shadow:none;margin-top:4px">
+      <div class="row between"><b>${esc(r.produto)}</b><span class="badge ${r.usou_gemini_api ? 'ok' : 'warn'}">${r.usou_gemini_api ? esc(r.modelo_gemini) : 'sem Gemini'}</span></div>
+      <p><b>Ganchos:</b><br>${(rel.ganchos_agency || []).map((g) => '• ' + esc(g)).join('<br>')}</p>
+      <p><b>Hashtags:</b> ${(rel.hashtags_quentes || []).map(esc).join(' ')}</p>
+      <p><b>Cortes:</b> ${esc(rel.plano_openmontage)}</p>
+      <p><b>Dica:</b> ${esc(rel.dica_viralmint_lucro)}</p>
+      <p class="muted">${esc(rel.radar_30dias)}</p></div>`;
+  }, 'Pensando…');
+}
+
+/* ---------- chaves ---------- */
+const NAO_SECRETAS = new Set(['WHATSAPP_NUMERO', 'PASTA_SYNC_CELULAR', 'VOICESTUDIO_URL', 'WHATSAPP_INSTANCIA', 'WHATSAPP_API_URL']);
+async function carregarChaves() {
+  try { K = await api('/api/chaves'); } catch (e) { $('kLista').innerHTML = `<div class="empty">⚠️ ${esc(e.message)}</div>`; return; }
+  $('kLista').innerHTML = K.grupos.map(([g, titulo]) => {
+    const itens = K.itens.filter((i) => i.grupo === g);
+    return `<h2>${esc(titulo)}</h2><div class="grid g2">${itens.map((i, n) => `<form class="card key" onsubmit="event.preventDefault(); salvarChave(this)">
+      <div class="row between"><b>${esc(i.nome)}</b>${i.pronta ? '<span class="badge ok">✔ configurada</span>' : '<span class="badge">não configurada</span>'}</div>
+      <div class="tiny"><b>Libera:</b> ${esc(i.libera)}<br><span class="muted">Custo: ${esc(i.custo)}</span></div>
+      <ol>${i.passos.map((p) => `<li>${esc(p)}</li>`).join('')}</ol>
+      ${i.link ? `<a class="btn sm" href="${esc(i.link)}" target="_blank" rel="noopener" style="justify-self:start">Onde conseguir ↗</a>` : ''}
+      ${i.campos.map((c) => `<label class="f">${esc(c.chave)}<div class="pw"><input name="${esc(c.chave)}" type="${NAO_SECRETAS.has(c.chave) ? 'text' : 'password'}" autocomplete="off" placeholder="${c.configurada ? 'configurada' + (c.final ? ' (…' + esc(c.final) + ')' : '') + ' · deixe vazio para manter' : 'cole aqui'}" />${NAO_SECRETAS.has(c.chave) ? '<span></span>' : `<button class="btn sm" type="button" onclick="const x=this.previousElementSibling; x.type = x.type === 'password' ? 'text' : 'password'">👁</button>`}</div></label>`).join('')}
+      <button class="btn pri sm" style="justify-self:start">Salvar</button></form>`).join('')}</div>`;
+  }).join('');
+}
+async function salvarChave(form) {
+  const dados = {};
+  form.querySelectorAll('input[name]').forEach((i) => { const v = i.value.trim(); if (v) dados[i.name] = v; });
+  if (!Object.keys(dados).length) { toast('Nada para salvar: cole a chave no campo.'); return; }
+  await comBotao(form.querySelector('button.pri'), async () => { await api('/api/config', dados); toast('✔ Chave salva no .env. Já está valendo.'); await carregarChaves(); atualizar(); }, 'Salvando…');
+}
+
+/* ---------- sistema ---------- */
+async function carregarDiag() {
+  try {
+    const d = await api('/api/diagnostico');
+    const ic = { ok: '✅', PASS: '✅', atencao: '⚠️', WARN: '⚠️', falha: '❌', FAIL: '❌' };
+    $('sDiag').innerHTML = d.itens.map((i) => `<div><b>${ic[i.status] || '•'} ${esc(i.nome)}</b> <span class="tiny muted">${esc(i.mensagem)}</span>${!['ok', 'PASS'].includes(i.status) && i.correcao ? `<div class="tiny">👉 ${esc(i.correcao)}</div>` : ''}</div>`).join('');
+  } catch (e) { $('sDiag').innerHTML = `<span class="muted">⚠️ ${esc(e.message)}</span>`; }
+}
+
+/* ---------- início ---------- */
+irPara(location.hash.slice(1) || 'inicio');
+atualizar();
+setInterval(atualizar, 4000);
+api('/api/radar').then((r) => { R = r; renderChecklist(); }).catch(() => {});
+</script>
+</body>
+</html>

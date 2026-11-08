@@ -1,5 +1,242 @@
 # Changelog
 
+## 2026-11-08 – v3.2 – Agenda do TikTok + lote do celular confiável
+- **🗓️ Agenda do TikTok** (Central → etapa 4): dia e hora por vídeo, ou **distribuir automático** (N vídeos por dia nos horários escolhidos). **Agendar no TikTok** abre o TikTok Studio e a extensão (3.9) escolhe **Programar**, data e hora, confere e clica em **Agendar**, um vídeo atrás do outro. Modo `simular` para testar sem agendar. Ver [[32 - Agenda do TikTok (agendar pelo PC)]].
+- Etapa `agendado` na Central (o vídeo sai da fila do TikTok do celular).
+- App celular: **Fazer tudo agora** sempre faz Shopee e TikTok; dá mais uma chance aos que falharam; nunca para em silêncio (log `FabricaLote`, avisos, vigia de 40 s, tenta de novo se ocupado).
+- Macro do TikTok: aceita “Avançar” **ou** “Próximo (1)” (teste A/B do TikTok) e espera a galeria carregar.
+- Primeiros rascunhos reais pelo celular: cola e cesto salvos na **Shopee e no TikTok** (produto + rótulo de IA).
+- Cofre: [[31 - Erros, correções e limitações (log)]] (inclui a limitação “atividade incomum” do Google Flow) e nota 30 reescrita.
+
+## 2026-11-08 – v3.1 – Rascunho do TikTok pelo celular + "Fazer tudo agora" faz a fila inteira
+- **Macro do TikTok feita no PC** (TikTok 45.4): Criar → galeria → Vídeos → 1º vídeo → Avançar → Avançar → legenda → Mais opções → **"Conteúdo gerado por IA"** (só liga se estiver desligado, confirma "Ativar") → **Rascunhos**. Usa textos/descrições porque os ids do TikTok mudam a cada versão.
+- Macro ganhou passos novos: `comeca` (descrição longa), `ligar` (chave só se desligada), `rolar` (desliza até achar) e tipo `voltar` (botão Voltar, só se o alvo estiver na tela).
+- **▶ Fazer tudo agora** agora salva **todos** os vídeos novos (Shopee e TikTok, um de cada vez) e pega até 12 links de afiliado por rodada; no fim avisa por notificação. Limite diário não conta em rascunho.
+- Diagnóstico pelo cabo: `adb shell am broadcast -a br.fabricaafiliados.celular.FOTO_TELA` salva a árvore da tela (só Shopee/TikTok; exige permissão DUMP, que só o adb tem).
+- Extensão: espera 2,5 s antes de clicar no → e repete o clique real (o Flow engolia o 1º clique logo depois de colar o prompt); enquanto espera, tenta de novo a cada 30 s.
+- Clique real recalcula a posição do botão depois que a faixa "está depurando" do Chrome aparece (ela empurrava a página e o clique errava o →).
+- 🛑 Se o Flow mostrar **"Notamos uma atividade incomum"** (proteção antirrobô do Google), a extensão **para** o piloto e avisa — nunca clica em "Tentar de novo" sozinha. Gere menos vídeos seguidos (poucos por hora).
+- ⚠️ Não use "Forçar parada" no app do celular: o Samsung desliga a permissão de acessibilidade.
+
+## 2026-11-08 – v3.0 – Fluxo do zero no celular real + Flow novo (Omni) + TikTok sem travar
+- **Link de afiliado pelo celular** (sem API): app abre o produto na Shopee → Compartilhar → "Copiar link" (folha "Comissão de Afiliados") e manda à Central, que **confere o seu ID (an_…) e o produto** antes de salvar (`/m/pedidos_link`, `/m/link`).
+- **Macro da Shopee feita no PC** a partir das telas reais (Shopee 3.85): legenda curta (≤150), produto escolhido **pelo nome** do produto do vídeo, **rótulo de conteúdo gerado por IA** ligado, salva em Rascunhos. Gerador: `app_celular/macros_prontas/gerar_macros.py`; o app baixa sozinho na sincronização (`/m/macros`).
+- App celular **mais simples**: cartão "Comece aqui" (3 passos com ✅) + botão **▶ Fazer tudo agora**; o resto em "Opções avançadas". Diagnóstico de telas em `Android/data/br.fabricaafiliados.celular/files/diagnostico`.
+- **Navegador da Fábrica** (`NAVEGADOR_FABRICA.bat`): Chrome com perfil próprio controlável (Playwright/CDP, `fabrica/navegador.py`) — mesma ideia do OpenBrowser, sem chave de IA.
+- **Extensão 3.7**: Flow novo (agente Omni) — clique real no →, aprova a geração sozinha (nunca "Sempre aprovar"), acha o vídeo na miniatura sem `data-media-id` e baixa pelo endereço; espera a janela "Direitos de uso" (você confirma).
+- **TikTok Studio**: upload pelo arquivo do disco e legenda digitada pelo protocolo do Chrome (o SDK do TikTok derrubava uploads por script); liga "Conteúdo gerado por IA". O site **não tem rascunho** nesta conta → a extensão **não publica** sozinha; rascunho do TikTok fica pelo app do celular.
+- **Radar "💎 Oportunidade"**: vende bem e tem poucos vídeos no TikTok (mede pela Apify) — estratégia de pouca concorrência.
+
+## 2026-11-07 – v2.9 – 📱 App Fábrica Celular testado de ponta a ponta (Shopee + TikTok)
+- App Android pronto (`app_celular/dist/FabricaCelular.apk`): pareia por código, baixa os vídeos aprovados, grava e repete a postagem na Shopee **e no TikTok**.
+- Corrigido: gravação perdia os toques que trocam de tela (o Android entrega o clique sem o botão). Agora o gravador usa uma "foto" dos botões da tela.
+- Corrigido: o download no celular cortava o último byte (o app pede o vídeo sem compressão).
+- Corrigido: vídeo salvo como rascunho pelo celular ficava para sempre na fila. Agora `rascunho`/`publicado` tira a rede da fila (`app_celular_api.montar_fila`).
+- Apps de teste (`teste_shopee_falsa`) trocam de tela como os apps reais. Testes: 29 OK.
+
+## 2026-11-07 – v2.8 – Extensão 3.2: TikTok preenchido sozinho, download do Flow pelo id, celular por cabo
+
+- **Flow · download:**
+  - 1º tenta o MP4 original pelo id do vídeo (`media.getMediaUrlRedirect?name=<data-media-id>`, a rota do próprio Flow; ref. ffroliva/gflow-cli);
+  - 2º usa o menu **⋮ → Baixar** da miniatura (onde o botão fica hoje, como mostrou o diagnóstico real);
+  - 3º usa o editor; 4º usa o endereço do player.
+- **Flow · geração:**
+  - "gerando" é detectado pelo botão parar (`flow-stop-icon-button`) e pelos cartões `flow-video-tile`;
+  - o botão "Gerar esta cena" não gera de novo por engano enquanto a cena gera (antes gastava créditos em dobro);
+  - "Montar vídeo agora" pede confirmação se faltam cenas.
+- **TikTok:**
+  - "Postar no TikTok 🤖" copia o vídeo para **Área de Trabalho → Fábrica - vídeos para postar**, abre essa pasta e abre o TikTok Studio;
+  - a extensão envia o vídeo, troca a legenda e liga "Conteúdo gerado por IA" (ref. keon/browser-control `tiktok/upload.md` e leaperone/MultiPost-Extension);
+  - o clique final em Publicar ou Agendar é seu; ao publicar, a Central marca como postado sozinha;
+  - botão **📂 Abrir pasta do vídeo**.
+- **Celular:**
+  - o endereço agora prefere a rede **Privada** (antes caía no Wi-Fi marcado como Pública, bloqueado pelo Firewall);
+  - a Central mostra todos os endereços;
+  - novo `LIBERAR_CELULAR.bat` (rodar como administrador), que libera a porta 8765 só para a rede local.
+- **Celular por cabo USB (ADB):**
+  - botão **📲 Enviar para o celular** manda o vídeo para a galeria (DCIM/FabricaAfiliados) e a legenda para Download;
+  - `celular_adb.mapear_tela` prepara a fase 2: rascunhos automáticos no app da Shopee com uiautomator2.
+- **Testes:**
+  - TikTok Studio falso: vídeo, legenda, IA e Post, com a Central marcando postado;
+  - Flow falso fiel: 2 cenas encadeadas e montadas;
+  - 25 testes de unidade.
+
+## 2026-11-07 – v2.7 – 🎬 Estúdio de edição + roteiro limpo + chave do Gemini corrompida + NVIDIA consertada
+
+- **Estúdio de edição** (`/estudio?video=…`, botão **🎬 Abrir no Estúdio** na etapa 3), estilo CapCut:
+  - monitor 9:16 com gancho, chamada e legenda por cima;
+  - linha do tempo com régua, cursor e zoom;
+  - trilhas de vídeo (miniaturas), áudio (forma de onda), música e texto;
+  - arrastar as bordas corta, arrastar o meio reordena; dividir (S), duplicar (D), excluir (Del), desfazer/refazer;
+  - propriedades do clipe: corte, som (Flow, narrado ou mudo), volume de 0 a 200% e fades;
+  - mídia, música com prévia e textos editáveis.
+- **Como exporta:** o plano vai para `edicao.json["timeline"]` (a mesma ideia do OpenMontage: um plano declarativo vira o vídeo) e a montagem aplica cortes, volumes, fades e o som de cada pedaço. Legenda, música com ducking e -14 LUFS continuam.
+  - Teste: cena 2 (0–5 s) + cena 1 (1–8 s) + cena 2 (5–8 s, muda) deu um vídeo de **15 s**, com o trecho mudo em -30 dB (só música).
+- **Roteiros ruins ("cheio de emoji"):** a `GEMINI_API_KEY` tinha sido sobrescrita pela máscara corrompida (`�`) da tela clássica, então todo roteiro saía do gerador reserva, que copiava a descrição crua do vendedor.
+  - O `.env` agora recusa máscara, `�` e chave não-ASCII.
+  - O diagnóstico acusa chave corrompida.
+  - Novo `roteiro.limpar_detalhes` tira emojis, passo a passo de compra, avisos de troca e tabelas.
+  - Novo `nome_curto` reduz títulos ("4 camisetas dry fit").
+  - Falas diferentes e curtas por cena; o prompt do Veo sempre pede fidelidade à foto.
+  - A resposta do Gemini também passa pelo filtro.
+- **NVIDIA:** a conferência foto × vídeo nunca funcionou (o Llama 3.2 Vision aceita uma imagem por pedido; dava HTTP 400).
+  - Agora as duas imagens vão lado a lado numa só.
+  - O pedido não traz mais um exemplo pronto, que o modelo copiava ("95, liberado").
+  - Botão **🔍 Conferir com IA** no checklist da revisão.
+- 25 testes de unidade passando.
+
+## 2026-11-07 – v2.6 – ✂️ Editor de vídeo (cortar cenas, som por cena, corte rápido)
+
+- Botão **✂️ Editar vídeo** na etapa 3 (Revisar) da Central Simples; também em Avançado → Vídeos prontos → ✂️ Editar. Não gasta créditos.
+- **Ajustar cenas** (remonta em ~1 min):
+  - cortar o começo e o fim de cada clipe;
+  - escolher o **som da cena**: padrão, áudio original do Flow, voz narrada ou **mudo** (só música);
+  - legendas e chamada final se reposicionam; numa cena muda, a legenda dela some;
+  - fica salvo em `edicao.json`; a montagem aplica antes de juntar (`editor_video.preparar_clipe` + `edicao.normalizar(silenciar=True)`).
+- **Corte rápido do vídeo final** (segundos, sem remontar):
+  - começo e fim, botão "tirar últimos 3 s" e suavização do som no corte;
+  - sempre a partir de `video_final_original.mp4`, por isso tem **↩️ Desfazer**.
+- Qualquer edição desfaz a aprovação: o vídeo volta para revisão.
+- **Testes:**
+  - corte rápido de 14,4 s para 13 s e desfazer;
+  - cena 2 cortada para 5 s e muda, remontagem com 13 s; volume da cena 2 em -28 dB (só música) contra -16 dB da cena 1;
+  - 25 testes de unidade.
+
+## 2026-11-07 – v2.5 – Extensão 3.1: clique real, resultado pela miniatura e escolha do áudio do Flow
+
+- **"Cliquei em Gerar esta cena e nada aconteceu":** o Flow novo ignora clique feito por código.
+  - Agora todo clique importante (gerar, modo agente, ajustes, novo projeto, abrir vídeo, Baixar) é **conferido**.
+  - Se o Flow não reagir, a extensão tenta sequência de mouse, Enter e por fim um **clique real** pelo protocolo de depuração do Chrome (permissão `debugger`; o Chrome mostra por 1 s a faixa "começou a depurar").
+  - O painel laranja some durante o clique para não ficar por cima do botão.
+  - Se tudo falhar, ela pede o clique e continua sozinha.
+- **"A cena 1 ficou pronta e não baixou nem foi para a cena 2":** o resultado do Flow real é uma **miniatura** (`img[data-media-id]` + ícone de play), não um `<video>`, e a extensão esperava um `<video>` para sempre.
+  - Agora ela reconhece a miniatura, abre o editor e clica em **Baixar → 720p**; a Central importa e a próxima cena começa.
+  - Plano B: o endereço do player do editor, baixado pela extensão.
+  - Botão novo **📥 Pegar vídeo pronto** no painel, para destravar uma cena que ficou em "gerando".
+- **"Não dá para usar o áudio que vem do Flow":** a montagem automática e o botão "Montar vídeo" mandavam `--dublar` **sempre**.
+  - Agora seguem a escolha **🔊 Áudio do vídeo final** (etapa 2 da Central Simples ou Avançado → Áudio): **áudio original do Flow** ou **voz narrada**.
+  - "Montar de novo" usa `fabrica.py --remontar` (opção nova) e pede nova revisão.
+- **Testes:**
+  - página falsa fiel ao Flow (botão que só aceita clique real, resultado em miniatura, download pelo editor): 2 cenas geradas, baixadas e encadeadas sem intervenção, montagem com áudio nativo e remontagem com voz;
+  - 23 testes de unidade.
+
+## 2026-11-06 – v2.4 – Extensão 3.0: cenas em sequência de verdade + muito mais recursos
+
+- **Bug da print (cena 1 travada, cena 2 nunca começava):**
+  - o Flow estava no **modo agente**, então o prompt ia para um chat, o vídeo entrava na fila e aparecia só como **prévia**;
+  - a extensão tratava a prévia como vídeo pronto, não conseguia lê-la (outro servidor, bloqueio CORS) e marcava erro.
+- **Correções do Flow:**
+  - **desliga o modo agente** antes de gerar (`button.agent-mode-chip[aria-pressed]`);
+  - só aceita vídeo de verdade (≥ 3 s);
+  - espera a **fila do Google** ("high demand") por até 25 min sem dar erro.
+- **Entrega do vídeo, em ordem de tentativa:**
+  1. leitura direta;
+  2. botão **Baixar** do editor do Flow (720p original → pasta Downloads → Central importa);
+  3. download pelo `background.js`, que tem permissão para os servidores de mídia do Google;
+  4. `chrome.downloads`.
+
+  Se tudo falhar, um **diagnóstico técnico** vai para `saida/flow/diagnostico_extensao.jsonl`. Clicar em Download à mão também faz a próxima cena começar sozinha.
+- **Notificações do Windows:** cena pronta, cena precisando de ajuda, vídeo montado e vídeo aprovado.
+- **Menu do botão direito:**
+  - "➕ Cadastrar este produto na Fábrica" (abre a Central com o link preenchido e lê o anúncio);
+  - "🖼️ Usar esta imagem como foto do produto";
+  - "📡 Mandar os produtos desta página para o Radar";
+  - "▶ Gerar a cena atual agora" (no Flow).
+- **Atalhos de teclado:** `Alt+Shift+C` (Central), `Alt+Shift+R` (página da Shopee → Radar), `Alt+Shift+G` (gerar cena no Flow).
+- **Popup novo:**
+  - mostra o produto ativo, o progresso das cenas (✓ / gerando / erro) e a fila do radar;
+  - botões: Gerar no Flow, Pausar/Retomar piloto (vale para todas as abas), Coletar radar e atalhos.
+- **Permissões novas:** downloads, notificações, menus, aba ativa, e acesso aos servidores de mídia do Google e às imagens da Shopee.
+- **Testes:**
+  - teste completo numa página falsa do Flow com agente ligado, fila e vídeo noutro servidor: agente desligado, as 2 cenas geradas, baixadas e encadeadas, vídeo montado;
+  - 23 testes de unidade.
+
+## 2026-11-06 – v2.3 – Piloto sabe quando a fila está vazia + radar sem chave de API (extensão 2.9)
+
+- **Bug do piloto:** quando faltava produto ele usava o Gemini (inventava nomes, sem foto, com link de busca) ou o catálogo de exemplos, sempre dizia "minerei N" e seguia produzindo. Agora:
+  - só usa produtos **reais** da fila do radar (com foto e anúncio), depois a Shopee Open API se houver chave;
+  - conta quantos realmente entraram;
+  - se a fila estiver vazia, **para com aviso** ("⏸ fila do radar vazia"), pede uma coleta à extensão e avisa no Telegram.
+- **Radar sem chave:** a coleta automática pelo Chrome (ligada por padrão, desligável) faz a extensão abrir até 6 buscas "mais vendidos" da Shopee em abas de segundo plano, rolar, ler os cartões, enviar e fechar a aba.
+  - A extensão confere o pedido a cada 2 min.
+  - Intervalo entre pedidos: 2 h no automático, 30 min quando o piloto pede, nenhum no botão "Atualizar agora".
+- **Fila do piloto visível:** aparece no Radar e na Automação. Item usado sai da fila.
+- `radar_virais.descobrir_produtos_em_alta(..., somente_reais=True)` é o padrão; as fontes antigas sem anúncio real só entram com `somente_reais=False`.
+- **Testes:**
+  - 23 testes de unidade;
+  - teste completo: piloto com fila vazia parou e pediu coleta → extensão abriu e fechou 5 buscas numa Shopee falsa → 15 produtos na fila → piloto pegou 1 e o vídeo ficou pronto.
+
+## 2026-11-06 – v2.2 – Central Avançada nova + Radar real + áudio no padrão das redes (extensão 2.8)
+
+- **Central Avançada redesenhada** (`/avancado`).
+  - Organizada em 8 áreas com menu lateral (no celular vira abas): Início, Radar, Áudio e voz, Vídeos, Publicação, Automação, Chaves de API e Sistema.
+  - Cada área tem um guia "Como usar". O Início traz um checklist de configuração.
+  - A tela antiga ficou em `/classico`.
+- **Radar de Tendências** (`fabrica/tendencias.py`).
+  - Duas notas transparentes, **Em alta** e **Em ascensão**, com motivos e alertas.
+  - Guarda um histórico de leituras e mede vendas/dia e crescimento %/dia.
+  - Fontes: Shopee Open API, extensão, Google Trends, Apify (vídeos com views reais) e Bright Data.
+  - "Usar este produto" manda o item para a Central Simples, gerando o seu link de afiliado se houver Open API.
+  - Coleta automática a cada 3 h.
+- **Corrigido:** a busca na Shopee Open API nunca funcionou. Pedia o campo `price` (não existe no `productOfferV2`) e usava `sortType=5` achando que era "mais vendidos" (é "maior comissão"). A comissão vinha como fração (0,14) e agora vira porcentagem.
+- **Corrigido:** Bright Data é assíncrono; agora dispara, espera o snapshot e baixa.
+- **Corrigido (honestidade):** estes trechos inventavam números e agora mostram só dados reais ou avisos:
+  - preços falsos ("49,90"/"39,90") no radar antigo;
+  - "Postado há X horas" e "views/hora" no Hypit;
+  - "+310% de cliques" no texto reserva dos agentes.
+- **Áudio:**
+  - normalização **loudnorm -14 LUFS** (padrão TikTok/Reels/Shorts) em todo vídeo; medido: antes -25,6, agora -13,9 LUFS;
+  - o volume da trilha escolhido passou a valer na montagem principal (antes era ignorado);
+  - mixagem sem a perda de volume do `amix`; áudio a 48 kHz.
+- **Segurança:** `/midia/` só entrega `saida/`, `fotos/` e `fabrica/trilhas/`. Antes, qualquer aparelho no Wi-Fi conseguia baixar o `.env` com as chaves.
+- **Chaves de API** (`fabrica/chaves.py` + `/api/chaves`): 12 integrações, cada uma com o que libera, custo, passo a passo, link "Onde conseguir" e campo para colar.
+- **Extensão 2.8:**
+  - botão **📡 Mandar para o Radar** em buscas, categorias e lojas da Shopee;
+  - reconhece anúncios no formato `nome-i.loja.item` (antes só `/product/`);
+  - funciona na navegação interna da Shopee (site de página única);
+  - cada anúncio aberto vira leitura de vendas;
+  - popup com o estado da Central e atalhos.
+- **Testes:**
+  - 21 testes de unidade, incluindo o radar;
+  - teste completo da extensão numa Shopee falsa: 3 produtos lidos, "4,2mil" virou 4200 e "10mil+" virou 10000, a miniatura `_tn` foi trocada pela foto grande;
+  - montagem real medida com `ebur128`;
+  - capturas da tela no computador e em 390 px.
+
+## 2026-11-06 – v2.1 – Piloto automático do Google Flow (extensão 2.7)
+
+- **Um clique:** "Gerar no Google Flow 🤖" na Central liga o piloto automático e abre o Flow. A extensão cria o projeto, ajusta (vídeo · ingredientes · 9:16 · x1 · 8 s), anexa a foto, cola o prompt, gera, manda o vídeo direto para a Central (`POST /api/flow/clipe_enviar`) e segue para a próxima cena. A montagem começa sozinha no fim.
+- **Por que antes não funcionava:**
+  - o Flow mudou para `flow.google.com` (set/2026) e trocou toda a tela;
+  - a extensão procurava textos antigos ("Generate", "New project");
+  - nada rodava sem clicar em "Injetar & Gerar Auto";
+  - o painel flutuante era redesenhado a cada 4 s e apagava o status.
+- **Seletores novos:** estáveis e independentes de idioma (classes e nomes de ícones: `ProseMirror`, `generate-icon-button` + `arrow_forward`, `settings-trigger-button`, `add_2`, `chip-container`), baseados no projeto aberto touchizen/AutoFlowCut.
+- **Foto em 4 tentativas:** colar → arrastar → menu **+** → envio de arquivo → pedir Ctrl+V e continuar sozinha.
+- **Chamadas à Central pelo `background.js`:** o Chrome bloqueia sites públicos de falar com `127.0.0.1`.
+- **Proteções:**
+  - trava entre abas, para não gerar a mesma cena duas vezes;
+  - botões Pausar e Retomar;
+  - "Tentar de novo" quando uma cena falha;
+  - limite de 8 min por geração.
+- **Reabrir a Central não perde mais a fila:** ela continua vigiando a pasta Downloads e acha o projeto certo.
+- **Correções:**
+  - `ABRIR_PAINEL.bat` fechava na hora (parêntese dentro de `echo` num bloco `for`);
+  - `manifest.json` estava com os acentos corrompidos.
+- **Testes:**
+  - 14 testes de unidade passando;
+  - teste completo com a extensão real (Edge headless) numa página que imita o Flow: as 2 cenas foram geradas, enviadas e montadas sem cliques, inclusive no caminho em que colar a foto é recusado.
+
+## 2026-11-06 – v2.0 – Central Simples + fila do Flow funcionando de verdade
+
+- Nova tela inicial com 4 etapas (Produto → Vídeo → Revisar → Publicar) e cartão único de "Próximo passo" calculado do estado real (`fabrica/jornada.py`). A tela antiga continua em `/avancado`.
+- **Corrigido: o Auto-Watcher nunca importava downloads do Flow** (`cena_idx` → `scene_idx`). Fila testada de ponta a ponta.
+- Corrigido: o link de afiliado próprio perdia a marcação ao gerar o pacote; o card ia para o produto errado; "Gerar aqui" travava a tela e remontava tudo; a fila recusava iniciar; o Escudo bloqueava a Shopee depois do TikTok.
+- Extensão 2.6: descarta selos e banners `deo.shopeemobile.com` e prioriza a foto real `susercontent`.
+- Segurança: a API não aceita mais origens externas (antes qualquer site podia ler as chaves e reescrever o `.env`). As chaves vão mascaradas para o navegador.
+- Desempenho: cache das consultas lentas (NVIDIA, VoiceStudio, ffprobe) da tela avançada.
+- Diagnóstico do sistema (PASS/WARN/FAIL com a correção de cada item), `fabrica.py --produto`, 11 testes em `tests/`.
+- Detalhes: [[27 - Relatório de melhorias (Central Simples)]] · Tutorial: [[28 - Tutorial Google Flow do zero ao vídeo publicado]]
+
 ## 2026-11-06 – v1.5 – Auditoria de captura Shopee, fila Flow e modo guiado
 
 - Corrigida a seleção de foto e preço para usar o anúncio PDP real, com rejeição de selos e recomendações.

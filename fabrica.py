@@ -29,7 +29,7 @@ from pathlib import Path
 import requests
 
 from fabrica import config as cfgmod
-from fabrica import edicao, notificar, planilha, roteiro, shopee, video, whatsapp
+from fabrica import edicao, editor_video, notificar, planilha, roteiro, shopee, video, whatsapp
 
 RAIZ = cfgmod.RAIZ
 PLANILHA = RAIZ / "produtos.csv"
@@ -63,9 +63,21 @@ def carregar_imagem(ref: str) -> tuple[bytes, str] | None:
     return caminho.read_bytes(), mime
 
 
+def link_e_proprio(produto: dict, link: str) -> bool:
+    """O link é do usuário quando ele mesmo colou (marcado como próprio), quando é um
+    link curto/utm de afiliado Shopee, ou quando foi gerado pela Open API dele."""
+    from fabrica.jornada import eh_link_afiliado
+    if not link:
+        return False
+    if str(produto.get("link_afiliado_proprio", "")).lower() in {"1", "true", "sim", "yes"} and link == str(produto.get("link_afiliado") or "").strip():
+        return True
+    return eh_link_afiliado(link)
+
+
 def link_afiliado(cfg, produto: dict, teste: bool) -> str:
+    from fabrica.jornada import eh_link_afiliado
     salvo = str(produto.get("link_afiliado") or "").strip()
-    if salvo and str(produto.get("link_afiliado_proprio", "")).lower() in {"1", "true", "sim", "yes"}:
+    if salvo and (str(produto.get("link_afiliado_proprio", "")).lower() in {"1", "true", "sim", "yes"} or eh_link_afiliado(salvo)):
         return salvo
     original = str(produto.get("link_shopee") or "").strip()
     if not original or teste:
@@ -137,14 +149,60 @@ def finalizar(pasta: Path, cfg, produto: dict, r: roteiro.Roteiro, link: str,
     w, h = cfg.largura_altura
     normalizados: list[str] = []
     falas = [c.fala for c in r.cenas]
+    cortes: list[Path] = []
+    # Estúdio de edição: se existe um plano (linha do tempo), ele manda na montagem.
+    plano = editor_video.ler_edicao(pasta).get("timeline")
+    pedacos = editor_video.preparar_timeline(pasta, [Path(c) for c in clipes_brutos]) if plano else None
+    if pedacos:
+        print(f"   [estúdio] montando pela linha do tempo: {len(pedacos)} clipe(s)")
+        falas_seg: list[str] = []
+        for i, p_ in enumerate(pedacos, start=1):
+            norm = f"norm_{i}.mp4"
+            fala_cena = falas[p_["cena"] - 1] if p_["cena"] - 1 < len(falas) else ""
+            mudo = p_["audio"] == "mudo"
+            # a fala (voz narrada e legenda) entra só no 1º pedaço de cada cena
+            fala_seg = "" if mudo or not p_["primeiro_da_cena"] else fala_cena
+            dublar_seg = {"narrado": True, "original": False}.get(p_["audio"], dublar)
+            if dublar_seg and not fala_seg:
+                dublar_seg = False
+            edicao.normalizar(p_["arquivo"], pasta / norm, w, h, fala_fallback=fala_seg, forcar_dublagem=dublar_seg, silenciar=mudo)
+            normalizados.append(norm)
+            falas_seg.append(fala_seg)
+            cortes.append(p_["arquivo"])
+        falas = falas_seg
+        clipes_brutos = []  # já processados acima
+        if plano.get("gancho"):
+            r.gancho_tela = plano["gancho"]
+        if plano.get("cta"):
+            r.cta_tela = plano["cta"]
     for i, bruto in enumerate(clipes_brutos, start=1):
         norm = f"norm_{i}.mp4"
         fala_cena = falas[i - 1] if i - 1 < len(falas) else ""
-        edicao.normalizar(bruto, pasta / norm, w, h, fala_fallback=fala_cena, forcar_dublagem=dublar)
+        # Editor de vídeo (edicao.json): corte e som escolhidos para esta cena.
+        clipe, audio_cena = editor_video.preparar_clipe(Path(bruto), i, pasta)
+        if clipe != Path(bruto):
+            cortes.append(clipe)
+            print(f"   [editor] cena {i}: corte aplicado ({editor_video.duracao(clipe)}s)")
+        dublar_cena = {"narrado": True, "original": False}.get(audio_cena, dublar)
+        mudo = audio_cena == "mudo"
+        if mudo and i - 1 < len(falas):
+            falas[i - 1] = ""  # sem fala nesta cena: sem legenda dela também
+        edicao.normalizar(clipe, pasta / norm, w, h, fala_fallback=fala_cena, forcar_dublagem=dublar_cena, silenciar=mudo)
         normalizados.append(norm)
+    for c in cortes:
+        c.unlink(missing_ok=True)
+    # Vídeo novo: o backup do corte rápido do final antigo não vale mais.
+    (pasta / editor_video.ORIGINAL).unlink(missing_ok=True)
     print(f"   editando: juntando {len(normalizados)} clipe(s) + legendas dinâmicas .ASS + textos...")
+    extras_montagem = {}
+    if pedacos and plano:
+        musica = plano.get("musica") or {}
+        if musica.get("id"):
+            extras_montagem["trilha_id"] = musica["id"]
+            extras_montagem["volume_trilha"] = float(musica.get("volume", 0.08))
+        extras_montagem["modo_legenda"] = plano.get("legenda") or None
     final = edicao.montar(pasta, normalizados, r.gancho_tela, r.cta_tela, cfg.rotulo_ia_na_tela,
-                          cfg.fonte, w, h, falas=falas)
+                          cfg.fonte, w, h, falas=falas, **extras_montagem)
     for nome in normalizados + ["txt_gancho.txt", "txt_cta.txt", "txt_ia.txt", "fonte.ttf", "legendas.ass"]:
         try:
             (pasta / nome).unlink(missing_ok=True)
@@ -263,7 +321,7 @@ def variacao_flow(client, cfg, produto: dict, variacao: int, ganchos: list[str],
     # dados para o --montar funcionar depois, sem planilha nem API
     dados = {k: produto.get(k, "") for k in planilha.COLUNAS}
     dados["link_afiliado"] = link
-    dados["link_afiliado_proprio"] = "true" if link and cfg.shopee_app_id and cfg.shopee_secret else "false"
+    dados["link_afiliado_proprio"] = "true" if (link_e_proprio(produto, link) or (link and cfg.shopee_app_id and cfg.shopee_secret)) else "false"
     (pasta / "produto.json").write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
 
     if teste:  # simula o usuário baixando os clipes do Flow
@@ -285,7 +343,8 @@ def ordenar_clipes(arquivos: list[Path]) -> list[Path]:
     return sorted(arquivos, key=lambda p: p.stat().st_mtime)
 
 
-def montar_flow(cfg, linhas: list[dict], dublar: bool = False, projeto_id: str | None = None) -> tuple[list[str], list[str], list[str]]:
+def montar_flow(cfg, linhas: list[dict], dublar: bool = False, projeto_id: str | None = None,
+                forcar: bool = False) -> tuple[list[str], list[str], list[str]]:
     prontos, pendentes, erros = [], [], []
     if not SAIDA_FLOW.exists():
         return prontos, pendentes, erros
@@ -296,7 +355,7 @@ def montar_flow(cfg, linhas: list[dict], dublar: bool = False, projeto_id: str |
             continue
         vf = pasta / "video_final.mp4"
         clipes_existentes = [p for p in (pasta / PASTA_CLIPES).glob("*") if p.suffix.lower() in EXT_VIDEO]
-        if vf.exists() and clipes_existentes:
+        if vf.exists() and clipes_existentes and not forcar:
             mais_novo_clipe = max(p.stat().st_mtime for p in clipes_existentes)
             if vf.stat().st_mtime > mais_novo_clipe:
                 continue
@@ -348,10 +407,15 @@ def main() -> int:
     ap.add_argument("--dublar", action="store_true",
                     help="No --montar: substitui o áudio do clipe pela voz do VoiceStudio Local (debpalash/voicestudio) ou Gemini Native TTS")
     ap.add_argument("--projeto-flow", default="", help="No --montar: limita a montagem ao projeto Flow informado")
+    ap.add_argument("--remontar", action="store_true", help="No --montar: monta de novo mesmo se o vídeo final já existir (ex.: trocar o áudio)")
     ap.add_argument("-y", "--sim", action="store_true", help="não pede confirmação de custo")
     ap.add_argument("--limite", type=int, default=None, help="máx. de produtos nesta execução")
     ap.add_argument("--variacoes", type=int, default=1, help="vídeos (ganchos diferentes) por produto")
     ap.add_argument("--refazer-erros", action="store_true", help="tenta de novo produtos com status 'erro'")
+    ap.add_argument("--produto", default="",
+                    help="processa SOMENTE este produto (nome ou id/slug), qualquer que seja o status")
+    ap.add_argument("--nova-variacao", action="store_true",
+                    help="com --produto: cria uma variação nova mesmo se já existir pacote")
     args = ap.parse_args()
 
     cfg = cfgmod.carregar()
@@ -366,7 +430,8 @@ def main() -> int:
 
     # ---- montar (sem API)
     if args.montar:
-        prontos, pendentes, erros = montar_flow(cfg, linhas, dublar=args.dublar, projeto_id=args.projeto_flow.strip() or None)
+        prontos, pendentes, erros = montar_flow(cfg, linhas, dublar=args.dublar, projeto_id=args.projeto_flow.strip() or None,
+                                                  forcar=args.remontar)
         planilha.salvar(PLANILHA, linhas)
         print(f"\nMontados: {len(prontos)} | Aguardando clipes: {len(pendentes)} | Erros: {len(erros)}")
         for p in pendentes:
@@ -380,6 +445,16 @@ def main() -> int:
     # ---- fila de produtos
     status_ok = {"novo", ""} | ({"erro"} if args.refazer_erros else set())
     fila = [l for l in linhas if l["produto"] and l["status"].lower() in status_ok]
+    if args.produto.strip():
+        alvo = args.produto.strip()
+        fila = [l for l in linhas if l["produto"] and (l["produto"].strip().lower() == alvo.lower() or slug(l["produto"]) == alvo)]
+        if not fila:
+            print(f"Produto não encontrado na planilha: {alvo}")
+            return 1
+        if not args.nova_variacao:
+            # Reaproveita o último pacote em vez de criar -v2, -v3... a cada clique.
+            feitas = int(fila[0].get("variacoes_feitas") or 0)
+            fila[0]["variacoes_feitas"] = str(max(0, feitas - 1))
     if args.flow:
         max_produtos = args.limite or len(fila)  # no Flow não há custo de API
     else:
@@ -411,7 +486,10 @@ def main() -> int:
             return 0
 
     client = None
-    if not args.teste and cfg.gemini_api_key:
+    if not args.teste and cfg.gemini_api_key and (not cfg.gemini_api_key.isascii() or len(cfg.gemini_api_key) < 30):
+        print("⚠️  A GEMINI_API_KEY salva está CORROMPIDA (não é uma chave do Google). Cole de novo em "
+              "Avançado → Chaves de API. Enquanto isso o roteiro sai do modelo reserva.")
+    elif not args.teste and cfg.gemini_api_key:
         from google import genai
         client = genai.Client(api_key=cfg.gemini_api_key)
 
@@ -436,7 +514,7 @@ def main() -> int:
                 produto["variacoes_feitas"] = str(v)
                 planilha.salvar(PLANILHA, linhas)
             produto.update(status="aguardando_flow" if args.flow else "pronto", link_afiliado=link,
-                           link_afiliado_proprio="true" if link and cfg.shopee_app_id and cfg.shopee_secret else "false",
+                           link_afiliado_proprio="true" if (link_e_proprio(produto, link) or (link and cfg.shopee_app_id and cfg.shopee_secret)) else "false",
                            pasta=str(pasta.parent if pasta else ""),
                            data=datetime.now().strftime("%Y-%m-%d %H:%M"), obs="")
             prontos.append(produto["produto"])

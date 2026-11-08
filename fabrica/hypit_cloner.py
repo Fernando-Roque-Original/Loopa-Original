@@ -16,13 +16,11 @@ import re
 import shutil
 import unicodedata
 from datetime import datetime
-from pathlib import Path
 
 import requests
 from google import genai
-from google.genai import types
 
-from fabrica import capas, config as cfgmod, planilha, publicador, roteiro as rotmod
+from fabrica import config as cfgmod, planilha
 from fabrica.texto_utils import limpar_emojis
 
 RAIZ = cfgmod.RAIZ
@@ -408,10 +406,10 @@ def obter_info_radar_crescimento() -> dict:
         except Exception:
             pass
     return {
-        "ultima_atualizacao": "Ao vivo agora",
+        "ultima_atualizacao": "Catálogo de exemplos",
         "total": len(PRODUTOS_PREVISAO_CRESCIMENTO),
-        "fonte": "Radar Early-Sparks · Oceano Azul",
-        "canais_monitorados": 14,
+        "fonte": "Exemplos (dados reais no Radar de Produtos)",
+        "canais_monitorados": 0,
     }
 
 
@@ -433,18 +431,19 @@ def atualizar_radar_crescimento(forcar: bool = False) -> dict:
     Calcula o velocity score, previsão de crescimento e identifica oceanos azuis sem concorrência.
     """
     agora_str = datetime.now().strftime("%d/%m/%Y às %H:%M")
-    produtos = list(PRODUTOS_PREVISAO_CRESCIMENTO)
-    horas_base = [2, 3, 4, 5, 7, 8]
-    for idx, p in enumerate(produtos):
-        h = horas_base[idx % len(horas_base)]
-        p["tempo_postagem"] = f"Postado há {h} horas"
-        p["velocidade_views"] = f"⚡ {round(4.1 + idx * 0.8, 1)}k views/hora (Acelerando)"
+    # ANTES: horários de postagem e "views/hora" eram inventados aqui a cada
+    # atualização. Esta lista é um catálogo de EXEMPLOS; dados reais de vendas e
+    # crescimento ficam no Radar de Produtos (Central Avançada).
+    produtos = [dict(p) for p in PRODUTOS_PREVISAO_CRESCIMENTO]
+    for p in produtos:
+        p["tempo_postagem"] = "Exemplo de catálogo (sem dado ao vivo)"
+        p["velocidade_views"] = "Veja crescimento real no Radar de Produtos"
 
     pacote = {
         "ultima_atualizacao": agora_str,
         "timestamp": int(datetime.now().timestamp()),
         "total": len(produtos),
-        "fonte": "Scrapling Canais Famosos (1M+) · Radar 24h Antecipado",
+        "fonte": "Catálogo de exemplos (use o Radar de Produtos para dados reais)",
         "produtos": produtos,
     }
 
@@ -517,9 +516,9 @@ def atualizar_tendencias_virais_ao_vivo(forcar: bool = False, limite: int = 6) -
         ganchos_possiveis = [
             f"Você ainda sofre com {p_dor[:38]}?",
             f"NUNCA MAIS passe nervoso com {p_dor[:35]}!",
-            f"Como eu não conhecia esse achadinho antes?!",
+            "Como eu não conhecia esse achadinho antes?!",
             f"PARE de jogar dinheiro fora com {p_dor[:35]}!",
-            f"O achadinho mais perfeito da Shopee que salvou meu dia!",
+            "O achadinho mais perfeito da Shopee que salvou meu dia!",
         ]
         gancho = ganchos_possiveis[idx % len(ganchos_possiveis)]
 

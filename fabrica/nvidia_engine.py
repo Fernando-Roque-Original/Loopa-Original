@@ -209,19 +209,39 @@ def comparar_produto_vs_video(
             return {"ok": False, "erro": f"Falha ao extrair frame do vídeo para conferência: {e}"}
 
     try:
-        b64_prod = base64.b64encode(p_foto.read_bytes()).decode("utf-8")
-        b64_frame = base64.b64encode(frame_extraido.read_bytes()).decode("utf-8")
+        # O Llama 3.2 Vision da NVIDIA aceita UMA imagem por pedido (mandar duas dava
+        # "HTTP 400 Bad Request" e a conferência nunca funcionava). Juntamos as duas
+        # lado a lado: ESQUERDA = foto do anúncio, DIREITA = quadro do vídeo.
+        from io import BytesIO
 
-        prompt = """Compare a IMAGEM 1 (Foto real do produto vendido na Shopee) com a IMAGEM 2 (Frame capturado do vídeo gerado por IA para o TikTok Shop).
-Avalie se há divergência comercial grave (ex: cor diferente, formato alterado, objeto não identificável) que geraria banimento da conta do afiliado.
+        from PIL import Image
+        altura = 512
+        lados = []
+        for caminho in (p_foto, frame_extraido):
+            im = Image.open(caminho).convert("RGB")
+            lados.append(im.resize((max(1, int(im.width * altura / im.height)), altura)))
+        painel = Image.new("RGB", (lados[0].width + lados[1].width + 16, altura), "white")
+        painel.paste(lados[0], (0, 0))
+        painel.paste(lados[1], (lados[0].width + 16, 0))
+        buf = BytesIO()
+        painel.save(buf, "JPEG", quality=85)
+        b64_painel = base64.b64encode(buf.getvalue()).decode("utf-8")
 
-Retorne estritamente um JSON:
+        prompt = """A imagem tem duas partes. ESQUERDA = foto real do produto vendido na Shopee. DIREITA = quadro do vídeo gerado por IA para divulgar esse produto.
+Primeiro descreva o que você VÊ de cada lado (tipo de objeto, cor, formato, quantidade, detalhes marcantes).
+Depois compare: o produto do vídeo é o mesmo do anúncio? Diferença de cor, formato, quantidade ou um objeto
+diferente pode gerar denúncia de propaganda enganosa e banimento do afiliado. Seja rigoroso e honesto: se não
+der para ver o produto no quadro do vídeo, diga isso.
+
+Responda SÓ com um JSON neste formato (preencha com a sua análise real, sem copiar estes textos de instrução):
 {
-  "fidelidade_visual_score": 95,
-  "produtos_sao_iguais": true,
-  "nivel_risco_ban": "BAIXO",
-  "diferencas_notadas": "Nenhuma divergência grave; o produto no vídeo é idêntico ao anunciado.",
-  "recomendacao": "Liberado com segurança para postagem."
+  "visto_no_anuncio": "<descrição curta do produto da esquerda>",
+  "visto_no_video": "<descrição curta do que aparece na direita>",
+  "fidelidade_visual_score": <número de 0 a 100>,
+  "produtos_sao_iguais": <true ou false>,
+  "nivel_risco_ban": "<BAIXO, MEDIO ou ALTO>",
+  "diferencas_notadas": "<diferenças concretas ou 'nenhuma relevante'>",
+  "recomendacao": "<o que fazer antes de postar>"
 }"""
 
         payload = {
@@ -231,8 +251,7 @@ Retorne estritamente um JSON:
                     "role": "user",
                     "content": [
                         {"type": "text", "text": prompt},
-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_prod}"}},
-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_frame}"}},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_painel}"}},
                     ],
                 }
             ],
@@ -251,9 +270,14 @@ Retorne estritamente um JSON:
             texto_raw = res["choices"][0]["message"]["content"].strip()
 
         m = re.search(r"\{.*\}", texto_raw, re.DOTALL)
-        dados = json.loads(m.group(0)) if m else json.loads(texto_raw)
+        bruto = m.group(0) if m else texto_raw
+        try:
+            dados = json.loads(bruto)
+        except json.JSONDecodeError:
+            # o modelo às vezes escapa caracteres de um jeito inválido (\_ \' …)
+            dados = json.loads(re.sub(r'\\(?!["\\/bfnrtu])', "", bruto))
         dados["ok"] = True
-        dados["motor"] = "NVIDIA NIM H100 Dual-Vision"
+        dados["motor"] = "NVIDIA NIM · Llama 3.2 90B Vision"
         return dados
     except Exception as e:
         return {"ok": False, "erro": f"Erro na comparação NVIDIA Vision: {e}"}

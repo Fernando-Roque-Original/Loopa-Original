@@ -7,6 +7,18 @@ Você só **posta e marca o produto** (cerca de 2 min por vídeo, seguindo o `PO
 
 ---
 
+## ⭐ Comece aqui: Central Simples
+
+1. `instalar.bat` (só na primeira vez) → `ABRIR_PAINEL.bat`
+2. No navegador (`http://127.0.0.1:8765`), siga as 4 etapas **Produto → Vídeo → Revisar → Publicar**. O cartão **"Próximo passo"** sempre mostra o único botão que você precisa clicar.
+3. Tutorial passo a passo: [`cofre/28 - Tutorial Google Flow do zero ao vídeo publicado.md`](cofre/28%20-%20Tutorial%20Google%20Flow%20do%20zero%20ao%20v%C3%ADdeo%20publicado.md)
+4. O que mudou: [`cofre/27 - Relatório de melhorias (Central Simples).md`](cofre/27%20-%20Relat%C3%B3rio%20de%20melhorias%20(Central%20Simples).md)
+5. Ferramentas extras (Radar, Hypit, VoiceStudio, capas): link **Avançado** (`/avancado`).
+
+Testes: `.venv\Scripts\python.exe -m unittest discover -s tests -v`
+
+---
+
 ## 0. Documentação Completa (Cofre / Vault) 📖
 
 Uma documentação técnica e estratégica detalhada em Markdown está disponível na pasta **`cofre/`** (compatível com Obsidian):
@@ -120,7 +132,7 @@ Só precisa da `GEMINI_API_KEY` **grátis** (não precisa ativar faturamento): o
 1. Cadastre os produtos (status `novo`) e clique em **`🎬 Preparar Pacote Google Flow`** no painel
    (ou use `rodar.bat --flow --variacoes 3`).
 2. Clique em **`▶ Iniciar fila Flow`**. A Central cria a sessão, mostra a cena atual e coloca a foto de referência em `Downloads`.
-3. No [Google Flow](https://labs.google/flow), abra a extensão, clique em **`Injetar & Gerar Auto`**, use 9:16 e Veo 3.1 Fast ou Lite, e faça o Download. A Central identifica cada arquivo novo, valida a duração e avança a fila.
+3. Na Central, clique em **Gerar no Google Flow 🤖**. A extensão (2.7) abre o [Google Flow](https://flow.google.com/), cria o projeto, ajusta vídeo 9:16, anexa a foto, cola o prompt, gera cada cena e manda o vídeo de volta para a Central, que monta o vídeo final sozinha.
 4. Depois da última cena, a montagem gera `video_final.mp4`, `legenda.txt` e `POSTAR.txt` automaticamente. O botão **`📥 Puxar Download do Flow & Montar`** fica como fallback manual.
    Na planilha, o produto passa de `aguardando_flow` para `pronto`.
 

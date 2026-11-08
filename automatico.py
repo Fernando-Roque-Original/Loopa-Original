@@ -21,7 +21,6 @@ import random
 import subprocess
 import sys
 from datetime import datetime
-from pathlib import Path
 
 from fabrica import config as cfgmod, notificar, planilha
 import minerar
@@ -30,17 +29,38 @@ RAIZ = cfgmod.RAIZ
 PLANILHA = RAIZ / "produtos.csv"
 
 
-def auto_abastecer_produtos(cfg, client, limite: int, teste: bool) -> int:
-    """Verifica e minera novos produtos se a planilha estiver sem itens 'novo'."""
+def produtos_prontos() -> list[dict]:
+    """Produtos 'novo' que dá para transformar em vídeo: têm foto real (arquivo existe ou URL)."""
     linhas = planilha.ler(PLANILHA) if PLANILHA.exists() else []
-    novos = [l for l in linhas if l["produto"] and l["status"].lower() in ("novo", "")]
-    if len(novos) >= limite:
-        print(f"[Automação] Planilha já possui {len(novos)} produto(s) com status 'novo'. Não precisa minerar.")
+    prontos = []
+    for linha in linhas:
+        if not linha.get("produto") or (linha.get("status") or "").lower() not in ("novo", ""):
+            continue
+        foto = (linha.get("foto") or "").strip()
+        foto_ok = foto.lower().startswith("http") or ((RAIZ / foto).is_file() if foto else False)
+        if foto_ok and "exemplo.jpg" not in foto:
+            prontos.append(linha)
+    return prontos
+
+
+def auto_abastecer_produtos(cfg, client, limite: int, teste: bool) -> int:
+    """Completa a fila com produtos REAIS do radar. Devolve quantos produtos ENTRARAM.
+
+    ANTES: quando faltava produto, pedia nomes inventados ao Gemini (sem foto, com
+    link de busca) ou usava o catálogo de exemplos, e sempre dizia que deu certo.
+    O piloto nunca percebia que o radar estava vazio.
+    """
+    from fabrica import tendencias
+
+    prontos = produtos_prontos()
+    if len(prontos) >= limite:
+        print(f"[Automação] Fila OK: {len(prontos)} produto(s) prontos (com foto real). Não precisa buscar.")
         return 0
 
-    necessarios = limite - len(novos)
+    necessarios = limite - len(prontos)
     nicho_escolhido = random.choice(cfg.nichos_mineracao)
-    print(f"\n[Automação] Faltam {necessarios} produto(s). Minerando automaticamente nicho: '{nicho_escolhido}'...")
+    fila_radar = len(tendencias.fila_para_piloto())
+    print(f"\n[Automação] Faltam {necessarios} produto(s). Fila do radar: {fila_radar} produto(s) reais disponíveis.")
 
     if teste:
         print("[Automação - TESTE] Inserindo produto simulado na planilha...")
@@ -54,33 +74,28 @@ def auto_abastecer_produtos(cfg, client, limite: int, teste: bool) -> int:
         })
         return 1
 
-    # Modo Real: tenta via Shopee API se tiver chaves, senão vai via IA Gemini
-    if cfg.shopee_app_id and cfg.shopee_secret:
+    entraram = 0
+    # 1) Radar de Tendências: produtos reais (vendas, foto e anúncio de verdade)
+    if fila_radar:
+        entraram += minerar.processar_radar_virais(nicho_escolhido, necessarios, cfg, somente_reais=True)
+
+    # 2) Shopee Open API (se tiver as chaves): busca mais vendidos do nicho
+    if entraram < necessarios and cfg.shopee_app_id and cfg.shopee_secret:
+        antes = len(planilha.ler(PLANILHA)) if PLANILHA.exists() else 0
         try:
-            print("[Automação] Buscando produtos bombando na Shopee Afiliados (API)...")
-            minerar.processar_shopee_api(client, cfg, nicho_escolhido, necessarios)
-            return necessarios
-        except Exception as e:
-            print(f"[Automação] Falha ao minerar pela Shopee API: {e}. Tentando via IA...")
+            print("[Automação] Buscando mais vendidos na Shopee Afiliados (API)...")
+            minerar.processar_shopee_api(client, cfg, nicho_escolhido, necessarios - entraram)
+        except Exception as e:  # noqa: BLE001
+            print(f"[Automação] Falha na Shopee API: {e}")
+        entraram += max(0, (len(planilha.ler(PLANILHA)) if PLANILHA.exists() else 0) - antes)
 
-    # Fallback via IA Gemini
-    if client:
-        try:
-            print(f"[Automação] Consultando IA sobre os produtos mais virais em '{nicho_escolhido}'...")
-            minerar.processar_ia_achadinhos(client, cfg, nicho_escolhido, necessarios)
-            return necessarios
-        except Exception as e:
-            print(f"[Automação] Falha ao minerar via IA: {e}")
-
-    # Radar Virais Automático (Scrapling / TheDailyVirals / Bright Data / Apify)
-    try:
-        print(f"[Automação] Acionando Radar Virais (Scrapling / TheDailyVirals) para '{nicho_escolhido}'...")
-        minerar.processar_radar_virais(nicho_escolhido, necessarios, cfg)
-        return necessarios
-    except Exception as e:
-        print(f"[Automação] Falha no Radar Virais: {e}")
-
-    return 0
+    if entraram == 0:
+        # Fila vazia: pede à extensão uma coleta no Chrome e para com um aviso claro.
+        tendencias.pedir_coleta_navegador(intervalo_min_s=30 * 60)
+        print("\n⏸ [Automação] FILA DO RADAR VAZIA: nenhum produto real para produzir agora.")
+        print("   Já pedi à extensão do Chrome uma coleta de 'mais vendidos' da Shopee (precisa do Chrome aberto).")
+        print("   Também pode: abrir uma busca da Shopee e clicar em 📡, ou colar a Shopee Open API em Chaves de API.")
+    return entraram
 
 
 def main() -> int:
@@ -132,6 +147,15 @@ def main() -> int:
     if cfg.auto_minerar:
         qtd_alvo = args.limite or cfg.quantidade_minerar
         auto_abastecer_produtos(cfg, client, qtd_alvo, args.teste)
+
+    # Sem produto real na fila, não há o que produzir: para aqui com aviso
+    # (antes seguia e gerava vídeo de produto inventado ou de exemplo).
+    if not args.teste and not produtos_prontos():
+        msg = ("⏸ Piloto Automático parado: a fila do radar está vazia (nenhum produto com foto e anúncio reais). "
+               "Pedi à extensão uma coleta de mais vendidos da Shopee; rode de novo em alguns minutos.")
+        print("\n" + msg)
+        notificar.telegram(cfg.telegram_token, cfg.telegram_chat_id, msg)
+        return 0
 
     # 2. PRODUÇÃO DE VÍDEOS
     print("\n[Automação] Iniciando esteira de produção de vídeos...")

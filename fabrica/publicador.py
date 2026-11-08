@@ -17,7 +17,7 @@ import os
 import subprocess
 import urllib.parse
 import webbrowser
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import requests
@@ -70,7 +70,9 @@ def status_escudo_antiban() -> dict:
         estagio = "Fase 3 (Dia 8+: Ritmo de Cruzeiro - máx 3 posts/dia)"
 
     hoje_str = datetime.now().strftime("%Y-%m-%d")
-    canais_reais = {"tiktok_api_inbox", "tiktok_api_direto", "confirmado_tiktok", "confirmado_shopee"}
+    # A cadência protege a conta NOVA do TikTok. Postar o mesmo vídeo na Shopee
+    # não consome o limite do TikTok (antes contava e bloqueava a 2ª plataforma).
+    canais_reais = {"tiktok_api_inbox", "tiktok_api_direto", "confirmado_tiktok"}
     posts = [p for p in hist.get("posts", []) if p.get("canal") in canais_reais]
     posts_hoje = [p for p in posts if p.get("data", "").startswith(hoje_str)]
 
@@ -255,12 +257,21 @@ def abrir_assistente_studio(video_path: Path, legenda: str) -> dict:
     except Exception:
         pass
 
-    try:
-        subprocess.Popen(["explorer", f"/select,{str(video_path.resolve())}"])
-    except Exception:
-        pass
-
-    webbrowser.open("https://www.tiktok.com/tiktokstudio/upload")
+    url = "https://www.tiktok.com/tiktokstudio/upload"
+    no_navegador_fabrica = False
+    try:  # Navegador da Fábrica aberto (NAVEGADOR_FABRICA.bat)? usa ele: já está logado e com a extensão
+        from fabrica import navegador
+        if navegador.disponivel():
+            navegador.main(["abrir", url])
+            no_navegador_fabrica = True
+    except Exception:  # noqa: BLE001 - cai no navegador padrão
+        no_navegador_fabrica = False
+    if not no_navegador_fabrica:
+        try:
+            subprocess.Popen(["explorer", f"/select,{str(video_path.resolve())}"])
+        except Exception:
+            pass
+        webbrowser.open(url)
     st = ler_status_postagem_video(video_path.parent)
     st["tiktok"]["assistente_aberto"] = True
     salvar_status_postagem_video(video_path.parent, st)
@@ -417,8 +428,9 @@ def verificar_e_confirmar_postagem(
         if not postado:
             st[plat]["verificado_online"] = False
 
+    ja_registrado = ler_status_postagem_video(pasta)[plat].get("postado")
     salvar_status_postagem_video(pasta, st)
-    if st[plat]["postado"]:
+    if st[plat]["postado"] and not ja_registrado:  # não duplica o histórico ao reconfirmar
         registrar_post(pasta, f"confirmado_{plat}", st[plat].get("metodo") or "Confirmado")
     return st
 
