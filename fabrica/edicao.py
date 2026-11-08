@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import textwrap
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from fabrica import capas, locucao, trilhas
 
@@ -22,7 +23,7 @@ def _run(cmd: list, cwd: Path | None = None) -> str:
 
 def checar_ffmpeg() -> None:
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
-        raise RuntimeError("FFmpeg não encontrado no PATH. Instale: winget install Gyan.FFmpeg")
+        raise RuntimeError("FFmpeg não encontrado no PATH. Instale com sudo apt install ffmpeg")
 
 
 def info(caminho: Path) -> tuple[float, bool]:
@@ -387,7 +388,9 @@ def montar(
         loudness_lufs = _float_pref(prefs_audio.get("loudnessAlvo"), -14.0, -24.0, -9.0)
     # Padrão das redes (TikTok/Reels/Shorts ≈ -14 LUFS, pico -1,5 dBTP): todos os
     # vídeos saem com o mesmo volume percebido, sem estourar no celular.
-    master = f"loudnorm=I={loudness_lufs:.1f}:TP=-1.5:LRA=11"
+    # O loudnorm do FFmpeg 6.1 pode produzir amostras não finitas quando a entrada é silêncio.
+    master = (f"loudnorm=I={loudness_lufs:.1f}:TP=-1.5:LRA=11,"
+              "aeval=exprs='if(isnan(val(ch))+isinf(val(ch)),0,val(ch))':c=same")
 
     cmd: list = ["ffmpeg", "-y"]
     for c in clipes:
@@ -412,8 +415,12 @@ def montar(
     cmd += ["-filter_complex", filtro, "-map", "[v]", "-map", mapa_audio,
             "-map_metadata", "-1",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", saida]
-    _run(cmd, cwd=pasta)
+            "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart"]
+    destino = pasta / saida
+    with TemporaryDirectory(prefix=".montagem-", dir=destino.parent.resolve()) as tmp:
+        parcial = Path(tmp) / destino.name
+        _run([*cmd, parcial], cwd=pasta)
+        parcial.replace(destino)
 
     # Gera automaticamente a Capa 9:16 de Alto CTR para TikTok e Shopee
     try:
@@ -439,4 +446,4 @@ def montar(
     except Exception:
         pass
 
-    return pasta / saida
+    return destino
