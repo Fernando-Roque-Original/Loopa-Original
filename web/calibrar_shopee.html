@@ -101,7 +101,7 @@
 </style>
 
 <header>
-  <a href="/">← Central</a>
+  <a href="/" id="link-voltar-central">← Central</a>
   <h1>Calibrar áreas de toque da Shopee</h1>
   <div class="selos">
     <span id="selo-video" class="selo">conectando…</span>
@@ -707,6 +707,16 @@ document.addEventListener('keydown', (e) => {
 
 api().then((dados) => {
   carregarDadosApi(dados);
+  const hash = decodeURIComponent(location.hash.replace(/^#/, ''));
+  if (hash && passos.some(([id]) => id === hash)) {
+    escolher(hash);
+  }
+  if (window.self !== window.top && $('link-voltar-central')) {
+    $('link-voltar-central').onclick = (e) => {
+      e.preventDefault();
+      window.parent.fecharCalibradorCentral?.();
+    };
+  }
   avisar('Abra a Shopee no celular, escolha a função e arraste sobre o elemento.');
 }).catch((e) => avisar(e.message, true));
 checarShopee();

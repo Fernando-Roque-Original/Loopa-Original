@@ -462,11 +462,28 @@
       <summary><b>Agenda Shopee · Postagem direta</b></summary>
       <div class="row" style="margin-top:8px">
         <button class="btn sm" onclick="statusCelular()">Checar conexão do Android</button>
-        <a class="btn sm" href="/calibrar-shopee">Calibrar áreas de toque</a>
+        <button class="btn sm primary" onclick="abrirCalibradorCentral()">🎯 Calibrar toques na tela</button>
         <span id="celStatus" class="tiny" aria-live="polite"></span>
       </div>
       <p class="tiny muted">Uma postagem por vez. Se o Android ficar indisponível, a Central tenta novamente por até 45 minutos.</p>
       <div id="shUsbFila" class="tiny" aria-live="polite"></div>
+
+      <details id="boxCliquesShopee" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px" ontoggle="if(this.open) carregarCliquesCentral()">
+        <summary style="cursor:pointer;font-weight:600;display:flex;align-items:center;justify-content:space-between">
+          <span>🖱️ Sequência de cliques do Android <span id="contagemCliquesCentral" class="tiny muted"></span></span>
+          <span class="tiny muted">Personalizar toques</span>
+        </summary>
+        <div style="margin-top:10px">
+          <div class="row" style="margin-bottom:8px">
+            <button class="btn sm primary" onclick="adicionarCliqueCentral()">+ Adicionar clique</button>
+            <button class="btn sm" onclick="restaurarCliquesCentral()">Restaurar 18 originais</button>
+            <button class="btn sm" onclick="abrirCalibradorCentral()">🎯 Abrir calibração visual</button>
+          </div>
+          <div id="listaCliquesCentral" style="display:flex;flex-direction:column;gap:4px;max-height:360px;overflow-y:auto;padding-right:4px">
+            <div class="tiny muted">Abra este painel para carregar os cliques.</div>
+          </div>
+        </div>
+      </details>
     </details>
 
     <details class="card" id="agendaBox" style="margin-top:14px;padding:10px 12px" ontoggle="if(this.open) carregarAgenda()">
@@ -1228,6 +1245,114 @@ async function statusCelular() {
     $('celStatus').textContent = 'A Central não respondeu ao diagnóstico do Android.';
   }
 }
+
+let cliquesCentralCache = null;
+
+async function carregarCliquesCentral() {
+  const el = $('listaCliquesCentral');
+  if (!el) return;
+  try {
+    const dados = await api('/api/calibrar-shopee');
+    cliquesCentralCache = dados;
+    const lista = dados.passos || [];
+    const zonas = dados.zonas || {};
+    $('contagemCliquesCentral').textContent = `(${lista.length} passos)`;
+
+    if (!lista.length) {
+      el.innerHTML = '<div class="tiny muted">Nenhum clique configurado.</div>';
+      return;
+    }
+
+    el.innerHTML = lista.map((p, i) => {
+      const ok = !!zonas[p.id];
+      const customBadge = p.padrao === false ? '<span class="badge warn" style="font-size:10px;padding:1px 5px;margin-left:4px">custom</span>' : '';
+      const statusBadge = ok
+        ? '<span class="badge ok" style="font-size:11px">✓ calibrado</span>'
+        : '<span class="badge" style="font-size:11px">sem área</span>';
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:var(--surface-2);border-radius:8px;font-size:13px;border:1px solid var(--line);margin-bottom:4px">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1">
+            <span style="font-family:monospace;font-size:12px;color:var(--muted);width:22px;text-align:right">${i + 1}</span>
+            <span style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.nome)}${customBadge}</span>
+            ${statusBadge}
+          </div>
+          <div class="row" style="gap:4px">
+            <button class="btn sm" style="padding:2px 7px;font-size:11px" onclick="moverCliqueCentral('${esc(p.id)}', 'subir')" ${i === 0 ? 'disabled' : ''} title="Subir">▲</button>
+            <button class="btn sm" style="padding:2px 7px;font-size:11px" onclick="moverCliqueCentral('${esc(p.id)}', 'descer')" ${i === lista.length - 1 ? 'disabled' : ''} title="Descer">▼</button>
+            <button class="btn sm" style="padding:2px 7px;font-size:11px" onclick="abrirCalibradorCentral('${esc(p.id)}')" title="Calibrar área deste clique">🎯</button>
+            <button class="btn sm danger" style="padding:2px 7px;font-size:11px" onclick="removerCliqueCentral('${esc(p.id)}')" title="Retirar este clique da sequência">✕</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  } catch (e) {
+    el.innerHTML = `<div class="tiny" style="color:var(--bad)">Erro ao carregar cliques: ${esc(e.message)}</div>`;
+  }
+}
+
+async function adicionarCliqueCentral() {
+  const nome = prompt('Digite o nome do novo clique a adicionar na sequência (ex: Fechar popup, Pular aviso):');
+  if (!nome || !nome.trim()) return;
+  try {
+    await api('/api/calibrar-shopee', { acao: 'adicionar', nome: nome.trim() });
+    toast(`Clique “${nome.trim()}” adicionado!`);
+    await carregarCliquesCentral();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function removerCliqueCentral(id) {
+  const passo = cliquesCentralCache?.passos?.find(p => p.id === id);
+  const nome = passo?.nome || id;
+  if (!confirm(`Deseja retirar o clique “${nome}” da sequência de postagem?`)) return;
+  try {
+    await api('/api/calibrar-shopee', { acao: 'remover', id });
+    toast(`Clique “${nome}” retirado da sequência.`);
+    await carregarCliquesCentral();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function moverCliqueCentral(id, direcao) {
+  try {
+    await api('/api/calibrar-shopee', { acao: 'mover', id, direcao });
+    await carregarCliquesCentral();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function restaurarCliquesCentral() {
+  if (!confirm('Deseja restaurar a lista original de 18 cliques da Shopee?')) return;
+  try {
+    await api('/api/calibrar-shopee', { acao: 'restaurar' });
+    toast('Cliques originais restaurados com sucesso.');
+    await carregarCliquesCentral();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+function abrirCalibradorCentral(focoId) {
+  const modal = $('modalCalibrador');
+  const iframe = $('iframeCalibrador');
+  if (!modal || !iframe) return;
+  iframe.src = '/calibrar-shopee' + (focoId ? '#' + encodeURIComponent(focoId) : '');
+  modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+
+function fecharCalibradorCentral() {
+  const modal = $('modalCalibrador');
+  const iframe = $('iframeCalibrador');
+  if (!modal || !iframe) return;
+  iframe.src = 'about:blank';
+  modal.hidden = true;
+  document.body.style.overflow = '';
+  carregarCliquesCentral();
+}
 async function enviarCelular(btn) {
   const v = videoAlvo(); if (!v) return;
   await comBotao(btn, async () => {
@@ -1265,5 +1390,16 @@ setInterval(() => { if (!document.hidden) atualizar(); }, 3000);
 setInterval(() => { if (!document.hidden && etapaVista === 4) carregarFilaUsb(); }, 6000);
 setInterval(() => { if (!document.hidden) carregarDiag(); }, 60000);
 </script>
+
+<div id="modalCalibrador" hidden style="position:fixed;inset:0;background:#000b;backdrop-filter:blur(3px);z-index:9999;display:flex;flex-direction:column;align-items:center;padding:12px">
+  <div style="width:100%;max-width:1440px;display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:var(--surface);border:1px solid var(--line);border-radius:12px 12px 0 0">
+    <div style="display:flex;align-items:center;gap:10px">
+      <b style="font-size:15px">🎯 Calibração e gerenciamento de cliques da Shopee</b>
+      <span class="tiny muted">Arraste os retângulos de toque sobre a tela ao vivo do Android</span>
+    </div>
+    <button class="btn sm" onclick="fecharCalibradorCentral()" style="font-weight:bold">✕ Fechar e voltar à Central</button>
+  </div>
+  <iframe id="iframeCalibrador" src="about:blank" style="width:100%;max-width:1440px;flex:1;border:1px solid var(--line);border-top:none;border-radius:0 0 12px 12px;background:#12151b"></iframe>
+</div>
 </body>
 </html>
