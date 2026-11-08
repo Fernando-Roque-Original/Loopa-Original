@@ -36,24 +36,58 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService) {
         esperarJanela(pacote)
         val seletor = substituir(p.seletor, vars)
         val texto = substituir(p.texto, vars)
+        val temCoord = p.x in 0.001f..0.999f && p.y in 0.001f..0.999f
+
         when (tipo) {
             TipoPasso.CLICK_COORD -> gesto(pacote, p.x, p.y, p.x, p.y, p.duracaoMs.coerceIn(35, 900))
             TipoPasso.SWIPE -> gesto(pacote, p.x, p.y, p.x2, p.y2, p.duracaoMs.coerceIn(100, 3000))
             TipoPasso.CLICK_NODE_TEXT, TipoPasso.CLICK_NODE_ID -> {
-                val n = esperarNo(pacote) {
-                    if (tipo == TipoPasso.CLICK_NODE_ID) it.viewIdResourceName == seletor
-                    else it.text?.toString() == seletor || it.contentDescription?.toString() == seletor
+                val n = if (seletor.isNotBlank()) {
+                    buscarNo(pacote, timeoutMs = if (temCoord) 3500 else 8000) {
+                        if (tipo == TipoPasso.CLICK_NODE_ID) it.viewIdResourceName == seletor
+                        else it.text?.toString()?.contains(seletor, ignoreCase = true) == true ||
+                             it.contentDescription?.toString()?.contains(seletor, ignoreCase = true) == true
+                    }
+                } else null
+
+                val tocou = n != null && tocarNo(pacote, n)
+                if (!tocou) {
+                    if (temCoord) {
+                        gesto(pacote, p.x, p.y, p.x, p.y, p.duracaoMs.coerceIn(35, 900))
+                    } else {
+                        error("Elemento “$seletor” ausente na tela.")
+                    }
                 }
-                check(tocarNo(pacote, n)) { "O elemento não aceitou toque." }
             }
             TipoPasso.TYPE_TEXT -> {
-                val n = esperarNo(pacote) {
-                    it.isEditable && !it.isPassword && (seletor.isBlank() && it.isFocused ||
-                        seletor.isNotBlank() && (it.viewIdResourceName == seletor || it.hintText?.toString() == seletor))
+                var n = if (seletor.isNotBlank()) {
+                    buscarNo(pacote, timeoutMs = if (temCoord) 2500 else 6000) {
+                        it.isEditable && !it.isPassword && (it.viewIdResourceName == seletor ||
+                            it.hintText?.toString()?.contains(seletor, ignoreCase = true) == true ||
+                            it.text?.toString()?.contains(seletor, ignoreCase = true) == true)
+                    }
+                } else null
+
+                if (n == null && temCoord) {
+                    gesto(pacote, p.x, p.y, p.x, p.y, 85)
+                    delay(400)
+                    n = buscarNo(pacote, timeoutMs = 2500) { it.isEditable && !it.isPassword && it.isFocused }
+                        ?: buscarNo(pacote, timeoutMs = 2000) { it.isEditable && !it.isPassword }
                 }
-                check(n.refresh() && svc.raizAlvo(pacote)?.windowId == n.windowId)
-                val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, texto) }
-                check(n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) { "O campo não aceitou o texto." }
+
+                if (n != null) {
+                    val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, texto) }
+                    val ok = n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                    if (!ok && temCoord) {
+                        val clip = svc.getSystemService(android.content.ClipboardManager::class.java)
+                        clip?.setPrimaryClip(android.content.ClipData.newPlainText("texto", texto))
+                        n.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                    }
+                } else if (temCoord) {
+                    val clip = svc.getSystemService(android.content.ClipboardManager::class.java)
+                    clip?.setPrimaryClip(android.content.ClipData.newPlainText("texto", texto))
+                    gesto(pacote, p.x, p.y, p.x, p.y, 85)
+                }
             }
             TipoPasso.DELAY -> Unit
         }
@@ -66,15 +100,20 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService) {
         }
     }
 
-    suspend fun esperarNo(pacote: String, filtro: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo = withTimeout(12_000) {
-        while (true) {
-            val encontrados = nos(pacote).filter { it.isVisibleToUser && it.isEnabled && filtro(it) }
-            check(encontrados.size <= 1) { "Há mais de um elemento correspondente." }
-            encontrados.singleOrNull()?.let { return@withTimeout it }
-            delay(250)
+    suspend fun buscarNo(pacote: String, timeoutMs: Long = 6_000, filtro: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? =
+        try {
+            withTimeout(timeoutMs) {
+                while (true) {
+                    val encontrados = nos(pacote).filter { it.isVisibleToUser && it.isEnabled && filtro(it) }
+                    if (encontrados.isNotEmpty()) return@withTimeout encontrados.first()
+                    delay(200)
+                }
+                @Suppress("UNREACHABLE_CODE")
+                null
+            }
+        } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+            null
         }
-        error("Elemento ausente.")
-    }
 
     fun nos(pacote: String): List<AccessibilityNodeInfo> {
         val raiz = svc.raizAlvo(pacote) ?: return emptyList()
@@ -132,5 +171,8 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService) {
     }
 
     private fun substituir(s: String, vars: Map<String, String>): String =
-        Regex("""\{[A-Z_]+}""").replace(s) { vars[it.value] ?: it.value }
+        Regex("""\{[a-zA-Z_0-9]+}""").replace(s) { m ->
+            val chave = m.value.removeSurrounding("{", "}")
+            vars[chave] ?: vars[chave.uppercase()] ?: vars[chave.lowercase()] ?: vars[m.value] ?: m.value
+        }
 }

@@ -45,6 +45,7 @@ internal object Publicacao {
         val db = FabricaDb.obter(c)
         val dao = db.dao()
         val item = dao.postagem(postagemId) ?: return Resultado.FALHOU
+        val produto = dao.produto(item.produtoId)
         val macroId = Configuracoes.macroDePublicacao(c) ?: return Resultado.SEM_MACRO
 
         val servico = ShopeeAutoPosterService.instancia ?: return Resultado.SEM_MACRO
@@ -63,7 +64,7 @@ internal object Publicacao {
         if (!reservado) return Resultado.FALHOU
 
         val manual = item.confirmacaoManual
-        val aceitou = servico.executarMacro(macroId, variaveisDe(item)) { desfecho ->
+        val aceitou = servico.executarMacro(macroId, variaveisDe(item, produto)) { desfecho ->
             // O callback chega na thread principal; o banco roda em IO.
             CoroutineScope(Dispatchers.IO).launch {
                 resolver(c, postagemId, desfecho.isSuccess, manual)
@@ -104,9 +105,18 @@ internal object Publicacao {
     }
 
     /** Variaveis que a macro pode usar nos passos de digitacao. */
-    internal fun variaveisDe(item: PostagemAgendada): Map<String, String> = mapOf(
-        "legenda" to item.legenda.orEmpty(),
-        "roteiro" to item.roteiro.orEmpty(),
-        "video" to item.videoUri.orEmpty(),
-    )
+    internal fun variaveisDe(item: PostagemAgendada, produto: Produto?): Map<String, String> {
+        val titulo = produto?.titulo.orEmpty()
+        val busca = ExtratorShopee.nomeCurto(titulo)
+        val leg = item.legenda.orEmpty()
+        val rot = item.roteiro.orEmpty()
+        val vid = item.videoUri.orEmpty()
+        return mapOf(
+            "LEGENDA" to leg, "legenda" to leg,
+            "PRODUTO" to titulo, "produto" to titulo,
+            "BUSCA" to busca, "busca" to busca,
+            "ROTEIRO" to rot, "roteiro" to rot,
+            "VIDEO" to vid, "video" to vid,
+        )
+    }
 }

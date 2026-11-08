@@ -228,6 +228,7 @@ interface FabricaDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun salvarConfig(config: ConfiguracaoApp)
     @Query("SELECT * FROM Macro ORDER BY nome") fun macros(): Flow<List<Macro>>
     @Query("SELECT * FROM Macro WHERE id = :id") suspend fun macro(id: Long): Macro?
+    @Query("SELECT * FROM Macro WHERE nome = :nome LIMIT 1") suspend fun macroPorNome(nome: String): Macro?
     @Query("SELECT * FROM PassoMacro WHERE macroId = :id ORDER BY ordem") suspend fun passos(id: Long): List<PassoMacro>
     @Insert suspend fun inserirMacro(macro: Macro): Long
     @Update suspend fun atualizarMacro(macro: Macro)

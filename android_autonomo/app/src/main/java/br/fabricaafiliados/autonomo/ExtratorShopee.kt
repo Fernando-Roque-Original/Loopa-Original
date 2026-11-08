@@ -96,4 +96,19 @@ internal object ExtratorShopee {
         }
         error("Excesso de redirecionamentos da Shopee.")
     }
+
+    fun nomeCurto(titulo: String, maxPalavras: Int = 5): String {
+        val palavras = titulo.replace(Regex("""[^\p{L}\p{N}\s]"""), " ").split(Regex("""\s+""")).filter { it.isNotBlank() }
+        val ignoradas = setOf("frete", "gratis", "promocao", "desconto", "original", "novo", "pronta", "entrega", "envio", "imediato", "oferta", "kit", "com")
+        val selecionadas = mutableListOf<String>()
+        for (p in palavras) {
+            val limpa = p.lowercase().trim()
+            if (limpa.length < 2 || limpa in ignoradas) continue
+            if (!selecionadas.contains(limpa)) {
+                selecionadas.add(limpa)
+                if (selecionadas.size >= maxPalavras) break
+            }
+        }
+        return if (selecionadas.size >= 2) selecionadas.joinToString(" ") else palavras.take(maxPalavras).joinToString(" ").lowercase()
+    }
 }
