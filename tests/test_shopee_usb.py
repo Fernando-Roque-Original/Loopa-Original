@@ -101,10 +101,10 @@ class TestShopeeUsb(unittest.TestCase):
         self.assertEqual(consulta, aba + 1)
         self.assertEqual(adicionar, consulta + 1)
         self.assertEqual(passos[aba]["texto"], "Todos")
-        self.assertEqual(passos[consulta]["valor"], "{BUSCA_TODOS}")
+        self.assertEqual(passos[consulta]["valor"], "{PRODUTO}")
         self.assertTrue(passos[consulta]["enter"])
         self.assertEqual(passos[adicionar]["ancora"], "{PRODUTO}")
-        self.assertEqual(passos[adicionar]["reservaAba"], "Todos")
+        self.assertNotIn("reservaAba", passos[adicionar])
 
     def test_calibracao_salva_zonas_de_acoes_conhecidas(self):
         cal = usb.calibracao_shopee

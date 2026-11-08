@@ -50,7 +50,7 @@ Esse serviço abre a Central em [http://127.0.0.1:8765](http://127.0.0.1:8765). 
 1. Gere ou monte o vídeo na Central.
 2. Em **Revisar**, assista ao MP4, confira o produto, edite a legenda e aprove. Vídeos aprovados em versões anteriores precisam passar por essa etapa mais uma vez. Uma alteração posterior do MP4, do nome do produto ou da legenda exige nova aprovação.
 3. Em **Publicar → Shopee Vídeo**, selecione data e hora e clique em **Agendar rascunho**. Se deixar o campo vazio, a Central ocupa o próximo horário livre entre **10h, 14h e 19h**, no fuso **America/Bahia**.
-4. Acompanhe a **Agenda Shopee**. O Android abre a Shopee, seleciona o vídeo do álbum **FabricaUSB**, preenche a legenda, abre **Todos** no seletor, pesquisa por termos do título, confirma o nome completo do anúncio e aciona **Rascunhos**. Abra o rascunho, confirme produto, vídeo e rótulo e publique pelo app.
+4. Acompanhe a **Agenda Shopee**. O Android abre a Shopee, seleciona o vídeo do álbum **FabricaUSB**, preenche a legenda, abre **Todos** no seletor, pesquisa pelo nome completo, confirma esse mesmo nome no anúncio e aciona **Rascunhos**. Abra o rascunho, confirme produto, vídeo e rótulo e publique pelo app.
 
 A fila sobrevive ao reinício da Central. Se o celular estiver indisponível no horário, a Central tenta por até **45 minutos**. O estado **Conferir** pausa novos envios. Nesse caso, confira no Android e escolha **Confirmei o rascunho** ou **Conferi e não há rascunho** antes de seguir. A versão mapeada da Shopee é verificada antes de cada envio e mudanças de tela podem interromper o fluxo. Atualize o mapeamento da macro e recompile o APK ao validar uma nova versão.
 

@@ -167,9 +167,7 @@ final class UsbShopee extends BroadcastReceiver {
                 throw new IOException("Não consegui isolar o MP4 aprovado no álbum FabricaUSB.");
             confirmado = false;
             iniciou = true;
-            java.util.Map<String, String> vars = v.variaveis(Plataforma.SHOPEE);
-            vars.put("{BUSCA_TODOS}", pedido.optString("busca_todos", v.busca));
-            MacroPlayer.Resultado r = svc.executarUsb(m, vars,
+            MacroPlayer.Resultado r = svc.executarUsb(m, v.variaveis(Plataforma.SHOPEE),
                     (numero, total, passo) -> reproduzindo = numero == total);
             if (!r.ok) gravar(id, reproduzindo ? CONFERIR : ERRO, r.mensagem);
             else if (confirmado) gravar(id, RASCUNHO, "A Shopee confirmou que o rascunho foi salvo.");

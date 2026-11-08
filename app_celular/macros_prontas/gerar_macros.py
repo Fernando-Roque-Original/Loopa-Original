@@ -125,9 +125,8 @@ def macro_shopee(salvar_rascunho: bool = True, *, buscar_em_todos: bool = False)
         passos.extend([
             passo(texto="Adicionar Produto", verificar=True, estrito=True),
             passo(texto="Todos", bounds=(621, 393, 729, 437), gesto=True, espera=1400, estrito=True),
-            passo("texto", classe="android.widget.EditText", valor="{BUSCA_TODOS}", enter=True, espera=3500),
-            passo(texto="Adicionar", ancora="{PRODUTO}", gesto=True, espera=2500, rolar=6,
-                  reserva_aba="Todos", reserva_busca="{BUSCA}"),
+            passo("texto", classe="android.widget.EditText", valor="{PRODUTO}", enter=True, espera=3500),
+            passo(texto="Adicionar", ancora="{PRODUTO}", gesto=True, espera=2500, rolar=6),
         ])
     else:
         passos.extend([
