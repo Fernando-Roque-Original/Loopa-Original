@@ -119,6 +119,27 @@ class TestShopeeUsb(unittest.TestCase):
             cal.salvar("rascunhos", [720, 1280], zona)
         self.assertEqual(cal.salvar("biblioteca", None, None)["zonas"], {})
 
+    def test_calibracao_estado_tela_identifica_resolucao_e_foco(self):
+        cal = usb.calibracao_shopee
+        def falso_adb(args, serial=None, timeout=5, binario=False):
+            if "dumpsys" in args:
+                return "mCurrentFocus=Window{123 u0 com.shopee.br/com.shopee.app.MainActivity}"
+            if "wm" in args:
+                return "Physical size: 1080x2340\n"
+            return ""
+
+        with patch.object(cal.celular_adb, "_adb", side_effect=falso_adb):
+            estado = cal.estado_tela("fake-serial")
+            self.assertEqual(estado, {"tela": [1080, 2340], "shopee": True})
+
+    def test_espelho_ler_mpjpeg_extrai_quadros_completos(self):
+        from io import BytesIO
+        from fabrica import espelho_android
+        dados = (b"--quadro\r\nContent-Type: image/jpeg\r\nContent-Length: 4\r\n\r\nFOTO"
+                 b"\r\n--quadro\r\nContent-Type: image/jpeg\r\nContent-Length: 5\r\n\r\nFOTO2\r\n")
+        quadros = list(espelho_android.ler_mpjpeg(BytesIO(dados)))
+        self.assertEqual(quadros, [b"FOTO", b"FOTO2"])
+
     def test_proximo_horario_padrao_usa_fuso_da_bahia(self):
         self.aprovar()
         quando = datetime.fromisoformat(usb.agendar(self.rel)["quando"])

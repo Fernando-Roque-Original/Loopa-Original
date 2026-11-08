@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import re
-import struct
 import threading
 from pathlib import Path
 
@@ -58,14 +57,16 @@ def salvar(passo: str, tela: object, zona: object) -> dict:
         return dados
 
 
-def tela_shopee(serial: str) -> tuple[bytes, tuple[int, int]]:
-    def shopee_em_foco() -> bool:
-        saida = celular_adb._adb(["shell", "dumpsys", "window"], serial, timeout=5)
-        return bool(re.search(r"mCurrentFocus=.*\bcom\.shopee\.br/", saida))
+def estado_tela(serial: str) -> dict:
+    """Resolução em retrato do Android e se a Shopee está em primeiro plano.
 
-    if not shopee_em_foco():
-        raise ValueError("Abra a Shopee no Android e deixe a tela que deseja marcar em primeiro plano.")
-    png = celular_adb._adb(["exec-out", "screencap", "-p"], serial, timeout=8, binario=True)
-    if not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) < 24 or not shopee_em_foco():
-        raise ValueError("A tela mudou durante a captura. Tente novamente na Shopee.")
-    return png, struct.unpack(">II", png[16:24])
+    A imagem em si vem da transmissão ao vivo (fabrica.espelho_android)."""
+    janela = celular_adb._adb(["shell", "dumpsys", "window"], serial, timeout=5)
+    tamanho = celular_adb._adb(["shell", "wm", "size"], serial, timeout=5)
+    m = (re.search(r"Override size:\s*(\d+)x(\d+)", tamanho)
+         or re.search(r"Physical size:\s*(\d+)x(\d+)", tamanho))
+    if not m:
+        raise ValueError("Não consegui ler a resolução do Android.")
+    return {"tela": sorted((int(m[1]), int(m[2]))),
+            "shopee": bool(re.search(r"mCurrentFocus=.*\bcom\.shopee\.br/", janela))}
+

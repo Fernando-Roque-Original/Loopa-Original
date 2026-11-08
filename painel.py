@@ -891,6 +891,31 @@ class PainelHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(conteudo)
 
+    def _transmitir_android(self) -> None:
+        """Tela do Android ao vivo pela ADB, como MJPEG (multipart/x-mixed-replace)."""
+        from fabrica import espelho_android
+        try:
+            quadros = espelho_android.ESPELHO.quadros(shopee_usb._serial())
+            primeiro = next(quadros)
+        except Exception as e:  # noqa: BLE001 - mostra o motivo na página
+            self._json({"ok": False, "erro": str(e)}, 503)
+            return
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", f"multipart/x-mixed-replace; boundary={espelho_android.FRONTEIRA}")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            quadro = primeiro
+            while True:
+                self.wfile.write(f"--{espelho_android.FRONTEIRA}\r\nContent-Type: image/jpeg\r\n"
+                                 f"Content-Length: {len(quadro)}\r\n\r\n".encode("ascii") + quadro + b"\r\n")
+                self.wfile.flush()
+                quadro = next(quadros)
+        except (OSError, RuntimeError, StopIteration):
+            pass  # aba fechada ou transmissão encerrada; a página reconecta sozinha
+
     def _ler_body_json(self) -> dict:
         try:
             tam = int(self.headers.get("Content-Length", "0"))
@@ -1172,19 +1197,19 @@ class PainelHandler(BaseHTTPRequestHandler):
             })
             return
 
-        if rota in {"/api/calibrar-shopee", "/api/calibrar-shopee/tela"}:
+        if rota in {"/api/calibrar-shopee", "/api/calibrar-shopee/tela", "/api/calibrar-shopee/ao-vivo"}:
             host = f"http://{self.headers.get('Host', '')}"
             origem = self.headers.get("Origin")
             if (urllib.parse.urlparse(host).hostname not in {"127.0.0.1", "localhost", "::1"}
                     or (origem is not None and origem != host)):
                 self._json({"ok": False, "erro": "Abra a calibração diretamente na Central."}, 403)
                 return
+            if rota.endswith("/ao-vivo"):
+                self._transmitir_android()
+                return
             try:
                 if rota.endswith("/tela"):
-                    if any(it["status"] in {"transferindo", "executando"} for it in shopee_usb.listar()):
-                        raise ValueError("Aguarde o rascunho atual terminar antes de calibrar.")
-                    png, tela = calibracao_shopee.tela_shopee(shopee_usb._serial())
-                    self._json({"ok": True, "png": base64.b64encode(png).decode("ascii"), "tela": tela})
+                    self._json({"ok": True, **calibracao_shopee.estado_tela(shopee_usb._serial())})
                 else:
                     self._json({"ok": True, "passos": calibracao_shopee.PASSOS, **calibracao_shopee.carregar()})
             except Exception as e:
@@ -1659,9 +1684,17 @@ class PainelHandler(BaseHTTPRequestHandler):
 
         if rota == "/api/calibrar-shopee":
             try:
-                dados = calibracao_shopee.salvar(str(body.get("passo") or ""), body.get("tela"), body.get("zona"))
+                zona, tela = body.get("zona"), None
+                if zona is not None:
+                    if any(it["status"] in {"transferindo", "executando"} for it in shopee_usb.listar()):
+                        raise ValueError("Aguarde o rascunho atual terminar antes de calibrar.")
+                    estado = calibracao_shopee.estado_tela(shopee_usb._serial())
+                    if not estado["shopee"]:
+                        raise ValueError("Deixe a Shopee em primeiro plano no Android para salvar a área.")
+                    tela = estado["tela"]
+                dados = calibracao_shopee.salvar(str(body.get("passo") or ""), tela, zona)
                 self._json({"ok": True, **dados})
-            except ValueError as e:
+            except (ValueError, RuntimeError) as e:
                 self._json({"ok": False, "erro": str(e)}, 400)
             return True
 
