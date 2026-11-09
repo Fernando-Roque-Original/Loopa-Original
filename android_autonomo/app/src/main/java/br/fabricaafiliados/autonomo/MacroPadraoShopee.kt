@@ -23,7 +23,7 @@ object MacroPadraoShopee {
             x = 0.5019f,
             y = 0.9708f,
             duracaoMs = 85,
-            esperaMs = 3000
+            esperaMs = 8000
         ),
         PassoMacro(
             tipo = TipoPasso.CLICK_COORD.name,
@@ -32,7 +32,7 @@ object MacroPadraoShopee {
             x = 0.9413f,
             y = 0.0662f,
             duracaoMs = 85,
-            esperaMs = 2500
+            esperaMs = 6000
         ),
         PassoMacro(
             tipo = TipoPasso.CLICK_NODE_ID.name,
@@ -41,16 +41,19 @@ object MacroPadraoShopee {
             x = 0.7994f,
             y = 0.8024f,
             duracaoMs = 85,
-            esperaMs = 1500
+            esperaMs = 4000
         ),
         PassoMacro(
             tipo = TipoPasso.CLICK_NODE_ID.name,
-            seletor = "com.shopee.br:id/tv_pick_title",
+            // Na Shopee 3.85.37 o texto virou titulo nao clicavel e quem abre a
+            // lista de albuns e o container pai. Clicar em tv_pick_title nao faz
+            // nada e a macro ficava presa na galeria.
+            seletor = "com.shopee.br:id/lyt_pick_title",
             texto = "Abrir seletor de álbuns",
             x = 0.4825f,
             y = 0.0662f,
             duracaoMs = 85,
-            esperaMs = 1500
+            esperaMs = 3500
         ),
         PassoMacro(
             tipo = TipoPasso.CLICK_NODE_TEXT.name,
@@ -59,7 +62,7 @@ object MacroPadraoShopee {
             x = 0.5041f,
             y = 0.7035f,
             duracaoMs = 85,
-            esperaMs = 2000
+            esperaMs = 3500
         ),
         PassoMacro(
             tipo = TipoPasso.CLICK_NODE_ID.name,
@@ -68,7 +71,7 @@ object MacroPadraoShopee {
             x = 0.2058f,
             y = 0.1186f,
             duracaoMs = 85,
-            esperaMs = 1000
+            esperaMs = 2500
         ),
         PassoMacro(
             tipo = TipoPasso.CLICK_COORD.name,
@@ -77,7 +80,7 @@ object MacroPadraoShopee {
             x = 0.8433f,
             y = 0.8691f,
             duracaoMs = 85,
-            esperaMs = 1500
+            esperaMs = 4000
         ),
         PassoMacro(
             tipo = TipoPasso.CLICK_NODE_ID.name,
@@ -86,7 +89,7 @@ object MacroPadraoShopee {
             x = 0.8441f,
             y = 0.9508f,
             duracaoMs = 85,
-            esperaMs = 4000
+            esperaMs = 6000
         ),
         PassoMacro(
             tipo = TipoPasso.CLICK_NODE_ID.name,
@@ -95,7 +98,7 @@ object MacroPadraoShopee {
             x = 0.8557f,
             y = 0.9274f,
             duracaoMs = 85,
-            esperaMs = 5000
+            esperaMs = 8000
         ),
         PassoMacro(
             tipo = TipoPasso.TYPE_TEXT.name,
@@ -113,7 +116,7 @@ object MacroPadraoShopee {
             x = 0.6575f,
             y = 0.1705f,
             duracaoMs = 85,
-            esperaMs = 1500
+            esperaMs = 3000
         ),
         PassoMacro(
             tipo = TipoPasso.CLICK_NODE_TEXT.name,
@@ -122,7 +125,7 @@ object MacroPadraoShopee {
             x = 0.9277f,
             y = 0.0590f,
             duracaoMs = 85,
-            esperaMs = 1500
+            esperaMs = 3000
         ),
         PassoMacro(
             tipo = TipoPasso.CLICK_NODE_ID.name,
@@ -131,7 +134,7 @@ object MacroPadraoShopee {
             x = 0.5022f,
             y = 0.3161f,
             duracaoMs = 85,
-            esperaMs = 3500
+            esperaMs = 6000
         ),
         PassoMacro(
             tipo = TipoPasso.CLICK_NODE_TEXT.name,
@@ -140,11 +143,11 @@ object MacroPadraoShopee {
             x = 0.6769f,
             y = 0.1768f,
             duracaoMs = 85,
-            esperaMs = 1500
+            esperaMs = 3000
         ),
         PassoMacro(
             tipo = TipoPasso.TYPE_TEXT.name,
-            seletor = "",
+            seletor = "Pesquisar",
             texto = "{BUSCA}",
             x = 0.5195f,
             y = 0.1147f,
@@ -158,7 +161,7 @@ object MacroPadraoShopee {
             x = 0.8499f,
             y = 0.3458f,
             duracaoMs = 85,
-            esperaMs = 2500
+            esperaMs = 5000
         ),
         PassoMacro(
             tipo = TipoPasso.CLICK_NODE_TEXT.name,
@@ -167,7 +170,7 @@ object MacroPadraoShopee {
             x = 0.4981f,
             y = 0.9642f,
             duracaoMs = 85,
-            esperaMs = 2500
+            esperaMs = 5000
         ),
         PassoMacro(
             tipo = TipoPasso.CLICK_NODE_ID.name,
@@ -176,12 +179,12 @@ object MacroPadraoShopee {
             x = 0.9082f,
             y = 0.6946f,
             duracaoMs = 85,
-            esperaMs = 1200
+            esperaMs = 2500
         ),
         PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_TEXT.name,
-            seletor = "Rascunhos",
-            texto = "Salvar em Rascunhos (ou Publicar)",
+            tipo = TipoPasso.CLICK_NODE_ID.name,
+            seletor = "com.shopee.br:id/btn_post",
+            texto = "Publicar vídeo (Postar)",
             x = 0.6033f,
             y = 0.9575f,
             duracaoMs = 85,
@@ -196,16 +199,22 @@ object MacroPadraoShopee {
         val db = FabricaDb.obter(c)
         val dao = db.dao()
         val existente = dao.macroPorNome(NOME_MACRO_PADRAO)
+        val passosAtuais = obterPassos()
 
-        val id = if (existente == null || forcarRecriar) {
+        val id = if (existente == null) {
             val macro = Macro(
-                id = if (forcarRecriar && existente != null) existente.id else 0L,
                 nome = NOME_MACRO_PADRAO,
                 pacote = PACOTE_SHOPEE,
                 atualizadoEm = System.currentTimeMillis()
             )
-            db.salvarMacro(macro, obterPassos())
+            db.salvarMacro(macro, passosAtuais)
         } else {
+            val passosDb = dao.passos(existente.id)
+            val precisaAtualizar = forcarRecriar || passosDb.isEmpty() ||
+                passosDb.lastOrNull()?.seletor != passosAtuais.last().seletor
+            if (precisaAtualizar) {
+                db.salvarMacro(existente.copy(atualizadoEm = System.currentTimeMillis()), passosAtuais)
+            }
             existente.id
         }
 

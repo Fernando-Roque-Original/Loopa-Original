@@ -26,7 +26,15 @@ class ShopeeAutoPosterService : AccessibilityService() {
     private var gravando: Gravação? = null
 
     override fun onServiceConnected() { instancia = this }
-    override fun onInterrupt() { tarefa?.cancel() }
+    /**
+     * O Android chama isto em situacoes rotineiras, nao so quando o servico
+     * morre. Antes a tarefa era cancelada aqui, o que matava a macro no meio de
+     * um delay sem registrar nada: o sintoma era a macro simplesmente parar no
+     * primeiro passo. Quem encerra o trabalho e onDestroy, que e definitivo.
+     */
+    override fun onInterrupt() {
+        android.util.Log.w("ShopeeAutoPoster", "onInterrupt recebido (macro segue ativa=${tarefa?.isActive})")
+    }
 
     override fun onDestroy() {
         if (instancia === this) instancia = null
@@ -38,8 +46,23 @@ class ShopeeAutoPosterService : AccessibilityService() {
     internal fun telaLivre() = getSystemService(PowerManager::class.java).isInteractive &&
         !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
-    internal fun raizAlvo(pacote: String): AccessibilityNodeInfo? =
-        if (telaLivre()) rootInActiveWindow?.takeIf { it.packageName?.toString() == pacote } else null
+    internal fun raizAlvo(pacote: String): AccessibilityNodeInfo? {
+        if (!telaLivre()) return null
+        val root = rootInActiveWindow
+        if (root != null && root.packageName?.toString() == pacote) return root
+        return windows.firstNotNullOfOrNull { win ->
+            win.root?.takeIf { it.packageName?.toString() == pacote }
+        }
+    }
+
+    internal suspend fun fecharShopeeEVoltar() {
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        kotlinx.coroutines.delay(600)
+        val intent = Intent(this, PainelActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        startActivity(intent)
+    }
 
     internal fun tamanhoTela(): Point = Point().also {
         @Suppress("DEPRECATION")
@@ -52,28 +75,28 @@ class ShopeeAutoPosterService : AccessibilityService() {
         startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    @Volatile private var sucessoObservado: Boolean = false
+
     internal fun executarMacro(id: Long, vars: Map<String, String> = emptyMap()): Boolean =
         executarMacro(id, vars, null)
 
     /**
      * Executa a macro de publicacao e reporta o desfecho.
      *
-     * [aoTerminar] recebe `true` quando todos os passos foram reproduzidos sem
-     * excecao. Isso significa que a macro FOI EXECUTADA, nao que a Shopee
-     * publicou: a plataforma nao devolve recibo observavel para o app. Quem
-     * decide tratar como publicado e o chamador, conforme a preferencia do
-     * operador.
+     * [aoTerminar] recebe `Result.success(true)` se a Shopee confirmou o rascunho
+     * ou publicacao via notificacao observada na tela (paridade com o desktop).
      */
     internal fun executarMacro(id: Long, vars: Map<String, String>,
-                               aoTerminar: ((Result<Unit>) -> Unit)?): Boolean {
+                               aoTerminar: ((Result<Boolean>) -> Unit)?): Boolean {
         if (tarefa?.isActive == true || gravando != null) return false
+        sucessoObservado = false
         tarefa = escopo.launch {
-            val desfecho: Result<Unit> = try {
+            val desfecho: Result<Boolean> = try {
                 val dao = FabricaDb.obter(this@ShopeeAutoPosterService).dao()
                 val macro = dao.macro(id) ?: error("Macro não encontrada.")
                 MacroEngine(this@ShopeeAutoPosterService).reproduzir(macro, dao.passos(id), vars)
                 FilaLocal.notificar(this@ShopeeAutoPosterService, "Macro concluída: ${macro.nome}.")
-                Result.success(Unit)
+                Result.success(sucessoObservado)
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 val m = "O elemento ou a tela esperada não apareceu."
                 FilaLocal.notificar(this@ShopeeAutoPosterService, m)
@@ -116,6 +139,18 @@ class ShopeeAutoPosterService : AccessibilityService() {
     internal fun terminarGravacao(): List<PassoMacro> = (gravando?.passos?.toList() ?: emptyList()).also { gravando = null }
 
     override fun onAccessibilityEvent(evento: AccessibilityEvent) {
+        if (evento.packageName?.toString() == "com.shopee.br") {
+            if (evento.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+                for (t in evento.text) {
+                    val str = t.toString().lowercase()
+                    if (str.contains("rascunho") || str.contains("salvo") ||
+                        str.contains("publicado") || str.contains("postado") ||
+                        str.contains("sucesso")) {
+                        sucessoObservado = true
+                    }
+                }
+            }
+        }
         val g = gravando ?: return
         if (evento.packageName?.toString() != g.pacote || g.passos.size >= 100 || raizAlvo(g.pacote) == null) return
         val n = evento.source ?: return
