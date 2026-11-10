@@ -97,18 +97,26 @@ internal object ExtratorShopee {
         error("Excesso de redirecionamentos da Shopee.")
     }
 
-    fun nomeCurto(titulo: String, maxPalavras: Int = 5): String {
-        val palavras = titulo.replace(Regex("""[^\p{L}\p{N}\s]"""), " ").split(Regex("""\s+""")).filter { it.isNotBlank() }
-        val ignoradas = setOf("frete", "gratis", "promocao", "desconto", "original", "novo", "pronta", "entrega", "envio", "imediato", "oferta", "kit", "com")
-        val selecionadas = mutableListOf<String>()
-        for (p in palavras) {
-            val limpa = p.lowercase().trim()
-            if (limpa.length < 2 || limpa in ignoradas) continue
-            if (!selecionadas.contains(limpa)) {
-                selecionadas.add(limpa)
-                if (selecionadas.size >= maxPalavras) break
-            }
-        }
-        return if (selecionadas.size >= 2) selecionadas.joinToString(" ") else palavras.take(maxPalavras).joinToString(" ").lowercase()
+    /**
+     * Trecho do titulo usado para achar o produto na busca da Shopee.
+     *
+     * Antes isto removia palavras como "com", "kit" e "novo" e cortava em 5
+     * palavras. O resultado nao existia na Shopee: de
+     * "Organizador Movel Com 4 Prateleiras Para Diversos Itens Com Rodinha"
+     * saia "organizador movel prateleiras para diversos". Sem casar, a busca
+     * nao achava o produto, nenhum era vinculado, e o video ia ao ar com a
+     * legenda de outro produto.
+     *
+     * Agora preserva o comeco do titulo como ele e escrito, que e como o
+     * anuncio aparece na busca. Continua curto para o campo aceitar.
+     */
+    fun nomeCurto(titulo: String, maxPalavras: Int = 6): String {
+        val palavras = titulo
+            .replace(Regex("""[^\p{L}\p{N}\s]"""), " ")
+            .split(Regex("""\s+"""))
+            .filter { it.isNotBlank() }
+        if (palavras.isEmpty()) return ""
+        // Mantem a ordem original: a busca da Shopee da mais peso ao comeco.
+        return palavras.take(maxPalavras).joinToString(" ")
     }
 }
