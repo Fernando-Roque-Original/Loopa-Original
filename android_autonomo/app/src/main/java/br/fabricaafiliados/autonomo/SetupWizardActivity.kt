@@ -1,6 +1,7 @@
 package br.fabricaafiliados.autonomo
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ComponentName
@@ -14,7 +15,6 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
 import android.view.accessibility.AccessibilityManager
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.EditText
@@ -26,34 +26,70 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Assistente de Configuração Inicial e Diagnóstico Operacional.
+ * Interface moderna em cartões (Taste-Skill) para fácil inspeção de permissões e credenciais.
+ */
 class SetupWizardActivity : Tela() {
-    private lateinit var status: TextView
+    private lateinit var cardStatus: LinearLayout
+    private lateinit var cardIa: LinearLayout
+    private lateinit var cardPermissoes: LinearLayout
+    private lateinit var cardAtivacao: LinearLayout
+
+    private lateinit var statusTexto: TextView
     private lateinit var provedor: Spinner
     private lateinit var modelo: EditText
     private lateinit var endpoint: EditText
     private lateinit var token: EditText
     private lateinit var consentimento: CheckBox
+    private var reavaliar = false
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val raiz = layout("Configurar a Fábrica")
-        raiz.texto("A agenda é local. A chave da IA é usada apenas para chamadas ao provedor selecionado.")
-        status = raiz.texto("Verificando a configuração…")
+        val raiz = layout("Configuração da Fábrica", "Configuração autônoma do motor de IA e permissões do Android.")
+
+        cardStatus = raiz.card()
+        cardIa = raiz.card()
+        cardPermissoes = raiz.card()
+        cardAtivacao = raiz.card()
+
+        construirCardStatus()
+        construirCardIa()
+        construirCardAtivacao()
+
+        carregarDadosSalvos()
+    }
+
+    private fun construirCardStatus() {
+        cardStatus.removeAllViews()
+        cardStatus.tituloSecao("Status do Sistema")
+        statusTexto = cardStatus.texto("Verificando permissões e motor de IA…")
+    }
+
+    private fun construirCardIa() {
+        cardIa.removeAllViews()
+        cardIa.tituloSecao("1. Motor de Inteligência Artificial")
+        cardIa.textoMuted("A IA cria o roteiro UGC de 9 a 10s sem preço, faz triagem visual e gera legendas SEO.")
+
         provedor = Spinner(this).apply {
             adapter = ArrayAdapter(this@SetupWizardActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Google Gemini", "NVIDIA NIM", "9router / OpenAI compatível"))
-        }.also(raiz::addView)
-        modelo = raiz.campo("Código do modelo", "gemini-3.5-flash")
-        endpoint = raiz.campo("Base HTTPS para 9router / OpenAI", "")
-        token = raiz.campo("Chave de API", "").apply {
+                listOf("Google Gemini (Recomendado)", "NVIDIA NIM", "9router / OpenAI compatível"))
+        }
+        cardIa.addView(provedor)
+
+        modelo = cardIa.campo("Código do modelo", "gemini-3.1-flash-lite")
+        endpoint = cardIa.campo("Base HTTPS para 9router / OpenAI", "")
+        token = cardIa.campo("Chave de API", "").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
+
         provedor.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
                 when (pos) {
                     0 -> { // Google Gemini
                         if (modelo.text.isBlank() || modelo.text.toString().contains('/') || modelo.text.toString().startsWith("gemini-3.8")) {
-                            modelo.setText("gemini-3.5-flash")
+                            modelo.setText("gemini-3.1-flash-lite")
                         }
                         endpoint.setText("")
                         endpoint.isEnabled = false
@@ -64,7 +100,7 @@ class SetupWizardActivity : Tela() {
                         endpoint.isEnabled = true
                     }
                     2 -> { // 9router / OpenAI compatível
-                        if (modelo.text.isBlank() || modelo.text.toString() == "gemini-3.5-flash") {
+                        if (modelo.text.isBlank() || modelo.text.toString() == "gemini-3.1-flash-lite") {
                             modelo.setText("gpt-4o-mini")
                         }
                         if (endpoint.text.isBlank() || endpoint.text.toString() == "https://integrate.api.nvidia.com/v1") {
@@ -76,35 +112,112 @@ class SetupWizardActivity : Tela() {
             }
             override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
         }
-        val validar = raiz.botao("Testar e salvar chave") { validarChave() }
-        validar.isEnabled = true
-        consentimento = CheckBox(this).apply {
-            text = "Autorizo o serviço a ler elementos visíveis e executar os passos que eu gravar no app escolhido."
-        }.also(raiz::addView)
-        raiz.botao("Acessibilidade") { abrir(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        raiz.botao("Bateria") { abrir(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pacoteUri())) }
-        raiz.botao("Alarmes exatos") {
+
+        cardIa.botaoPrimario("Testar e Salvar Conexão") { validarChave() }
+    }
+
+    private fun construirCardPermissoes() {
+        cardPermissoes.removeAllViews()
+        cardPermissoes.tituloSecao("2. Permissões Operacionais do Android")
+        cardPermissoes.textoMuted("O Android precisa dessas autorizações para publicar na Shopee sem intervenção do PC.")
+
+        val cfg = runCatching { db.dao() }.getOrNull()
+
+        // 1. Acessibilidade
+        val acessOk = Permissoes.acessibilidadeAtiva(this)
+        itemPermissao(
+            "Acessibilidade (Shopee Auto Poster)",
+            "Necessário para reproduzir a macro e tocar na tela.",
+            acessOk
+        ) { abrir(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+
+        // 2. Bateria
+        val bateriaOk = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        itemPermissao(
+            "Bateria sem Restrições",
+            "Impede o sistema de suspender a produção de vídeos em segundo plano.",
+            bateriaOk
+        ) { abrir(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pacoteUri())) }
+
+        // 3. Alarmes exatos
+        val alarmesOk = if (Build.VERSION.SDK_INT >= 31) getSystemService(AlarmManager::class.java).canScheduleExactAlarms() else true
+        itemPermissao(
+            "Alarmes Exatos (Agenda)",
+            "Dispara a grade diária nos horários de pico.",
+            alarmesOk
+        ) {
             if (Build.VERSION.SDK_INT >= 31) abrir(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pacoteUri()))
         }
-        raiz.botao("Notificações e mídias") { pedirPermissoes() }
-        raiz.botao("Janela flutuante de gravação") { abrir(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pacoteUri())) }
-        raiz.botao("Concluir configuração") {
+
+        // 4. Notificações e Mídias
+        val runtimeOk = Permissoes.runtime().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        val notifOk = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+        itemPermissao(
+            "Notificações e Gravação de Vídeo",
+            "Permite salvar o vídeo final na pasta Movies e mostrar resumo na tela de bloqueio.",
+            runtimeOk && notifOk
+        ) { pedirPermissoes() }
+
+        // 5. Janela flutuante (Overlay)
+        val overlayOk = Settings.canDrawOverlays(this)
+        itemPermissao(
+            "Janela Flutuante (Gravação)",
+            "Usado para exibir os controles de gravação sobre outros apps.",
+            overlayOk
+        ) { abrir(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pacoteUri())) }
+    }
+
+    private fun itemPermissao(titulo: String, desc: String, ok: Boolean, acao: () -> Unit) {
+        val sc = cardPermissoes.subcard()
+        sc.texto(titulo, cor = COR_TEXTO_TITULO, tamanhoSp = 14f)
+        sc.textoMuted(desc)
+
+        val linhaAcao = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(4), 0, 0)
+        }
+        val (txtBadge, txtCor, bgCor) = if (ok) {
+            Triple("✓ AUTORIZADO", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
+        } else {
+            Triple("PENDENTE", COR_AMBER_TEXTO, COR_AMBER_FUNDO)
+        }
+        linhaAcao.badge(txtBadge, corTexto = txtCor, corFundo = bgCor)
+
+        if (!ok) {
+            linhaAcao.botaoSecundario("Configurar") { acao() }
+        }
+        sc.addView(linhaAcao)
+    }
+
+    private fun construirCardAtivacao() {
+        cardAtivacao.removeAllViews()
+        cardAtivacao.tituloSecao("3. Ativação do Sistema")
+
+        consentimento = CheckBox(this).apply {
+            text = "Autorizo o serviço a ler elementos visíveis e executar os passos da macro para postagem automática."
+            setTextColor(COR_TEXTO_PADRAO)
+        }
+        cardAtivacao.addView(consentimento)
+
+        cardAtivacao.botaoPrimario("Concluir Configuração e Entrar no Painel") {
             tarefas.launch {
                 val atual = db.dao().config() ?: ConfiguracaoApp()
                 val faltam = Permissoes.faltam(this@SetupWizardActivity, atual)
                 if (faltam.isNotEmpty() || !consentimento.isChecked) {
-                    aviso("Complete o checklist e confirme o consentimento.")
+                    aviso("Complete os itens pendentes e confirme o consentimento.")
                     atualizar()
                     return@launch
                 }
                 db.dao().salvarConfig(atual.copy(setupCompleto = true, consentimentoEm = System.currentTimeMillis()))
-                // Primeiro resumo permanente: a partir daqui ele acompanha o operador.
                 ResumoAgenda.canais(this@SetupWizardActivity)
                 ResumoAgenda.agendarPeriodica(this@SetupWizardActivity)
                 ResumoAgenda.atualizarLogo(this@SetupWizardActivity)
                 abrirPainel()
             }
         }
+    }
+
+    private fun carregarDadosSalvos() {
         tarefas.launch {
             val atual = db.dao().config()
             if (atual != null) {
@@ -121,7 +234,9 @@ class SetupWizardActivity : Tela() {
                 if (atual.setupCompleto && Permissoes.faltam(this@SetupWizardActivity, atual).isEmpty()
                     && !intent.getBooleanExtra("editar", false)) abrirPainel()
             }
+            atualizar()
         }
+
         val extraToken = intent.getStringExtra("token")
         val extraModelo = intent.getStringExtra("modelo")
         val extraEndpoint = intent.getStringExtra("endpoint")
@@ -141,20 +256,14 @@ class SetupWizardActivity : Tela() {
         }
     }
 
-    private fun LinearLayout.campo(dica: String, valor: String) = EditText(this@SetupWizardActivity).also {
-        it.hint = dica
-        it.setSingleLine(true)
-        it.setText(valor)
-        addView(it)
-    }
-
     private fun validarChave() {
         val pos = provedor.selectedItemPosition
         val modo = if (pos == 0) Provedor.GEMINI else Provedor.OPENAI_COMPATIVEL
         val codigo = modelo.text.toString().trim()
         val base = endpoint.text.toString().trim()
         val chave = token.text.toString().trim()
-        status.text = "Testando a chave no provedor…"
+        statusTexto.text = "Testando a chave no provedor de IA…"
+        statusTexto.setTextColor(COR_AZUL_TEXTO)
         tarefas.launch {
             try {
                 withContext(Dispatchers.IO) { ClienteIa(modo, codigo, base, chave).validarChave() }
@@ -170,11 +279,13 @@ class SetupWizardActivity : Tela() {
                 }
                 segredos.remover(antigo.credencialAlias)
                 token.text.clear()
+                aviso("Chave de IA testada e gravada com segurança!")
                 atualizar()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                status.text = "Teste da chave falhou. ${e.message ?: "Confira as configurações do provedor."}"
+                statusTexto.text = "Falha no teste da chave: ${e.message ?: "Verifique o token e tente novamente."}"
+                statusTexto.setTextColor(Color.parseColor("#FCA5A5"))
             }
         }
     }
@@ -186,15 +297,41 @@ class SetupWizardActivity : Tela() {
     }
 
     private fun pacoteUri(): Uri = Uri.parse("package:$packageName")
+
     private fun abrir(i: Intent) {
         try { startActivity(i) } catch (_: android.content.ActivityNotFoundException) {
             aviso("Abra esta permissão nas configurações do Android.")
         }
     }
 
-    private fun abrirPainel() { startActivity(Intent(this, PainelActivity::class.java)); finish() }
+    private fun abrirPainel() {
+        startActivity(Intent(this, PainelActivity::class.java))
+        finish()
+    }
 
-    override fun onResume() { super.onResume(); atualizar() }
+    override fun onResume() {
+        super.onResume()
+        atualizar()
+        // O servico de acessibilidade pode conectar alguns segundos depois de a
+        // tela abrir. Sem reavaliar, o checklist fica mostrando "falta
+        // acessibilidade" mesmo com o servico ja ativo.
+        val tique = object : Runnable {
+            override fun run() {
+                if (!reavaliar) return
+                atualizar()
+                handler.postDelayed(this, 1_500)
+            }
+        }
+        reavaliar = true
+        handler.postDelayed(tique, 1_500)
+    }
+
+    override fun onPause() {
+        reavaliar = false
+        handler.removeCallbacksAndMessages(null)
+        super.onPause()
+    }
+
     override fun onRequestPermissionsResult(c: Int, p: Array<out String>, g: IntArray) {
         super.onRequestPermissionsResult(c, p, g)
         atualizar()
@@ -202,10 +339,15 @@ class SetupWizardActivity : Tela() {
 
     private fun atualizar() {
         tarefas.launch {
+            construirCardPermissoes()
             val faltam = Permissoes.faltam(this@SetupWizardActivity, db.dao().config())
-            status.text = if (faltam.isEmpty()) "✓ Checklist operacional. Confirme o consentimento para continuar."
-                else "Pendente: " + faltam.joinToString(", ")
-            status.setTextColor(if (faltam.isEmpty()) Color.rgb(21, 112, 64) else Color.rgb(157, 38, 24))
+            if (faltam.isEmpty()) {
+                statusTexto.text = "✓ Checklist 100% completo! Todas as permissões e IA estão ativas."
+                statusTexto.setTextColor(COR_EMERALD_TEXTO)
+            } else {
+                statusTexto.text = "Atenção: faltam itens para operar 100% autônomo: " + faltam.joinToString(", ")
+                statusTexto.setTextColor(COR_AMBER_TEXTO)
+            }
         }
     }
 }
@@ -217,17 +359,42 @@ internal object Permissoes {
 
     fun faltam(c: android.content.Context, cfg: ConfiguracaoApp?): List<String> = buildList {
         if (cfg?.chaveValidadaEm == null || cfg.credencialAlias.isEmpty()) add("chave de IA validada")
-        val componente = ComponentName(c, ShopeeAutoPosterService::class.java)
-        val acess = c.getSystemService(AccessibilityManager::class.java)
-            .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
-                val s = it.resolveInfo.serviceInfo
-                ComponentName(s.packageName, s.name) == componente
-            }
-        if (!acess) add("acessibilidade")
+        if (!acessibilidadeAtiva(c)) add("acessibilidade")
         if (!c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)) add("bateria")
         if (Build.VERSION.SDK_INT >= 31 && !c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) add("alarmes exatos")
         if (!c.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) add("notificações")
         if (runtime().any { c.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) add("mídias e notificações")
         if (!Settings.canDrawOverlays(c)) add("janela flutuante")
+    }
+
+    /**
+     * O servico esta pronto para uso?
+     *
+     * A lista de servicos habilitados nao basta: o Android tira o servico dela
+     * em algumas situacoes (reinstalacao, economia de bateria) e mantem a
+     * conexao viva mesmo assim. Nesse estado a automacao funciona, mas a lista
+     * diz o contrario e o app ficava preso dizendo que faltava acessibilidade.
+     *
+     * A instancia viva e a prova mais confiavel: ela so existe entre
+     * onServiceConnected e onDestroy, ou seja, exatamente quando da para tocar
+     * na tela. A lista continua sendo consultada como segundo criterio.
+     */
+    internal fun acessibilidadeAtiva(c: android.content.Context): Boolean {
+        if (ShopeeAutoPosterService.instancia != null) return true
+        val componente = ComponentName(c, ShopeeAutoPosterService::class.java)
+        // O sistema guarda o nome do servico na forma curta (".ShopeeAutoPosterService")
+        // quando ele e declarado assim no manifesto, e a comparacao direta com o
+        // ComponentName montado pela classe nunca casa. Por isso comparamos as duas
+        // formas: a completa e a curta, que e o que o Android devolve aqui.
+        val curto = componente.shortClassName
+        val completo = componente.className
+        return c.getSystemService(AccessibilityManager::class.java)
+            .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
+                val s = it.resolveInfo.serviceInfo
+                val nome = s.name.orEmpty()
+                val pacote = s.packageName.orEmpty()
+                pacote == componente.packageName && (nome == completo || nome == curto ||
+                    nome.endsWith(curto) || ComponentName(pacote, nome) == componente)
+            }
     }
 }

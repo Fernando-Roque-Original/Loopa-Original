@@ -189,6 +189,30 @@ object MacroPadraoShopee {
             y = 0.9575f,
             duracaoMs = 85,
             esperaMs = 3000
+        ),
+        /*
+         * A tela final de publicacao (PublishVideoActivity) tem o proprio
+         * btn_post, e ele NAO responde a ACTION_CLICK: e um
+         * HollowOutRobotoTextView. O passo anterior acha o no e clica nele,
+         * mas o toque e engolido em silencio, sem erro no log, e o video
+         * nunca sai.
+         *
+         * Por isso este passo e CLICK_COORD (gesto) em vez de CLICK_NODE_ID.
+         * A coordenada saiu do pixel laranja do botao medido na tela:
+         * x 256-700, y 2176-2294 -> centro (478, 2235).
+         *
+         * Cuidado: o dumpsys mostra o btn_post como "256,22-1036,156", mas
+         * isso e relativo ao rodape ll_post (0,1949-1080,2137). A posicao
+         * absoluta e y~2038, que NAO e onde o botao e desenhado.
+         */
+        PassoMacro(
+            tipo = TipoPasso.CLICK_COORD.name,
+            seletor = "com.shopee.br:id/btn_post",
+            texto = "Confirmar publicação na tela final (por coordenada)",
+            x = 0.4426f,
+            y = 0.9551f,
+            duracaoMs = 85,
+            esperaMs = 9000
         )
     )
 

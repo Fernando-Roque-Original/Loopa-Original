@@ -28,7 +28,10 @@ class ShopeeShareReceiverActivity : Tela() {
         tarefas.launch {
             val cfg = db.dao().config()
             if (cfg?.setupCompleto != true || Permissoes.faltam(this@ShopeeShareReceiverActivity, cfg).isNotEmpty()) {
-                status.text = "Conclua a configuração inicial para receber anúncios."
+                val pendentes = Permissoes.faltam(this@ShopeeShareReceiverActivity, cfg)
+                android.util.Log.w("ShopeeShare", "bloqueado: setup=${cfg?.setupCompleto} pendentes=$pendentes")
+                status.text = "Conclua a configuração inicial para receber anúncios.\n\nPendente: " +
+                    pendentes.joinToString(", ").ifEmpty { "consentimento ou configuração" }
                 raiz.botao("Abrir configuração") {
                     startActivity(Intent(this@ShopeeShareReceiverActivity, SetupWizardActivity::class.java))
                     finish()
@@ -51,8 +54,7 @@ class ShopeeShareReceiverActivity : Tela() {
 
 internal object LinkShopee {
     private val urls = Regex("""https://[^\s<>"]+""", RegexOption.IGNORE_CASE)
-    private val segmentos = Regex("""^/product/(\d+)/(\d+)/?$""")
-    private val sufixo = Regex("""-i\.(\d+)\.(\d+)/?$""")
+    private val reItem = Regex("""(?:/product/|/opaanlp/|-i\.)(\d+)[/.](\d+)""")
 
     fun doTexto(texto: String): HttpUrl? = urls.findAll(texto.take(16_000))
         .mapNotNull { it.value.trimEnd(')', ']', '.', ',', ';', '!').toHttpUrlOrNull() }
@@ -63,12 +65,15 @@ internal object LinkShopee {
         }
 
     fun anuncio(u: HttpUrl): Boolean = urlHttps(u) &&
-        (u.host == "shopee.com.br" || u.host.endsWith(".shopee.com.br"))
+        (u.host == "shopee.com.br" || u.host.endsWith(".shopee.com.br") ||
+         u.host == "shope.ee" || u.host.endsWith(".shope.ee") ||
+         u.host == "shp.ee" || u.host.endsWith(".shp.ee"))
 
     fun imagem(u: HttpUrl): Boolean = urlHttps(u) && (anuncio(u) || u.host.endsWith(".susercontent.com") ||
         u.host.endsWith(".shopeemobile.com"))
 
     private fun urlHttps(u: HttpUrl) = u.isHttps && u.port == 443 && u.username.isEmpty() && u.password.isEmpty()
+
     fun ids(u: HttpUrl): Pair<String, String>? =
-        (segmentos.matchEntire(u.encodedPath) ?: sufixo.find(u.encodedPath))?.let { it.groupValues[1] to it.groupValues[2] }
+        reItem.find(u.encodedPath)?.let { it.groupValues[1] to it.groupValues[2] }
 }
