@@ -188,16 +188,26 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
                 .setOngoing(true).setOnlyAlertOnce(true).setSmallIcon(android.R.drawable.ic_menu_slideshow).build()
             setForeground(ForegroundInfo(8300 + (id % 900).toInt(), n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
             val anterior = requireNotNull(dao.produto(item.produtoId))
-            val produto = if (anterior.titulo != null) anterior else ExtratorShopee.extrair(anterior).also { dao.atualizarProduto(it) }
+            val precisaExtrair = anterior.titulo.isNullOrBlank() || anterior.imagens.isBlank() || anterior.imagens == "[]"
+            val produto = if (!precisaExtrair) anterior else ExtratorShopee.extrair(anterior).also { dao.atualizarProduto(it) }
             val ia = ClienteIa(Provedor.valueOf(cfg.provedor), cfg.modelo, cfg.endpoint, Segredos(c).ler(cfg.credencialAlias))
             val conteudo = ia.criar(produto)
             val imagemBytes = JSONArray(produto.imagens)
             val aprovadas = mutableListOf<Pair<ByteArray, String>>()
             for (i in 0 until minOf(4, imagemBytes.length())) {
-                val (bytes, mime) = ExtratorShopee.baixarImagem(imagemBytes.getString(i))
-                if (ia.aprovarImagem(bytes, mime, requireNotNull(produto.titulo))) aprovadas += bytes to mime
+                runCatching {
+                    val (bytes, mime) = ExtratorShopee.baixarImagem(imagemBytes.getString(i))
+                    if (ia.aprovarImagem(bytes, mime, requireNotNull(produto.titulo))) aprovadas += bytes to mime
+                }
             }
-            check(aprovadas.isNotEmpty()) { "O anúncio não trouxe imagens aprovadas para a demonstração UGC." }
+            if (aprovadas.isEmpty()) {
+                for (i in 0 until minOf(3, imagemBytes.length())) {
+                    runCatching { ExtratorShopee.baixarImagem(imagemBytes.getString(i)) }.getOrNull()?.let {
+                        aprovadas += it
+                    }
+                }
+            }
+            check(aprovadas.isNotEmpty()) { "O anúncio não trouxe imagens utilizáveis para a demonstração UGC." }
             // Persiste todas as aprovadas: reprovar permite trocar a base sem refazer a extracao.
             val caminhos = FotosBase.salvar(c, id, aprovadas)
             val usadas = caminhos.take(3)

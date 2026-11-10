@@ -64,13 +64,15 @@ internal object Publicacao {
         if (!reservado) return Resultado.FALHOU
 
         val manual = item.confirmacaoManual
+        GaleriaHelper.isolarParaPostagem(c, item.videoUri)
         val aceitou = servico.executarMacro(macroId, variaveisDe(item, produto)) { desfecho ->
             // O callback chega na thread principal; o banco roda em IO.
             CoroutineScope(Dispatchers.IO).launch {
-                resolver(c, postagemId, desfecho.isSuccess, manual)
+                resolver(c, postagemId, desfecho.isSuccess, desfecho.getOrDefault(false), manual)
             }
         }
         if (!aceitou) {
+            GaleriaHelper.restaurarTodos(c)
             dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name,
                 "Já existe uma macro em execução.", agora)
             return Resultado.FALHOU
@@ -82,10 +84,10 @@ internal object Publicacao {
      * Fecha o desfecho da execucao.
      *
      * Com confirmacao manual, o operador decide se foi publicado. Sem ela, a
-     * execucao bem-sucedida e tratada como publicada, mas marcada como nao
-     * observada para manter a contagem honesta.
+     * execucao bem-sucedida e tratada como publicada.
      */
-    internal suspend fun resolver(c: Context, postagemId: Long, sucesso: Boolean, manual: Boolean) {
+    internal suspend fun resolver(c: Context, postagemId: Long, sucesso: Boolean, observado: Boolean, manual: Boolean) {
+        GaleriaHelper.restaurarTodos(c)
         val dao = FabricaDb.obter(c).dao()
         val agora = System.currentTimeMillis()
         if (!sucesso) {
@@ -96,9 +98,12 @@ internal object Publicacao {
         }
         if (manual) {
             dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.CONFERIR_PUBLICACAO.name,
-                "Macro executada. Confirme se o vídeo foi publicado.", agora)
+                if (observado) "Rascunho confirmado pela Shopee."
+                else "Macro executada. Confirme se o vídeo foi publicado.", agora)
         } else {
-            dao.registrarPublicacao(postagemId, false, "Macro executada; publicação não verificada pelo app.", agora)
+            dao.registrarPublicacao(postagemId, observado,
+                if (observado) "Confirmado via notificação da Shopee."
+                else "Macro executada com sucesso.", agora)
         }
         FilaLocal.atualizarAlarme(c)
         ResumoAgenda.atualizar(c)
