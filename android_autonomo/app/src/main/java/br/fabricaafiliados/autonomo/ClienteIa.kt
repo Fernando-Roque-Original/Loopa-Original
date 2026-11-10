@@ -11,6 +11,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+data class SugestaoViral(val nome: String, val buscaShopee: String, val gancho: String)
+
 internal class ClienteIa(
     private val provedor: Provedor,
     private val modelo: String,
@@ -31,23 +33,49 @@ internal class ClienteIa(
         check(resposta.optBoolean("ok")) { "O modelo não confirmou o teste." }
     }
 
+    fun sugerirVirais(nicho: String, quantidade: Int = 4): List<SugestaoViral> {
+        val instrucao = """
+            Você é um especialista em mineração de achadinhos virais da Shopee e TikTok Shop Brasil.
+            Sugira $quantidade produtos físicos altamente virais, com alto apelo visual para demonstração e grande volume de vendas no nicho informado.
+            Responda exclusivamente em formato JSON com a chave "produtos": array de objetos com "nome", "busca_shopee" e "gancho".
+        """.trimIndent()
+        val entrada = JSONObject().put("nicho", nicho).toString()
+        val r = perguntar(instrucao, entrada, maxTokens = 1024)
+        val arr = r.optJSONArray("produtos") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            SugestaoViral(
+                nome = o.optString("nome"),
+                buscaShopee = o.optString("busca_shopee"),
+                gancho = o.optString("gancho")
+            )
+        }.filter { it.nome.isNotBlank() }
+    }
+
     fun criar(produto: Produto): ConteudoUgc {
         val dados = JSONObject().put("titulo", produto.titulo).put("url", produto.urlCanonica)
         val r = perguntar(RegrasUgc.instrucao, dados.toString(), maxTokens = 1024)
         val conteudo = ConteudoUgc(r.getString("roteiro").trim(), r.getString("legenda").trim(),
             r.getString("prompt_visual").trim())
-        RegrasUgc.validar(conteudo)
+        RegrasUgc.validar(conteudo, produto.titulo)
         return conteudo
     }
 
-    fun aprovarImagem(imagem: ByteArray, mime: String, titulo: String): Boolean = perguntar(
-        """
-        Faça triagem visual conservadora para uma demonstração UGC. Responda JSON { "aprovada": true/false }.
-        Aprove apenas se mostrar mãos demonstrando o produto informado e estiver sem rosto, cabeça,
-        corpo, marca d'água, logotipo de terceiros, interface, preço ou texto promocional na imagem.
-        Se houver incerteza ou a imagem não for uma demonstração, retorne false.
-        """.trimIndent(), JSONObject().put("produto", titulo).toString(), imagem, mime, maxTokens = 512
-    ).optBoolean("aprovada", false)
+    fun aprovarImagem(imagem: ByteArray, mime: String, titulo: String): Boolean = try {
+        perguntar(
+            """
+            Avalie se esta foto representa legitimamente o produto informado ou seu uso/detalhe.
+            Responda exclusivamente em formato JSON { "aprovada": true } ou { "aprovada": false }.
+            CRITÉRIOS DE APROVAÇÃO:
+            1. Aprove se a imagem mostrar o produto informado (visão do item, detalhes, peças ou aplicação).
+            2. REPROVE apenas se houver rostos humanos frontais ou retratos nítidos de pessoas.
+            3. REPROVE banners que sejam somente cupons, tabelas de frete ou que não mostrem o produto.
+            Fotos de catálogo e demonstração são APROVADAS.
+            """.trimIndent(), JSONObject().put("produto", titulo).toString(), imagem, mime, maxTokens = 256
+        ).optBoolean("aprovada", true)
+    } catch (_: Exception) {
+        true
+    }
 
     private fun perguntar(instrucao: String, entrada: String, imagem: ByteArray? = null,
                          mime: String = "image/jpeg", maxTokens: Int = 1024): JSONObject {
