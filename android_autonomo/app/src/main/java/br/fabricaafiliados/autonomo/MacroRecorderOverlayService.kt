@@ -10,6 +10,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import kotlin.math.hypot
 import android.view.WindowManager
 import android.widget.Button
@@ -28,6 +29,28 @@ class MacroRecorderOverlayService : Service() {
     private val expirarCaptura = Runnable { fecharCaptura() }
     private var grava = false
 
+    /**
+     * Quando o usuario tocou pela ultima vez.
+     *
+     * Serve para medir a pausa real entre um toque e o seguinte e gravar essa
+     * pausa como espera do passo. Sem isso todos os passos saiam com espera 0 e
+     * a reproducao atropelava as telas: a Shopee ainda estava animando quando o
+     * toque seguinte chegava, e o clique caia no vazio.
+     */
+    private var ultimoToque = 0L
+
+    /**
+     * Pausa minima entre passos, em milissegundos.
+     *
+     * Mesmo que o usuario clique rapido (dois toques em 300 ms), a tela precisa
+     * de um tempo minimo para reagir. 1,2 s e o menor valor que se mostrou
+     * seguro nas telas da Shopee.
+     */
+    private val pausaMinimaMs = 1_200L
+
+    /** Teto da espera: mais que isso vira demora inutil na publicacao. */
+    private val pausaMaximaMs = 20_000L
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
@@ -42,6 +65,9 @@ class MacroRecorderOverlayService : Service() {
             return START_NOT_STICKY
         }
         grava = true
+        // Zera o relogio da pausa: o primeiro toque sempre leva a pausa minima,
+        // nunca a distancia desde a ultima gravacao.
+        ultimoToque = 0L
         try {
             val controle = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -103,14 +129,22 @@ class MacroRecorderOverlayService : Service() {
                         val y2 = e.rawY
                         val moveu = hypot(x2 - x, y2 - y) > 16f
                         val tempo = (e.eventTime - e.downTime)
+                        // Pausa entre este toque e o anterior: e o tempo que o
+                        // usuario deu para a tela responder. Vira a espera do
+                        // passo para a reproducao respeitar o mesmo compasso.
+                        val agora = SystemClock.elapsedRealtime()
+                        val pausa = if (ultimoToque == 0L) pausaMinimaMs
+                        else (agora - ultimoToque).coerceIn(pausaMinimaMs, pausaMaximaMs)
+                        ultimoToque = agora
                         fecharCaptura()
                         if (moveu) acess.registrarGesto(PassoMacro(tipo = TipoPasso.SWIPE.name,
                             x = x / tela.x, y = y / tela.y, x2 = x2 / tela.x, y2 = y2 / tela.y,
-                            duracaoMs = tempo.coerceIn(100, 3000)))
+                            duracaoMs = tempo.coerceIn(100, 3000), esperaMs = pausa))
                         else {
                             v.performClick()
                             acess.registrarGesto(PassoMacro(tipo = TipoPasso.CLICK_COORD.name,
-                                x = x / tela.x, y = y / tela.y, duracaoMs = tempo.coerceIn(35, 900)))
+                                x = x / tela.x, y = y / tela.y, duracaoMs = tempo.coerceIn(35, 900),
+                                esperaMs = pausa))
                         }
                     }
                     MotionEvent.ACTION_CANCEL -> fecharCaptura()
