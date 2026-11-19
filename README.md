@@ -36,14 +36,14 @@ Share Shopee ─► Fila (Room) ─► Extração ─► IA (roteiro/legenda)
 | Android SDK | 34 (compileSdk 34, targetSdk 34) |
 | minSdk | 30 (Android 11) |
 | Gradle | 8.11.1 (wrapper incluso) |
-| Kotlin | conforme `gradle/libs.versions.toml` |
 
 ---
 
 ## Compilar e instalar
 
+Na raiz do repositório:
+
 ```bash
-cd android_autonomo
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 export ANDROID_HOME="$HOME/Android/Sdk"
 
@@ -61,6 +61,15 @@ Testes instrumentados (precisa de aparelho conectado):
 
 ```bash
 ./gradlew :app:connectedDebugAndroidTest
+```
+
+Se houver mais de um aparelho no ADB, compile o APK de teste e escolha o serial:
+
+```bash
+./gradlew :app:assembleDebugAndroidTest
+adb -s SERIAL install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s SERIAL shell am instrument -w \
+  br.fabricaafiliados.autonomo.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 ---
@@ -81,7 +90,7 @@ base HTTPS e chave → **Testar e Salvar**.
 | Google Gemini | (nativo) | `gemini-3.5-flash` |
 | NVIDIA NIM | `https://integrate.api.nvidia.com/v1` | `meta/llama-3.2-90b-vision-instruct` |
 
-Também é possível pré-preencher e validar automaticamente via `adb`:
+Também dá para pré-preencher e validar automaticamente via `adb`:
 
 ```bash
 adb shell am start -n br.fabricaafiliados.autonomo/.SetupWizardActivity \
@@ -132,19 +141,42 @@ legenda, vincular ao carrinho laranja e publicar.
 A detecção de elemento usa cascata de fallbacks: árvore de acessibilidade →
 template visual → cor alvo → coordenadas relativas → OCR.
 
+Calibração remota por `adb` (sem tocar na tela):
+
+```bash
+./calibrar.sh
+```
+
+---
+
+## O que funciona sozinho e o que exige escolha
+
+Depois do setup, o app mantém uma notificação com a quantidade de vídeos
+planejados para hoje e os próximos dias.
+
+Conceder permissões e informar a chave **não** basta para publicar sozinho.
+Faltam duas decisões no painel:
+
+- **A macro de publicação** — sem escolhê-la, o horário apenas encaminha o vídeo
+  para conferência. Publicar é irreversível e o app não cria esse caminho sozinho.
+- **O modo de confirmação** — desligado, a macro executada conta como publicada;
+  ligado, você confirma o desfecho.
+
+Também é preciso que o anúncio traga ao menos uma foto aprovada na triagem.
+
 ---
 
 ## Estrutura do projeto
 
 ```
-android_autonomo/
+.
 ├── app/src/main/java/br/fabricaafiliados/autonomo/
 │   ├── ShopeeShareReceiverActivity.kt   # recebe o share da Shopee
 │   ├── PainelActivity.kt                # painel principal
 │   ├── SetupWizardActivity.kt           # configuração e checklist
 │   ├── ConferenciaActivity.kt           # aprovar/reprovar vídeos
 │   ├── RadarActivity.kt                 # minerar achadinhos com IA
-│   ├── FilaLocal.kt / ProducaoWorker     # fila e produção em background
+│   ├── FilaLocal.kt                     # fila + ProducaoWorker
 │   ├── VideoRenderEngine.kt             # FFmpeg + TTS + legendas
 │   ├── ClienteIa.kt                     # Gemini / OpenAI-compatível
 │   ├── ExtratorShopee.kt                # dados públicos do anúncio
@@ -155,7 +187,10 @@ android_autonomo/
 │   └── TesteAutomatico.kt               # teste ponta a ponta (9 etapas)
 ├── app/src/test/                        # testes unitários JVM
 ├── app/src/androidTest/                 # testes instrumentados
-└── calibrar.sh                          # calibração remota via adb
+├── gradle/                              # wrapper do Gradle
+├── ativar_acessibilidade.sh             # habilita o serviço via adb
+├── calibrar.sh                          # calibração remota via adb
+└── ARQUITETURA.md                       # arquitetura e viabilidade
 ```
 
 ---
@@ -193,9 +228,6 @@ detecção de elementos e prints de falha.
 # Logs unificados do app (métricas, boxes, macro)
 adb logcat -s FabricaAuto
 
-# Acompanhar só a produção de vídeo
-adb logcat -s FabricaAuto | grep -i "producao\|video"
-
 # Estado da fila no banco
 adb shell "run-as br.fabricaafiliados.autonomo \
   sqlite3 databases/fabrica-autonoma.db \
@@ -209,3 +241,6 @@ adb shell "run-as br.fabricaafiliados.autonomo \
 Publicar em nome de uma conta Shopee é irreversível. O app **não** publica nada
 sem que você aprove o vídeo na Conferência e escolha a macro de publicação no
 painel. Use com responsabilidade e respeite os termos de uso da plataforma.
+
+O [relatório de arquitetura e viabilidade](ARQUITETURA.md) detalha o que foi
+implementado, os testes e as condições de homologação.

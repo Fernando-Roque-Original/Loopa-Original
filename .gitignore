@@ -44,7 +44,6 @@ captures/
 scratch/
 
 # --- Dados locais de execução (não versionar) ---
-android_autonomo/saida/
 saida/
 
 # --- Mídias geradas ---
