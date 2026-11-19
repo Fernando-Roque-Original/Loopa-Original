@@ -24,21 +24,30 @@
     </queries>
     <application android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:allowBackup="false" android:usesCleartextTraffic="false">
+        android:allowBackup="false" android:usesCleartextTraffic="false"
+        android:largeHeap="true">
         <activity android:name=".SetupWizardActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <activity android:name=".ShopeeShareReceiverActivity" android:exported="true">
+        <receiver android:name=".ShopeeShareReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+        </receiver>
+        <activity android:name=".ShopeeShareReceiverActivity" android:exported="true"
+            android:noHistory="true">
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="text/plain"/>
             </intent-filter>
         </activity>
-        <activity android:name=".PainelActivity" android:exported="false"/>
+        <activity android:name=".PainelActivity" android:exported="true"/>
         <activity android:name=".ConferenciaActivity" android:exported="false"/>
         <activity android:name=".RadarActivity" android:exported="false"/>
         <activity android:name=".MacroEditorActivity" android:exported="false"/>
@@ -58,6 +67,16 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
+        <!--
+            Calibração remota via `adb shell am broadcast`.
+            Exportado de propósito: é a única forma de calibrar os boxes sem
+            toque humano. Não expõe dados e apenas grava coordenadas do próprio app.
+        -->
+        <receiver android:name=".CalibracaoRemotaReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="br.fabricaafiliados.autonomo.CALIBRAR"/>
             </intent-filter>
         </receiver>
     </application>

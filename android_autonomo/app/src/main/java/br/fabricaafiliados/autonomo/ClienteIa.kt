@@ -53,12 +53,52 @@ internal class ClienteIa(
     }
 
     fun criar(produto: Produto): ConteudoUgc {
+        val inicio = System.currentTimeMillis()
         val dados = JSONObject().put("titulo", produto.titulo).put("url", produto.urlCanonica)
-        val r = perguntar(RegrasUgc.instrucao, dados.toString(), maxTokens = 1024)
-        val conteudo = ConteudoUgc(r.getString("roteiro").trim(), r.getString("legenda").trim(),
-            r.getString("prompt_visual").trim())
-        RegrasUgc.validar(conteudo, produto.titulo)
-        return conteudo
+        var erroAnterior: String? = null
+        repeat(2) { tentativa ->
+            val instrucaoAtual = if (erroAnterior == null) {
+                RegrasUgc.instrucao
+            } else {
+                RegrasUgc.instrucao + "\n\nCORREÇÃO OBRIGATÓRIA (tentativa anterior recusada por: $erroAnterior). Corrija exatamente este problema."
+            }
+            val r = perguntar(instrucaoAtual, dados.toString(), maxTokens = 1024)
+            val conteudo = ConteudoUgc(
+                r.optString("roteiro").trim(),
+                r.optString("legenda").trim(),
+                r.optString("prompt_visual").trim()
+            )
+            try {
+                ConteudoUgc.validar(conteudo, produto.titulo)
+                FabricaLog.i(
+                    "ClienteIa",
+                    "Conteúdo UGC validado na tentativa ${tentativa + 1} em ${System.currentTimeMillis() - inicio}ms"
+                )
+                return conteudo
+            } catch (e: IllegalArgumentException) {
+                erroAnterior = e.message
+                FabricaLog.w("ClienteIa", "Validação UGC falhou na tentativa ${tentativa + 1}: ${e.message}")
+                if (tentativa == 1) throw e
+            }
+        }
+        error("Não foi possível gerar conteúdo UGC válido.")
+    }
+
+    fun extrairTextoOcr(imagem: ByteArray, mime: String = "image/jpeg"): String = try {
+        val resposta = perguntar(
+            """
+            Extraia todos os textos legíveis visíveis nesta captura de tela de aplicativo Android.
+            Responda exclusivamente em JSON: {"texto": "..."} contendo os textos separados por quebra de linha.
+            """.trimIndent(),
+            "Leia os textos visíveis na tela, dando atenção especial a botões e nomes de produtos no carrinho.",
+            imagem,
+            mime,
+            maxTokens = 512
+        )
+        resposta.optString("texto").trim()
+    } catch (e: Exception) {
+        FabricaLog.w("ClienteIa", "OCR via visão indisponível neste modelo: ${e.message}")
+        ""
     }
 
     fun aprovarImagem(imagem: ByteArray, mime: String, titulo: String): Boolean = try {
@@ -119,7 +159,23 @@ internal class ClienteIa(
             if (txt.isBlank()) error("O Gemini retornou texto vazio.")
             txt
         } else resposta.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
-        return JSONObject(texto.trim())
+        return extrairJsonObjeto(texto)
+    }
+
+    private fun extrairJsonObjeto(bruto: String): JSONObject {
+        val limpo = bruto.trim()
+            .removePrefix("```json")
+            .removePrefix("```JSON")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        runCatching { return JSONObject(limpo) }
+        val inicio = limpo.indexOf('{')
+        val fim = limpo.lastIndexOf('}')
+        if (inicio >= 0 && fim > inicio) {
+            return JSONObject(limpo.substring(inicio, fim + 1))
+        }
+        return JSONObject(limpo)
     }
 
     private companion object {

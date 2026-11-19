@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
@@ -13,22 +14,72 @@ import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
-internal class MacroEngine(private val svc: ShopeeAutoPosterService) {
+internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val modoTesteSeguro: Boolean = false) {
     suspend fun reproduzir(macro: Macro, passos: List<PassoMacro>, variaveis: Map<String, String> = emptyMap()) {
         require(passos.isNotEmpty() && passos.size <= 100)
         require(macro.pacote != svc.packageName) { "Escolha outro aplicativo para a macro." }
+        if (modoTesteSeguro) {
+            require(macro.pacote == MacroPadraoShopee.PACOTE_SHOPEE && passos.any {
+                it.seletor.removePrefix("box:").startsWith("btn_post", ignoreCase = true)
+            }) { "Teste seguro exige marco explícito antes da publicação." }
+        }
         svc.abrirAplicativo(macro.pacote)
         esperarJanela(macro.pacote)
+
+        var carrinhoValidado = false
+        val produtoTitulo = variaveis["PRODUTO"] ?: variaveis["produto"]
+
         for ((i, p) in passos.withIndex()) {
             coroutineContext.ensureActive()
-            android.util.Log.i("MacroEngine", "passo ${i + 1}/${passos.size} ${p.tipo} ${p.seletor}")
+            val inicioPasso = System.currentTimeMillis()
+            val rotuloPasso = "passo_${i + 1}_${p.seletor.ifBlank { p.tipo }}"
+            FabricaLog.i("MacroEngine", "Passo ${i + 1}/${passos.size} ${p.tipo} seletor='${p.seletor}' (${p.texto.take(40)})")
+
+            // Antes de clicar em Publicar (btn_post), valida o carrinho laranja via OCR/acessibilidade + cor
+            if (!carrinhoValidado &&
+                macro.pacote == MacroPadraoShopee.PACOTE_SHOPEE &&
+                !produtoTitulo.isNullOrBlank() &&
+                (p.seletor.equals("btn_post", ignoreCase = true) || p.seletor.endsWith("btn_post"))
+            ) {
+                carrinhoValidado = true
+                val inicioCarrinho = System.currentTimeMillis()
+                val resCarrinho = runCatching {
+                    svc.validarCarrinhoLaranja(produtoTitulo, macro.pacote)
+                }.getOrNull()
+                val durCarrinho = System.currentTimeMillis() - inicioCarrinho
+                FabricaLog.sessaoAtual.registrarEtapa(
+                    "validar_carrinho_laranja",
+                    durCarrinho,
+                    resCarrinho?.valido == true,
+                    resCarrinho?.motivo ?: "Validação não pôde ser executada."
+                )
+            }
+
+            // A execução anterior publicou por engano; o teste precisa chegar
+            // à validação do carrinho, mas nunca executar os passos de postar.
+            if (modoTesteSeguro && p.seletor.removePrefix("box:").startsWith("btn_post", ignoreCase = true)) {
+                check(carrinhoValidado && svc.ultimoResultadoCarrinho != null) {
+                    "Teste seguro não alcançou a validação do carrinho."
+                }
+                FabricaLog.i("MacroEngine", "Teste seguro encerrado antes de postar.")
+                return
+            }
+
             try {
                 executar(macro.pacote, p, variaveis)
+                val dur = System.currentTimeMillis() - inicioPasso
+                FabricaLog.d("MacroEngine", "Passo ${i + 1}/${passos.size} concluído em ${dur}ms")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: IllegalStateException) {
+                FabricaLog.sessaoAtual.registrarFalha("passo_falhou", "Passo ${i + 1} (${p.seletor}): ${e.message}")
+                svc.salvarScreenshotFalha(rotuloPasso)
                 throw IllegalStateException("Passo ${i + 1}: ${e.message}", e)
             } catch (e: Throwable) {
                 // Sem isto uma falha inesperada (regex, por exemplo) some sem
                 // deixar rastro e a macro parece ter travado sozinha.
+                FabricaLog.sessaoAtual.registrarFalha("passo_excecao", "Passo ${i + 1} (${p.seletor}): ${e.message}")
+                svc.salvarScreenshotFalha(rotuloPasso)
                 throw IllegalStateException("Passo ${i + 1} falhou: ${e.message}", e)
             }
             delay(p.esperaMs.coerceIn(0, 120_000))
@@ -50,7 +101,55 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService) {
         val temCoord = p.x in 0.001f..0.999f && p.y in 0.001f..0.999f
 
         when (tipo) {
+            TipoPasso.CLICK_BOX -> {
+                val nomeBox = seletor.removePrefix("box:").trim()
+                val def = BoxRepositorio.obter(svc, nomeBox)
+                if (def != null && def.pularSeIds.isNotEmpty()) {
+                    val (cands, _) = svc.coletarCandidatosComMapa(pacote)
+                    val jaAvancou = cands.any { c -> c.visible && def.pularSeIds.any { BoxDetector.idBate(c.resourceId, it) } }
+                    if (jaAvancou) {
+                        FabricaLog.i("MacroEngine", "Box '$nomeBox' pulado: a tela já avançou (${def.pularSeIds.joinToString()}).")
+                        return
+                    }
+                }
+                val semFallback = def?.exigirMetadado == true
+                val box = svc.detectarBox(
+                    nomeBox = nomeBox,
+                    pacote = pacote,
+                    timeoutMs = if (temCoord) 3_500L else 8_000L,
+                    fallbackX = p.x,
+                    fallbackY = p.y,
+                )
+                if (box != null) {
+                    // O primeiro ensaio retomou a Shopee na tela de postar;
+                    // coordenadas genéricas ali poderiam atingir outro botão.
+                    if (modoTesteSeguro && box.metodo == MetodoDeteccao.COORDENADA_RELATIVA && nomeBox != "rotulo_ia") {
+                        error("Teste seguro recusou coordenada sem identificação para '$nomeBox'.")
+                    }
+                    val tocou = if (box.usarGestoDireto || box.no == null) {
+                        esperarTelaEstavel(450)
+                        gesto(pacote, box.centroX, box.centroY, box.centroX, box.centroY, p.duracaoMs.coerceIn(35, 900))
+                    } else {
+                        tocarNo(pacote, box.no) || gesto(
+                            pacote, box.centroX, box.centroY, box.centroX, box.centroY, p.duracaoMs.coerceIn(35, 900)
+                        )
+                    }
+                    check(tocou) { "Não foi possível clicar no box '$nomeBox'." }
+                } else if (semFallback) {
+                    if (modoTesteSeguro && nomeBox !in setOf("confirmar_video", "legenda_ok", "legenda_editar")) {
+                        error("Teste seguro: box obrigatório '$nomeBox' ausente; tela inesperada.")
+                    }
+                    FabricaLog.w("MacroEngine", "Box '$nomeBox' (exigirMetadado) ausente; passo ignorado sem clique cego.")
+                } else if (temCoord) {
+                    check(!modoTesteSeguro) { "Teste seguro recusou fallback cego para '$nomeBox'." }
+                    esperarTelaEstavel(450)
+                    gesto(pacote, p.x, p.y, p.x, p.y, p.duracaoMs.coerceIn(35, 900))
+                } else {
+                    error("Box '$nomeBox' ausente na tela.")
+                }
+            }
             TipoPasso.CLICK_COORD -> {
+                check(!modoTesteSeguro) { "Teste seguro recusou clique por coordenada sem identificação." }
                 // Um clique cego em coordenada acerta o que estiver naquele
                 // ponto, sem conferir se e o alvo. Uma pausa curta deixa a
                 // transicao anterior terminar antes do toque.
@@ -87,16 +186,37 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService) {
                 }
             }
             TipoPasso.TYPE_TEXT -> {
-                var n = if (seletor.isNotBlank()) {
-                    buscarNo(pacote, timeoutMs = if (temCoord) 2500 else 6000) {
+                var n: AccessibilityNodeInfo? = null
+                var alvoX = p.x
+                var alvoY = p.y
+
+                if (seletor.startsWith("box:")) {
+                    val nomeBox = seletor.removePrefix("box:").trim()
+                    val box = svc.detectarBox(
+                        nomeBox = nomeBox,
+                        pacote = pacote,
+                        timeoutMs = 3_000L,
+                        fallbackX = p.x,
+                        fallbackY = p.y,
+                    )
+                    if (box != null) {
+                        alvoX = box.centroX
+                        alvoY = box.centroY
+                        if (box.no != null && box.no.isEditable && !box.no.isPassword) {
+                            n = box.no
+                        }
+                    }
+                } else if (seletor.isNotBlank()) {
+                    n = buscarNo(pacote, timeoutMs = if (temCoord) 2500 else 6000) {
                         it.isEditable && !it.isPassword && (idBate(it.viewIdResourceName, seletor) ||
                             it.hintText?.toString()?.contains(seletor, ignoreCase = true) == true ||
                             it.text?.toString()?.contains(seletor, ignoreCase = true) == true)
                     }
-                } else null
+                }
 
-                if (n == null && temCoord) {
-                    gesto(pacote, p.x, p.y, p.x, p.y, 85)
+                val temAlvoCoord = alvoX in 0.001f..0.999f && alvoY in 0.001f..0.999f
+                if (n == null && temAlvoCoord) {
+                    gesto(pacote, alvoX, alvoY, alvoX, alvoY, 85)
                     delay(400)
                     n = buscarNo(pacote, timeoutMs = 2500) { it.isEditable && !it.isPassword && it.isFocused }
                         ?: buscarNo(pacote, timeoutMs = 2000) { it.isEditable && !it.isPassword }
@@ -105,15 +225,15 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService) {
                 if (n != null) {
                     val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, texto) }
                     val ok = n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                    if (!ok && temCoord) {
+                    if (!ok && temAlvoCoord) {
                         val clip = svc.getSystemService(android.content.ClipboardManager::class.java)
                         clip?.setPrimaryClip(android.content.ClipData.newPlainText("texto", texto))
                         n.performAction(AccessibilityNodeInfo.ACTION_PASTE)
                     }
-                } else if (temCoord) {
+                } else if (temAlvoCoord) {
                     val clip = svc.getSystemService(android.content.ClipboardManager::class.java)
                     clip?.setPrimaryClip(android.content.ClipData.newPlainText("texto", texto))
-                    gesto(pacote, p.x, p.y, p.x, p.y, 85)
+                    gesto(pacote, alvoX, alvoY, alvoX, alvoY, 85)
                 }
 
                 val ehBusca = p.texto.contains("{BUSCA}", ignoreCase = true) ||
@@ -165,13 +285,7 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService) {
         delay(1000)
     }
 
-    private fun idBate(viewId: String?, seletor: String): Boolean {
-        if (viewId == null || seletor.isBlank()) return false
-        if (viewId.equals(seletor, ignoreCase = true)) return true
-        val id1 = if (viewId.contains(":id/")) viewId.substringAfter(":id/") else viewId
-        val id2 = if (seletor.contains(":id/")) seletor.substringAfter(":id/") else seletor
-        return id1.equals(id2, ignoreCase = true)
-    }
+    private fun idBate(viewId: String?, seletor: String): Boolean = BoxDetector.idBate(viewId, seletor)
 
     suspend fun esperarJanela(pacote: String) = withTimeout(12_000) {
         while (svc.raizAlvo(pacote) == null) {
@@ -232,6 +346,13 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService) {
 
     suspend fun tocarNo(pacote: String, n: AccessibilityNodeInfo): Boolean {
         if (!n.refresh() || !n.isVisibleToUser) return false
+        if (modoTesteSeguro && pacote == MacroPadraoShopee.PACOTE_SHOPEE) {
+            // Evita ACTION_CLICK em um ancestral amplo que possa postar.
+            val r = Rect().apply(n::getBoundsInScreen)
+            val tela = svc.tamanhoTela()
+            return gesto(pacote, r.exactCenterX() / tela.x, r.exactCenterY() / tela.y,
+                r.exactCenterX() / tela.x, r.exactCenterY() / tela.y, 85)
+        }
         var atual: AccessibilityNodeInfo? = n
         repeat(5) {
             val alvo = atual ?: return@repeat
@@ -249,6 +370,12 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService) {
         require(listOf(x, y, x2, y2).all { it in 0f..1f }) { "Coordenadas fora da tela." }
         check(svc.raizAlvo(pacote) != null) { "O aplicativo alvo saiu do primeiro plano." }
         val tela = svc.tamanhoTela()
+        if (modoTesteSeguro && pacote == MacroPadraoShopee.PACOTE_SHOPEE) {
+            val (candidatos, _) = svc.coletarCandidatosComMapa(pacote)
+            check(ProtecaoTeste.permiteGesto(candidatos, tela.x, tela.y, x, y, x2, y2)) {
+                "Teste seguro bloqueou gesto na área de publicação."
+            }
+        }
         fun escalar(v: Float, limite: Int) = (v * (limite - 1)).roundToInt().toFloat()
         val path = Path().apply {
             moveTo(escalar(x, tela.x), escalar(y, tela.y))

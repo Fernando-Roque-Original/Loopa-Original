@@ -48,6 +48,7 @@ internal object GaleriaHelper {
             cr.update(alvoUri, cvAlvo, null, null)
 
             // Oculta os outros vídeos pertencentes ao app na pasta FabricaAfiliados
+            // Busca ampla: por pasta relativa E por package name (mais robusto)
             val proj = arrayOf(MediaStore.MediaColumns._ID)
             val sel = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=?"
             val args = arrayOf("$PASTA_REL/%", c.packageName)
@@ -65,8 +66,27 @@ internal object GaleriaHelper {
                     }
                 }
             }
+
+            // Busca de fallback: por package name em qualquer pasta de Movies
+            val selFallback = "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+            val argsFallback = arrayOf(c.packageName, "${Environment.DIRECTORY_MOVIES}/%")
+            cr.query(colecao(), proj, selFallback, argsFallback, null)?.use { cur ->
+                val idCol = cur.getColumnIndex(MediaStore.MediaColumns._ID)
+                while (cur.moveToNext()) {
+                    val id = cur.getLong(idCol)
+                    val u = ContentUris.withAppendedId(colecao(), id)
+                    if (u != alvoUri) {
+                        val cv = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 1) }
+                        if (cr.update(u, cv, null, null) > 0) {
+                            ocultados.add(u)
+                        }
+                    }
+                }
+            }
+
+            FabricaLog.i("GaleriaHelper", "Vídeo alvo isolado: $alvoUri | ${ocultados.size} outros ocultados")
         } catch (e: Exception) {
-            Log.w(TAG, "Falha ao isolar vídeos para a Shopee: ${e.message}")
+            FabricaLog.w("GaleriaHelper", "Falha ao isolar vídeos para a Shopee: ${e.message}", e)
         }
         return ocultados
     }
@@ -79,6 +99,7 @@ internal object GaleriaHelper {
         val cr = c.contentResolver
         try {
             val proj = arrayOf(MediaStore.MediaColumns._ID)
+            // Restaura na pasta principal
             val sel = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=? AND ${MediaStore.MediaColumns.IS_PENDING}=1"
             val args = arrayOf("$PASTA_REL/%", c.packageName)
 
@@ -91,8 +112,23 @@ internal object GaleriaHelper {
                     cr.update(u, cv, null, null)
                 }
             }
+
+            // Fallback: restaura em qualquer pasta de Movies do app
+            val selFallback = "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.IS_PENDING}=1"
+            val argsFallback = arrayOf(c.packageName, "${Environment.DIRECTORY_MOVIES}/%")
+            cr.query(colecao(), proj, selFallback, argsFallback, null)?.use { cur ->
+                val idCol = cur.getColumnIndex(MediaStore.MediaColumns._ID)
+                while (cur.moveToNext()) {
+                    val id = cur.getLong(idCol)
+                    val u = ContentUris.withAppendedId(colecao(), id)
+                    val cv = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                    cr.update(u, cv, null, null)
+                }
+            }
+
+            FabricaLog.i("GaleriaHelper", "Todos os vídeos do app restaurados para visíveis")
         } catch (e: Exception) {
-            Log.w(TAG, "Falha ao restaurar vídeos da galeria: ${e.message}")
+            FabricaLog.w("GaleriaHelper", "Falha ao restaurar vídeos da galeria: ${e.message}", e)
         }
     }
 }

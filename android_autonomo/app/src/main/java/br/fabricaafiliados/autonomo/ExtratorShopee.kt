@@ -119,4 +119,94 @@ internal object ExtratorShopee {
         // Mantem a ordem original: a busca da Shopee da mais peso ao comeco.
         return palavras.take(maxPalavras).joinToString(" ")
     }
+
+    /**
+     * Pool verificado de anúncios reais da Shopee Brasil (achadinhos de casa/cozinha/organização)
+     * usado como semente para mineração aleatória caso a busca pública da Shopee esteja sob captcha.
+     */
+    private val CATALOGO_SHOPEE_SEMENTE = listOf(
+        "https://shopee.com.br/product/1170622375/23897335313",
+        "https://shopee.com.br/product/1252008226/22494705991",
+    )
+
+    private val NICHOS_ALEATORIOS = listOf(
+        "cozinha", "organização", "limpeza", "utilidades domésticas", "casa e decoração"
+    )
+
+    /**
+     * Minera um produto real aleatório da Shopee:
+     * 1. Consulta a IA configurada (`sugerirVirais`) em um nicho aleatório (validação do Radar IA).
+     * 2. Tenta descobrir anúncios reais na Shopee ou seleciona aleatoriamente do pool de URLs reais,
+     *    extraindo título e fotos públicas em tempo real via [extrair].
+     */
+    fun minerarProdutoAleatorio(
+        ia: ClienteIa? = null,
+        urlsAdicionais: List<String> = emptyList(),
+    ): Produto {
+        val nicho = NICHOS_ALEATORIOS.random()
+        var sugestoes: List<SugestaoViral> = emptyList()
+        if (ia != null) {
+            sugestoes = runCatching { ia.sugerirVirais(nicho, quantidade = 3) }
+                .onSuccess { lista ->
+                    FabricaLog.i(
+                        "ExtratorShopee",
+                        "Radar IA minerou ${lista.size} sugestões em '$nicho': ${lista.joinToString { it.nome }}"
+                    )
+                }
+                .onFailure { e ->
+                    FabricaLog.w("ExtratorShopee", "Radar IA indisponível na etapa de sugestão: ${e.message}")
+                }
+                .getOrDefault(emptyList())
+        }
+
+        val candidatas = LinkedHashSet<String>()
+        // Tenta coletar links de anúncio na página pública de busca da Shopee para a sugestão da IA
+        val termoBusca = sugestoes.firstOrNull()?.buscaShopee?.takeIf(String::isNotBlank) ?: nicho
+        runCatching { descobrirAnunciosBuscaPublica(termoBusca) }
+            .getOrDefault(emptyList())
+            .shuffled()
+            .forEach(candidatas::add)
+
+        urlsAdicionais.shuffled().forEach(candidatas::add)
+        CATALOGO_SHOPEE_SEMENTE.shuffled().forEach(candidatas::add)
+
+        var ultimoErro: Exception? = null
+        for (url in candidatas) {
+            try {
+                val extraido = extrair(Produto(origem = url))
+                FabricaLog.i(
+                    "ExtratorShopee",
+                    "Produto aleatório minerado com sucesso: '${extraido.titulo}' (${extraido.urlCanonica})"
+                )
+                return extraido
+            } catch (e: Exception) {
+                ultimoErro = e
+                FabricaLog.w("ExtratorShopee", "Anúncio candidato $url ignorado: ${e.message}")
+            }
+        }
+        throw IllegalStateException(
+            "Não foi possível minerar um anúncio público da Shopee com fotos válidas.",
+            ultimoErro
+        )
+    }
+
+    private fun descobrirAnunciosBuscaPublica(termo: String): List<String> {
+        val url = "https://shopee.com.br/search?keyword=${java.net.URLEncoder.encode(termo, "UTF-8")}".toHttpUrlOrNull()
+            ?: return emptyList()
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", BROWSER_UA)
+            .header("Accept-Language", "pt-BR,pt;q=0.9")
+            .build()
+        return http.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) return emptyList()
+            val html = r.body?.lerAte(2 * 1024 * 1024)?.decodeToString().orEmpty()
+            val re = Regex("""https://shopee\.com\.br/[^\s"'<>]+-i\.(\d+)\.(\d+)""")
+            re.findAll(html)
+                .map { "https://shopee.com.br/product/${it.groupValues[1]}/${it.groupValues[2]}" }
+                .distinct()
+                .take(8)
+                .toList()
+        }
+    }
 }

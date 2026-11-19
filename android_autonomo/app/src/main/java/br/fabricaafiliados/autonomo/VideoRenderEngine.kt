@@ -155,12 +155,14 @@ internal class VideoRenderEngine(private val contexto: Context) {
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
             put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/FabricaAfiliados/")
             put(MediaStore.Video.Media.IS_PENDING, 1)
+            put(MediaStore.Video.Media.OWNER_PACKAGE_NAME, contexto.packageName)
         }
         val uri = cr.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), valores)
             ?: error("O Android não criou o arquivo na galeria.")
         try {
             arquivo.inputStream().use { entrada -> requireNotNull(cr.openOutputStream(uri)).use { saida -> entrada.copyTo(saida) } }
             check(cr.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null) == 1)
+            FabricaLog.i("VideoRenderEngine", "Vídeo exportado para galeria: $uri (package=${contexto.packageName})")
             return uri
         } catch (e: Exception) {
             cr.delete(uri, null, null)

@@ -3,6 +3,7 @@ package br.fabricaafiliados.autonomo
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -11,8 +12,10 @@ import android.text.InputType
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -20,6 +23,7 @@ import java.time.format.DateTimeFormatter
 class PainelActivity : Tela() {
     private lateinit var statusBadge: TextView
     private lateinit var statusTexto: TextView
+    private lateinit var statusTeste: TextView
     private lateinit var publicacao: LinearLayout
     private lateinit var conferir: LinearLayout
     private lateinit var fila: LinearLayout
@@ -35,13 +39,14 @@ class PainelActivity : Tela() {
         statusTexto = cardHero.texto("Verificando configuração…", tamanhoSp = 15f)
 
         cardHero.botao("⚡ Ligar ou Pausar Agenda Diária") { alternarAgenda() }
-        cardHero.botaoSecundario("⚙️ Configurar Chaves de IA (Gemini / NVIDIA)") {
+        cardHero.botaoSecundario("⚙️ Configurar Chaves de IA (River / Gemini / NVIDIA)") {
             startActivity(Intent(this, SetupWizardActivity::class.java).putExtra("editar", true))
         }
 
-        // CARD 2: Publicação Automática Shopee (Oficial PC)
+        // CARD 2: Publicação Automática Shopee (Boxes Nomeados + Teste Completo)
         val cardShopee = raiz.card()
-        cardShopee.tituloSecao("🎬 Publicação Automática Shopee")
+        cardShopee.tituloSecao("🎬 Publicação Automática Shopee (BoxDetector)")
+        statusTeste = cardShopee.textoMuted("Pronto para executar testes ou publicações com detecção por boxes.")
         publicacao = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardShopee::addView)
 
         // CARD 3: Radar de Achadinhos & Mineração com IA
@@ -58,27 +63,27 @@ class PainelActivity : Tela() {
         cardGuia.texto("1. Abra a Shopee e escolha qualquer produto.")
         cardGuia.texto("2. Toque no ícone de Compartilhar do anúncio.")
         cardGuia.texto("3. Escolha 'Fábrica Shopee Autônoma'.")
-        cardGuia.textoMuted("O app cria o roteiro com IA, gera o vídeo com áudio e posta sozinho no horário agendado com a macro do PC!")
+        cardGuia.textoMuted("O app cria o roteiro com IA, gera o vídeo com áudio e posta sozinho usando os 20 boxes nomeados!")
 
-        // CARD 4: Conferência (Vídeos Aguardando Aprovação)
+        // CARD 5: Conferência (Vídeos Aguardando Aprovação)
         val cardConferir = raiz.card()
         cardConferir.tituloSecao("🔍 Vídeos para Conferência")
         conferir = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardConferir::addView)
 
-        // CARD 5: Fila de Postagens do Dia
+        // CARD 6: Fila de Postagens do Dia
         val cardFila = raiz.card()
         cardFila.tituloSecao("📦 Fila de Postagens de Hoje")
         fila = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardFila::addView)
 
-        // CARD 6: Automações Extras (Discreto no rodapé)
+        // CARD 7: Automações Extras (Discreto no rodapé)
         val cardExtras = raiz.card()
         cardExtras.tituloSecao("⚙️ Outros Aplicativos (Opcional)")
-        cardExtras.textoMuted("A Shopee já está pronta com os 20 passos do PC. Grave macros aqui apenas para apps externos (ex: Gemini no Chrome ou TikTok).")
+        cardExtras.textoMuted("A Shopee já está pronta com os 20 passos por BoxDetector. Grave macros aqui apenas para apps externos (ex: Gemini no Chrome ou TikTok).")
         cardExtras.textoMuted("Ao gravar, o app mede a pausa entre um toque e o outro e repete no mesmo compasso (mínimo de 1,2 s).")
         cardExtras.botaoSecundario("Gravar macro para outro app") { escolherApp() }
         macros = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardExtras::addView)
 
-        // Garante que a macro do PC esteja criada e ativa no banco
+        // Garante que a macro da Shopee com 20 boxes nomeados esteja criada e ativa no banco
         tarefas.launch {
             MacroPadraoShopee.garantirMacroPadrao(this@PainelActivity)
         }
@@ -171,11 +176,31 @@ class PainelActivity : Tela() {
                 }
             }
         }
+
+        verificarIntentTeste(intent)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        verificarIntentTeste(intent)
+    }
+
+    private fun verificarIntentTeste(i: Intent?) {
+        if (i?.getBooleanExtra("iniciar_teste_completo", false) == true) {
+            i.removeExtra("iniciar_teste_completo")
+            dispararTesteCompleto()
+        }
     }
 
     override fun onResume() {
         super.onResume()
         tarefas.launch {
+            // Processa fila de compartilhamento se houver (exceto se o TesteAutomatico estiver controlando a fila)
+            if (!TesteAutomatico.estaExecutando()) {
+                processarFilaCompartilhamento()
+            }
+
             MacroPadraoShopee.garantirMacroPadrao(this@PainelActivity)
             val cfg = db.dao().config()
             if (cfg?.setupCompleto == true) {
@@ -221,16 +246,73 @@ class PainelActivity : Tela() {
     }
 
     /**
-     * Abre a barra flutuante de calibração sobre a Shopee.
-     *
-     * Exige a janela flutuante: sem ela a barra não pode ficar por cima do app
-     * alvo, que é justamente onde o toque precisa ser medido.
+     * Processa a fila de compartilhamento (URLs recebidas via share intent).
+     * Verifica se há URL pendente na SharedPreferences e a adiciona à fila.
+     */
+    private fun processarFilaCompartilhamento() {
+        tarefas.launch {
+            try {
+                val item = processarFilaCompartilhamentoSincrono(this@PainelActivity)
+                if (item != null) {
+                    aviso("Produto da Shopee adicionado à fila de produção!")
+                }
+            } catch (e: Exception) {
+                FabricaLog.e("ShopeeShare", "ERRO ao processar fila de compartilhamento: ${e.message}", e)
+            }
+        }
+    }
+
+    private fun dispararTesteCompleto() {
+        if (TesteAutomatico.estaExecutando()) {
+            aviso("Já existe um Teste Completo em execução.")
+            return
+        }
+        statusTeste.text = "🧪 Iniciando Teste Completo (9 etapas)..."
+        statusTeste.setTextColor(COR_AZUL_TEXTO)
+        val iniciou = TesteAutomatico.iniciar(
+            context = this,
+            aoProgresso = { msg ->
+                statusTeste.text = "🧪 $msg"
+                statusTeste.setTextColor(COR_AZUL_TEXTO)
+            },
+            aoFinalizar = { relatorio ->
+                statusTeste.text = if (relatorio.sucessoTotal) {
+                    "✅ Teste Completo concluído em ${"%.1f".format(relatorio.duracaoTotalMs / 1000.0)}s · Boxes ${"%.0f".format(relatorio.taxaDeteccaoBoxes)}%"
+                } else {
+                    "⚠️ Teste finalizado com pendências (${"%.1f".format(relatorio.duracaoTotalMs / 1000.0)}s). Toque para ver o relatório."
+                }
+                statusTeste.setTextColor(if (relatorio.sucessoTotal) COR_EMERALD_TEXTO else COR_AMBER_TEXTO)
+                if (!isFinishing && !isDestroyed) {
+                    mostrarRelatorioTeste(relatorio)
+                }
+            }
+        )
+        if (iniciou) {
+            aviso("Teste Completo iniciado! Acompanhe na tela ou via logcat -s FabricaAuto.")
+        }
+    }
+
+    private fun mostrarRelatorioTeste(relatorio: TesteAutomatico.RelatorioTeste) {
+        AlertDialog.Builder(this)
+            .setTitle(if (relatorio.sucessoTotal) "✅ Relatório do Teste Completo" else "⚠️ Relatório do Teste Completo")
+            .setMessage(relatorio.textoResumo())
+            .setPositiveButton("Fechar", null)
+            .setNeutralButton("Copiar Relatório") { _, _ ->
+                getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("Relatório Fábrica", "${relatorio.textoResumo()}\n\n${relatorio.resumoMetricas}"))
+                aviso("Relatório copiado.")
+            }
+            .show()
+    }
+
+    /**
+     * Inicia o overlay visual de calibração por Bounding Boxes ([CalibracaoOverlayView]).
      */
     private fun iniciarCalibracao(macro: Macro) {
         if (!android.provider.Settings.canDrawOverlays(this)) {
             AlertDialog.Builder(this)
                 .setTitle("Autorize a janela flutuante")
-                .setMessage("A barra de calibração precisa ficar por cima da Shopee para medir onde você toca.")
+                .setMessage("O overlay de calibração precisa ficar por cima da Shopee para capturar os boxes visuais.")
                 .setPositiveButton("Autorizar") { _, _ ->
                     startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         Uri.parse("package:$packageName")))
@@ -245,7 +327,7 @@ class PainelActivity : Tela() {
         }
         startService(Intent(this, CalibradorPassosService::class.java)
             .putExtra("macroId", macro.id).putExtra("pacote", macro.pacote))
-        aviso("Barra de calibração aberta sobre a Shopee. Escolha o passo e toque em Marcar.")
+        aviso("Calibrador visual de boxes aberto sobre a Shopee. Escolha o passo e toque em Calibrar Box.")
     }
 
     private fun escolherApp() {
@@ -254,7 +336,7 @@ class PainelActivity : Tela() {
             .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
         AlertDialog.Builder(this)
             .setTitle("Automação de outro aplicativo")
-            .setMessage("A automação da Shopee já está pronta com os 20 passos do PC!\n\nUse esta opção apenas se desejar gravar cliques para outro aplicativo (ex: Gemini ou TikTok).")
+            .setMessage("A automação da Shopee já está pronta com os 20 passos por boxes!\n\nUse esta opção apenas se desejar gravar cliques para outro aplicativo (ex: Gemini ou TikTok).")
             .setPositiveButton("Continuar") { _, _ ->
                 AlertDialog.Builder(this).setTitle("Selecione o aplicativo alvo")
                     .setItems(apps.map { it.loadLabel(packageManager).toString() }.toTypedArray()) { _, i ->
@@ -308,20 +390,26 @@ class PainelActivity : Tela() {
             ?: macros.firstOrNull { it.nome == MacroPadraoShopee.NOME_MACRO_PADRAO }
 
         if (macroAtual != null) {
-            publicacao.badge("✅ MACRO CALIBRADA DO PC ATIVA", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
-            publicacao.texto("O robô executará os 20 passos testados na versão de PC para navegar, adicionar legenda SEO, vincular produto e postar.", tamanhoSp = 14f)
-            publicacao.botao("▶️ Testar Macro na Shopee agora") {
+            publicacao.badge("✅ MACRO 20 BOXES NOMEADOS ATIVA", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
+            publicacao.texto("O robô identifica os 20 elementos por Bounding Box (acessibilidade + template/cor + fallback coordenadas/OCR) e valida o carrinho laranja.", tamanhoSp = 14f)
+
+            publicacao.botaoPrimario("🧪 Teste Completo (Produto Aleatório)") {
+                dispararTesteCompleto()
+            }
+
+            publicacao.botaoSecundario("▶️ Testar Macro na Shopee agora") {
                 tarefas.launch {
                     val postagem = db.dao().aprovados().firstOrNull() ?: db.dao().paraPreparar().firstOrNull()
                     val produto = postagem?.let { db.dao().produto(it.produtoId) }
                     val vars = if (postagem != null) Publicacao.variaveisDe(postagem, produto) else mapOf(
                         "BUSCA" to "Organizador", "busca" to "Organizador",
-                        "LEGENDA" to "Organizador multiuso #casa", "legenda" to "Organizador multiuso #casa"
+                        "LEGENDA" to "Organizador multiuso #casa", "legenda" to "Organizador multiuso #casa",
+                        "PRODUTO" to "Organizador Móvel Com 4 Prateleiras",
                     )
                     if (ShopeeAutoPosterService.instancia?.executarMacro(macroAtual.id, vars) != true) {
                         aviso("Ative o Serviço de Acessibilidade para testar.")
                     } else {
-                        aviso("Iniciando teste da macro na Shopee...")
+                        aviso("Iniciando teste da macro com BoxDetector na Shopee...")
                     }
                 }
             }
@@ -330,16 +418,23 @@ class PainelActivity : Tela() {
             publicacao.texto("Nenhuma macro da Shopee selecionada.")
         }
 
-        publicacao.botaoSecundario("🔄 Restaurar Macro Padrão do PC (20 passos)") {
+        publicacao.botaoSecundario("🔄 Restaurar Macro Padrão (20 Boxes Nomeados)") {
             tarefas.launch {
+                BoxRepositorio.restaurarPadroes(this@PainelActivity)
                 val id = MacroPadraoShopee.garantirMacroPadrao(this@PainelActivity, forcarRecriar = true)
                 Configuracoes.definirMacroDePublicacao(this@PainelActivity, id)
-                aviso("Macro padrão da Shopee (PC) restaurada e ativada!")
+                aviso("Macro padrão da Shopee e 20 boxes nomeados restaurados!")
             }
         }
 
         if (macroAtual != null) {
-            publicacao.botaoSecundario("🎯 Calibrar cliques passo a passo") { iniciarCalibracao(macroAtual) }
+            publicacao.botaoSecundario("🎯 Calibrar Boxes Visuais passo a passo") { iniciarCalibracao(macroAtual) }
+        }
+
+        TesteAutomatico.ultimoRelatorio?.let { rel ->
+            publicacao.botaoSecundario("📊 Ver Último Relatório do Teste Completo") {
+                mostrarRelatorioTeste(rel)
+            }
         }
 
         val manual = Configuracoes.confirmacaoManual(this)
@@ -357,7 +452,46 @@ class PainelActivity : Tela() {
         }
     }
 
-    private companion object {
-        val FORMATAR = DateTimeFormatter.ofPattern("dd/MM HH:mm")
+    companion object {
+        private val FORMATAR = DateTimeFormatter.ofPattern("dd/MM HH:mm")
+
+        /**
+         * Consome um item pendente da `share_queue` (SharedPreferences), valida a URL Shopee,
+         * persiste em Room (`Produto` + `PostagemAgendada`) e dispara `FilaLocal.preparar()`.
+         */
+        suspend fun processarFilaCompartilhamentoSincrono(
+            context: Context,
+            reiniciarSeExistir: Boolean = false,
+            imagensPreExtraidas: String? = null,
+        ): PostagemAgendada? = withContext(Dispatchers.IO) {
+            val prefs = context.getSharedPreferences("share_queue", Context.MODE_PRIVATE)
+            val url = prefs.getString("pending_url", null)
+            val titulo = prefs.getString("pending_title", null)
+            if (url.isNullOrBlank()) return@withContext null
+
+            FabricaLog.i("ShopeeShare", "Processando fila de compartilhamento: $url")
+            prefs.edit().remove("pending_url").remove("pending_title").commit()
+
+            val origem = LinkShopee.doTexto(url)
+            if (origem == null) {
+                FabricaLog.w("ShopeeShare", "URL inválida na fila: $url")
+                return@withContext null
+            }
+
+            val db = FabricaDb.obter(context)
+            val item = db.receber(origem.toString(), titulo)
+            if (!imagensPreExtraidas.isNullOrBlank() && imagensPreExtraidas != "[]") {
+                db.dao().produto(item.produtoId)?.let { prodAtual ->
+                    if (prodAtual.imagens.isBlank() || prodAtual.imagens == "[]") {
+                        db.dao().atualizarProduto(prodAtual.copy(imagens = imagensPreExtraidas))
+                    }
+                }
+            }
+            if (reiniciarSeExistir && item.estado != Estado.PENDENTE.name) {
+                db.dao().reiniciarParaTeste(item.id, "Reiniciado para Teste Completo.", System.currentTimeMillis())
+            }
+            FilaLocal.preparar(context, item.id, substituir = reiniciarSeExistir)
+            db.dao().postagem(item.id) ?: item
+        }
     }
 }

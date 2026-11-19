@@ -3,38 +3,37 @@ package br.fabricaafiliados.autonomo
 import android.app.Service
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
-import kotlin.math.hypot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Calibração de cliques passo a passo, no próprio celular.
+ * Calibração visual de Bounding Boxes passo a passo, no próprio celular.
  *
- * É o equivalente Android da calibração que existe na versão de PC: você abre
- * a Shopee, escolhe qual passo quer marcar na barra flutuante e toca no lugar
- * certo da tela. A coordenada do toque é gravada naquele passo, substituindo a
- * que veio da calibração antiga.
- *
- * Serve para consertar um passo que a Shopee mudou de lugar sem precisar
- * recalibrar os 19, e para mapear telas de outros aplicativos do zero.
+ * Usa [CalibracaoOverlayView] sobre o app alvo:
+ * - O usuário escolhe o passo na barra flutuante e toca em "Calibrar Box".
+ * - Um toque simples captura automaticamente o box `(x, y, w, h)` e todos os
+ *   metadados (`resource-id`, `texto`, `content-desc`, `classe`) do elemento sob o dedo.
+ * - Um arraste desenha um box visual personalizado (ideal para botões Canvas/laranja).
+ * - Um recorte PNG do template visual é salvo junto com o box em [BoxRepositorio].
  */
 class CalibradorPassosService : Service() {
 
@@ -61,11 +60,11 @@ class CalibradorPassosService : Service() {
         macroId = i?.getLongExtra("macroId", 0L) ?: 0L
         if (pacote.isBlank()) { stopSelf(); return START_NOT_STICKY }
         if (!Settings.canDrawOverlays(this)) {
-            FilaLocal.notificar(this, "Autorize a janela flutuante para calibrar os cliques.")
+            FilaLocal.notificar(this, "Autorize a janela flutuante para calibrar os boxes.")
             stopSelf(); return START_NOT_STICKY
         }
         if (ShopeeAutoPosterService.instancia == null) {
-            FilaLocal.notificar(this, "Ative a acessibilidade para calibrar os cliques.")
+            FilaLocal.notificar(this, "Ative a acessibilidade para calibrar os boxes.")
             stopSelf(); return START_NOT_STICKY
         }
         escopo.launch {
@@ -92,11 +91,9 @@ class CalibradorPassosService : Service() {
         dica = TextView(this).apply {
             setTextColor(Color.WHITE)
             textSize = 12f
-            text = "Toque em “Marcar” e depois no lugar exato da tela."
+            text = "Toque em “Calibrar Box” e selecione ou desenhe o elemento na tela."
         }.also(coluna::addView)
 
-        // Trilha rolável com um botão por passo: permite pular direto para o
-        // passo que a Shopee mudou, sem refazer os anteriores.
         val trilha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val rolagem = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -104,7 +101,7 @@ class CalibradorPassosService : Service() {
         }.also(coluna::addView)
 
         val botoes = mutableListOf<Button>()
-        for ((i, p) in passos.withIndex()) {
+        for (i in passos.indices) {
             val b = Button(this).apply {
                 text = "${i + 1}"
                 textSize = 12f
@@ -119,7 +116,7 @@ class CalibradorPassosService : Service() {
 
         val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }.also(coluna::addView)
         linha.addView(Button(this).apply {
-            text = "Marcar"
+            text = "Calibrar Box"
             setOnClickListener { armarMira() }
         })
         linha.addView(Button(this).apply {
@@ -146,20 +143,31 @@ class CalibradorPassosService : Service() {
         selecionar(0, botoes)
     }
 
+    private fun nomeBoxAtual(): String {
+        val p = passos[indice]
+        val limpo = p.seletor.removePrefix("box:").trim()
+        return if (limpo.isNotBlank() && !limpo.contains(":id/")) limpo
+        else "passo_${indice + 1}"
+    }
+
     private fun selecionar(i: Int, botoes: List<Button>) {
         indice = i.coerceIn(0, passos.lastIndex)
         for ((j, b) in botoes.withIndex()) {
             val ativo = j == indice
             b.backgroundTintList = ColorStateList.valueOf(
-                if (ativo) Color.parseColor("#F97316") else Color.parseColor("#374151")
+                if (ativo) Color.parseColor("#EE4D2D") else Color.parseColor("#374151")
             )
             b.setTextColor(if (ativo) Color.WHITE else Color.parseColor("#D1D5DB"))
         }
         val p = passos[indice]
-        dica?.text = "Passo ${indice + 1}/${passos.size} · ${p.tipo}\n" +
-            "${p.seletor.ifBlank { p.texto }.take(40)}\n" +
+        val box = BoxRepositorio.obter(this, nomeBoxAtual())
+        val infoBox = if (box != null) {
+            "box=(${"%.3f".format(box.x)},${"%.3f".format(box.y)} ${"%.3f".format(box.w)}x${"%.3f".format(box.h)})"
+        } else {
             "atual: x=${"%.3f".format(p.x)} y=${"%.3f".format(p.y)}"
-        // Leva o botão do passo escolhido para a área visível.
+        }
+        dica?.text = "Passo ${indice + 1}/${passos.size} · ${p.tipo} · ${nomeBoxAtual()}\n" +
+            "${p.texto.ifBlank { p.seletor }.take(44)}\n$infoBox"
         botoes.getOrNull(indice)?.requestRectangleOnScreen(android.graphics.Rect(0, 0, 0, 0))
     }
 
@@ -188,31 +196,31 @@ class CalibradorPassosService : Service() {
         if (mira != null) return
         val acess = ShopeeAutoPosterService.instancia ?: return
         if (acess.raizAlvo(pacote) == null) {
-            FilaLocal.notificar(this, "Deixe o aplicativo alvo em primeiro plano para marcar o clique.")
+            FilaLocal.notificar(this, "Deixe o aplicativo alvo em primeiro plano para calibrar o box.")
             return
         }
         val tela = acess.tamanhoTela()
-        var x = 0f
-        var y = 0f
-        val view = View(this).apply {
-            setBackgroundColor(0x1A00D0FF)
-            contentDescription = "Toque no ponto exato do passo ${indice + 1}"
-            setOnTouchListener { v, e ->
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { x = e.rawX; y = e.rawY }
-                    MotionEvent.ACTION_UP -> {
-                        val x2 = e.rawX
-                        val y2 = e.rawY
-                        val moveu = hypot(x2 - x, y2 - y) > 16f
-                        val tempo = e.eventTime - e.downTime
-                        fecharMira()
-                        gravarCoordenada(x, y, x2, y2, tempo, moveu)
-                    }
-                    MotionEvent.ACTION_CANCEL -> fecharMira()
-                }
-                true
-            }
-        }
+        val nomeBox = nomeBoxAtual()
+        val boxSalvoPx = BoxRepositorio.obter(this, nomeBox)?.paraCaixaPx(tela.x, tela.y)
+        val (candidatosVisiveis, _) = acess.coletarCandidatosComMapa(pacote)
+
+        val overlay = CalibracaoOverlayView(
+            context = this,
+            nomeBox = nomeBox,
+            larguraTela = tela.x,
+            alturaTela = tela.y,
+            boxSalvoAtual = boxSalvoPx,
+            nosVisiveis = candidatosVisiveis,
+            aoInspecionarPonto = { xPx, yPx ->
+                BoxDetector.encontrarMenorCandidatoNoPonto(candidatosVisiveis, xPx, yPx)
+            },
+            aoBoxCapturado = { captura ->
+                fecharMira()
+                salvarBoxCalibrado(captura)
+            },
+            aoCancelar = { fecharMira() },
+        )
+
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -220,35 +228,112 @@ class CalibradorPassosService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         )
-        getSystemService(WindowManager::class.java).addView(view, lp)
-        mira = view
+        getSystemService(WindowManager::class.java).addView(overlay, lp)
+        mira = overlay
         gravandoToque = true
-        principal.postDelayed(expirar, 15_000)
+        principal.postDelayed(expirar, 20_000)
     }
 
     private fun fecharMira() {
         principal.removeCallbacks(expirar)
         gravandoToque = false
-        mira?.let { getSystemService(WindowManager::class.java).removeView(it) }
+        mira?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }
         mira = null
     }
 
-    private fun gravarCoordenada(x: Float, y: Float, x2: Float, y2: Float, tempo: Long, moveu: Boolean) {
+    private fun salvarBoxCalibrado(captura: CalibracaoOverlayView.CapturaBox) {
         val acess = ShopeeAutoPosterService.instancia ?: return
         val tela = acess.tamanhoTela()
         val atual = passos[indice]
-        val novo = if (moveu) {
-            atual.copy(tipo = TipoPasso.SWIPE.name,
-                x = x / tela.x, y = y / tela.y, x2 = x2 / tela.x, y2 = y2 / tela.y,
-                duracaoMs = tempo.coerceIn(100, 3000))
-        } else {
-            atual.copy(tipo = TipoPasso.CLICK_COORD.name,
-                x = x / tela.x, y = y / tela.y, x2 = x / tela.x, y2 = y / tela.y,
-                duracaoMs = tempo.coerceIn(35, 900))
+        val anterior = BoxRepositorio.obter(this, captura.nome)
+        val cand = captura.candidato
+        val caixa = captura.caixa
+
+        escopo.launch {
+            // Pequena pausa sem overlay para capturar template visual limpo do box
+            delay(140L)
+            val arquivoTemplate = withContext(Dispatchers.IO) {
+                val bmp = acess.capturarTelaBitmap() ?: return@withContext anterior?.templateArquivo
+                try {
+                    val recorteX = caixa.left.coerceIn(0, (bmp.width - 2).coerceAtLeast(0))
+                    val recorteY = caixa.top.coerceIn(0, (bmp.height - 2).coerceAtLeast(0))
+                    val recorteW = caixa.width.coerceIn(2, (bmp.width - recorteX).coerceAtLeast(1))
+                    val recorteH = caixa.height.coerceIn(2, (bmp.height - recorteY).coerceAtLeast(1))
+                    val recorte = Bitmap.createBitmap(bmp, recorteX, recorteY, recorteW, recorteH)
+                    try {
+                        BoxRepositorio.salvarTemplateBitmap(this@CalibradorPassosService, captura.nome, recorte)
+                    } finally {
+                        recorte.recycle()
+                    }
+                } catch (e: Exception) {
+                    FabricaLog.w("Calibrador", "Falha ao recortar template de '${captura.nome}': ${e.message}")
+                    anterior?.templateArquivo
+                } finally {
+                    bmp.recycle()
+                }
+            }
+
+            val ids = buildList {
+                cand?.resourceId?.takeIf(String::isNotBlank)?.let(::add)
+                anterior?.resourceIds?.forEach { if (it !in this) add(it) }
+            }
+            val textos = buildList {
+                cand?.texto?.takeIf { it.isNotBlank() && !cand.editable }?.let(::add)
+                anterior?.textos?.forEach { if (it !in this) add(it) }
+            }
+            val descs = buildList {
+                cand?.contentDesc?.takeIf(String::isNotBlank)?.let(::add)
+                anterior?.contentDescs?.forEach { if (it !in this) add(it) }
+            }
+            val classes = buildList {
+                cand?.className?.takeIf(String::isNotBlank)?.let(::add)
+                anterior?.classes?.forEach { if (it !in this) add(it) }
+            }
+
+            val boxNovo = BoxDefinicao(
+                nome = captura.nome,
+                pacote = pacote,
+                x = (caixa.left.toFloat() / tela.x).coerceIn(0f, 1f),
+                y = (caixa.top.toFloat() / tela.y).coerceIn(0f, 1f),
+                w = (caixa.width.toFloat() / tela.x).coerceIn(0.01f, 1f),
+                h = (caixa.height.toFloat() / tela.y).coerceIn(0.01f, 1f),
+                textos = textos,
+                resourceIds = ids,
+                contentDescs = descs,
+                classes = classes,
+                usarGestoDireto = captura.desenhadoManual || (anterior?.usarGestoDireto == true),
+                corAlvoRgb = anterior?.corAlvoRgb,
+                templateArquivo = arquivoTemplate,
+                atualizadoEm = System.currentTimeMillis(),
+            )
+            BoxRepositorio.salvar(this@CalibradorPassosService, boxNovo)
+
+            val novoPasso = if (atual.tipo == TipoPasso.TYPE_TEXT.name) {
+                atual.copy(
+                    seletor = "box:${captura.nome}",
+                    x = boxNovo.centroX,
+                    y = boxNovo.centroY,
+                    duracaoMs = captura.duracaoToqueMs.coerceIn(35, 900),
+                )
+            } else {
+                atual.copy(
+                    tipo = TipoPasso.CLICK_BOX.name,
+                    seletor = captura.nome,
+                    x = boxNovo.centroX,
+                    y = boxNovo.centroY,
+                    x2 = boxNovo.centroX,
+                    y2 = boxNovo.centroY,
+                    duracaoMs = captura.duracaoToqueMs.coerceIn(35, 900),
+                )
+            }
+            passos = passos.toMutableList().also { it[indice] = novoPasso }
+            selecionar(indice, botoesAtuais())
+            gravarPasso()
+            FabricaLog.i(
+                "Calibrador",
+                "Box '${captura.nome}' calibrado em (${caixa.left},${caixa.top}) size(${caixa.width},${caixa.height})"
+            )
         }
-        passos = passos.toMutableList().also { it[indice] = novo }
-        selecionar(indice, botoesAtuais())
-        gravarPasso()
     }
 
     private fun gravarPasso() {
@@ -258,8 +343,10 @@ class CalibradorPassosService : Service() {
                 FabricaDb.obter(this@CalibradorPassosService)
                     .salvarMacro(m.copy(atualizadoEm = System.currentTimeMillis()), passos)
                 val p = passos[indice]
-                FilaLocal.notificar(this@CalibradorPassosService,
-                    "Passo ${indice + 1} salvo: x=${"%.3f".format(p.x)} y=${"%.3f".format(p.y)}")
+                FilaLocal.notificar(
+                    this@CalibradorPassosService,
+                    "Passo ${indice + 1} (${nomeBoxAtual()}) salvo: x=${"%.3f".format(p.x)} y=${"%.3f".format(p.y)}"
+                )
             } catch (e: Exception) {
                 FilaLocal.notificar(this@CalibradorPassosService, e.message ?: "Não foi possível salvar o passo.")
             }

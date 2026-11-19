@@ -1,6 +1,23 @@
 package br.fabricaafiliados.autonomo
 
-data class ConteudoUgc(val roteiro: String, val legenda: String, val promptVisual: String)
+import java.text.Normalizer
+
+data class ValidacaoCarrinhoUgc(
+    val valido: Boolean,
+    val palavrasCasadas: List<String>,
+    val palavrasEsperadas: List<String>,
+    val cobertura: Double,
+    val motivo: String,
+)
+
+data class ConteudoUgc(val roteiro: String, val legenda: String, val promptVisual: String) {
+    companion object {
+        fun validar(c: ConteudoUgc, titulo: String? = null) = RegrasUgc.validar(c, titulo)
+
+        fun validarCarrinho(textoTela: String, tituloProduto: String): ValidacaoCarrinhoUgc =
+            RegrasUgc.validarProdutoNoTexto(textoTela, tituloProduto)
+    }
+}
 
 internal object RegrasUgc {
     val ctas = listOf("Clica no carrinho laranja aqui embaixo", "Clica no carrinho para garantir o seu")
@@ -29,6 +46,58 @@ internal object RegrasUgc {
     }
 
     /**
+     * Valida se o texto extraído da tela (OCR / acessibilidade) durante a etapa
+     * do carrinho laranja corresponde ao produto anunciado.
+     *
+     * Normaliza acentos e maiúsculas para tolerar variações de OCR e truncamento
+     * típico do card de produto vinculado na Shopee Vídeo.
+     */
+    fun validarProdutoNoTexto(textoTela: String, tituloProduto: String): ValidacaoCarrinhoUgc {
+        val tituloLimpo = tituloProduto.trim()
+        if (tituloLimpo.isBlank()) {
+            return ValidacaoCarrinhoUgc(false, emptyList(), emptyList(), 0.0, "Título do produto vazio.")
+        }
+        if (textoTela.isBlank()) {
+            return ValidacaoCarrinhoUgc(false, emptyList(), emptyList(), 0.0, "Nenhum texto visível capturado na tela.")
+        }
+        val textoNorm = removerAcentos(textoTela).lowercase()
+        val palavrasTela = palavras.findAll(textoNorm).map { it.value }.toSet()
+        val distintivas = palavras.findAll(removerAcentos(tituloLimpo).lowercase())
+            .map { it.value }
+            .filter { it.length >= 4 && it !in conectivos }
+            .distinct()
+            .take(6)
+            .toList()
+        if (distintivas.isEmpty()) {
+            val curto = removerAcentos(ExtratorShopee.nomeCurto(tituloLimpo, 3)).lowercase()
+            val ok = curto.isNotBlank() && textoNorm.contains(curto)
+            return ValidacaoCarrinhoUgc(
+                valido = ok,
+                palavrasCasadas = if (ok) listOf(curto) else emptyList(),
+                palavrasEsperadas = listOf(curto),
+                cobertura = if (ok) 1.0 else 0.0,
+                motivo = if (ok) "Trecho do produto confirmado na tela." else "Produto não encontrado no texto da tela."
+            )
+        }
+        val casadas = distintivas.filter { termo ->
+            termo in palavrasTela || textoNorm.contains(termo)
+        }
+        val cobertura = casadas.size.toDouble() / distintivas.size.toDouble()
+        val minimo = if (distintivas.size <= 2) 1 else maxOf(2, (distintivas.size + 1) / 3)
+        val ok = casadas.size >= minimo
+        val motivo = if (ok) {
+            "Produto confirmado (${casadas.size}/${distintivas.size} palavras-chave: ${casadas.joinToString(", ")})."
+        } else {
+            "Carrinho divergente para \"$tituloLimpo\": encontrou ${casadas.size}/${distintivas.size} (${casadas.joinToString(", ").ifBlank { "nenhuma" }})."
+        }
+        return ValidacaoCarrinhoUgc(ok, casadas, distintivas, cobertura, motivo)
+    }
+
+    internal fun removerAcentos(valor: String): String =
+        Normalizer.normalize(valor, Normalizer.Form.NFD)
+            .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+
+    /**
      * A legenda tem de conter o nome real do produto.
      *
      * Sem esta trava a IA escrevia um nome generico ("Organizador multiuso")
@@ -40,8 +109,8 @@ internal object RegrasUgc {
      */
     private fun exigirNomeDoProduto(legenda: String, titulo: String?) {
         val t = titulo?.takeIf { it.isNotBlank() } ?: return
-        val daLegenda = palavras.findAll(legenda.lowercase()).map { it.value }.toSet()
-        val distintivas = palavras.findAll(t.lowercase())
+        val daLegenda = palavras.findAll(removerAcentos(legenda).lowercase()).map { it.value }.toSet()
+        val distintivas = palavras.findAll(removerAcentos(t).lowercase())
             .map { it.value }
             .filter { it.length >= 4 && it !in conectivos }
             .distinct()

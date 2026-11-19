@@ -91,7 +91,7 @@ class MacroEditorActivity : Tela() {
             val sel = seletor.text.toString().trim().take(240)
             if (p.size != 4 || p.any { it == null || it !in 0f..1f } || ms == null || ms !in 0..120_000 ||
                 pausa == null || pausa !in 0..120_000 ||
-                (acao in setOf(TipoPasso.CLICK_NODE_ID, TipoPasso.CLICK_NODE_TEXT) && sel.isEmpty())) {
+                (acao in setOf(TipoPasso.CLICK_NODE_ID, TipoPasso.CLICK_NODE_TEXT, TipoPasso.CLICK_BOX) && sel.isEmpty())) {
                 aviso("Confira o seletor, os quatro valores de 0 a 1 e os tempos de até 120000 ms.")
                 return@setOnClickListener
             }

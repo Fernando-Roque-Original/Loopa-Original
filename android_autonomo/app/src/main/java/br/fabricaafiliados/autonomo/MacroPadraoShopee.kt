@@ -5,219 +5,284 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Macro oficial da Shopee importada da calibração real da versão de PC
- * (saida/calibracao_shopee.json) calibrada para 1080x2340.
+ * Macro oficial da Shopee (20 passos) baseada em **Boxes Nomeados**.
  *
- * Cada passo conta com seletor de acessibilidade (ID ou Texto) com
- * fallback automático para as coordenadas exatas calibradas (X, Y).
+ * Cada passo referencia um box nomeado em [BOXES_PADRAO] (calibrado a partir
+ * de `saida/calibracao_shopee.json` para 1080x2340) com metadados de
+ * acessibilidade (resource-id, texto, content-desc, classe), detecção visual
+ * por template/cor e fallback automático para coordenadas relativas / OCR.
  */
 object MacroPadraoShopee {
     const val NOME_MACRO_PADRAO = "Publicação Shopee Vídeo (Calibração PC)"
     const val PACOTE_SHOPEE = "com.shopee.br"
 
-    fun obterPassos(): List<PassoMacro> = listOf(
-        PassoMacro(
-            tipo = TipoPasso.CLICK_COORD.name,
-            seletor = "",
-            texto = "Aba Live e Vídeo",
-            x = 0.5019f,
-            y = 0.9708f,
-            duracaoMs = 85,
-            esperaMs = 8000
+    /**
+     * Catálogo padrão dos 20 boxes nomeados da Shopee Vídeo + box auxiliar
+     * do carrinho laranja. Qualquer box calibrado visualmente pelo usuário no
+     * [BoxRepositorio] sobrescreve automaticamente o padrão correspondente.
+     */
+    val BOXES_PADRAO: Map<String, BoxDefinicao> = linkedMapOf(
+        "live_video" to BoxDefinicao.deLimitesNorm(
+            nome = "live_video",
+            // Medido no Redmi Note 8 (1080x2340): o rótulo "Live e Vídeo" fica em
+            // (467,2296) com 145x38. O valor anterior (y≈0.94) vinha da calibração
+            // de PC e caía acima da barra de abas.
+            x1 = 0.4324f, y1 = 0.9812f, x2 = 0.5667f, y2 = 0.9974f,
+            textos = listOf("Live e Vídeo"),
+            contentDescs = listOf("Live e Vídeo", "tab_bar_button_video_and_live"),
+            // O rótulo curto "Vídeo" também aparece no rodapé da galeria e na aba
+            // "Vídeo" do seletor de mídia. Exigir id/texto impede o passo de casar
+            // fora da tela inicial e clicar no rodapé.
+            classes = listOf("android.widget.TextView", "android.widget.FrameLayout", "android.view.ViewGroup"),
+            exigirMetadado = true,
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_COORD.name,
-            seletor = "",
-            texto = "Criar vídeo (+)",
-            x = 0.9413f,
-            y = 0.0662f,
-            duracaoMs = 85,
-            esperaMs = 6000
+        "criar" to BoxDefinicao.deLimitesNorm(
+            nome = "criar",
+            x1 = 0.9037f, y1 = 0.0474f, x2 = 0.9648f, y2 = 0.0756f,
+            resourceIds = listOf("com.shopee.br:id/iv_create", "com.shopee.br:id/iv_post", "com.shopee.br:id/btn_create"),
+            textos = listOf("Criar", "+"),
+            // Medido no Redmi Note 8: o botão é um ViewGroup sem id e sem texto,
+            // identificado apenas por este content-desc de automação da própria Shopee.
+            // Sem ele aqui o box nunca casava e a macro seguia por coordenada cega.
+            contentDescs = listOf("Criar", "Criar vídeo", "Postar", "Publicar", "Câmera", "click top right create icon"),
+            classes = listOf("android.widget.ImageView", "android.widget.FrameLayout", "android.view.ViewGroup"),
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_ID.name,
-            seletor = "com.shopee.br:id/ll_gallery_entrance",
-            texto = "Biblioteca",
-            x = 0.7994f,
-            y = 0.8024f,
-            duracaoMs = 85,
-            esperaMs = 4000
+        "biblioteca" to BoxDefinicao.deLimitesNorm(
+            nome = "biblioteca",
+            x1 = 0.7391f, y1 = 0.7584f, x2 = 0.8596f, y2 = 0.8465f,
+            resourceIds = listOf("com.shopee.br:id/ll_gallery_entrance"),
+            textos = listOf("Biblioteca", "Galeria", "Upload"),
+            contentDescs = listOf("Biblioteca", "Galeria"),
+            classes = listOf("android.widget.LinearLayout", "android.widget.ImageView"),
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_ID.name,
-            // Na Shopee 3.85.37 o texto virou titulo nao clicavel e quem abre a
-            // lista de albuns e o container pai. Clicar em tv_pick_title nao faz
-            // nada e a macro ficava presa na galeria.
-            seletor = "com.shopee.br:id/lyt_pick_title",
-            texto = "Abrir seletor de álbuns",
-            x = 0.4825f,
-            y = 0.0662f,
-            duracaoMs = 85,
-            esperaMs = 3500
+        "seletor_album" to BoxDefinicao.deLimitesNorm(
+            nome = "seletor_album",
+            x1 = 0.4028f, y1 = 0.0342f, x2 = 0.5963f, y2 = 0.1000f,
+            // Na Shopee 3.85.37 o texto virou título não clicável; quem abre a lista é o container lyt_pick_title.
+            resourceIds = listOf("com.shopee.br:id/lyt_pick_title"),
+            textos = listOf("Todos", "Recentes", "Galeria"),
+            classes = listOf("android.widget.LinearLayout", "android.view.ViewGroup"),
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_TEXT.name,
-            seletor = "FabricaAfiliados",
-            texto = "Selecionar álbum FabricaAfiliados",
-            x = 0.5041f,
-            y = 0.7035f,
-            duracaoMs = 85,
-            esperaMs = 3500
+        "album_fabrica" to BoxDefinicao.deLimitesNorm(
+            nome = "album_fabrica",
+            x1 = 0.2343f, y1 = 0.6551f, x2 = 1.0000f, y2 = 0.7073f,
+            textos = listOf("FabricaAfiliados"),
+            contentDescs = listOf("FabricaAfiliados"),
+            // Nome próprio do álbum: ancorar impede casar com "FabricaUSB".
+            exigirMetadado = true,
+            classes = listOf("android.widget.TextView", "android.view.ViewGroup"),
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_ID.name,
-            seletor = "com.shopee.br:id/ll_check",
-            texto = "Selecionar primeiro vídeo do álbum",
-            x = 0.2058f,
-            y = 0.1186f,
-            duracaoMs = 85,
-            esperaMs = 2500
+        "selecionar_video" to BoxDefinicao.deLimitesNorm(
+            nome = "selecionar_video",
+            x1 = 0.1556f, y1 = 0.1543f, x2 = 0.2472f, y2 = 0.1966f,
+            resourceIds = listOf("com.shopee.br:id/ll_check"),
+            classes = listOf("android.widget.LinearLayout", "android.widget.FrameLayout"),
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_COORD.name,
-            seletor = "",
-            texto = "Confirmar vídeo selecionado",
-            x = 0.8433f,
-            y = 0.8691f,
-            duracaoMs = 85,
-            esperaMs = 4000
+        "confirmar_video" to BoxDefinicao.deLimitesNorm(
+            nome = "confirmar_video",
+            x1 = 0.7118f, y1 = 0.8546f, x2 = 0.9748f, y2 = 0.8835f,
+            textos = listOf("Próximo", "Confirmar", "Avançar"),
+            contentDescs = listOf("Próximo", "Confirmar"),
+            classes = listOf("android.widget.TextView", "android.widget.Button"),
+            corAlvoRgb = BoxDetector.COR_LARANJA_SHOPEE,
+            exigirMetadado = true,
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_ID.name,
-            seletor = "com.shopee.br:id/tv_pick_top_next",
-            texto = "Próximo na galeria",
-            x = 0.8441f,
-            y = 0.9508f,
-            duracaoMs = 85,
-            esperaMs = 6000
+        "proximo_galeria" to BoxDefinicao.deLimitesNorm(
+            nome = "proximo_galeria",
+            x1 = 0.7731f, y1 = 0.9483f, x2 = 0.9694f, y2 = 0.9812f,
+            resourceIds = listOf("com.shopee.br:id/tv_pick_top_next", "com.shopee.br:id/tv_pick_next"),
+            textos = listOf("Próximo", "Avançar"),
+            // Medido no aparelho: a grade de mídia também tem TextViews "check" clicáveis
+            // que casavam por classe e roubavam o passo. Exigir id/texto resolve.
+            classes = listOf("android.widget.TextView", "android.widget.Button"),
+            exigirMetadado = true,
+            corAlvoRgb = BoxDetector.COR_LARANJA_SHOPEE,
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_ID.name,
-            seletor = "com.shopee.br:id/tv_compress",
-            texto = "Próximo no editor (Comprimir)",
-            x = 0.8557f,
-            y = 0.9274f,
-            duracaoMs = 85,
-            esperaMs = 8000
+        "proximo_editor" to BoxDefinicao.deLimitesNorm(
+            nome = "proximo_editor",
+            x1 = 0.7546f, y1 = 0.9111f, x2 = 0.9491f, y2 = 0.9440f,
+            resourceIds = listOf("com.shopee.br:id/tv_compress"),
+            textos = listOf("Próximo", "Avançar"),
+            classes = listOf("android.widget.TextView", "android.widget.Button"),
+            // Em versões novas da Shopee o editor é pulado e a tela já é a de publicação:
+            // o "Postar" fica no mesmo lugar e um clique cego publicava sem legenda/produto.
+            exigirMetadado = true,
+            pularSeIds = listOf("com.shopee.br:id/et_caption", "com.shopee.br:id/ll_add_product_symbol"),
         ),
-        PassoMacro(
-            tipo = TipoPasso.TYPE_TEXT.name,
-            seletor = "com.shopee.br:id/et_caption",
-            texto = "{LEGENDA}",
-            x = 0.6596f,
-            y = 0.1660f,
-            duracaoMs = 85,
-            esperaMs = 1000
+        "legenda_campo" to BoxDefinicao.deLimitesNorm(
+            nome = "legenda_campo",
+            x1 = 0.3259f, y1 = 0.1056f, x2 = 1.0000f, y2 = 0.2171f,
+            resourceIds = listOf("com.shopee.br:id/et_caption"),
+            textos = listOf("legenda", "descreva", "caption"),
+            classes = listOf("android.widget.EditText"),
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_ID.name,
-            seletor = "com.shopee.br:id/et_caption",
-            texto = "Abrir edição da legenda",
-            x = 0.6575f,
-            y = 0.1705f,
-            duracaoMs = 85,
-            esperaMs = 3000
+        "legenda_editar" to BoxDefinicao.deLimitesNorm(
+            nome = "legenda_editar",
+            x1 = 0.3309f, y1 = 0.1057f, x2 = 0.9840f, y2 = 0.2352f,
+            resourceIds = listOf("com.shopee.br:id/et_caption"),
+            classes = listOf("android.widget.EditText"),
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_TEXT.name,
-            seletor = "OK",
-            texto = "Confirmar legenda (OK)",
-            x = 0.9277f,
-            y = 0.0590f,
-            duracaoMs = 85,
-            esperaMs = 3000
+        "legenda_ok" to BoxDefinicao.deLimitesNorm(
+            nome = "legenda_ok",
+            x1 = 0.8752f, y1 = 0.0446f, x2 = 0.9801f, y2 = 0.0734f,
+            textos = listOf("OK", "Concluir", "Salvar", "Pronto"),
+            contentDescs = listOf("OK", "Concluir", "Salvar"),
+            // "OK" tem 2 letras: sem ancoragem casaria dentro de qualquer palavra.
+            exigirMetadado = true,
+            classes = listOf("android.widget.TextView", "android.widget.Button"),
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_ID.name,
-            seletor = "com.shopee.br:id/ll_add_product_symbol",
-            texto = "Abrir seletor de produtos",
-            x = 0.5022f,
-            y = 0.3161f,
-            duracaoMs = 85,
-            esperaMs = 6000
+        "abrir_produtos" to BoxDefinicao.deLimitesNorm(
+            nome = "abrir_produtos",
+            x1 = 0.3454f, y1 = 0.2962f, x2 = 0.9185f, y2 = 0.3278f,
+            resourceIds = listOf("com.shopee.br:id/ll_add_product_symbol"),
+            // Sem o termo solto "Produto": ele casava com o título "Adicionar Produto"
+            // da tela do seletor e o passo clicava no cabeçalho em vez do campo.
+            textos = listOf("Adicionar produto", "Adicionar link", "Toque para adicionar produtos"),
+            contentDescs = listOf("Adicionar produto"),
+            classes = listOf("android.widget.LinearLayout", "android.view.ViewGroup"),
+            // O id é estável (medido no aparelho) e a tela do seletor também tem
+            // um "Adicionar Produto" no topo: só ancorar por id/texto evita o engano.
+            exigirMetadado = true,
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_TEXT.name,
-            seletor = "Todos",
-            texto = "Aba Todos",
-            x = 0.6769f,
-            y = 0.1768f,
-            duracaoMs = 85,
-            esperaMs = 3000
+        "produtos_todos" to BoxDefinicao.deLimitesNorm(
+            nome = "produtos_todos",
+            x1 = 0.5750f, y1 = 0.1679f, x2 = 0.6750f, y2 = 0.1868f,
+            textos = listOf("Todos"),
+            contentDescs = listOf("Todos"),
+            classes = listOf("android.widget.TextView"),
+            exigirMetadado = true,
         ),
-        PassoMacro(
-            tipo = TipoPasso.TYPE_TEXT.name,
-            seletor = "Pesquisar",
-            texto = "{BUSCA}",
-            x = 0.5195f,
-            y = 0.1147f,
-            duracaoMs = 85,
-            esperaMs = 3500
+        "pesquisar_produto" to BoxDefinicao.deLimitesNorm(
+            nome = "pesquisar_produto",
+            x1 = 0.1222f, y1 = 0.1034f, x2 = 0.9343f, y2 = 0.1295f,
+            textos = listOf("Pesquisar Produtos", "Pesquisar", "Buscar na Shopee"),
+            contentDescs = listOf("Pesquisar", "Buscar na Shopee", "click search icon"),
+            classes = listOf("android.widget.EditText"),
+            exigirMetadado = true,
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_TEXT.name,
-            seletor = "Adicionar",
-            texto = "Adicionar o produto aprovado",
-            x = 0.8499f,
-            y = 0.3458f,
-            duracaoMs = 85,
-            esperaMs = 5000
+        "adicionar_produto" to BoxDefinicao.deLimitesNorm(
+            nome = "adicionar_produto",
+            x1 = 0.7274f, y1 = 0.3287f, x2 = 0.9724f, y2 = 0.3628f,
+            // "Adicionar" sozinho casa com vários botões da lista. O rótulo real
+            // do botão da linha do produto é "Adicionar" + o estado "Adicionado".
+            textos = listOf("Adicionar", "Adicionado", "Adicionar produto"),
+            contentDescs = listOf("Adicionar"),
+            classes = listOf("android.widget.TextView", "android.widget.Button"),
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_TEXT.name,
-            seletor = "Feito",
-            texto = "Confirmar produto (Feito)",
-            x = 0.4981f,
-            y = 0.9642f,
-            duracaoMs = 85,
-            esperaMs = 5000
+        "confirmar_produto" to BoxDefinicao.deLimitesNorm(
+            nome = "confirmar_produto",
+            x1 = 0.0316f, y1 = 0.9346f, x2 = 0.9646f, y2 = 0.9939f,
+            textos = listOf("Feito", "Concluir", "Confirmar produto"),
+            contentDescs = listOf("Feito", "Concluir"),
+            // O rodapé do seletor tem só um botão, mas "Confirmar" aparece em
+            // diálogos da Shopee. Ancorar evita aceitar um diálogo sobreposto.
+            exigirMetadado = true,
+            classes = listOf("android.widget.TextView", "android.widget.Button"),
+            corAlvoRgb = BoxDetector.COR_LARANJA_SHOPEE,
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_ID.name,
-            seletor = "com.shopee.br:id/ai_generated_toggle",
-            texto = "Rótulo de conteúdo gerado por IA",
-            x = 0.9082f,
-            y = 0.6946f,
-            duracaoMs = 85,
-            esperaMs = 2500
+        "rotulo_ia" to BoxDefinicao.deLimitesNorm(
+            nome = "rotulo_ia",
+            x1 = 0.8435f, y1 = 0.5538f, x2 = 0.9769f, y2 = 0.5940f,
+            // Medido por pixel no Redmi Note 8: a Shopee desenha este switch em
+            // Canvas e NÃO o expõe na árvore de acessibilidade. O único id
+            // parecido (tv_ai_generated_title) é o texto à esquerda, que não é
+            // clicável — apontar para ele não ligava o rótulo. Por isso o passo
+            // depende da coordenada medida + cor, com toque por gesto direto.
+            corAlvoRgb = BoxDetector.COR_LARANJA_SHOPEE,
+            usarGestoDireto = true,
+            classes = listOf("android.widget.Switch", "android.widget.CheckBox", "android.view.View"),
         ),
-        PassoMacro(
-            tipo = TipoPasso.CLICK_NODE_ID.name,
-            seletor = "com.shopee.br:id/btn_post",
-            texto = "Publicar vídeo (Postar)",
-            x = 0.6033f,
-            y = 0.9575f,
-            duracaoMs = 85,
-            esperaMs = 3000
+        "btn_post" to BoxDefinicao.deLimitesNorm(
+            nome = "btn_post",
+            x1 = 0.2370f, y1 = 0.9291f, x2 = 0.9593f, y2 = 0.9863f,
+            resourceIds = listOf("com.shopee.br:id/btn_post"),
+            textos = listOf("Postar", "Publicar"),
+            contentDescs = listOf("Postar", "Publicar"),
+            classes = listOf("android.widget.TextView", "android.widget.Button"),
+            corAlvoRgb = BoxDetector.COR_LARANJA_SHOPEE,
         ),
         /*
-         * A tela final de publicacao (PublishVideoActivity) tem o proprio
-         * btn_post, e ele NAO responde a ACTION_CLICK: e um
-         * HollowOutRobotoTextView. O passo anterior acha o no e clica nele,
-         * mas o toque e engolido em silencio, sem erro no log, e o video
-         * nunca sai.
-         *
-         * Por isso este passo e CLICK_COORD (gesto) em vez de CLICK_NODE_ID.
-         * A coordenada saiu do pixel laranja do botao medido na tela:
-         * x 256-700, y 2176-2294 -> centro (478, 2235).
-         *
-         * Cuidado: o dumpsys mostra o btn_post como "256,22-1036,156", mas
-         * isso e relativo ao rodape ll_post (0,1949-1080,2137). A posicao
-         * absoluta e y~2038, que NAO e onde o botao e desenhado.
+         * A tela final de publicação (PublishVideoActivity) tem o próprio btn_post
+         * (HollowOutRobotoTextView) que engole ACTION_CLICK silenciosamente.
+         * Por isso `usarGestoDireto = true`, combinando detecção visual do botão
+         * laranja (#EE4D2D) com toque por dispatchGesture no centro do box
+         * (x 256..700, y 2176..2294 em 1080x2340).
          */
-        PassoMacro(
-            tipo = TipoPasso.CLICK_COORD.name,
-            seletor = "com.shopee.br:id/btn_post",
-            texto = "Confirmar publicação na tela final (por coordenada)",
-            x = 0.4426f,
-            y = 0.9551f,
-            duracaoMs = 85,
-            esperaMs = 9000
+        "btn_post_final" to BoxDefinicao.deLimitesNorm(
+            nome = "btn_post_final",
+            x1 = 0.2370f, y1 = 0.9299f, x2 = 0.6481f, y2 = 0.9803f,
+            resourceIds = listOf("com.shopee.br:id/btn_post"),
+            textos = listOf("Postar", "Publicar"),
+            contentDescs = listOf("Postar", "Publicar"),
+            classes = listOf("HollowOutRobotoTextView", "android.widget.TextView"),
+            usarGestoDireto = true,
+            corAlvoRgb = BoxDetector.COR_LARANJA_SHOPEE,
+        ),
+        // Box auxiliar usado para validar o vínculo do produto (carrinho laranja) antes de postar
+        "carrinho_laranja" to BoxDefinicao.deLimitesNorm(
+            nome = "carrinho_laranja",
+            x1 = 0.0044f, y1 = 0.2800f, x2 = 1.0000f, y2 = 0.4200f,
+            resourceIds = listOf("com.shopee.br:id/ll_add_product_symbol", "com.shopee.br:id/rv_product", "com.shopee.br:id/tv_product_name"),
+            textos = listOf("produto", "carrinho"),
+            corAlvoRgb = BoxDetector.COR_LARANJA_SHOPEE,
+        ),
+    )
+
+    private fun passoBox(nomeBox: String, descricao: String, esperaMs: Long, duracaoMs: Long = 85): PassoMacro {
+        val box = requireNotNull(BOXES_PADRAO[nomeBox]) { "Box padrão desconhecido: $nomeBox" }
+        return PassoMacro(
+            tipo = TipoPasso.CLICK_BOX.name,
+            seletor = nomeBox,
+            texto = descricao,
+            x = box.centroX,
+            y = box.centroY,
+            duracaoMs = duracaoMs,
+            esperaMs = esperaMs,
         )
+    }
+
+    private fun passoDigitarBox(nomeBox: String, texto: String, esperaMs: Long, duracaoMs: Long = 85): PassoMacro {
+        val box = requireNotNull(BOXES_PADRAO[nomeBox]) { "Box padrão desconhecido: $nomeBox" }
+        return PassoMacro(
+            tipo = TipoPasso.TYPE_TEXT.name,
+            seletor = "box:$nomeBox",
+            texto = texto,
+            x = box.centroX,
+            y = box.centroY,
+            duracaoMs = duracaoMs,
+            esperaMs = esperaMs,
+        )
+    }
+
+    /**
+     * Retorna os 20 passos da macro Shopee usando exclusivamente Boxes Nomeados
+     * (com coordenadas relativas de fallback embarcadas em cada passo).
+     */
+    fun obterPassos(): List<PassoMacro> = listOf(
+        passoBox("live_video", "Aba Live e Vídeo", esperaMs = 8000),
+        passoBox("criar", "Criar vídeo (+)", esperaMs = 6000),
+        passoBox("biblioteca", "Biblioteca", esperaMs = 4000),
+        passoBox("seletor_album", "Abrir seletor de álbuns", esperaMs = 3500),
+        passoBox("album_fabrica", "Selecionar álbum FabricaAfiliados", esperaMs = 3500),
+        passoBox("selecionar_video", "Selecionar primeiro vídeo do álbum", esperaMs = 2500),
+        passoBox("confirmar_video", "Confirmar vídeo selecionado", esperaMs = 4000),
+        passoBox("proximo_galeria", "Próximo na galeria", esperaMs = 6000),
+        passoBox("proximo_editor", "Próximo no editor (Comprimir)", esperaMs = 8000),
+        passoDigitarBox("legenda_campo", "{LEGENDA}", esperaMs = 1000),
+        passoBox("legenda_editar", "Abrir edição da legenda", esperaMs = 3000),
+        passoBox("legenda_ok", "Confirmar legenda (OK)", esperaMs = 3000),
+        passoBox("abrir_produtos", "Abrir seletor de produtos", esperaMs = 6000),
+        passoBox("produtos_todos", "Aba Todos", esperaMs = 3000),
+        passoDigitarBox("pesquisar_produto", "{BUSCA}", esperaMs = 3500),
+        passoBox("adicionar_produto", "Adicionar o produto aprovado", esperaMs = 5000),
+        passoBox("confirmar_produto", "Confirmar produto (Feito)", esperaMs = 5000),
+        passoBox("rotulo_ia", "Rótulo de conteúdo gerado por IA", esperaMs = 2500),
+        passoBox("btn_post", "Publicar vídeo (Postar)", esperaMs = 3000),
+        passoBox("btn_post_final", "Confirmar publicação na tela final (Box)", esperaMs = 9000),
     )
 
     /**
-     * Garante que a Macro Padrão exista no banco de dados e esteja selecionada.
+     * Garante que a Macro Padrão (20 passos com Boxes Nomeados) exista no banco e esteja selecionada.
      */
     suspend fun garantirMacroPadrao(c: Context, forcarRecriar: Boolean = false): Long = withContext(Dispatchers.IO) {
         val db = FabricaDb.obter(c)
@@ -231,12 +296,16 @@ object MacroPadraoShopee {
                 pacote = PACOTE_SHOPEE,
                 atualizadoEm = System.currentTimeMillis()
             )
+            FabricaLog.i("MacroPadrao", "Criando macro padrão da Shopee com ${passosAtuais.size} passos em boxes nomeados.")
             db.salvarMacro(macro, passosAtuais)
         } else {
             val passosDb = dao.passos(existente.id)
-            val precisaAtualizar = forcarRecriar || passosDb.isEmpty() ||
+            val precisaAtualizar = forcarRecriar ||
+                passosDb.size != passosAtuais.size ||
+                passosDb.firstOrNull()?.tipo != TipoPasso.CLICK_BOX.name ||
                 passosDb.lastOrNull()?.seletor != passosAtuais.last().seletor
             if (precisaAtualizar) {
+                FabricaLog.i("MacroPadrao", "Atualizando macro padrão da Shopee para versão de Boxes Nomeados (${passosAtuais.size} passos).")
                 db.salvarMacro(existente.copy(atualizadoEm = System.currentTimeMillis()), passosAtuais)
             }
             existente.id

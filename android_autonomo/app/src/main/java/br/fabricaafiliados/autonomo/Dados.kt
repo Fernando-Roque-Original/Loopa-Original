@@ -79,7 +79,7 @@ data class Macro(
     val atualizadoEm: Long = System.currentTimeMillis(),
 )
 
-enum class TipoPasso { CLICK_COORD, CLICK_NODE_TEXT, CLICK_NODE_ID, TYPE_TEXT, SWIPE, DELAY }
+enum class TipoPasso { CLICK_COORD, CLICK_NODE_TEXT, CLICK_NODE_ID, CLICK_BOX, TYPE_TEXT, SWIPE, DELAY }
 
 @Entity(
     primaryKeys = ["macroId", "ordem"],
@@ -220,6 +220,23 @@ interface FabricaDao {
         detalhe = :detalhe, atualizadoEm = :agora WHERE id = :id AND estado IN ('CONFERIR_PUBLICACAO','APROVADO','AGENDADO')
     """)
     suspend fun registrarPublicacao(id: Long, observado: Boolean, detalhe: String?, agora: Long): Int
+
+    @Query("UPDATE PostagemAgendada SET confirmacaoManual = :manual, atualizadoEm = :agora WHERE id = :id")
+    suspend fun atualizarConfirmacaoManual(id: Long, manual: Boolean, agora: Long): Int
+
+    @Query("""
+        UPDATE PostagemAgendada SET estado = 'CONFERIR_PUBLICACAO', detalhe = :detalhe,
+        publicacaoObservada = :observado, atualizadoEm = :agora WHERE id = :id
+    """)
+    suspend fun marcarConferirPublicacao(id: Long, observado: Boolean, detalhe: String?, agora: Long): Int
+
+    @Query("""
+        UPDATE PostagemAgendada SET estado = 'PENDENTE', horario = NULL, videoUri = NULL,
+        videoSha256 = NULL, roteiro = NULL, legenda = NULL, fotosBase = NULL,
+        aprovadaEm = NULL, confirmacaoManual = 1, publicacaoObservada = NULL,
+        detalhe = :detalhe, atualizadoEm = :agora WHERE id = :id
+    """)
+    suspend fun reiniciarParaTeste(id: Long, detalhe: String?, agora: Long): Int
 
     @Query("UPDATE PostagemAgendada SET estado = 'CONFERIR_PUBLICACAO', detalhe = :motivo WHERE estado = 'EXECUTANDO'")
     suspend fun recuperarExecucoesInterrompidas(motivo: String): Int

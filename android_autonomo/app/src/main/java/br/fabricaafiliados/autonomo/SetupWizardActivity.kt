@@ -43,6 +43,7 @@ class SetupWizardActivity : Tela() {
     private lateinit var token: EditText
     private lateinit var consentimento: CheckBox
     private var reavaliar = false
+    private var carregandoConfig = false
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,6 +58,7 @@ class SetupWizardActivity : Tela() {
         construirCardStatus()
         construirCardIa()
         construirCardAtivacao()
+        construirCardPermissoes()
 
         carregarDadosSalvos()
     }
@@ -74,18 +76,19 @@ class SetupWizardActivity : Tela() {
 
         provedor = Spinner(this).apply {
             adapter = ArrayAdapter(this@SetupWizardActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Google Gemini (Recomendado)", "NVIDIA NIM", "9router / OpenAI compatível"))
+                listOf("Google Gemini", "NVIDIA NIM", "River / OpenAI compatível (Recomendado)"))
         }
         cardIa.addView(provedor)
 
-        modelo = cardIa.campo("Código do modelo", "gemini-3.1-flash-lite")
-        endpoint = cardIa.campo("Base HTTPS para 9router / OpenAI", "")
+        modelo = cardIa.campo("Código do modelo", MODELO_PADRAO_RIVER)
+        endpoint = cardIa.campo("Base HTTPS para River / OpenAI", ENDPOINT_PADRAO_RIVER)
         token = cardIa.campo("Chave de API", "").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
 
         provedor.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
+                if (carregandoConfig) return
                 when (pos) {
                     0 -> { // Google Gemini
                         if (modelo.text.isBlank() || modelo.text.toString().contains('/') || modelo.text.toString().startsWith("gemini-3.8")) {
@@ -99,12 +102,12 @@ class SetupWizardActivity : Tela() {
                         endpoint.setText("https://integrate.api.nvidia.com/v1")
                         endpoint.isEnabled = true
                     }
-                    2 -> { // 9router / OpenAI compatível
+                    2 -> { // River / OpenAI compatível
                         if (modelo.text.isBlank() || modelo.text.toString() == "gemini-3.1-flash-lite") {
-                            modelo.setText("gpt-4o-mini")
+                            modelo.setText(MODELO_PADRAO_RIVER)
                         }
                         if (endpoint.text.isBlank() || endpoint.text.toString() == "https://integrate.api.nvidia.com/v1") {
-                            endpoint.setText("https://api.9router.com/v1")
+                            endpoint.setText(ENDPOINT_PADRAO_RIVER)
                         }
                         endpoint.isEnabled = true
                     }
@@ -218,45 +221,78 @@ class SetupWizardActivity : Tela() {
     }
 
     private fun carregarDadosSalvos() {
+        val extraToken = intent.getStringExtra("token") ?: intent.getStringExtra("extraToken")
+        val extraModelo = intent.getStringExtra("modelo") ?: intent.getStringExtra("extraModelo")
+        val extraEndpoint = intent.getStringExtra("endpoint") ?: intent.getStringExtra("extraEndpoint")
+        val extraProvedor = intent.getStringExtra("provedor") ?: intent.getStringExtra("extraProvedor")
+        val autoValidar = intent.getBooleanExtra("auto_validar", false)
+
         tarefas.launch {
             val atual = db.dao().config()
-            if (atual != null) {
-                if (atual.provedor == Provedor.GEMINI.name) {
-                    provedor.setSelection(0)
-                } else if (atual.endpoint.contains("nvidia", ignoreCase = true)) {
-                    provedor.setSelection(1)
+            carregandoConfig = true
+            try {
+                if (atual != null) {
+                    FabricaLog.i(
+                        "SetupWizard",
+                        "Config carregada do banco: provedor=${atual.provedor} modelo=${atual.modelo} endpoint=${atual.endpoint} setupCompleto=${atual.setupCompleto}"
+                    )
+                    val posDb = when {
+                        atual.provedor == Provedor.GEMINI.name -> 0
+                        atual.endpoint.contains("nvidia", ignoreCase = true) -> 1
+                        else -> 2
+                    }
+                    provedor.setSelection(posDb, false)
+                    if (atual.modelo.isNotBlank()) modelo.setText(atual.modelo)
+                    endpoint.setText(atual.endpoint)
+                    endpoint.isEnabled = posDb != 0
+                    consentimento.isChecked = atual.consentimentoEm != null
                 } else {
-                    provedor.setSelection(2)
+                    provedor.setSelection(2, false)
+                    modelo.setText(MODELO_PADRAO_RIVER)
+                    endpoint.setText(ENDPOINT_PADRAO_RIVER)
+                    endpoint.isEnabled = true
                 }
-                if (atual.modelo.isNotBlank()) modelo.setText(atual.modelo)
-                endpoint.setText(atual.endpoint)
-                consentimento.isChecked = atual.consentimentoEm != null
-                if (atual.setupCompleto && Permissoes.faltam(this@SetupWizardActivity, atual).isEmpty()
-                    && !intent.getBooleanExtra("editar", false)) abrirPainel()
-            }
-            atualizar()
-        }
 
-        val extraToken = intent.getStringExtra("token")
-        val extraModelo = intent.getStringExtra("modelo")
-        val extraEndpoint = intent.getStringExtra("endpoint")
-        val extraProvedor = intent.getStringExtra("provedor")
-        if (!extraToken.isNullOrBlank()) {
-            token.setText(extraToken)
-            if (!extraModelo.isNullOrBlank()) modelo.setText(extraModelo)
-            if (!extraEndpoint.isNullOrBlank()) endpoint.setText(extraEndpoint)
-            if (!extraProvedor.isNullOrBlank()) {
-                if (extraProvedor.contains("NVIDIA", ignoreCase = true)) provedor.setSelection(1)
-                else if (extraProvedor.contains("OPENAI", ignoreCase = true) || extraProvedor.contains("9router", ignoreCase = true)) provedor.setSelection(2)
-                else provedor.setSelection(0)
+                if (!extraToken.isNullOrBlank()) {
+                    token.setText(extraToken)
+                    if (!extraModelo.isNullOrBlank()) modelo.setText(extraModelo)
+                    if (!extraEndpoint.isNullOrBlank()) endpoint.setText(extraEndpoint)
+                    if (!extraProvedor.isNullOrBlank()) {
+                        val posExtra = when {
+                            extraProvedor.contains("NVIDIA", ignoreCase = true) -> 1
+                            extraProvedor.contains("OPENAI", ignoreCase = true) ||
+                                extraProvedor.contains("9router", ignoreCase = true) ||
+                                extraProvedor.contains("RIVER", ignoreCase = true) -> 2
+                            else -> 0
+                        }
+                        provedor.setSelection(posExtra, false)
+                        endpoint.isEnabled = posExtra != 0
+                    }
+                }
+            } finally {
+                // Libera o listener no próximo ciclo do Looper, depois do Spinner despachar o evento inicial
+                handler.post { carregandoConfig = false }
             }
-            if (intent.getBooleanExtra("auto_validar", false)) {
-                validarChave()
+
+            val deveAbrirPainel = atual != null &&
+                atual.setupCompleto &&
+                Permissoes.faltam(this@SetupWizardActivity, atual).isEmpty() &&
+                !intent.getBooleanExtra("editar", false) &&
+                extraToken.isNullOrBlank()
+
+            if (deveAbrirPainel) {
+                abrirPainel()
+                return@launch
+            }
+
+            atualizar()
+            if (!extraToken.isNullOrBlank() && autoValidar) {
+                validarChave(autoConcluir = true)
             }
         }
     }
 
-    private fun validarChave() {
+    private fun validarChave(autoConcluir: Boolean = false) {
         val pos = provedor.selectedItemPosition
         val modo = if (pos == 0) Provedor.GEMINI else Provedor.OPENAI_COMPATIVEL
         val codigo = modelo.text.toString().trim()
@@ -264,30 +300,56 @@ class SetupWizardActivity : Tela() {
         val chave = token.text.toString().trim()
         statusTexto.text = "Testando a chave no provedor de IA…"
         statusTexto.setTextColor(COR_AZUL_TEXTO)
+        FabricaLog.i("SetupWizard", "Validando chave IA: provedor=${modo.name} modelo=$codigo endpoint=$base")
         tarefas.launch {
             try {
                 withContext(Dispatchers.IO) { ClienteIa(modo, codigo, base, chave).validarChave() }
                 val antigo = db.dao().config() ?: ConfiguracaoApp()
                 val segredos = Segredos(this@SetupWizardActivity)
                 val alias = withContext(Dispatchers.IO) { segredos.salvar(chave) }
+                val agora = System.currentTimeMillis()
+                val novaCfg = antigo.copy(
+                    provedor = modo.name,
+                    modelo = codigo,
+                    endpoint = base,
+                    credencialAlias = alias,
+                    chaveValidadaEm = agora,
+                    consentimentoEm = antigo.consentimentoEm ?: if (autoConcluir) agora else null,
+                )
+                val completaAgora = autoConcluir && Permissoes.faltam(this@SetupWizardActivity, novaCfg).isEmpty()
+                val cfgFinal = if (completaAgora) novaCfg.copy(setupCompleto = true) else novaCfg
                 try {
-                    db.dao().salvarConfig(antigo.copy(provedor = modo.name, modelo = codigo, endpoint = base,
-                        credencialAlias = alias, chaveValidadaEm = System.currentTimeMillis()))
+                    db.dao().salvarConfig(cfgFinal)
                 } catch (e: Exception) {
                     segredos.remover(alias)
                     throw e
                 }
-                segredos.remover(antigo.credencialAlias)
+                if (antigo.credencialAlias != alias) segredos.remover(antigo.credencialAlias)
                 token.text.clear()
+                consentimento.isChecked = cfgFinal.consentimentoEm != null
+                FabricaLog.i("SetupWizard", "Chave de IA validada e salva com sucesso (alias=$alias setupCompleto=${cfgFinal.setupCompleto}).")
                 aviso("Chave de IA testada e gravada com segurança!")
-                atualizar()
+                if (completaAgora) {
+                    ResumoAgenda.canais(this@SetupWizardActivity)
+                    ResumoAgenda.agendarPeriodica(this@SetupWizardActivity)
+                    ResumoAgenda.atualizarLogo(this@SetupWizardActivity)
+                    abrirPainel()
+                } else {
+                    atualizar()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                FabricaLog.e("SetupWizard", "Falha ao validar chave de IA: ${e.message}", e)
                 statusTexto.text = "Falha no teste da chave: ${e.message ?: "Verifique o token e tente novamente."}"
                 statusTexto.setTextColor(Color.parseColor("#FCA5A5"))
             }
         }
+    }
+
+    private companion object {
+        const val MODELO_PADRAO_RIVER = "deepseek-ai/DeepSeek-V4.1-Flash"
+        const val ENDPOINT_PADRAO_RIVER = "https://api.river.ai/v1"
     }
 
     private fun pedirPermissoes() {

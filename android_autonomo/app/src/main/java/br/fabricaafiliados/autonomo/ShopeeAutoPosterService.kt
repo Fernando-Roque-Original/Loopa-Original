@@ -3,10 +3,13 @@ package br.fabricaafiliados.autonomo
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Point
 import android.graphics.Rect
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -16,16 +19,39 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.coroutines.resume
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
 
 class ShopeeAutoPosterService : AccessibilityService() {
     private val escopo = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var tarefa: Job? = null
     private var gravando: Gravação? = null
 
-    override fun onServiceConnected() { instancia = this }
+    @Volatile internal var ultimoResultadoCarrinho: ResultadoValidacaoCarrinho? = null
+        private set
+
+    override fun onServiceConnected() {
+        instancia = this
+        FabricaLog.i("ShopeeAutoPoster", "Serviço de Acessibilidade conectado (BoxDetector + Screenshot ativos).")
+    }
+
     /**
      * O Android chama isto em situacoes rotineiras, nao so quando o servico
      * morre. Antes a tarefa era cancelada aqui, o que matava a macro no meio de
@@ -33,15 +59,18 @@ class ShopeeAutoPosterService : AccessibilityService() {
      * primeiro passo. Quem encerra o trabalho e onDestroy, que e definitivo.
      */
     override fun onInterrupt() {
-        android.util.Log.w("ShopeeAutoPoster", "onInterrupt recebido (macro segue ativa=${tarefa?.isActive})")
+        FabricaLog.w("ShopeeAutoPoster", "onInterrupt recebido (macro segue ativa=${tarefa?.isActive})")
     }
 
     override fun onDestroy() {
         if (instancia === this) instancia = null
         gravando = null
         escopo.cancel()
+        FabricaLog.i("ShopeeAutoPoster", "Serviço de Acessibilidade encerrado.")
         super.onDestroy()
     }
+
+    internal fun estaOcupado(): Boolean = tarefa?.isActive == true || gravando != null
 
     internal fun telaLivre() = getSystemService(PowerManager::class.java).isInteractive &&
         !getSystemService(KeyguardManager::class.java).isKeyguardLocked
@@ -57,16 +86,34 @@ class ShopeeAutoPosterService : AccessibilityService() {
 
     internal suspend fun fecharShopeeEVoltar() {
         performGlobalAction(GLOBAL_ACTION_HOME)
-        kotlinx.coroutines.delay(600)
+        delay(600)
         val intent = Intent(this, PainelActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         startActivity(intent)
     }
 
-    internal fun tamanhoTela(): Point = Point().also {
-        @Suppress("DEPRECATION")
-        getSystemService(WindowManager::class.java).defaultDisplay.getRealSize(it)
+    /**
+     * Tamanho real da tela em pixels, **sempre na orientação vertical**.
+     *
+     * `defaultDisplay.getRealSize()` devolve as dimensões no referencial rotacionado
+     * do display: com o aparelho deitado ele retorna `2340x1080` num Redmi Note 8.
+     * Como todas as coordenadas da macro são frações de tela (0..1) e a Shopee é
+     * usada em retrato, aceitar o valor rotacionado transpunha silenciosamente cada
+     * box — o toque caía a centenas de pixels do alvo e a macro "errava" sem log.
+     *
+     * Aqui a orientação é fixada em retrato: a maior dimensão é sempre a altura.
+     */
+    internal fun tamanhoTela(): Point {
+        val bruto = Point().also {
+            @Suppress("DEPRECATION")
+            getSystemService(WindowManager::class.java).defaultDisplay.getRealSize(it)
+        }
+        if (bruto.x == 0 || bruto.y == 0) return Point(1080, 2340)
+        // Retrato sempre: largura = menor lado, altura = maior lado.
+        val largura = minOf(bruto.x, bruto.y)
+        val altura = maxOf(bruto.x, bruto.y)
+        return Point(largura, altura)
     }
 
     internal fun abrirAplicativo(pacote: String) {
@@ -75,10 +122,675 @@ class ShopeeAutoPosterService : AccessibilityService() {
         startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /**
+     * Coleta todos os nós visíveis das janelas do pacote alvo e converte em [CandidatoNo]
+     * preservando referência para os [AccessibilityNodeInfo] originais.
+     */
+    internal fun coletarCandidatosComMapa(pacote: String): Pair<List<CandidatoNo>, Map<Int, AccessibilityNodeInfo>> {
+        val raizes = buildList {
+            raizAlvo(pacote)?.let { add(it) }
+            for (win in windows) {
+                win.root?.let { r ->
+                    if (r.packageName?.toString() == pacote && !contains(r)) add(r)
+                }
+            }
+        }
+        if (raizes.isEmpty()) return emptyList<CandidatoNo>() to emptyMap()
+
+        val fila = ArrayDeque<AccessibilityNodeInfo>().apply { addAll(raizes) }
+        val candidatos = ArrayList<CandidatoNo>(128)
+        val mapa = HashMap<Int, AccessibilityNodeInfo>(128)
+        var idx = 0
+
+        while (fila.isNotEmpty() && idx < 4000) {
+            val n = fila.removeFirst()
+            val r = Rect().apply(n::getBoundsInScreen)
+            val cand = CandidatoNo(
+                indice = idx,
+                resourceId = n.viewIdResourceName.orEmpty(),
+                texto = n.text?.toString().orEmpty(),
+                contentDesc = n.contentDescription?.toString().orEmpty(),
+                hintText = n.hintText?.toString().orEmpty(),
+                className = n.className?.toString().orEmpty(),
+                caixa = CaixaPx.deRect(r),
+                clickable = n.isClickable,
+                editable = n.isEditable,
+                visible = n.isVisibleToUser,
+                enabled = n.isEnabled,
+                password = n.isPassword,
+            )
+            candidatos.add(cand)
+            mapa[idx] = n
+            idx++
+            for (i in 0 until n.childCount) n.getChild(i)?.let(fila::addLast)
+        }
+        return candidatos to mapa
+    }
+
+    /**
+     * Inspeciona qual elemento da árvore de acessibilidade está sob o toque `(xPx, yPx)`.
+     * Usado pela calibração visual ([CalibracaoOverlayView]).
+     */
+    internal fun inspecionarElementoNoPonto(pacote: String, xPx: Float, yPx: Float): CandidatoNo? {
+        val (candidatos, _) = coletarCandidatosComMapa(pacote)
+        return BoxDetector.encontrarMenorCandidatoNoPonto(candidatos, xPx, yPx)
+    }
+
+    // ---------------------------------------------------------------------
+    // Calibração remota (comandada por `adb shell am broadcast`)
+    // ---------------------------------------------------------------------
+
+    /** Registro acumulado das capturas remotas, gravado em calibracao_auto.json. */
+    private val resultadosCalibracao = LinkedHashMap<String, JSONObject>()
+
+    /**
+     * Captura o box [nomeBox] da tela atual e persiste as coordenadas reais.
+     *
+     * Diferente da calibração por toque, aqui a busca é feita pelos metadados já
+     * conhecidos do box (resource-id, textos, content-desc, classe) combinados com
+     * a expectativa espacial derivada da calibração de referência. Isso permite
+     * corrigir a posição de cada elemento sem intervenção humana.
+     */
+    internal fun calibrarBoxRemoto(nomeBox: String, pacote: String) {
+        escopo.launch {
+            val tela = tamanhoTela()
+            val definicao = BoxRepositorio.obter(this@ShopeeAutoPosterService, nomeBox)
+            if (definicao == null) {
+                FabricaLog.w(CalibracaoRemotaReceiver.TAG, "Box '$nomeBox' não existe no catálogo padrão.")
+                return@launch
+            }
+
+            val capturado = withContext(Dispatchers.Default) {
+                capturarBoxPorMetadados(nomeBox, definicao, pacote, tela.x, tela.y)
+            }
+
+            if (capturado == null) {
+                FabricaLog.w(
+                    CalibracaoRemotaReceiver.TAG,
+                    "Box '$nomeBox' NÃO encontrado na tela atual do pacote $pacote. " +
+                        "Verifique se a tela correta está aberta."
+                )
+                registrarResultado(nomeBox, sucesso = false, detalhe = "elemento ausente na tela", caixaPx = null, tela = tela)
+                return@launch
+            }
+
+            val (cand, caixa) = capturado
+            val normX = caixa.left.toFloat() / tela.x
+            val normY = caixa.top.toFloat() / tela.y
+            val normW = caixa.width.toFloat() / tela.x
+            val normH = caixa.height.toFloat() / tela.y
+
+            // A calibração só pode corrigir GEOMETRIA e acrescentar metadados.
+            // Os campos de segurança (exigirMetadado, pularSeIds, usarGestoDireto,
+            // corAlvoRgb, templateArquivo) continuam vindo do catálogo: uma captura
+            // feita na tela errada já gravou o id 'tv_media_hint' em live_video e
+            // 'check' em proximo_galeria, envenenando a detecção seguinte.
+            val atualizado = definicao.copy(
+                pacote = pacote,
+                x = normX.coerceIn(0f, 1f),
+                y = normY.coerceIn(0f, 1f),
+                w = normW.coerceIn(0.001f, 1f),
+                h = normH.coerceIn(0.001f, 1f),
+                // Só incorpora um id novo se ele for um id de verdade (contém ":id/").
+                // Isso barra ids genéricos como "check" ou "title", que se repetem
+                // dezenas de vezes na mesma tela e não identificam nada.
+                resourceIds = (definicao.resourceIds + listOfNotNull(
+                    cand.resourceId.takeIf { it.contains(":id/") }
+                )).filter { it.isNotBlank() }.distinct(),
+                // Texto/desc do elemento capturado entram como reforço, nunca como
+                // substituição dos rótulos já validados do catálogo.
+                textos = (definicao.textos + listOfNotNull(cand.texto.ifBlank { null }))
+                    .filter { it.isNotBlank() }.distinct(),
+                contentDescs = (definicao.contentDescs + listOfNotNull(cand.contentDesc.ifBlank { null }))
+                    .filter { it.isNotBlank() }.distinct(),
+                classes = (definicao.classes + cand.className)
+                    .filter { it.isNotBlank() }.distinct(),
+                atualizadoEm = System.currentTimeMillis(),
+            )
+            BoxRepositorio.salvar(this@ShopeeAutoPosterService, atualizado)
+
+            // Template visual do recorte: dá ao detector uma segunda via independente
+            // da árvore de acessibilidade, essencial em botões desenhados em Canvas.
+            runCatching {
+                val bmp = capturarTelaBitmap()
+                if (bmp != null) {
+                    val recorte = recortarBitmap(bmp, caixa)
+                    bmp.recycle()
+                    if (recorte != null) {
+                        val arquivo = BoxRepositorio.salvarTemplateBitmap(
+                            this@ShopeeAutoPosterService, nomeBox, recorte
+                        )
+                        recorte.recycle()
+                        if (arquivo != null) {
+                            BoxRepositorio.salvar(
+                                this@ShopeeAutoPosterService,
+                                BoxRepositorio.obter(this@ShopeeAutoPosterService, nomeBox)!!
+                                    .copy(templateArquivo = arquivo)
+                            )
+                        }
+                    }
+                }
+            }
+
+            FabricaLog.i(
+                CalibracaoRemotaReceiver.TAG,
+                "✅ Box '$nomeBox' calibrado: px=(${caixa.left},${caixa.top} ${caixa.width}x${caixa.height}) " +
+                    "norm=(${"%.4f".format(normX)},${"%.4f".format(normY)} ${"%.4f".format(normW)}x${"%.4f".format(normH)}) " +
+                    "id='${cand.resourceId}' texto='${cand.texto.take(40)}' classe=${cand.className}"
+            )
+            registrarResultado(nomeBox, sucesso = true, detalhe = cand.resourceId.ifBlank { cand.texto }, caixaPx = caixa, tela = tela)
+        }
+    }
+
+    /**
+     * Registra um box a partir de coordenadas em pixels medidas no aparelho.
+     *
+     * É o caminho para controles que a Shopee desenha em Canvas e **não expõe**
+     * na árvore de acessibilidade — caso do switch "Rótulo de conteúdo gerado
+     * por IA". Sem isto, o passo não teria como ser ancorado por id/texto e
+     * dependeria só da coordenada de fallback do catálogo.
+     */
+    internal fun calibrarBoxPorPixel(
+        nomeBox: String,
+        px: Int,
+        py: Int,
+        pw: Int,
+        ph: Int,
+        corRgb: Int?,
+        usarGesto: Boolean,
+    ) {
+        escopo.launch {
+            val tela = tamanhoTela()
+            if (px < 0 || py < 0 || pw <= 0 || ph <= 0 || px + pw > tela.x || py + ph > tela.y) {
+                FabricaLog.w(
+                    CalibracaoRemotaReceiver.TAG,
+                    "Coordenadas inválidas para '$nomeBox': ($px,$py ${pw}x$ph) na tela ${tela.x}x${tela.y}."
+                )
+                return@launch
+            }
+            val base = BoxRepositorio.obter(this@ShopeeAutoPosterService, nomeBox)
+            if (base == null) {
+                FabricaLog.w(CalibracaoRemotaReceiver.TAG, "Box '$nomeBox' não existe no catálogo.")
+                return@launch
+            }
+            val atualizado = base.copy(
+                x = px.toFloat() / tela.x,
+                y = py.toFloat() / tela.y,
+                w = pw.toFloat() / tela.x,
+                h = ph.toFloat() / tela.y,
+                // O catálogo decide as travas; aqui só corrigimos geometria e a
+                // cor-alvo quando o chamador mediu uma cor de verdade.
+                corAlvoRgb = corRgb ?: base.corAlvoRgb,
+                usarGestoDireto = usarGesto || base.usarGestoDireto,
+                atualizadoEm = System.currentTimeMillis(),
+            )
+            BoxRepositorio.salvar(this@ShopeeAutoPosterService, atualizado)
+            FabricaLog.i(
+                CalibracaoRemotaReceiver.TAG,
+                "✅ Box '$nomeBox' registrado por pixel: ($px,$py ${pw}x$ph) " +
+                    "norm=(${"%.4f".format(atualizado.x)},${"%.4f".format(atualizado.y)} " +
+                    "${"%.4f".format(atualizado.w)}x${"%.4f".format(atualizado.h)})" +
+                    (corRgb?.let { " cor=#${"%06X".format(it and 0xFFFFFF)}" } ?: "")
+            )
+            registrarResultado(nomeBox, sucesso = true, detalhe = "pixel-medido", caixaPx = CaixaPx(px, py, px + pw, py + ph), tela = tela)
+        }
+    }
+
+    private fun capturarBoxPorMetadados(
+        nomeBox: String,
+        definicao: BoxDefinicao,
+        pacote: String,
+        larguraTela: Int,
+        alturaTela: Int,
+    ): Pair<CandidatoNo, CaixaPx>? {
+        val (candidatos, _) = coletarCandidatosComMapa(pacote)
+        if (candidatos.isEmpty()) {
+            FabricaLog.w(CalibracaoRemotaReceiver.TAG, "Árvore vazia para '$pacote': nenhuma janela legível.")
+            return null
+        }
+
+        // Reaproveita o mesmo motor de pontuação usado em tempo de execução:
+        // o que for capturado aqui é exatamente o que a macro achará depois.
+        val resultado = BoxDetector.detectarPorAcessibilidade(
+            definicao = definicao,
+            candidatos = candidatos,
+            larguraTela = larguraTela,
+            alturaTela = alturaTela,
+            nosOriginais = emptyMap(),
+            inicioMs = SystemClock.elapsedRealtime(),
+        )
+        if (resultado == null) {
+            // Diagnóstico: mostra quem estava na tela para o usuário perceber que
+            // abriu o lugar errado, em vez de um genérico "não encontrado".
+            val amostra = candidatos.asSequence()
+                .filter { it.visible && (it.resourceId.isNotBlank() || it.texto.isNotBlank()) }
+                .take(6)
+                .joinToString("; ") { "${it.resourceId.substringAfterLast('/').ifBlank { it.texto.take(18) }}" }
+            FabricaLog.w(
+                CalibracaoRemotaReceiver.TAG,
+                "Box '$nomeBox' não casou em ${candidatos.size} nós. " +
+                    "ids/textos vistos na tela: [$amostra]. " +
+                    "Confira se a tela correta está aberta."
+            )
+            return null
+        }
+
+        val cand = candidatos.getOrNull(resultado.indiceCandidato) ?: return null
+        if (!cand.caixa.valida) return null
+
+        // Recusa calibração baseada apenas em "classe parecida + lugar parecido".
+        // Foi assim que a grade da galeria entregou o TextView 'check' de uma
+        // miniatura no lugar do botão "Próximo": o resultado parecia plausível e
+        // era gravado como se fosse medição real. Só aceitamos capturas ancoradas
+        // em id, texto ou content-desc.
+        val ancorada = when (resultado.metodo) {
+            MetodoDeteccao.ACCESSIBILITY_ID,
+            MetodoDeteccao.ACCESSIBILITY_TEXT,
+            MetodoDeteccao.ACCESSIBILITY_DESC -> true
+            else -> false
+        }
+        if (!ancorada) {
+            FabricaLog.w(
+                CalibracaoRemotaReceiver.TAG,
+                "Box '$nomeBox' recusado: casou só por ${resultado.metodo.name} " +
+                    "(candidato id='${cand.resourceId}' texto='${cand.texto.take(30)}'). " +
+                    "Abra a tela correta antes de calibrar."
+            )
+            return null
+        }
+
+        return cand to cand.caixa.recortarNaTela(larguraTela, alturaTela)
+    }
+
+    /** Despeja a árvore de acessibilidade atual em JSON para inspeção no host. */
+    internal fun despejarArvoreRemota(pacote: String) {
+        escopo.launch {
+            val (candidatos, _) = withContext(Dispatchers.Default) { coletarCandidatosComMapa(pacote) }
+            val tela = tamanhoTela()
+            val arr = JSONArray()
+            for (c in candidatos) {
+                if (!c.visible) continue
+                arr.put(
+                    JSONObject().apply {
+                        put("idx", c.indice)
+                        put("id", c.resourceId)
+                        put("texto", c.texto)
+                        put("desc", c.contentDesc)
+                        put("hint", c.hintText)
+                        put("classe", c.className)
+                        put("l", c.caixa.left); put("t", c.caixa.top)
+                        put("r", c.caixa.right); put("b", c.caixa.bottom)
+                        put("clicavel", c.clickable)
+                        put("editavel", c.editable)
+                        put("visivel", c.visible)
+                        put("habilitado", c.enabled)
+                        put("senha", c.password)
+                    }
+                )
+            }
+            val obj = JSONObject().apply {
+                put("pacote", pacote)
+                put("tela", JSONArray(listOf(tela.x, tela.y)))
+                put("total", arr.length())
+                put("nos", arr)
+            }
+            gravarArquivoCalibracao("arvore_${pacote.replace('.', '_')}.json", obj.toString(2))
+            FabricaLog.i(
+                CalibracaoRemotaReceiver.TAG,
+                "Árvore de '$pacote' despejada: ${arr.length()} nós visíveis de ${candidatos.size} totais."
+            )
+        }
+    }
+
+    /** Grava o resumo consolidado da calibração vigente. */
+    internal fun listarCalibracaoRemota() {
+        escopo.launch {
+            val tela = tamanhoTela()
+            val todos = withContext(Dispatchers.Default) { BoxRepositorio.obterTodos(this@ShopeeAutoPosterService) }
+            val arr = JSONArray()
+            for ((nome, b) in todos) {
+                arr.put(
+                    JSONObject().apply {
+                        put("nome", nome)
+                        put("x", b.x.toDouble()); put("y", b.y.toDouble())
+                        put("w", b.w.toDouble()); put("h", b.h.toDouble())
+                        put("pxL", (b.x * tela.x).roundToInt())
+                        put("pxT", (b.y * tela.y).roundToInt())
+                        put("pxW", (b.w * tela.x).roundToInt())
+                        put("pxH", (b.h * tela.y).roundToInt())
+                        put("ids", JSONArray(b.resourceIds))
+                        put("textos", JSONArray(b.textos))
+                        put("classe", JSONArray(b.classes))
+                        put("template", b.templateArquivo ?: "")
+                        put("exigirMetadado", b.exigirMetadado)
+                    }
+                )
+            }
+            val calibradosUsuario = todos.keys.filter { nome ->
+                BoxRepositorio.obter(this@ShopeeAutoPosterService, nome)?.atualizadoEm?.let { it > 0 } == true
+            }
+            val obj = JSONObject().apply {
+                put("tela", JSONArray(listOf(tela.x, tela.y)))
+                put("total", arr.length())
+                put("boxes", arr)
+                put("resultadosRemotos", JSONObject(resultadosCalibracao as Map<*, *>))
+                put("calibrados", JSONArray(calibradosUsuario))
+            }
+            gravarArquivoCalibracao("calibracao_auto.json", obj.toString(2))
+            FabricaLog.i(CalibracaoRemotaReceiver.TAG, "Resumo de calibração gravado: ${arr.length()} boxes.")
+        }
+    }
+
+    private fun registrarResultado(
+        nomeBox: String,
+        sucesso: Boolean,
+        detalhe: String,
+        caixaPx: CaixaPx?,
+        tela: android.graphics.Point,
+    ) {
+        resultadosCalibracao[nomeBox] = JSONObject().apply {
+            put("sucesso", sucesso)
+            put("detalhe", detalhe)
+            put("tela", JSONArray(listOf(tela.x, tela.y)))
+            if (caixaPx != null) {
+                put("l", caixaPx.left); put("t", caixaPx.top)
+                put("w", caixaPx.width); put("h", caixaPx.height)
+                put("norm", JSONArray(listOf(
+                    caixaPx.left.toDouble() / tela.x, caixaPx.top.toDouble() / tela.y,
+                    caixaPx.width.toDouble() / tela.x, caixaPx.height.toDouble() / tela.y,
+                )))
+            }
+            put("quando", System.currentTimeMillis())
+        }
+        listarCalibracaoRemota()
+    }
+
+    private fun gravarArquivoCalibracao(nome: String, conteudo: String) {
+        runCatching {
+            File(filesDir, nome).writeText(conteudo)
+            FabricaLog.i(CalibracaoRemotaReceiver.TAG, "Arquivo gravado: ${File(filesDir, nome).absolutePath}")
+        }.onFailure { e ->
+            FabricaLog.w(CalibracaoRemotaReceiver.TAG, "Falha ao gravar $nome: ${e.message}")
+        }
+    }
+
+    private fun recortarBitmap(origem: Bitmap, caixa: CaixaPx): Bitmap? {
+        val c = caixa.recortarNaTela(origem.width, origem.height)
+        if (!c.valida) return null
+        return runCatching { Bitmap.createBitmap(origem, c.left, c.top, c.width, c.height) }.getOrNull()
+    }
+
+    /**
+     * Detecta um box nomeado (carregado de [BoxRepositorio] / [MacroPadraoShopee.BOXES_PADRAO])
+     * usando AccessibilityNodeInfo, Template Matching / Cor, Coordenadas Relativas e OCR.
+     */
+    internal suspend fun detectarBox(
+        nomeBox: String,
+        pacote: String = MacroPadraoShopee.PACOTE_SHOPEE,
+        timeoutMs: Long = 3_500L,
+        fallbackX: Float = 0f,
+        fallbackY: Float = 0f,
+    ): ResultadoBox? {
+        val base = BoxRepositorio.obter(this, nomeBox) ?: BoxDefinicao(
+            nome = nomeBox,
+            pacote = pacote,
+            x = (fallbackX - 0.05f).coerceIn(0f, 0.9f),
+            y = (fallbackY - 0.025f).coerceIn(0f, 0.95f),
+            w = if (fallbackX in 0.001f..0.999f) 0.10f else 0f,
+            h = if (fallbackY in 0.001f..0.999f) 0.05f else 0f,
+            textos = listOf(nomeBox),
+        )
+        val definicao = if (!base.temCoordenadaValida && fallbackX in 0.001f..0.999f && fallbackY in 0.001f..0.999f) {
+            base.copy(
+                pacote = pacote,
+                x = (fallbackX - 0.05f).coerceIn(0f, 0.9f),
+                y = (fallbackY - 0.025f).coerceIn(0f, 0.95f),
+                w = 0.10f,
+                h = 0.05f,
+            )
+        } else {
+            base.copy(pacote = pacote)
+        }
+        return detectarBox(definicao, pacote, timeoutMs)
+    }
+
+    /**
+     * Executa o pipeline completo de detecção por box com polling de acessibilidade
+     * e cascata de fallbacks (Template/Cor -> Coordenadas Relativas -> OCR).
+     */
+    internal suspend fun detectarBox(
+        definicao: BoxDefinicao,
+        pacote: String = definicao.pacote,
+        timeoutMs: Long = 3_500L,
+    ): ResultadoBox? {
+        val inicio = System.currentTimeMillis()
+        val tela = tamanhoTela()
+        val prazo = inicio + timeoutMs.coerceAtLeast(300L)
+
+        // Fase 1: polling rápido da árvore de acessibilidade até timeoutMs
+        var ultimosCandidatos: List<CandidatoNo> = emptyList()
+        var ultimoMapa: Map<Int, AccessibilityNodeInfo> = emptyMap()
+        while (System.currentTimeMillis() <= prazo) {
+            val (cands, mapa) = coletarCandidatosComMapa(pacote)
+            ultimosCandidatos = cands
+            ultimoMapa = mapa
+            val achado = BoxDetector.detectarPorAcessibilidade(
+                definicao = definicao,
+                candidatos = cands,
+                larguraTela = tela.x,
+                alturaTela = tela.y,
+                nosOriginais = mapa,
+                inicioMs = inicio,
+            )
+            if (achado != null) {
+                FabricaLog.i("BoxDetector", achado.descricaoLog())
+                FabricaLog.sessaoAtual.registrarDeteccaoBox(definicao.nome, true, achado.metodo.name)
+                return achado
+            }
+            if (System.currentTimeMillis() + 200L > prazo) break
+            delay(200L)
+        }
+
+        // Fase 2: screenshot + Template Matching / Cor Visual + Fallback Coordenadas / OCR
+        val precisaImagem = definicao.templateArquivo != null || definicao.corAlvoRgb != null
+        val screenshot = if (precisaImagem) capturarTelaBitmap() else null
+        val template = if (screenshot != null && definicao.templateArquivo != null) {
+            BoxRepositorio.carregarTemplateBitmap(this, definicao.templateArquivo)
+        } else null
+
+        val resultado = try {
+            BoxDetector.detectar(
+                definicao = definicao,
+                candidatos = ultimosCandidatos,
+                larguraTela = tela.x,
+                alturaTela = tela.y,
+                nosOriginais = ultimoMapa,
+                templateBitmap = template,
+                screenshotBitmap = screenshot,
+                ocrTextoExtra = null,
+                permitirFallbackCoordenada = definicao.temCoordenadaValida,
+            ) ?: run {
+                // Último recurso: OCR visual via IA caso screenshot esteja disponível
+                val bmpOcr = screenshot ?: capturarTelaBitmap()
+                val textoOcr = if (bmpOcr != null) executarOcrVisualOpcional(bmpOcr) else ""
+                if (bmpOcr !== screenshot) bmpOcr?.recycle()
+                BoxDetector.detectarPorOcrFallback(
+                    definicao = definicao,
+                    candidatos = ultimosCandidatos,
+                    ocrTextoExtra = textoOcr,
+                    larguraTela = tela.x,
+                    alturaTela = tela.y,
+                    nosOriginais = ultimoMapa,
+                    inicioMs = inicio,
+                )
+            }
+        } finally {
+            template?.recycle()
+            screenshot?.recycle()
+        }
+
+        FabricaLog.sessaoAtual.registrarDeteccaoBox(
+            nomeBox = definicao.nome,
+            encontrado = resultado != null,
+            metodo = resultado?.metodo?.name,
+        )
+        if (resultado == null) {
+            salvarScreenshotFalha("box_${definicao.nome}")
+        }
+        return resultado
+    }
+
+    /**
+     * Captura a tela atual usando API oficial do AccessibilityService (Android 11+ / API 30+).
+     * Retorna um Bitmap ARGB_8888 em software pronto para leitura de pixels e gravação PNG.
+     */
+    internal suspend fun capturarTelaBitmap(): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return withTimeoutOrNull(4_000L) {
+            suspendCancellableCoroutine<Bitmap?> { cont ->
+                try {
+                    takeScreenshot(
+                        Display.DEFAULT_DISPLAY,
+                        mainExecutor,
+                        object : TakeScreenshotCallback {
+                            override fun onSuccess(screenshot: ScreenshotResult) {
+                                val bmp = try {
+                                    val hw = Bitmap.wrapHardwareBuffer(
+                                        screenshot.hardwareBuffer,
+                                        screenshot.colorSpace
+                                    )
+                                    val copia = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                                    hw?.recycle()
+                                    copia
+                                } catch (e: Exception) {
+                                    FabricaLog.w("Screenshot", "Falha ao converter HardwareBuffer: ${e.message}")
+                                    null
+                                } finally {
+                                    runCatching { screenshot.hardwareBuffer.close() }
+                                }
+                                if (cont.isActive) cont.resume(bmp) else bmp?.recycle()
+                            }
+
+                            override fun onFailure(errorCode: Int) {
+                                FabricaLog.w("Screenshot", "takeScreenshot falhou com código $errorCode")
+                                if (cont.isActive) cont.resume(null)
+                            }
+                        }
+                    )
+                } catch (e: Exception) {
+                    FabricaLog.w("Screenshot", "Exceção ao solicitar takeScreenshot: ${e.message}")
+                    if (cont.isActive) cont.resume(null)
+                }
+            }
+        }
+    }
+
+    /**
+     * Salva automaticamente um screenshot em PNG quando ocorre falha em alguma etapa.
+     */
+    internal suspend fun salvarScreenshotFalha(etapa: String): File? {
+        val bmp = capturarTelaBitmap() ?: return null
+        return withContext(Dispatchers.IO) {
+            try {
+                val pasta = File(getExternalFilesDir("screenshots") ?: File(filesDir, "screenshots"), "").apply { mkdirs() }
+                val slug = etapa.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(40)
+                val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())
+                val arquivo = File(pasta, "falha_${slug}_$ts.png")
+                FileOutputStream(arquivo).use { out ->
+                    bmp.compress(Bitmap.CompressFormat.PNG, 90, out)
+                }
+                FabricaLog.sessaoAtual.registrarScreenshot(arquivo)
+                arquivo
+            } catch (e: Exception) {
+                FabricaLog.w("Screenshot", "Erro ao gravar screenshot de falha ($etapa): ${e.message}")
+                null
+            } finally {
+                bmp.recycle()
+            }
+        }
+    }
+
+    /**
+     * Extrai todos os textos visíveis nas janelas do aplicativo alvo (para OCR/validação de carrinho).
+     */
+    internal fun extrairTextosVisiveis(pacote: String = MacroPadraoShopee.PACOTE_SHOPEE): List<String> {
+        val (candidatos, _) = coletarCandidatosComMapa(pacote)
+        return buildList {
+            for (c in candidatos) {
+                if (!c.visible || c.password) continue
+                if (c.texto.isNotBlank()) add(c.texto.trim())
+                if (c.contentDesc.isNotBlank()) add(c.contentDesc.trim())
+            }
+        }.distinct()
+    }
+
+    /**
+     * Valida o carrinho laranja na tela da Shopee combinando textos visíveis,
+     * verificação visual da cor laranja Shopee e OCR via IA caso necessário.
+     */
+    internal suspend fun validarCarrinhoLaranja(
+        tituloProduto: String,
+        pacote: String = MacroPadraoShopee.PACOTE_SHOPEE,
+    ): ResultadoValidacaoCarrinho {
+        val textos = extrairTextosVisiveis(pacote)
+        val bmp = capturarTelaBitmap()
+        return try {
+            var resultado = BoxDetector.validarCarrinhoLaranja(
+                tituloProduto = tituloProduto,
+                textosVisiveis = textos,
+                ocrTextoVisual = "",
+                screenshot = bmp,
+            )
+            // Se o texto da árvore de acessibilidade não trouxe o nome do produto, tenta OCR visual via IA
+            if (!resultado.valido && bmp != null) {
+                val ocrExtra = executarOcrVisualOpcional(bmp)
+                if (ocrExtra.isNotBlank()) {
+                    resultado = BoxDetector.validarCarrinhoLaranja(
+                        tituloProduto = tituloProduto,
+                        textosVisiveis = textos,
+                        ocrTextoVisual = ocrExtra,
+                        screenshot = bmp,
+                    )
+                }
+            }
+            ultimoResultadoCarrinho = resultado
+            if (!resultado.valido) {
+                FabricaLog.sessaoAtual.registrarFalha("carrinho_laranja_divergente", resultado.motivo)
+                salvarScreenshotFalha("carrinho_laranja")
+            }
+            resultado
+        } finally {
+            bmp?.recycle()
+        }
+    }
+
+    private suspend fun executarOcrVisualOpcional(bmp: Bitmap): String = withContext(Dispatchers.IO) {
+        try {
+            val cfg = FabricaDb.obter(this@ShopeeAutoPosterService).dao().config() ?: return@withContext ""
+            if (cfg.credencialAlias.isBlank() || cfg.modelo.isBlank()) return@withContext ""
+            val chave = Segredos(this@ShopeeAutoPosterService).ler(cfg.credencialAlias)
+            val reduzido = Bitmap.createScaledBitmap(bmp, 540, (bmp.height * 540 / bmp.width.coerceAtLeast(1)).coerceAtLeast(1), true)
+            val bytes = ByteArrayOutputStream().use { baos ->
+                reduzido.compress(Bitmap.CompressFormat.JPEG, 78, baos)
+                baos.toByteArray()
+            }
+            if (reduzido !== bmp) reduzido.recycle()
+            ClienteIa(Provedor.valueOf(cfg.provedor), cfg.modelo, cfg.endpoint, chave)
+                .extrairTextoOcr(bytes, "image/jpeg")
+        } catch (e: Exception) {
+            FabricaLog.w("BoxDetector", "OCR visual opcional ignorado: ${e.message}")
+            ""
+        }
+    }
+
     @Volatile private var sucessoObservado: Boolean = false
 
     internal fun executarMacro(id: Long, vars: Map<String, String> = emptyMap()): Boolean =
-        executarMacro(id, vars, null)
+        executarMacro(id, vars, false, null)
+
+    internal suspend fun cancelarMacro() {
+        tarefa?.cancelAndJoin()
+    }
 
     /**
      * Executa a macro de publicacao e reporta o desfecho.
@@ -86,25 +798,44 @@ class ShopeeAutoPosterService : AccessibilityService() {
      * [aoTerminar] recebe `Result.success(true)` se a Shopee confirmou o rascunho
      * ou publicacao via notificacao observada na tela (paridade com o desktop).
      */
-    internal fun executarMacro(id: Long, vars: Map<String, String>,
-                               aoTerminar: ((Result<Boolean>) -> Unit)?): Boolean {
+    internal fun executarMacro(
+        id: Long,
+        vars: Map<String, String>,
+        modoTesteSeguro: Boolean = false,
+        aoTerminar: ((Result<Boolean>) -> Unit)?,
+    ): Boolean {
         if (tarefa?.isActive == true || gravando != null) return false
         sucessoObservado = false
+        ultimoResultadoCarrinho = null
         tarefa = escopo.launch {
+            val inicioMacro = System.currentTimeMillis()
             val desfecho: Result<Boolean> = try {
                 val dao = FabricaDb.obter(this@ShopeeAutoPosterService).dao()
                 val macro = dao.macro(id) ?: error("Macro não encontrada.")
-                MacroEngine(this@ShopeeAutoPosterService).reproduzir(macro, dao.passos(id), vars)
+                FabricaLog.i("ShopeeAutoPoster", "Iniciando macro '${macro.nome}' (id=$id) pacote=${macro.pacote}")
+                MacroEngine(this@ShopeeAutoPosterService, modoTesteSeguro).reproduzir(macro, dao.passos(id), vars)
+                val duracao = System.currentTimeMillis() - inicioMacro
+                FabricaLog.sessaoAtual.registrarEtapa(
+                    "macro_${macro.nome}",
+                    duracao,
+                    true,
+                    "sucessoObservado=$sucessoObservado | boxes=${String.format(Locale.ROOT, "%.1f%%", FabricaLog.sessaoAtual.taxaSucessoBoxes())}"
+                )
                 FilaLocal.notificar(this@ShopeeAutoPosterService, "Macro concluída: ${macro.nome}.")
                 Result.success(sucessoObservado)
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 val m = "O elemento ou a tela esperada não apareceu."
+                FabricaLog.sessaoAtual.registrarFalha("timeout_macro", m)
+                salvarScreenshotFalha("timeout_macro")
                 FilaLocal.notificar(this@ShopeeAutoPosterService, m)
                 Result.failure(IllegalStateException(m, e))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                FilaLocal.notificar(this@ShopeeAutoPosterService, e.message ?: "A macro foi interrompida.")
+                val msg = e.message ?: "A macro foi interrompida."
+                FabricaLog.sessaoAtual.registrarFalha("erro_macro", msg)
+                salvarScreenshotFalha("erro_macro")
+                FilaLocal.notificar(this@ShopeeAutoPosterService, msg)
                 Result.failure(e)
             }
             if (aoTerminar != null) withContext(Dispatchers.Main.immediate) { aoTerminar(desfecho) }
@@ -120,10 +851,12 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 MacroEngine(this@ShopeeAutoPosterService).executar(pacote, passo)
                 FilaLocal.notificar(this@ShopeeAutoPosterService, "Passo executado.")
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                salvarScreenshotFalha("testar_passo_timeout")
                 FilaLocal.notificar(this@ShopeeAutoPosterService, "O elemento ou a tela esperada não apareceu.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                salvarScreenshotFalha("testar_passo_erro")
                 FilaLocal.notificar(this@ShopeeAutoPosterService, e.message ?: "O passo foi interrompido.")
             }
         }
@@ -140,13 +873,15 @@ class ShopeeAutoPosterService : AccessibilityService() {
 
     override fun onAccessibilityEvent(evento: AccessibilityEvent) {
         if (evento.packageName?.toString() == "com.shopee.br") {
-            if (evento.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+            if (evento.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED ||
+                evento.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 for (t in evento.text) {
                     val str = t.toString().lowercase()
                     if (str.contains("rascunho") || str.contains("salvo") ||
                         str.contains("publicado") || str.contains("postado") ||
-                        str.contains("sucesso")) {
+                        str.contains("sucesso") || str.contains("enviado")) {
                         sucessoObservado = true
+                        FabricaLog.i("ShopeeAutoPoster", "Confirmação da Shopee observada na tela/notificação: '$t'")
                     }
                 }
             }
@@ -214,8 +949,13 @@ class ShopeeAutoPosterService : AccessibilityService() {
         g.anterior = agora
     }
 
-    private class Gravação(val pacote: String, val passos: MutableList<PassoMacro> = mutableListOf(),
-                           var anterior: Long = 0, var ultimaRolagem: Long = 0, var ignorarAte: Long = 0)
+    private class Gravação(
+        val pacote: String,
+        val passos: MutableList<PassoMacro> = mutableListOf(),
+        var anterior: Long = 0,
+        var ultimaRolagem: Long = 0,
+        var ignorarAte: Long = 0,
+    )
 
     companion object {
         @Volatile internal var instancia: ShopeeAutoPosterService? = null

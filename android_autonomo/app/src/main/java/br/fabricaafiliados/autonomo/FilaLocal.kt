@@ -41,13 +41,14 @@ internal object FilaLocal {
     private const val COD_AGENDA = 8100
     const val ACAO_ALARME = "br.fabricaafiliados.autonomo.AGENDA"
 
-    fun preparar(c: Context, id: Long) {
+    fun preparar(c: Context, id: Long, substituir: Boolean = false) {
         val req = OneTimeWorkRequestBuilder<ProducaoWorker>()
             .setInputData(Data.Builder().putLong("id", id).build())
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
-                .setRequiresBatteryNotLow(true).build())
+                .setRequiresBatteryNotLow(!substituir).build())
             .build()
-        WorkManager.getInstance(c).enqueueUniqueWork("producao-$id", ExistingWorkPolicy.KEEP, req)
+        val politica = if (substituir) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+        WorkManager.getInstance(c).enqueueUniqueWork("producao-$id", politica, req)
     }
 
     suspend fun distribuir(c: Context) {
@@ -189,9 +190,15 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             setForeground(ForegroundInfo(8300 + (id % 900).toInt(), n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
             val anterior = requireNotNull(dao.produto(item.produtoId))
             val precisaExtrair = anterior.titulo.isNullOrBlank() || anterior.imagens.isBlank() || anterior.imagens == "[]"
+            val inicioExtracao = System.currentTimeMillis()
             val produto = if (!precisaExtrair) anterior else ExtratorShopee.extrair(anterior).also { dao.atualizarProduto(it) }
+            FabricaLog.sessaoAtual.registrarEtapa("extracao_shopee", System.currentTimeMillis() - inicioExtracao, true, produto.titulo.orEmpty().take(50))
+
+            val inicioIa = System.currentTimeMillis()
             val ia = ClienteIa(Provedor.valueOf(cfg.provedor), cfg.modelo, cfg.endpoint, Segredos(c).ler(cfg.credencialAlias))
             val conteudo = ia.criar(produto)
+            FabricaLog.sessaoAtual.registrarEtapa("gerar_conteudo_ia", System.currentTimeMillis() - inicioIa, true, "legenda=${conteudo.legenda.length} chars")
+
             val imagemBytes = JSONArray(produto.imagens)
             val aprovadas = mutableListOf<Pair<ByteArray, String>>()
             for (i in 0 until minOf(4, imagemBytes.length())) {
@@ -212,6 +219,8 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             val caminhos = FotosBase.salvar(c, id, aprovadas)
             val usadas = caminhos.take(3)
             val fotos = usadas.map(::File).onEach { check(it.isFile) }
+
+            val inicioVideo = System.currentTimeMillis()
             val render = VideoRenderEngine(c)
             val video = render.renderizar(fotos, conteudo.roteiro, pasta)
             val sha = render.hash(video)
@@ -224,15 +233,18 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
                     fotosJson, System.currentTimeMillis()) == 1) { "A postagem foi alterada durante a preparação." }
             }
             salvo = true
+            FabricaLog.sessaoAtual.registrarEtapa("producao_video", System.currentTimeMillis() - inicioVideo, true, "uri=$uri")
             FilaLocal.distribuir(c)
             Result.success()
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            FabricaLog.sessaoAtual.registrarFalha("producao_timeout", "Postagem $id excedeu tempo limite.")
             dao.mudarEstado(id, Estado.PREPARANDO.name, Estado.ERRO.name, "A produção excedeu o tempo limite.",
                 System.currentTimeMillis())
             Result.failure()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            FabricaLog.sessaoAtual.registrarFalha("producao_erro", "Postagem $id: ${e.message}")
             if (!salvo) dao.mudarEstado(id, Estado.PREPARANDO.name, Estado.ERRO.name,
                 (e.message ?: "Falha na produção.").take(220), System.currentTimeMillis())
             Result.failure()
