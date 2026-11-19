@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">Fábrica Celular</string>
-    <string name="acessibilidade_descricao">Automatiza a postagem dos seus vídeos nos apps da Shopee e do TikTok. O serviço só observa e age dentro desses apps (com.shopee.br, com.zhiliaoapp.musically, com.ss.android.ugc.trill): grava os seus toques apenas quando você toca em \"Aprender\" e repete a postagem apenas quando você (ou a postagem automática) manda postar. Nenhum outro app é lido.</string>
-</resources>

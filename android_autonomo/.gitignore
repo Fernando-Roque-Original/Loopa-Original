@@ -2,3 +2,10 @@
 .idea/
 local.properties
 **/build/
+.kotlin/
+
+# Backups locais e artefatos de execução
+*.bak
+*.orig
+saida/
+

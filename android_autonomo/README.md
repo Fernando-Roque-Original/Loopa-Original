@@ -17,7 +17,7 @@ O teste de renderização usa imagem e áudio sintéticos no cache privado do An
 
 ## Primeiro uso
 
-1. Abra **Fábrica Shopee Autônoma**. Escolha Gemini ou um provedor OpenAI compatível, informe o modelo e use **Testar e salvar chave**. A validação faz uma geração pequena real. Para 9router, informe a base HTTPS incluindo o caminho compatível com `chat/completions`.
+1. Abra **Fábrica Shopee Autônoma**. Escolha Gemini ou um provedor OpenAI compatível (ex.: River), informe o modelo e use **Testar e salvar chave**. A validação faz uma geração pequena real. Para provedores OpenAI compatíveis, informe a base HTTPS incluindo o caminho compatível com `chat/completions`.
 2. Abra os atalhos de acessibilidade, bateria, alarmes exatos, notificações, mídia e janela flutuante. A tela atualiza o checklist quando você volta das Configurações. Confirme o consentimento e conclua o setup.
 3. Na Shopee, compartilhe um anúncio com a Fábrica. O link é gravado primeiro no Room. Extração dos dados públicos, triagem visual, narração e renderização rodam depois em WorkManager.
 4. Instale no Android uma voz offline de português do Brasil. A produção exige uma foto que passe na triagem de demonstração com mãos e produto. Um anúncio com fotos de catálogo pode exigir outra mídia.

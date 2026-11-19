@@ -261,7 +261,6 @@ class SetupWizardActivity : Tela() {
                         val posExtra = when {
                             extraProvedor.contains("NVIDIA", ignoreCase = true) -> 1
                             extraProvedor.contains("OPENAI", ignoreCase = true) ||
-                                extraProvedor.contains("9router", ignoreCase = true) ||
                                 extraProvedor.contains("RIVER", ignoreCase = true) -> 2
                             else -> 0
                         }

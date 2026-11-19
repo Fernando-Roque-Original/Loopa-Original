@@ -1,19 +1,53 @@
 # ============================================================
-# .gitignore - FabricaAfiliados (Segurança & Repositório Privado)
+# .gitignore - FabricaAfiliados Android (Fábrica Shopee Autônoma)
 # ============================================================
 
 # --- Segredos e Credenciais Locais (NUNCA SUBIR) ---
 .env
 .env.*
-!.env.example
 *.pem
 *.key
 *.cert
 *.token
+*.keystore
+*.jks
+keystore.senha
 
-# --- Pastas de Saída e Mídias Geradas ---
+# --- Chaves de API e configuração de máquina ---
+local.properties
+
+# --- Build e caches do Gradle / Kotlin ---
+.gradle/
+.kotlin/
+**/build/
+captures/
+
+# --- Android Studio / IntelliJ ---
+.idea/
+*.iml
+*.hprof
+
+# --- APKs e artefatos de assinatura ---
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# --- Backups e arquivos temporários ---
+*.bak
+*.orig
+*.rej
+*.tmp
+*.temp
+*.log
+*.har
+scratch/
+
+# --- Dados locais de execução (não versionar) ---
+android_autonomo/saida/
 saida/
-saida/*
+
+# --- Mídias geradas ---
 *.mp4
 *.mov
 *.webm
@@ -22,53 +56,11 @@ saida/*
 *.wav
 *.aac
 
-# --- Ambientes Virtuais e Dependências ---
-.venv/
-venv/
-env/
-ENV/
-node_modules/
-
-# --- Binários Pesados e Instaladores (limite GitHub 100MB) ---
-*.exe
-VoiceStudio-Setup.exe
-*.dll
-*.so
-*.dylib
-*.iso
-*.zip
-*.tar.gz
-*.7z
-
-# --- Caches do Python e Compilados ---
-__pycache__/
-*.py[cod]
-*$py.class
-.pytest_cache/
-.mypy_cache/
-
-# --- Logs e Arquivos Temporários ---
-*.log
-*.tmp
-*.temp
-*.har
+# --- Dados do usuário (mantidos apenas no disco) ---
+produtos.csv
+fotos/
 
 # --- Sistema Operacional ---
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# --- Scratch scripts temporários ---
-scratch/
-
-
-# --- App do celular: chave de assinatura, senha e APKs compilados ---
-*.keystore
-*.jks
-keystore.senha
-*.apk
-
-# --- Locais / ferramentas ---
-.superpowers/
-Executar
-cofre/.obsidian/workspace*.json
