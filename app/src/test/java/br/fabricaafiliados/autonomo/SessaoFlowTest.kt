@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessaoFlowTest {
+    @Test fun repeteUmaVezSomenteFalhaConfirmadaEPreservaRecibo() {
+        val s = SessaoFlowAuto.criar(106, 1000, 2)
+        val envio = s.cenas[0].armarEnvio(1)
+        assertThrows(IllegalStateException::class.java) { envio.repetirFalhaConfirmada() }
+        val falhou = envio.confirmarFalha("Falhou. Reembolso confirmado.", 2)
+        val retry = falhou.repetirFalhaConfirmada()
+        assertEquals(FaseCenaFlow.PREPARAR, retry.fase)
+        assertEquals(envio.projeto + "-T2", retry.projeto)
+        assertEquals(1L, retry.falhas.single().envioArmadoEm)
+        assertEquals(retry, s.atualizar(falhou).atualizar(retry).cenas[0])
+        val falhouOutraVez = retry.armarEnvio(3).confirmarFalha("Falhou novamente.", 4)
+        assertThrows(IllegalStateException::class.java) { falhouOutraVez.repetirFalhaConfirmada() }
+        assertThrows(IllegalArgumentException::class.java) { s.atualizar(envio.copy(projeto = "outro")) }
+    }
     @Test fun retomaEnvioIncertoObservandoSemGerarOutraVez() {
         val cena = SessaoFlowAuto.criar(106, 1795130000000, 2).cenas[0].armarEnvio(100)
         assertEquals(AcaoCenaFlow.OBSERVAR_GERACAO, cena.proximaAcao)

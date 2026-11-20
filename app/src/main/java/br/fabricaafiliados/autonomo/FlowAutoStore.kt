@@ -49,12 +49,16 @@ internal object FlowAutoStore {
     internal fun codificar(s: SessaoFlowAuto): String = JSONObject().apply {
         put("schema", 1); put("postagemId", s.postagemId); put("versaoPacote", s.versaoPacote)
         put("referenciaUri", s.referenciaUri); put("referenciaSha256", s.referenciaSha256); put("cancelada", s.cancelada)
+        put("ultimoErro", s.ultimoErro)
         put("cenas", JSONArray(s.cenas.map { c -> JSONObject().apply {
             put("indice", c.indice); put("projeto", c.projeto); put("fase", c.fase.name)
             put("envioArmadoEm", c.envioArmadoEm); put("envioObservadoEm", c.envioObservadoEm)
             put("resultado", c.resultado); put("downloadIniciadoEm", c.downloadIniciadoEm)
             put("videosAntesDownload", JSONArray(c.videosAntesDownload.sorted()))
             put("videoUri", c.videoUri); put("sha256", c.sha256); put("ultimoErro", c.ultimoErro)
+            fun falha(f: FalhaTentativaFlow) = JSONObject().put("projeto", f.projeto).put("envioArmadoEm", f.envioArmadoEm).put("confirmadaEm", f.confirmadaEm).put("motivo", f.motivo)
+            put("falhas", JSONArray(c.falhas.map(::falha)))
+            c.falhaConfirmada?.let { put("falhaConfirmada", falha(it)) }
         } }))
     }.toString(2)
     internal fun decodificar(texto: String): SessaoFlowAuto {
@@ -67,11 +71,18 @@ internal object FlowAutoStore {
         val modelo = SessaoFlowAuto.criar(id, versao, lista.length())
         val cenas = (0 until lista.length()).map { i ->
             val c = lista.getJSONObject(i)
-            require(c.getInt("indice") == i && c.getString("projeto") == modelo.cenas[i].projeto)
+            fun falha(f: JSONObject) = FalhaTentativaFlow(f.getString("projeto"), f.getLong("envioArmadoEm"), f.getLong("confirmadaEm"), f.getString("motivo"))
+            val historico = c.optJSONArray("falhas") ?: JSONArray()
+            require(historico.length() in 0..1)
+            val falhas = (0 until historico.length()).map { falha(historico.getJSONObject(it)) }
+            require(falhas.all { it.projeto == modelo.cenas[i].projeto && it.envioArmadoEm > 0 && it.confirmadaEm > 0 && it.motivo.isNotBlank() })
+            val esperado = modelo.cenas[i].projeto + if (falhas.isEmpty()) "" else "-T2"
+            require(c.getInt("indice") == i && c.getString("projeto") == esperado)
             val ids = c.getJSONArray("videosAntesDownload")
             CenaFlowAuto(i, c.getString("projeto"), FaseCenaFlow.valueOf(c.getString("fase")),
                 c.tempo("envioArmadoEm"), c.tempo("envioObservadoEm"), c.str("resultado"), c.tempo("downloadIniciadoEm"),
-                (0 until ids.length()).map { ids.getLong(it) }.toSet(), c.str("videoUri"), c.str("sha256"), c.str("ultimoErro"))
+                (0 until ids.length()).map { ids.getLong(it) }.toSet(), c.str("videoUri"), c.str("sha256"), c.str("ultimoErro"), falhas,
+                c.optJSONObject("falhaConfirmada")?.let(::falha))
         }
         val cancelada = o.getBoolean("cancelada")
         require(cenas.all { (it.fase == FaseCenaFlow.CANCELADA) == cancelada })
@@ -79,11 +90,12 @@ internal object FlowAutoStore {
             if (c.fase == FaseCenaFlow.PREPARAR) require(c.envioArmadoEm == null && c.resultado == null && c.downloadIniciadoEm == null && c.videoUri == null)
             if (c.fase !in setOf(FaseCenaFlow.PREPARAR, FaseCenaFlow.CANCELADA)) require((c.envioArmadoEm ?: 0) > 0)
             if (c.fase == FaseCenaFlow.GERANDO) require((c.envioObservadoEm ?: 0) > 0)
-            if (c.fase in setOf(FaseCenaFlow.RESULTADO, FaseCenaFlow.BAIXANDO, FaseCenaFlow.IMPORTANDO, FaseCenaFlow.CONCLUIDA)) require(!c.resultado.isNullOrBlank())
+            if (c.fase == FaseCenaFlow.FALHOU_CONFIRMADO) require(c.falhaConfirmada?.let { it.projeto == c.projeto && it.envioArmadoEm == c.envioArmadoEm && it.confirmadaEm > 0 && it.motivo.isNotBlank() } == true)
+            if (c.fase in setOf(FaseCenaFlow.RESULTADO, FaseCenaFlow.OPCOES_DOWNLOAD, FaseCenaFlow.BAIXANDO, FaseCenaFlow.IMPORTANDO, FaseCenaFlow.CONCLUIDA)) require(!c.resultado.isNullOrBlank())
             if (c.fase in setOf(FaseCenaFlow.BAIXANDO, FaseCenaFlow.IMPORTANDO, FaseCenaFlow.CONCLUIDA)) require((c.downloadIniciadoEm ?: 0) > 0)
             if (c.fase in setOf(FaseCenaFlow.IMPORTANDO, FaseCenaFlow.CONCLUIDA)) require(c.videoUri?.startsWith("content://media/") == true)
             if (c.fase == FaseCenaFlow.CONCLUIDA) require(c.sha256?.matches(Regex("[a-f0-9]{64}")) == true)
         }
-        return modelo.copy(cenas = cenas, referenciaUri = o.str("referenciaUri"), referenciaSha256 = o.str("referenciaSha256"), cancelada = cancelada)
+        return modelo.copy(cenas = cenas, referenciaUri = o.str("referenciaUri"), referenciaSha256 = o.str("referenciaSha256"), cancelada = cancelada, ultimoErro = o.str("ultimoErro"))
     }
 }

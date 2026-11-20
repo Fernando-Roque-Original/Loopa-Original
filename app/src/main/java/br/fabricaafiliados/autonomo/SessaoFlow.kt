@@ -1,8 +1,9 @@
 package br.fabricaafiliados.autonomo
 
 /** O envio é armado em disco antes do clique; uma retomada nunca repete Gerar por falta de recibo. */
-internal enum class FaseCenaFlow { PREPARAR, ENVIO_ARMADO, GERANDO, RESULTADO, BAIXANDO, IMPORTANDO, CONCLUIDA, CANCELADA }
-internal enum class AcaoCenaFlow { PREPARAR_INTERFACE, OBSERVAR_GERACAO, BAIXAR_RESULTADO, OBSERVAR_DOWNLOAD, IMPORTAR, NENHUMA }
+internal enum class FaseCenaFlow { PREPARAR, ENVIO_ARMADO, GERANDO, FALHOU_CONFIRMADO, RESULTADO, OPCOES_DOWNLOAD, BAIXANDO, IMPORTANDO, CONCLUIDA, CANCELADA }
+internal enum class AcaoCenaFlow { PREPARAR_INTERFACE, OBSERVAR_GERACAO, REPETIR_FALHA_CONFIRMADA, BAIXAR_RESULTADO, CONFIRMAR_DOWNLOAD, OBSERVAR_DOWNLOAD, IMPORTAR, NENHUMA }
+internal data class FalhaTentativaFlow(val projeto: String, val envioArmadoEm: Long, val confirmadaEm: Long, val motivo: String)
 
 internal data class CenaFlowAuto(
     val indice: Int,
@@ -16,11 +17,15 @@ internal data class CenaFlowAuto(
     val videoUri: String? = null,
     val sha256: String? = null,
     val ultimoErro: String? = null,
+    val falhas: List<FalhaTentativaFlow> = emptyList(),
+    val falhaConfirmada: FalhaTentativaFlow? = null,
 ) {
     val proximaAcao: AcaoCenaFlow get() = when (fase) {
         FaseCenaFlow.PREPARAR -> AcaoCenaFlow.PREPARAR_INTERFACE
         FaseCenaFlow.ENVIO_ARMADO, FaseCenaFlow.GERANDO -> AcaoCenaFlow.OBSERVAR_GERACAO
+        FaseCenaFlow.FALHOU_CONFIRMADO -> AcaoCenaFlow.REPETIR_FALHA_CONFIRMADA
         FaseCenaFlow.RESULTADO -> AcaoCenaFlow.BAIXAR_RESULTADO
+        FaseCenaFlow.OPCOES_DOWNLOAD -> AcaoCenaFlow.CONFIRMAR_DOWNLOAD
         FaseCenaFlow.BAIXANDO -> AcaoCenaFlow.OBSERVAR_DOWNLOAD
         FaseCenaFlow.IMPORTANDO -> AcaoCenaFlow.IMPORTAR
         FaseCenaFlow.CONCLUIDA, FaseCenaFlow.CANCELADA -> AcaoCenaFlow.NENHUMA
@@ -40,7 +45,7 @@ internal data class CenaFlowAuto(
         return copy(fase = FaseCenaFlow.RESULTADO, resultado = identidade, ultimoErro = null)
     }
     fun armarDownload(agora: Long, baseline: Set<Long>): CenaFlowAuto {
-        check(fase == FaseCenaFlow.RESULTADO)
+        check(fase in setOf(FaseCenaFlow.RESULTADO, FaseCenaFlow.OPCOES_DOWNLOAD))
         return copy(fase = FaseCenaFlow.BAIXANDO, downloadIniciadoEm = agora,
             videosAntesDownload = baseline.toSet(), ultimoErro = null)
     }
@@ -56,6 +61,17 @@ internal data class CenaFlowAuto(
         return copy(fase = FaseCenaFlow.CONCLUIDA, sha256 = hash, ultimoErro = null)
     }
     fun cancelar(): CenaFlowAuto = copy(fase = FaseCenaFlow.CANCELADA)
+    fun confirmarFalha(motivo: String, agora: Long): CenaFlowAuto {
+        check(fase in setOf(FaseCenaFlow.ENVIO_ARMADO, FaseCenaFlow.GERANDO))
+        require(motivo.isNotBlank())
+        return copy(fase = FaseCenaFlow.FALHOU_CONFIRMADO, resultado = null,
+            falhaConfirmada = FalhaTentativaFlow(projeto, requireNotNull(envioArmadoEm), agora, motivo))
+    }
+    fun repetirFalhaConfirmada(): CenaFlowAuto {
+        check(fase == FaseCenaFlow.FALHOU_CONFIRMADO && falhaConfirmada != null) { "A falha precisa estar confirmada pelo Flow." }
+        check(falhas.isEmpty()) { "O Flow falhou nas duas tentativas. Confira o erro no Google antes de preparar outro pacote." }
+        return CenaFlowAuto(indice, "$projeto-T2", falhas = falhas + falhaConfirmada)
+    }
 }
 
 internal data class SessaoFlowAuto(
@@ -65,13 +81,16 @@ internal data class SessaoFlowAuto(
     val referenciaUri: String? = null,
     val referenciaSha256: String? = null,
     val cancelada: Boolean = false,
+    val ultimoErro: String? = null,
 ) {
     val proximaCena: CenaFlowAuto? get() = if (cancelada) null else cenas.firstOrNull { it.fase != FaseCenaFlow.CONCLUIDA }
     val concluida: Boolean get() = !cancelada && cenas.isNotEmpty() && cenas.all { it.fase == FaseCenaFlow.CONCLUIDA }
     fun conferirVersao(versao: Long) { check(versao == versaoPacote) { "O pacote mudou; esta sessão não pode continuar." } }
     fun atualizar(cena: CenaFlowAuto): SessaoFlowAuto {
         check(!cancelada) { "A postagem foi removida da fila." }
-        require(cena.indice in cenas.indices && cenas[cena.indice].projeto == cena.projeto)
+        require(cena.indice in cenas.indices)
+        val anterior = cenas[cena.indice]
+        require(anterior.projeto == cena.projeto || (anterior.fase == FaseCenaFlow.FALHOU_CONFIRMADO && cena == anterior.repetirFalhaConfirmada()))
         return copy(cenas = cenas.mapIndexed { i, atual -> if (i == cena.indice) cena else atual })
     }
     fun cancelar(): SessaoFlowAuto = copy(cancelada = true, cenas = cenas.map { it.cancelar() })
