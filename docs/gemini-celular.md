@@ -40,3 +40,21 @@ Teste real com foto do produto do anúncio #105:
 A automação depende da interface atual do Google e da conta conectada. Cotas,
 permissões e alterações na interface podem interromper o caminho, com erro
 preservado na sessão. Login e assinatura não são alterados pelo aplicativo.
+
+## Retorno após a geração
+
+Em 20/11 foi reproduzido um problema de navegação no teste do anúncio #23:
+o Gemini permanecia na tela, mas o recibo já estava CONCLUIDA, o download havia
+sido importado e o banco estava PRONTO com o vídeo final 1080x1920/10011 ms.
+A montagem só publicava uma notificação genérica para o painel.
+
+Agora a conclusão cria notificação com destino direto à conferência do anúncio.
+O serviço de acessibilidade também abre a conferência quando o gerador ainda
+está visível, a tela está livre, não há outra automação e o vídeo segue PRONTO
+sem aprovação. Se o usuário mudou de aplicativo ou bloqueou a tela, fica o
+acesso pela notificação. A aprovação humana continua obrigatória.
+
+Validação: 88 testes JVM sem falhas. No aparelho foi chamado o mesmo retorno
+usado pela conclusão da montagem, com o arquivo existente do #23 (sem nova
+solicitação ao Gemini): a Activity ativa passou de Gemini para ConferenciaActivity,
+a tela exibiu 1080x1920/10,0s/com áudio e o banco continuou PRONTO, aprovadaEm NULL.

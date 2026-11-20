@@ -297,7 +297,8 @@ object TesteAutomatico {
                         Estado.AGUARDANDO_FLOW.name -> {
                             val sessaoFlow = FlowAutoStore.obter(c, idPost)
                             sessaoFlow?.ultimoErro?.let { error(it) }
-                            progresso("5/9 Aguardando as cenas automáticas do Google Flow. Mantenha o celular desbloqueado.")
+                            val motorAtual = FlowRepositorio.carregar(c, idPost)?.motor ?: "flow"
+                            progresso("5/9 Aguardando vídeo: ${OrdemGeracao.nome(motorAtual)}. Mantenha o celular desbloqueado.")
                         }
                         Estado.CANCELADO.name -> error("A postagem foi removida da fila.")
                         Estado.PRONTO.name -> {
@@ -362,7 +363,7 @@ object TesteAutomatico {
             estadoFinalDb = dao.postagem(idPost)?.estado
             etapas += ResultadoEtapa(6, "Conferência humana pendente", false, 0,
                 "Vídeo pronto. Confira e aprove na fila antes de testar ou agendar a postagem.")
-            progresso("Vídeo do Flow pronto para sua conferência.")
+            progresso("Vídeo pronto. Abra a conferência para assistir e aprovar.")
             return finalizarRelatorio(false)
         }
 

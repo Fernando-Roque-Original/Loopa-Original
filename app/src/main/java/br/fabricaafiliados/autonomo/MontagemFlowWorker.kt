@@ -38,7 +38,8 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             exportado = render.exportar(video, "FAB-$id.mp4")
             check(dao.salvarMontagemFlow(id, exportado.toString(), sha, System.currentTimeMillis()) == 1) { "A postagem foi removida durante a montagem." }
             salvo = true
-            FilaLocal.notificar(c, "Vídeo do $motor pronto. Confira e aprove antes de agendar.")
+            ConclusaoVideo.notificar(c, id, pacote.motor)
+            withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.mostrarConferenciaPronta(id) }
             ResumoAgenda.atualizar(c)
             Result.success()
         } catch (e: CancellationException) { throw e

@@ -150,6 +150,17 @@ class ShopeeAutoPosterService : AccessibilityService() {
         return true
     }
 
+    /** Ao terminar a montagem, devolve a tela do gerador para a conferência. */
+    internal fun mostrarConferenciaPronta(id: Long) = escopo.launch {
+        val item = withContext(Dispatchers.IO) { FabricaDb.obter(this@ShopeeAutoPosterService).dao().postagem(id) }
+        if (ConclusaoVideo.podeAbrir(item?.estado, item?.videoUri, item?.aprovadaEm,
+                telaLivre(), estaOcupado(), rootInActiveWindow?.packageName?.toString())) {
+            runCatching { startActivity(ConclusaoVideo.intent(this@ShopeeAutoPosterService, id)) }
+                .onSuccess { FabricaLog.i("Geracao", "Conferência do vídeo #$id aberta após a montagem.") }
+                .onFailure { FabricaLog.w("Geracao", "Vídeo #$id pronto; abra pela notificação: ${it.message}") }
+        }
+    }
+
     internal fun flowEmExecucao(id: Long) = flowId == id && tarefa?.isActive == true
 
     internal suspend fun cancelarFlow(id: Long) {
