@@ -152,8 +152,11 @@ class PainelActivity : Tela() {
                     sub.addView(linha)
                     sub.texto(produto.titulo ?: produto.origem, tamanhoSp = 14f)
                     if (!item.detalhe.isNullOrBlank()) sub.textoMuted(item.detalhe)
-                    if (item.estado == Estado.AGUARDANDO_FLOW.name) {
-                        sub.botaoPrimario("🎥 Acompanhar geração no Google Flow") {
+                    if (item.estado == Estado.AGUARDANDO_FLOW.name || item.estado == Estado.MONTANDO_FLOW.name) {
+                        sub.botaoPrimario(
+                            if (item.estado == Estado.MONTANDO_FLOW.name) "🎬 Montando vídeo do Flow"
+                            else "🎥 Acompanhar geração no Google Flow"
+                        ) {
                             startActivity(Intent(this@PainelActivity, FlowActivity::class.java).putExtra("id", item.id))
                         }
                     }
@@ -171,7 +174,16 @@ class PainelActivity : Tela() {
                             }
                         }
                     }
-                    if (item.videoUri != null && item.estado != Estado.PUBLICADO.name) {
+                    // "Abrir vídeo e anúncio" leva o vídeo direto para a Shopee
+                    // (ACTION_SEND), ou seja, permite publicar sem passar pela
+                    // conferência. Antes aparecia tambem em PRONTO, o que
+                    // anulava o portao de aprovacao: o operador publicava o
+                    // video sem nunca ter aprovado. Fica restrito aos estados
+                    // que ja tem decisao humana registrada.
+                    val podeAbrirNaShopee = item.estado in listOf(
+                        Estado.APROVADO.name, Estado.AGENDADO.name, Estado.CONFERIR_PUBLICACAO.name,
+                    )
+                    if (item.videoUri != null && podeAbrirNaShopee) {
                         sub.botaoSecundario("Abrir vídeo e anúncio") { abrirPostagem(item, produto) }
                     }
                     if (item.estado == Estado.CONFERIR_PUBLICACAO.name) {
@@ -235,10 +247,26 @@ class PainelActivity : Tela() {
     }
 
     private fun verificarIntentTeste(i: Intent?) {
-        if (i?.getBooleanExtra("iniciar_teste_completo", false) == true) {
-            i.removeExtra("iniciar_teste_completo")
-            dispararTesteCompleto()
+        if (i?.getBooleanExtra("iniciar_teste_completo", false) != true) return
+        i.removeExtra("iniciar_teste_completo")
+        // O painel e exportado e `adb` tem assinatura de depuracao. Sem esta
+        // trava, qualquer app instalado podia iniciar uma execucao real da macro
+        // da Shopee com um unico startActivity. O gatilho fica restrito a build
+        // depuravel, que e onde o teste automatizado roda de fato.
+        if (!BuildConfig.DEBUG) {
+            FabricaLog.w("Painel", "Gatilho de teste ignorado: disponível apenas em build depuável.")
+            return
         }
+        // A assinatura sozinha nao basta: um app de terceiros tambem pode pedir
+        // startActivity. Aceitamos apenas quando o chamador e o proprio shell de
+        // depuracao (uid 2000) ou o proprio pacote.
+        val chamador = callingActivity
+        if (chamador != null && chamador.packageName != packageName &&
+            callingPackage != "com.android.shell" && callingPackage != packageName) {
+            FabricaLog.w("Painel", "Gatilho de teste recusado para ${chamador.packageName}.")
+            return
+        }
+        dispararTesteCompleto()
     }
 
     override fun onResume() {

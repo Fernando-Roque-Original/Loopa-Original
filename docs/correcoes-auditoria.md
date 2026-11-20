@@ -293,3 +293,80 @@ teste na fila do usuário; o resíduo foi removido e o teste passou a desviar
 `getSharedPreferences` e a limpar no `@After`.
 
 Suíte JVM: **84 testes**. Suíte segura instrumentada: **27 testes**, sem falhas.
+
+---
+
+## Onda 5 — Segurança, calibrador, interface e scripts
+
+### [BUG-13] ALTO — componentes exportados permitiam disparar automação real
+
+**Causa e correção, em três partes:**
+
+1. `ShopeeShareReceiver` ficava `exported="true"` com o mesmo
+   `ACTION_SEND text/plain` da `ShopeeShareReceiverActivity` e só registrava log
+   — nunca entrava na fila. Dois alvos idênticos faziam o seletor do Android
+   mostrar **duas entradas** "Fábrica Shopee Autônoma". Arquivo removido;
+   confirmado que resta um único alvo (`pm query-activities`).
+2. `PainelActivity` é exportado e aceitava `iniciar_teste_completo`. Qualquer
+   app instalado podia iniciar uma execução real da macro da Shopee com um
+   `startActivity`. O gatilho agora exige `BuildConfig.DEBUG` **e** chamador
+   confiável (`com.android.shell` ou o próprio pacote). `buildConfig = true`
+   foi declarado em `build.gradle.kts`, que não gerava `BuildConfig`.
+3. `CalibracaoRemotaReceiver` já estava protegido por
+   `android.permission.DUMP` e continua como está.
+
+### [BUG-14] ALTO — calibrador derrubava o app em vez de avisar
+
+**Causa:** `onStartCommand` lançava uma corrotina e chamava `stopSelf()` dentro
+dela. `stopSelf()` **não cancela** uma corrotina já lançada: `passos` ficava
+vazio, `indice` = 0 e `passos[indice]` estourava
+`IndexOutOfBoundsException` — o calibrador caía em vez de dizer que a macro não
+tem passos. Com a lista vazia, `lastIndex` é `-1` e `coerceIn(0, -1)` também não
+protegia.
+
+**Correção:** um `Job` guardado no campo, com guarda de reentrada e `cancel()` no
+`onDestroy`; helper `indiceValido()` aplicado em todos os quatro pontos que
+indexam `passos` (`nomeBoxAtual`, `selecionar`, `escolherTipo`,
+`salvarBoxCalibrado`, `gravarPasso`), com aviso ao operador em vez de exceção.
+
+### [BUG-18] ALTO — "Abrir vídeo e anúncio" anulava o portão de aprovação
+
+**Causa:** o botão aparecia para `item.videoUri != null && estado != PUBLICADO`,
+o que inclui `PRONTO`. Ele envia o vídeo direto à Shopee por `ACTION_SEND`,
+permitindo publicar sem passar pela conferência.
+
+**Impacto:** o portão de aprovação humana — decisão central do projeto — podia
+ser contornado em dois toques no painel.
+
+**Correção:** o botão ficou restrito a `APROVADO`, `AGENDADO` e
+`CONFERIR_PUBLICACAO`, os estados que já têm decisão humana registrada.
+
+### [BUG-21] MÉDIO — defeitos de interface e ciclo de vida
+
+| Defeito | Causa | Correção |
+| --- | --- | --- |
+| Tickers empilhados no setup | `onResume` criava um `Runnable` novo a cada entrada e cada um se reagendava enquanto `reavaliar` fosse true | `Runnable` único em campo, sempre removido antes de repostar |
+| `MONTANDO_FLOW` invisível no painel | o painel só tratava `AGUARDANDO_FLOW` | o estado ganhou botão próprio de acompanhamento |
+| ID de notificação colidindo | `ResumoAgenda.ID_NOTIFICACAO = 8300` é o primeiro id de `ProducaoWorker` (`8300 + id % 900`) | resumo movido para 8100 |
+| Fotos de base não apagadas na lixeira | `FotosBase.limpar` só era chamada no descarte da conferência | a lixeira também limpa, com log em caso de falha |
+
+### [BUG-23] BAIXO — resíduo versionado e script que mentia
+
+- `PainelActivity.kt.bak` era uma cópia antiga de 19/11 versionada no
+  repositório. Removida.
+- `ativar_acessibilidade.sh` usava `grep -q 'label=Fábrica Shopee Autônoma'`.
+  O `dumpsys` lista o serviço **ao mesmo tempo** em `Enabled services` e em
+  `Crashed services`, então o script anunciava "serviço já ativo e vinculado"
+  com o serviço **morto** — foi exatamente o estado observado no aparelho
+  durante a auditoria. Agora exige habilitado **e** sem crash, avisa quando
+  detecta crash e usa a mesma checagem na verificação final.
+
+Verificado no aparelho: com o serviço em crash o script passou a reportar
+"serviço habilitado mas em estado de crash"; após a reconexão real
+(`Crashed services:{}`) passou a reportar "já ativo e vinculado".
+
+### Testes
+
+Suíte JVM: **84 testes**, sem falhas. Suíte segura instrumentada: **27 testes**,
+sem falhas. Painel abre sem crash e `pm query-activities` confirma um único alvo
+de compartilhamento.

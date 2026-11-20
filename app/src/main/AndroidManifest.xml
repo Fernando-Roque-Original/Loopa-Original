@@ -33,13 +33,12 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <receiver android:name=".ShopeeShareReceiver" android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <data android:mimeType="text/plain"/>
-            </intent-filter>
-        </receiver>
+        <!--
+            O receiver ShopeeShareReceiver foi removido: só registrava log, nunca
+            entrava na fila, e ficava exportado disputando o mesmo ACTION_SEND
+            text/plain que a ShopeeShareReceiverActivity. Dois alvos iguais fazem
+            o seletor do Android mostrar duas entradas "Fábrica Shopee Autônoma".
+        -->
         <activity android:name=".ShopeeShareReceiverActivity" android:exported="true"
             android:noHistory="true">
             <intent-filter>
@@ -48,6 +47,10 @@
                 <data android:mimeType="text/plain"/>
             </intent-filter>
         </activity>
+        <!--
+            Painel exportado porque o "Compartilhar" e o lançador abrem por ele.
+            A variante depurável é quem aceita o gatilho de teste automatizado.
+        -->
         <activity android:name=".PainelActivity" android:exported="true"/>
         <activity android:name=".ConferenciaActivity" android:exported="false"/>
         <activity android:name=".FlowActivity" android:exported="false"/>

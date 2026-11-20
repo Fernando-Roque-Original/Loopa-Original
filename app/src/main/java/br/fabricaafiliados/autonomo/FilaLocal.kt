@@ -48,6 +48,11 @@ internal object FilaLocal {
         withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.cancelarFlow(id) }
         WorkManager.getInstance(c).cancelUniqueWork("producao-$id").result.get()
         WorkManager.getInstance(c).cancelUniqueWork("montagem-flow-$id").result.get()
+        // As fotos de base vivem em filesDir/videos/<id> e so o operador apaga;
+        // sem isso a lixeira deixava as imagens do anuncio ocupando espaco
+        // indefinidamente (o descarte na conferencia ja limpava, a lixeira nao).
+        runCatching { FotosBase.limpar(c, id) }
+            .onFailure { FabricaLog.w("FilaLocal", "Falha ao limpar as fotos da postagem $id: ${it.message}") }
         atualizarAlarme(c)
         ResumoAgenda.atualizar(c)
         true

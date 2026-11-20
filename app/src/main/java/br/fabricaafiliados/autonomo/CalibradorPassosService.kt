@@ -51,6 +51,8 @@ class CalibradorPassosService : Service() {
     private var passos = listOf<PassoMacro>()
     private var indice = 0
     private var gravandoToque = false
+    /** Trabalho de montagem da barra; stopSelf() nao cancela corrotina. */
+    private var trabalho: kotlinx.coroutines.Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -67,7 +69,13 @@ class CalibradorPassosService : Service() {
             FilaLocal.notificar(this, "Ative a acessibilidade para calibrar os boxes.")
             stopSelf(); return START_NOT_STICKY
         }
-        escopo.launch {
+        // `stopSelf()` NAO cancela uma corrotina ja lancada. A versao anterior
+        // chamava stopSelf() dentro deste bloco e continuava montando a barra
+        // depois do servico encerrado: `passos` ficava vazio, `indice` = 0 e
+        // `passos[indice]` estourava IndexOutOfBoundsException, derrubando o
+        // calibrador em vez de avisar o operador.
+        if (trabalho?.isActive == true) return START_NOT_STICKY
+        trabalho = escopo.launch {
             val dao = runCatching { FabricaDb.obter(this@CalibradorPassosService).dao() }.getOrNull()
             macro = dao?.macro(macroId)
             passos = dao?.passos(macroId).orEmpty()
@@ -75,6 +83,7 @@ class CalibradorPassosService : Service() {
                 FilaLocal.notificar(this@CalibradorPassosService, "Esta macro não tem passos para calibrar.")
                 stopSelf(); return@launch
             }
+            indice = 0
             montarBarra()
             ShopeeAutoPosterService.instancia?.abrirAplicativo(pacote)
         }
@@ -143,7 +152,16 @@ class CalibradorPassosService : Service() {
         selecionar(0, botoes)
     }
 
+    /**
+     * Indice valido para [passos].
+     *
+     * Com a lista vazia `lastIndex` e -1 e qualquer acesso direto estoura
+     * IndexOutOfBoundsException. Todos os pontos que indexam passam por aqui.
+     */
+    private fun indiceValido(): Boolean = passos.isNotEmpty() && indice in passos.indices
+
     private fun nomeBoxAtual(): String {
+        if (!indiceValido()) return "passo_${indice + 1}"
         val p = passos[indice]
         val limpo = p.seletor.removePrefix("box:").trim()
         return if (limpo.isNotBlank() && !limpo.contains(":id/")) limpo
@@ -151,6 +169,11 @@ class CalibradorPassosService : Service() {
     }
 
     private fun selecionar(i: Int, botoes: List<Button>) {
+        // Sem passos nao ha o que selecionar; sair antes de indexar evita o crash.
+        if (passos.isEmpty()) {
+            dica?.text = "Esta macro não tem passos para calibrar."
+            return
+        }
         indice = i.coerceIn(0, passos.lastIndex)
         for ((j, b) in botoes.withIndex()) {
             val ativo = j == indice
@@ -172,11 +195,13 @@ class CalibradorPassosService : Service() {
     }
 
     private fun escolherTipo() {
+        if (!indiceValido()) { FilaLocal.notificar(this, "Nenhum passo selecionado para calibrar."); return }
         val tipos = TipoPasso.entries.map { it.name }
         android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle("Tipo do passo ${indice + 1}")
             .setItems(tipos.toTypedArray()) { _, qual ->
                 val escolhido = tipos[qual]
+                if (!indiceValido()) return@setItems
                 passos = passos.toMutableList().also {
                     it[indice] = it[indice].copy(tipo = escolhido)
                 }
@@ -243,6 +268,7 @@ class CalibradorPassosService : Service() {
 
     private fun salvarBoxCalibrado(captura: CalibracaoOverlayView.CapturaBox) {
         val acess = ShopeeAutoPosterService.instancia ?: return
+        if (!indiceValido()) { FilaLocal.notificar(this, "Nenhum passo selecionado para calibrar."); return }
         val tela = acess.tamanhoTela()
         val atual = passos[indice]
         val anterior = BoxRepositorio.obter(this, captura.nome)
@@ -340,6 +366,7 @@ class CalibradorPassosService : Service() {
         escopo.launch {
             try {
                 val m = macro ?: return@launch
+                if (!indiceValido()) return@launch
                 FabricaDb.obter(this@CalibradorPassosService)
                     .salvarMacro(m.copy(atualizadoEm = System.currentTimeMillis()), passos)
                 val p = passos[indice]
@@ -354,6 +381,8 @@ class CalibradorPassosService : Service() {
     }
 
     override fun onDestroy() {
+        trabalho?.cancel()
+        trabalho = null
         fecharMira()
         barra?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }
         barra = null

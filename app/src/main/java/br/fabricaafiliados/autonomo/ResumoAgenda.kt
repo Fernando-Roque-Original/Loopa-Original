@@ -38,7 +38,18 @@ import java.util.concurrent.TimeUnit
 internal object ResumoAgenda {
 
     const val CH_RESUMO = "fabrica_resumo"
-    const val ID_NOTIFICACAO = 8300
+
+    /**
+     * Id da notificacao permanente do resumo.
+     *
+     * Era 8300, que e exatamente o primeiro id do intervalo do
+     * [ProducaoWorker] (`8300 + id % 900`, faixa 8300..9199). Com a postagem de
+     * id multiplo de 900 em producao, o resumo e a notificacao de progresso
+     * disputavam o mesmo id: um substituia o outro na gaveta. O resumo saiu da
+     * faixa dos workers.
+     */
+    const val ID_NOTIFICACAO = 8100
+
     private const val TRABALHO = "resumo-agenda"
 
     private val DIA = DateTimeFormatter.ofPattern("dd/MM")

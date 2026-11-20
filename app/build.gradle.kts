@@ -17,6 +17,12 @@ android {
         ndk {
             abiFilters += setOf("arm64-v8a", "x86_64")
         }
+        // BuildConfig.DEBUG é usado para restringir o gatilho de teste
+        // automatizado do painel, que de outro modo permitiria a qualquer app
+        // instalado iniciar uma execução real da macro da Shopee.
+        buildFeatures {
+            buildConfig = true
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -15,13 +15,25 @@ export ANDROID_HOME="$HOME/Android/Sdk"
 ADB="adb -s $S"
 COMP="br.fabricaafiliados.autonomo/br.fabricaafiliados.autonomo.ShopeeAutoPosterService"
 
-ativo() { $ADB shell settings get secure enabled_accessibility_services 2>/dev/null | tr -d '\r' | grep -q "autonomo"; }
+# O servico esta habilitado E vinculado?
+#
+# A checagem antiga era `grep -q 'label=Fábrica Shopee Autônoma'`. O dumpsys
+# lista o servico AO MESMO TEMPO em "Enabled services" e em "Crashed services"
+# quando ele habilitou e caiu (reinstalacao, economia de bateria): o grep casava
+# nas duas linhas e o script anunciava "servico ja ativo e vinculado" com o
+# servico morto, deixando a macro sem acessibilidade.
+#
+# Agora exigimos a linha de habilitados E a ausencia da linha de crash.
+habilitado() { $ADB shell dumpsys accessibility 2>/dev/null | grep -q 'Enabled services:{{.*autonomo'; }
+em_crash()   { $ADB shell dumpsys accessibility 2>/dev/null | grep -q 'Crashed services:{{.*autonomo'; }
+vinculado()  { habilitado && ! em_crash; }
 
-if ativo; then
-  # Confirma que esta de fato vinculado, e nao so listado.
-  if $ADB shell 'dumpsys accessibility' 2>/dev/null | grep -q 'label=Fábrica Shopee Autônoma'; then
-    echo "servico ja ativo e vinculado"; exit 0
-  fi
+if vinculado; then
+  echo "servico ja ativo e vinculado"; exit 0
+fi
+
+if em_crash; then
+  echo "servico habilitado mas em estado de crash; reiniciando vinculo"
 fi
 
 # Caminho rapido: escrever direto na lista resolve quando o servico nunca foi
@@ -29,7 +41,7 @@ fi
 $ADB shell settings put secure enabled_accessibility_services "$COMP" >/dev/null 2>&1
 $ADB shell settings put secure accessibility_enabled 1 >/dev/null 2>&1
 sleep 3
-if $ADB shell 'dumpsys accessibility' 2>/dev/null | grep -q 'label=Fábrica Shopee Autônoma'; then
+if vinculado; then
   echo "servico ativado"; exit 0
 fi
 
@@ -73,7 +85,7 @@ dump s5
 PERM=$(achar s5 "Permitir")
 [ -n "$PERM" ] && $ADB shell input tap $PERM && sleep 3
 
-if $ADB shell 'dumpsys accessibility' 2>/dev/null | grep -q 'label=Fábrica Shopee Autônoma'; then
+if vinculado; then
   echo "servico ativado"
 else
   echo "FALHOU: reative manualmente em Configuracoes > Acessibilidade"

@@ -376,20 +376,28 @@ class SetupWizardActivity : Tela() {
         // O servico de acessibilidade pode conectar alguns segundos depois de a
         // tela abrir. Sem reavaliar, o checklist fica mostrando "falta
         // acessibilidade" mesmo com o servico ja ativo.
-        val tique = object : Runnable {
-            override fun run() {
-                if (!reavaliar) return
-                atualizar()
-                handler.postDelayed(this, 1_500)
-            }
-        }
+        //
+        // O ticker anterior era recriado a cada onResume e cada instancia
+        // reagendava a si mesma enquanto `reavaliar` fosse true: abrir a tela
+        // varias vezes (ou voltar de uma permissao) empilhava varios tickers
+        // rodando juntos, e cada um chamava atualizar() a cada 1,5s. Agora
+        // existe um unico Runnable guardado no campo, sempre removido antes.
         reavaliar = true
+        handler.removeCallbacks(tique)
         handler.postDelayed(tique, 1_500)
+    }
+
+    private val tique = object : Runnable {
+        override fun run() {
+            if (!reavaliar) return
+            atualizar()
+            handler.postDelayed(this, 1_500)
+        }
     }
 
     override fun onPause() {
         reavaliar = false
-        handler.removeCallbacksAndMessages(null)
+        handler.removeCallbacks(tique)
         super.onPause()
     }
 
