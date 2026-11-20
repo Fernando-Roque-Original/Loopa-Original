@@ -26,5 +26,30 @@ internal object LinkShopee {
     private fun urlHttps(u: HttpUrl) = u.isHttps && u.port == 443 && u.username.isEmpty() && u.password.isEmpty()
 
     fun ids(u: HttpUrl): Pair<String, String>? =
-        reItem.find(u.encodedPath)?.let { it.groupValues[1] to it.groupValues[2] }
+        ids(u, 0)
+
+    private fun ids(u: HttpUrl, profundidade: Int): Pair<String, String>? {
+        if (!anuncio(u) || profundidade > 4) return null
+        reItem.find(u.encodedPath)?.let { return it.groupValues[1] to it.groupValues[2] }
+        val loja = u.queryParameter("shopid") ?: u.queryParameter("shop_id")
+        val item = u.queryParameter("itemid") ?: u.queryParameter("item_id")
+        if (loja?.matches(Regex("[1-9][0-9]*")) == true && item?.matches(Regex("[1-9][0-9]*")) == true)
+            return loja to item
+        for (chave in listOf("url", "redirect", "redirect_url", "deep_link_value", "af_web_dp")) {
+            val interna = u.queryParameter(chave)?.toHttpUrlOrNull() ?: continue
+            ids(interna, profundidade + 1)?.let { return it }
+        }
+        return null
+    }
+
+    /** A página curta móvel usa CONFIG.httpUrl em JavaScript em vez de HTTP 302. */
+    fun destinoIntermediario(html: String): HttpUrl? {
+        val literal = Regex("""\bhttpUrl\s*:\s*"((?:\\.|[^"\\])*)"""").find(html)?.groupValues?.get(1)
+            ?: return null
+        val texto = Regex("""\\u([0-9a-fA-F]{4})|\\([/\\"])""").replace(literal) { m ->
+            if (m.groupValues[1].isNotEmpty()) m.groupValues[1].toInt(16).toChar().toString()
+            else m.groupValues[2]
+        }
+        return texto.toHttpUrlOrNull()?.takeIf(::anuncio)
+    }
 }

@@ -15,8 +15,21 @@ internal object ExtratorShopee {
 
     fun extrair(origem: Produto): Produto {
         val entrada = origem.origem.toHttpUrlOrNull() ?: error("URL inválida.")
+        return extrairPagina(origem, entrada, 4)
+    }
+
+    private fun extrairPagina(origem: Produto, entrada: HttpUrl, restantes: Int): Produto {
+        check(restantes > 0) { "Excesso de páginas intermediárias no link compartilhado." }
         return requisitar(entrada, LinkShopee::anuncio) { url, r ->
             val html = requireNotNull(r.body).lerAte(3 * 1024 * 1024).decodeToString()
+            if (LinkShopee.ids(url) == null) {
+                LinkShopee.destinoIntermediario(html)?.takeIf { it != url }?.let { destino ->
+                    val ids = LinkShopee.ids(destino)
+                    val proxima = if (ids != null) requireNotNull("https://shopee.com.br/product/${ids.first}/${ids.second}".toHttpUrlOrNull()) else destino
+                    FabricaLog.i("ExtratorShopee", "Resolvendo página intermediária do compartilhamento.")
+                    return@requisitar extrairPagina(origem, proxima, restantes - 1)
+                }
+            }
             val doc = Jsoup.parse(html, url.toString())
             val json = doc.select("script[type=application/ld+json]").firstNotNullOfOrNull {
                 runCatching { acharProduto(JSONObject(it.data())) }.getOrNull()
