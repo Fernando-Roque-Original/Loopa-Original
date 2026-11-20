@@ -23,6 +23,19 @@ Não é necessário escolher fotos, colar prompts, apertar Gerar ou importar cli
 por cena. O PC serve para desenvolvimento/instalação e não executa esse caminho.
 A alternativa de montagem local com fotos continua disponível no painel.
 
+## Publicar imediatamente da conferência
+
+O botão **Publicar Imediatamente** oferece a confirmação **Aprovar e Iniciar Agora**.
+Essa confirmação aprova o vídeo PRONTO e reserva a execução de forma atômica, fora
+da grade. Antes da correção de 20/11/2026, o botão chamava uma rotina que recusava
+PRONTO e retornava uma falha genérica. A agenda continua sem poder iniciar PRONTO
+sem a decisão humana; dois toques concorrentes só reservam uma execução.
+
+O app informa o motivo disponível se não conseguir iniciar, inclusive tarefa já
+em andamento, tela bloqueada ou falha de isolamento do vídeo. A validação dessa
+correção usa `PublicarAgoraDeviceTest`, com banco em memória e sem executar a
+macro da Shopee ou modificar os registros do usuário.
+
 ## Retomada e erros
 
 A sessão fica no armazenamento privado, separada do pacote versionado. Cada

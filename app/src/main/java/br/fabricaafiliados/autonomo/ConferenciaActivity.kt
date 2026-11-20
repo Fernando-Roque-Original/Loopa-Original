@@ -188,7 +188,7 @@ class ConferenciaActivity : Tela() {
             cardAcoes.textoMuted("Esta postagem já foi processada. Estado: ${atual.estado}.")
         }
 
-        if (atual.estado !in listOf(Estado.PUBLICADO.name, Estado.DESCARTADO.name)) {
+        if (atual.estado in listOf(Estado.PRONTO.name, Estado.APROVADO.name, Estado.AGENDADO.name, Estado.CONFERIR_PUBLICACAO.name)) {
             cardAcoes.botaoSecundario("Publicar Imediatamente (Executar Macro Agora)") { publicarAgora() }
         }
 
@@ -289,15 +289,25 @@ class ConferenciaActivity : Tela() {
                 .setPositiveButton("Entendi", null).show()
             return
         }
+        if (servico.estaOcupado()) { aviso("O celular está executando outra tarefa. Aguarde terminar."); return }
         AlertDialog.Builder(this).setTitle("Executar Publicação Agora")
-            .setMessage("A macro padrão da Shopee vai abrir o app, isolar este vídeo na galeria e executar todos os passos automaticamente.")
+            .setMessage("Ao confirmar, você aprova este vídeo para execução imediata, fora da grade. A macro da Shopee vai abrir o app, isolar este vídeo na galeria e executar os passos automaticamente.")
             .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Iniciar Agora") { _, _ ->
+            .setPositiveButton("Aprovar e Iniciar Agora") { _, _ ->
                 tarefas.launch {
-                    when (Publicacao.executar(this@ConferenciaActivity, id, System.currentTimeMillis())) {
+                    when (Publicacao.executar(this@ConferenciaActivity, id, System.currentTimeMillis(), aprovarNaConferencia = true)) {
                         Publicacao.Resultado.EXECUTADA -> { aviso("Automação da Shopee iniciada!"); finish() }
                         Publicacao.Resultado.SEM_MACRO -> aviso("Macro ou acessibilidade indisponível.")
-                        Publicacao.Resultado.FALHOU -> aviso("Não foi possível iniciar a automação.")
+                        Publicacao.Resultado.FALHOU -> {
+                            val atual = db.dao().postagem(id)
+                            val motivo = when {
+                                servico.estaOcupado() -> "O celular já está executando outra tarefa. Aguarde terminar."
+                                !servico.telaLivre() -> "Desbloqueie o celular para iniciar a automação."
+                                atual?.estado == Estado.CANCELADO.name -> "A postagem foi removida da fila."
+                                else -> atual?.detalhe ?: "A postagem mudou de estado. Abra novamente para conferir."
+                            }
+                            aviso(motivo)
+                        }
                     }
                 }
             }.show()

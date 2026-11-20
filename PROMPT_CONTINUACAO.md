@@ -1,3 +1,10 @@
+CORREÇÃO POSTERIOR — 20/11/2026: Publicar Imediatamente na conferência
+recusava PRONTO. Agora a confirmação humana passa aprovarNaConferencia=true;
+Publicacao.reservar usa aprovarEIniciarPublicacao (PRONTO → EXECUTANDO com
+aprovadaEm) numa operação atômica. Agenda mantém aprovação prévia obrigatória.
+PublicarAgoraDeviceTest usa banco em memória para testar aprovação explícita,
+disparos concorrentes, agendamento e cancelamento, sem publicar na Shopee.
+
 ATUALIZAÇÃO PRIORITÁRIA — 20/11/2026
 
 O Flow autônomo foi implementado e homologado no Redmi Note 8/Android 13 com

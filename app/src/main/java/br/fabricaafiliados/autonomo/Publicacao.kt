@@ -37,11 +37,11 @@ internal object Publicacao {
     /**
      * Reserva a postagem para execucao e dispara a macro.
      *
-     * A transicao CONFERIR_PUBLICACAO -> EXECUTANDO e compare-and-set: uma
-     * segunda tentativa so ocorre depois que a primeira for conciliada, o que
-     * evita disparar duas publicacoes para o mesmo item.
+     * A reserva e compare-and-set para impedir dois disparos concorrentes.
+     * PRONTO so pode entrar mediante aprovacao explicita na conferencia;
+     * os chamados da agenda continuam exigindo o estado previamente aprovado.
      */
-    suspend fun executar(c: Context, postagemId: Long, agora: Long): Resultado {
+    suspend fun executar(c: Context, postagemId: Long, agora: Long, aprovarNaConferencia: Boolean = false): Resultado {
         val db = FabricaDb.obter(c)
         val dao = db.dao()
         val item = dao.postagem(postagemId) ?: return Resultado.FALHOU
@@ -56,12 +56,7 @@ internal object Publicacao {
             return Resultado.FALHOU
         }
 
-        val reservado = dao.mudarEstado(postagemId, Estado.APROVADO.name, Estado.EXECUTANDO.name,
-            "Executando a macro de publicação.", agora) == 1 ||
-            dao.mudarEstado(postagemId, Estado.AGENDADO.name, Estado.EXECUTANDO.name,
-                "Executando a macro de publicação.", agora) == 1 ||
-            dao.mudarEstado(postagemId, Estado.CONFERIR_PUBLICACAO.name, Estado.EXECUTANDO.name,
-                "Executando a macro de publicação.", agora) == 1
+        val reservado = reservar(dao, postagemId, agora, aprovarNaConferencia)
         if (!reservado) return Resultado.FALHOU
 
         val manual = item.confirmacaoManual
@@ -89,6 +84,14 @@ internal object Publicacao {
             return Resultado.FALHOU
         }
         return Resultado.EXECUTADA
+    }
+
+    /** Somente a confirmação da conferência pode liberar um PRONTO. Não agenda entre aprovação e reserva. */
+    internal suspend fun reservar(dao: FabricaDao, id: Long, agora: Long, aprovarNaConferencia: Boolean = false): Boolean {
+        if (aprovarNaConferencia && dao.aprovarEIniciarPublicacao(id, agora) == 1) return true
+        return listOf(Estado.APROVADO, Estado.AGENDADO, Estado.CONFERIR_PUBLICACAO).any { estado ->
+            dao.mudarEstado(id, estado.name, Estado.EXECUTANDO.name, "Executando a macro de publicação.", agora) == 1
+        }
     }
 
     /**

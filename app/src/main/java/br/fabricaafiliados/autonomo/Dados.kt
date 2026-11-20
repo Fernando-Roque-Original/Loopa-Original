@@ -235,6 +235,14 @@ interface FabricaDao {
     """)
     suspend fun aprovar(id: Long, agora: Long): Int
 
+    /** A confirmação humana de publicar agora aprova e reserva sem passar pela grade. */
+    @Query("""
+        UPDATE PostagemAgendada SET estado='EXECUTANDO', aprovadaEm=:agora, horario=NULL,
+        publicacaoObservada=NULL, detalhe='Executando a macro de publicação.', atualizadoEm=:agora
+        WHERE id=:id AND estado='PRONTO' AND videoUri IS NOT NULL AND videoUri<>''
+    """)
+    suspend fun aprovarEIniciarPublicacao(id: Long, agora: Long): Int
+
     /** Reprovacao: PRONTO -> DESCARTADO, liberando o produto para nova producao. */
     @Query("""
         UPDATE PostagemAgendada SET estado = 'DESCARTADO', detalhe = :motivo, atualizadoEm = :agora
