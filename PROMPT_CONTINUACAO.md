@@ -1,3 +1,30 @@
+ATUALIZAÇÃO DE 19/11/2026 — houve novo trabalho depois do checkpoint abaixo.
+Leia primeiro `docs/google-flow-celular.md` e confira `git log`/`git status`.
+
+- Corrigido o link curto móvel da Shopee que usa CONFIG.httpUrl em JavaScript.
+  O compartilhamento e a extração foram testados com anúncio real do aparelho.
+- Adicionada lixeira: marca CANCELADO, libera horário, cancela workers e oculta
+  o item da fila. Preserva o vídeo exportado. Recompartilhar permite nova produção.
+- Corrigida a confusão entre o símbolo ° de 200°C e emojis.
+- Google Flow no próprio celular integrado como modo inicial, com alternativa
+  local no painel. Pacote por anúncio: foto, prompts de duas cenas, preenchimento
+  assistido da UI nativa, importação explícita e montagem FFmpeg/TTS/legendas.
+  A referência e o botão Gerar no Google Flow são operados pelo usuário.
+  Não há automação integral da geração/download nem API privada do Google.
+- Estados novos: AGUARDANDO_FLOW e MONTANDO_FLOW. A montagem termina em PRONTO,
+  sem aprovação e sem horário. O teste completo aleatório informa que aguarda
+  cenas quando Flow está selecionado; o checkpoint de 127,3 s abaixo é histórico
+  e corresponde ao modo local anterior.
+- Validação atual: 60 testes JVM e 3 instrumentados aprovados. Montagem do Flow
+  testada com duas amostras controladas via worker real, exportação e bloqueio
+  de agendamento sem aprovação. Nenhuma geração Google foi disparada no teste.
+- Dois anúncios reais que falhavam chegaram a AGUARDANDO_FLOW. A versão foi
+  instalada e o preenchimento do prompt no Google Flow foi conferido.
+
+O restante deste documento descreve o checkpoint anterior e suas restrições.
+
+---
+
 Você vai continuar o projeto FabricaAfiliados. Primeiro leia este contexto e
 os arquivos indicados. Na sua primeira resposta, confirme brevemente o
 entendimento e **aguarde minhas ordens antes de alterar código ou operar o celular**.

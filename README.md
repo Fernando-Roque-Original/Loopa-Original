@@ -1,10 +1,11 @@
 # Fábrica Shopee Autônoma (Android)
 
-App Android nativo em Kotlin que publica vídeos UGC de produtos da Shopee **sem PC**.
+App Android nativo em Kotlin para preparar, conferir e publicar vídeos UGC de produtos da Shopee **sem PC**.
 
 O fluxo inteiro roda no aparelho: você compartilha um anúncio da Shopee, o app
-extrai os dados públicos, gera o roteiro com IA, produz o vídeo com narração e
-legenda, e publica na Shopee usando uma macro de acessibilidade — até 15 vezes
+extrai os dados públicos e gera o roteiro com IA. Você pode usar o Google Flow
+no celular para gerar duas cenas ou escolher a montagem local com fotos. O app
+monta o vídeo com narração e legendas e, após aprovação, executa a macro de acessibilidade — até 15 vezes
 por dia entre 08h e 23h.
 
 ---
@@ -20,11 +21,16 @@ Share Shopee ─► Fila (Room) ─► Extração ─► IA (roteiro/legenda)
    O link vai para a fila local (`share_queue`).
 2. **Preparar** — um `WorkManager` extrai título, fotos e preço público, e a IA
    escreve roteiro, legenda SEO e prompt visual.
-3. **Produzir** — FFmpeg + `MediaCodec` montam um MP4 vertical 1080×1920 com
-   narração TTS em português e legendas queimadas.
+3. **Produzir** — no modo Google Flow, abra o pacote da fila, gere e importe as
+   duas cenas no celular. FFmpeg + `MediaCodec` montam um MP4 vertical 1080×1920
+   com narração TTS em português e legendas. A montagem local anterior também
+   está disponível no seletor de vídeos do painel.
 4. **Conferir** — o vídeo aparece na tela de Conferência; você aprova ou reprova.
 5. **Publicar** — só o que for aprovado recebe horário. No horário, a macro de
    acessibilidade executa os 20 passos na Shopee e publica.
+
+Cada card da fila tem uma lixeira para cancelar e remover o item. Veja o
+[guia de Google Flow, compartilhamento e lixeira](docs/google-flow-celular.md).
 
 ---
 
