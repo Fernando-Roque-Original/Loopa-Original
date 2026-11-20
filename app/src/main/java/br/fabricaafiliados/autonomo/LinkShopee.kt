@@ -15,10 +15,23 @@ internal object LinkShopee {
             else requireNotNull("https://shopee.com.br/product/${ids.first}/${ids.second}".toHttpUrlOrNull())
         }
 
+    /**
+     * Dominios curtos oficiais.
+     *
+     * `shope.ee` e o encurtador que a Shopee Brasil mais usa no
+     * compartilhamento. Faltava na lista: `anuncio()` aceitava `shopee.ee` e
+     * `shp.ee`, mas nao `shope.ee`, entao o link que o proprio
+     * `RadarActivity` anuncia ("toque em Compartilhar") era descartado como
+     * "Origem Shopee nula" e nada entrava na fila.
+     * Os dois "e" de `shopee.ee` nao cobrem o dominio real.
+     */
+    private val DOMINIOS_CURTOS = setOf(
+        "shope.ee", "shp.ee", "shopee.ee",
+    )
+
     fun anuncio(u: HttpUrl): Boolean = urlHttps(u) &&
         (u.host == "shopee.com.br" || u.host.endsWith(".shopee.com.br") ||
-         u.host == "shopee.ee" || u.host.endsWith(".shopee.ee") ||
-         u.host == "shp.ee" || u.host.endsWith(".shp.ee"))
+         DOMINIOS_CURTOS.any { u.host == it || u.host.endsWith(".$it") })
 
     fun imagem(u: HttpUrl): Boolean = urlHttps(u) && (anuncio(u) || u.host.endsWith(".susercontent.com") ||
         u.host.endsWith(".shopeemobile.com"))

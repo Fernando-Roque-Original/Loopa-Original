@@ -504,25 +504,27 @@ class PainelActivity : Tela() {
         private val FORMATAR = DateTimeFormatter.ofPattern("dd/MM HH:mm")
 
         /**
-         * Consome um item pendente da `share_queue` (SharedPreferences), valida a URL Shopee,
+         * Consome um item pendente da `share_queue`, valida a URL Shopee,
          * persiste em Room (`Produto` + `PostagemAgendada`) e dispara `FilaLocal.preparar()`.
+         *
+         * A fila e FIFO ([FilaCompartilhamento]): consome o mais antigo. Item com
+         * URL invalida e descartado, mas devolvido no log, para nao travar a fila
+         * atras de um link que nunca vai resolver.
          */
         suspend fun processarFilaCompartilhamentoSincrono(
             context: Context,
             reiniciarSeExistir: Boolean = false,
             imagensPreExtraidas: String? = null,
         ): PostagemAgendada? = withContext(Dispatchers.IO) {
-            val prefs = context.getSharedPreferences("share_queue", Context.MODE_PRIVATE)
-            val url = prefs.getString("pending_url", null)
-            val titulo = prefs.getString("pending_title", null)
-            if (url.isNullOrBlank()) return@withContext null
+            val pendente = FilaCompartilhamento.retirar(context) ?: return@withContext null
+            val url = pendente.url
+            val titulo = pendente.titulo
 
-            FabricaLog.i("ShopeeShare", "Processando fila de compartilhamento: $url")
-            prefs.edit().remove("pending_url").remove("pending_title").commit()
+            FabricaLog.i("ShopeeShare", "Processando fila de compartilhamento: $url (${FilaCompartilhamento.tamanho(context)} restantes)")
 
             val origem = LinkShopee.doTexto(url)
             if (origem == null) {
-                FabricaLog.w("ShopeeShare", "URL inválida na fila: $url")
+                FabricaLog.w("ShopeeShare", "URL inválida na fila, descartada: $url")
                 return@withContext null
             }
 

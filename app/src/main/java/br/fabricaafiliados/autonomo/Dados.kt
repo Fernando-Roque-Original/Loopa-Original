@@ -120,6 +120,17 @@ data class ConfiguracaoApp(
 interface FabricaDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun inserirProduto(produto: Produto): Long
     @Query("SELECT * FROM Produto WHERE origem = :origem") suspend fun produtoPelaOrigem(origem: String): Produto?
+    /**
+     * Busca pelo par loja/item, que e a identidade real do anuncio na Shopee.
+     *
+     * O indice unico `(lojaId, itemId)` ja existia na entidade, mas nenhuma
+     * consulta o usava: dois links diferentes do MESMO anuncio (universal link,
+     * encurtador, `?smtt=` de afiliado) geram `origem` distintas (ou uma origem
+     * passa por `product/`) e criavam dois produtos para o mesmo anuncio — dois
+     * videos, duas publicacoes e possivel duplicidade na Shopee.
+     */
+    @Query("SELECT * FROM Produto WHERE lojaId = :lojaId AND itemId = :itemId LIMIT 1")
+    suspend fun produtoPeloPar(lojaId: String, itemId: String): Produto?
     @Query("SELECT * FROM Produto WHERE id = :id") suspend fun produto(id: Long): Produto?
     @Update suspend fun atualizarProduto(produto: Produto)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun inserirPostagem(postagem: PostagemAgendada): Long
@@ -317,6 +328,9 @@ interface FabricaDao {
 
     @Query("UPDATE PostagemAgendada SET horario = NULL, atualizadoEm = :agora WHERE id = :id")
     suspend fun limparHorario(id: Long, agora: Long): Int
+
+    @Query("UPDATE PostagemAgendada SET produtoId = :produtoId, atualizadoEm = :agora WHERE id = :id")
+    suspend fun apontarPostagemParaProduto(id: Long, produtoId: Long, agora: Long): Int
 
     @Query("UPDATE PostagemAgendada SET confirmacaoManual = :manual, atualizadoEm = :agora WHERE id = :id")
     suspend fun atualizarConfirmacaoManual(id: Long, manual: Boolean, agora: Long): Int

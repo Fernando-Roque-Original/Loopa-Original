@@ -195,3 +195,101 @@ pré-condições de `aprovarEIniciarPublicacao`.
 
 Suíte segura completa: **20 testes instrumentados, sem falhas**. Suíte JVM com
 76 testes. O banco real permaneceu intacto.
+
+---
+
+## Onda 4 — Compartilhamento, extração, validação e Flow
+
+### [BUG-10] ALTO — `shope.ee` (encurtador oficial) era rejeitado
+
+**Causa:** `LinkShopee.anuncio` aceitava `shopee.ee` (dois "e") e `shp.ee`, mas
+não `shope.ee` — o encurtador que a Shopee Brasil mais usa.
+
+**Impacto:** o app descartava o link como "Origem Shopee nula" e nada entrava na
+fila. É o caminho feliz do produto falhando em silêncio.
+
+**Correção:** os domínios curtos foram reunidos em `DOMINIOS_CURTOS` com
+comparação por host exato ou sufixo `.dominio`, o que também **rejeita**
+`shope.ee.exemplo.net` e `falsoshope.ee`.
+
+### [BUG-09] MÉDIO — mesmo anúncio criava dois produtos
+
+**Causa:** o índice único `(lojaId, itemId)` já existia na entidade, mas nenhuma
+consulta o usava. Dois links do **mesmo anúncio** (encurtador, universal link,
+parâmetro de afiliado) geram `origem` distintas.
+
+**Impacto:** dois produtos, dois vídeos e duas publicações do mesmo anúncio.
+
+**Correção:** `produtoPeloPar` consulta o par canônico durante a extração; ao
+encontrar um produto já existente, a postagem é reapontada para ele
+(`apontarPostagemParaProduto`) e o log registra o reaproveitamento.
+
+### [BUG-15] MÉDIO — dimensão de produto recusada como preço
+
+**Causa:** o ramo `\b\d{1,5}\s*[x×]\s*\d` da regex de preço existia para pegar
+"3x de 10 reais", mas casava **medida de produto**: "Tapete 60x40",
+"Caixa 30x20x15".
+
+**Impacto:** títulos reais da Shopee com medidas faziam a legenda ser recusada
+com "Roteiro ou legenda contém menção a preço", e a produção ia para ERRO por um
+motivo falso.
+
+**Correção:** o `x` de parcelamento agora exige contexto explícito (`3x de`,
+`3x sem juros`, `3x R$`, `em 3x`). Dimensão isolada deixou de casar, e os casos
+de preço real continuam bloqueados.
+
+### [BUG-16] ALTO — compartilhar dois anúncios perdia o primeiro
+
+**Causa:** a fila eram dois campos únicos, `pending_url` e `pending_title`.
+Compartilhar A e depois B antes de o painel consumir **substituía** A.
+
+**Impacto:** a primeira ação do operador desaparecia sem aviso.
+
+**Correção:** `FilaCompartilhamento`, fila FIFO em uma string com separadores que
+não ocorrem em URLs ou títulos. Limite de 20 descartando os mais antigos;
+`devolver` recoloca na frente em caso de falha; os campos antigos são limpos na
+gravação para uma instalação atualizada não consumir um pendente obsoleto.
+Produtor (`ShopeeShareReceiverActivity`, `TesteAutomatico`) e consumidor
+(`PainelActivity`) passaram a usar a mesma API.
+
+### [BUG-19] MÉDIO — busca de projeto no Flow podia criar projeto duplicado
+
+**Causa:** `procurarNaLista` parava quando a lista de nomes **visíveis** repetia
+o ciclo anterior. Numa lista com carregamento tardio o conjunto visível pode
+ficar idêntico por um ciclo enquanto o conteúdo abaixo ainda não renderizou.
+
+**Impacto:** a busca desistia, `projeto()` criava um projeto novo e a mesma cena
+ganhava **projeto duplicado** — o próprio código já declara a intenção de nunca
+duplicar.
+
+**Correção:** a parada agora exige simultaneamente ausência de progresso no
+conteúdo e ausência de rolagem aceita, com tolerância de 3 ciclos e log.
+
+### [BUG-20] MÉDIO — vídeo em gravação podia ser associado à cena errada
+
+**Causa:** `FlowDownloads.listar` consultava sem `QUERY_ARG_MATCH_PENDING`. O
+MediaProvider filtra `is_pending = 1` **antes** da cláusula SQL, então a linha
+ainda em gravação não entrava na baseline `videosAntesDownload`.
+
+**Impacto:** ao terminar, ela surgia como "único arquivo novo do Flow" e podia
+ser associada à cena errada.
+
+**Correção:** a consulta passou a incluir pendentes explicitamente, o mesmo
+cuidado que `GaleriaHelper.argumentos` já documenta.
+
+### Testes
+
+`LinksEPrecosTest` (7 casos JVM): `shope.ee` aceito, domínios curtos antigos,
+domínios falsos e HTTP recusados, dimensões de produto aceitas (2D e 3D) e seis
+formas de preço real ainda bloqueadas.
+
+`FilaCompartilhamentoDeviceTest` (6 casos): FIFO preservando o primeiro share,
+limite de 20, título com separador sem corromper a fila, `devolver` na frente,
+índice único do par `(lojaId, itemId)` e reapontamento da postagem.
+
+A suíte gravava na `shared_prefs/share_queue.xml` real porque sobrescrever
+`filesDir` não isola `getSharedPreferences`. Uma execução deixou dois links de
+teste na fila do usuário; o resíduo foi removido e o teste passou a desviar
+`getSharedPreferences` e a limpar no `@After`.
+
+Suíte JVM: **84 testes**. Suíte segura instrumentada: **27 testes**, sem falhas.

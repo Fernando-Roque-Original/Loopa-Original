@@ -21,7 +21,26 @@ data class ConteudoUgc(val roteiro: String, val legenda: String, val promptVisua
 
 internal object RegrasUgc {
     val ctas = listOf("Clica no carrinho laranja aqui embaixo", "Clica no carrinho para garantir o seu")
-    private val preco = Regex("""(?iu)(?:[\p{Sc}]|\b(?:reais?|centavos?|dólares?|dolares?|preços?|precos?|cust(?:a|am|o|os|ando)|parcelas?|parcelad[oa]s?|barat[oa]s?)\b|\b\d{1,5}\s*[x×]\s*\d|\b\d{1,5},\d{2}\b)""")
+
+    /**
+     * Menção a preço.
+     *
+     * O ramo `\b\d{1,5}\s*[x×]\s*\d` existia para pegar "3x de 10 reais", mas
+     * casava também **dimensão de produto**: "Tapete 60x40", "Caixa 30x20x15".
+     * Como `titulo` é passado ao validador, títulos reais da Shopee com medidas
+     * faziam a legenda ser recusada com "Roteiro ou legenda contém menção a
+     * preço", e a produção ia para ERRO por um motivo falso.
+     *
+     * O `x` de parcelamento agora exige contexto explícito: "3x de", "3x sem
+     * juros", "em 3x" ou "3x R$". Dimensão isolada deixa de casar.
+     */
+    private val preco = Regex(
+        """(?iu)(?:[\p{Sc}]""" +
+            """|\b(?:reais?|centavos?|dólares?|dolares?|preços?|precos?|cust(?:a|am|o|os|ando)|parcelas?|parcelad[oa]s?|barat[oa]s?)\b""" +
+            """|\b\d{1,3}\s*[x×]\s*(?:de\s+|sem\s+juros|com\s+juros|R\$|[dD]e\b)""" +
+            """|\bem\s+\d{1,3}\s*[x×]\b""" +
+            """|\b\d{1,5},\d{2}\b)"""
+    )
     private val saudacao = Regex("""(?iu)^\s*(?:olá|ola|oi|e aí|bom dia|boa tarde|boa noite|tudo bem|hoje vou)\b""")
     private val formatoLegenda = Regex("""^[^#\r\n]+(?:\s+#[\p{L}\p{N}_]+){2,3}$""")
     private val palavras = Regex("""[\p{L}\p{N}]+(?:[-'][\p{L}\p{N}]+)*""")

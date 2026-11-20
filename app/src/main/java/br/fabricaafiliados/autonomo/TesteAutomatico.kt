@@ -208,8 +208,7 @@ object TesteAutomatico {
         progresso("2/9 Compartilhando link via ShopeeShareReceiverActivity...")
         val t2 = System.currentTimeMillis()
         try {
-            val prefsShare = c.getSharedPreferences("share_queue", Context.MODE_PRIVATE)
-            prefsShare.edit().remove("pending_url").remove("pending_title").commit()
+            FilaCompartilhamento.limpar(c)
 
             val textoShare = "${prod.titulo.orEmpty()} $urlProduto".trim()
             val intentShare = Intent(Intent.ACTION_SEND).apply {
@@ -223,7 +222,7 @@ object TesteAutomatico {
             runCatching { c.startActivity(intentShare) }
             val limiteShare = System.currentTimeMillis() + 3_500L
             while (System.currentTimeMillis() < limiteShare) {
-                if (!prefsShare.getString("pending_url", null).isNullOrBlank()) {
+                if (FilaCompartilhamento.tamanho(c) > 0) {
                     enfileirouPorActivity = true
                     break
                 }
@@ -232,10 +231,7 @@ object TesteAutomatico {
             if (!enfileirouPorActivity) {
                 // Fallback determinístico se o Android restringir startActivity em segundo plano
                 val origemNorm = LinkShopee.doTexto(textoShare)?.toString() ?: urlProduto
-                prefsShare.edit()
-                    .putString("pending_url", origemNorm)
-                    .putString("pending_title", prod.titulo ?: origemNorm)
-                    .commit()
+                FilaCompartilhamento.enfileirar(c, origemNorm, prod.titulo ?: origemNorm)
                 FabricaLog.w("TesteAuto", "Share Activity bloqueada em segundo plano; share_queue gravada diretamente.")
             }
             val dur = System.currentTimeMillis() - t2

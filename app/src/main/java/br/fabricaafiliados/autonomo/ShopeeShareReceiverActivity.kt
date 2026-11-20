@@ -25,11 +25,9 @@ class ShopeeShareReceiverActivity : Activity() {
             .takeIf { it.length >= 3 && it.length <= 350 }) ?: origem.toString()
 
         FabricaLog.i("ShopeeShare", "Salvando na share_queue: url=$origem titulo=${tituloCompartilhado.take(80)}")
-        val prefs = getSharedPreferences("share_queue", MODE_PRIVATE)
-        prefs.edit()
-            .putString("pending_url", origem.toString())
-            .putString("pending_title", tituloCompartilhado)
-            .commit()
+        // Fila FIFO: compartilhar outro anuncio antes de o painel consumir nao
+        // pode mais sobrescrever o primeiro (era `pending_url`, campo unico).
+        FilaCompartilhamento.enfileirar(this, origem.toString(), tituloCompartilhado)
 
         val silencioso = intent.getBooleanExtra("silencioso_teste", false)
         if (!silencioso) {

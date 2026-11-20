@@ -291,7 +291,25 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             val anterior = requireNotNull(dao.produto(item.produtoId))
             val precisaExtrair = anterior.titulo.isNullOrBlank() || anterior.imagens.isBlank() || anterior.imagens == "[]"
             val inicioExtracao = System.currentTimeMillis()
-            val produto = if (!precisaExtrair) anterior else ExtratorShopee.extrair(anterior).also { dao.atualizarProduto(it) }
+            val produto = if (!precisaExtrair) anterior else ExtratorShopee.extrair(anterior).also { extraido ->
+                // A identidade real do anuncio e o par loja/item. Dois links
+                // diferentes do mesmo anuncio (encurtador, universal link,
+                // parametro de afiliado) geram `origem` distintas e criavam dois
+                // produtos: dois videos e duas publicacoes do mesmo anuncio.
+                val par = if (!extraido.lojaId.isNullOrBlank() && !extraido.itemId.isNullOrBlank()) {
+                    dao.produtoPeloPar(extraido.lojaId, extraido.itemId)
+                } else null
+                if (par != null && par.id != extraido.id) {
+                    val postagemAtual = dao.postagem(item.id)
+                    if (postagemAtual != null) {
+                        FabricaLog.w("FilaLocal",
+                            "Anúncio ${extraido.lojaId}/${extraido.itemId} já existe no produto ${par.id}; " +
+                                "reaproveitando o registro em vez de duplicar.")
+                        dao.apontarPostagemParaProduto(item.id, par.id, System.currentTimeMillis())
+                    }
+                }
+                dao.atualizarProduto(extraido)
+            }
             FabricaLog.sessaoAtual.registrarEtapa("extracao_shopee", System.currentTimeMillis() - inicioExtracao, true, produto.titulo.orEmpty().take(50))
 
             val inicioIa = System.currentTimeMillis()

@@ -119,19 +119,39 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService) {
         error("Não foi possível localizar o projeto $nome no Flow.")
     }
     private suspend fun procurarNaLista(nome: String): CandidatoNo? {
+        // A parada por "nomes visiveis iguais ao ciclo anterior" era falsa: numa
+        // lista com carregamento tardio, o conjunto visivel pode ficar identico
+        // por um ciclo enquanto o conteudo abaixo ainda nao renderizou. A busca
+        // desistia, `projeto()` criava um projeto novo e o resultado era um
+        // PROJETO DUPLICADO para a mesma cena (o codigo ja tem
+        // "nenhum projeto duplicado foi criado" logo abaixo, provando a intencao).
+        //
+        // Agora a parada exige dois sinais juntos: nenhum progresso no conteudo
+        // E nenhuma rolagem aceita pelo Flow.
         var anteriores: List<String>? = null
+        var ciclosSemProgresso = 0
         repeat(40) {
             val (todos, mapa) = svc.coletarCandidatosComMapa(google)
-            val alvo = todos.firstOrNull { it.contentDesc.startsWith("O título do projeto é $nome,") || it.contentDesc == "O título do projeto é $nome" }
+            val alvo = todos.firstOrNull {
+                it.contentDesc.startsWith("O título do projeto é $nome,") || it.contentDesc == "O título do projeto é $nome"
+            }
             if (alvo != null) {
                 mapa[alvo.indice]?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
                 return esperar("O projeto foi localizado mas não ficou visível.") { n -> n.contentDesc == alvo.contentDesc }
             }
-            val nomes = todos.filter { it.visible && it.contentDesc.startsWith("O título do projeto é ") }.map { it.contentDesc }
-            if (nomes == anteriores) return null
+            val nomes = todos.filter { it.visible && it.contentDesc.startsWith("O título do projeto é ") }
+                .map { it.contentDesc }
+            ciclosSemProgresso = if (nomes == anteriores) ciclosSemProgresso + 1 else 0
             anteriores = nomes
-            val rolou = mapa.values.any { it.isScrollable && it.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) }
-            if (!rolou) return null
+            val rolou = mapa.values.any {
+                it.isScrollable && it.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            }
+            if (!rolou && ciclosSemProgresso >= 1) return null
+            if (ciclosSemProgresso >= 3) {
+                FabricaLog.w("FlowInterface",
+                    "A lista de projetos parou de mudar em '$nome' após $ciclosSemProgresso ciclos.")
+                return null
+            }
             delay(900)
         }
         error("A lista de projetos é muito longa ou mudou durante a busca; nenhum projeto duplicado foi criado.")
