@@ -141,6 +141,11 @@ legenda, vincular ao carrinho laranja e publicar.
 A detecção de elemento usa cascata de fallbacks: árvore de acessibilidade →
 template visual → cor alvo → coordenadas relativas → OCR.
 
+Na galeria, o álbum exige o nome exato `FabricaAfiliados` e a seleção só avança
+com uma única mídia visível, correspondente ao URI isolado no MediaStore. O
+rótulo de conteúdo gerado por IA é ativado e conferido visualmente antes de
+prosseguir. Veja o [diagnóstico e os testes desses controles](docs/galeria-e-rotulo-ia.md).
+
 Calibração remota por `adb` (sem tocar na tela):
 
 ```bash
