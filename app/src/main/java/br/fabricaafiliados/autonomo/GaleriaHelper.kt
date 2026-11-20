@@ -1,132 +1,108 @@
 package br.fabricaafiliados.autonomo
 
-import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
-import android.database.Cursor
 import android.net.Uri
-import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
-import android.util.Log
 
-/**
- * Utilitário de Galeria (paridade 100% com o desktop / Galeria.java):
- *
- * 1. Durante a postagem na Shopee, oculta temporariamente outros vídeos da pasta
- *    Movies/FabricaAfiliados (marcando IS_PENDING = 1) para que o seletor da
- *    Shopee veja APENAS o vídeo da postagem atual.
- * 2. Atualiza a data do vídeo alvo para AGORA, garantindo que ele seja a primeira
- *    miniatura do álbum na galeria da Shopee.
- * 3. Restaura a visibilidade de todos os vídeos assim que a macro termina.
- */
+/** Isola somente vídeos do próprio app no álbum de postagem. Uma falha impede a macro. */
 internal object GaleriaHelper {
-    private const val TAG = "GaleriaHelper"
-    private const val SUBPASTA = "FabricaAfiliados"
-    private val PASTA_REL = "${Environment.DIRECTORY_MOVIES}/$SUBPASTA"
-
+    internal val PASTA_REL = "${Environment.DIRECTORY_MOVIES}/FabricaAfiliados/"
     private fun colecao(): Uri = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
-    /**
-     * Isola o vídeo da postagem atual:
-     * - Oculta os outros vídeos criados pelo app na pasta FabricaAfiliados.
-     * - Toca o vídeo alvo para ser o mais recente.
-     */
-    fun isolarParaPostagem(c: Context, videoUriStr: String?): Set<Uri> {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || videoUriStr.isNullOrBlank()) return emptySet()
-        val alvoUri = runCatching { Uri.parse(videoUriStr) }.getOrNull() ?: return emptySet()
-        val cr = c.contentResolver
-        val ocultados = mutableSetOf<Uri>()
-
-        try {
-            // Garante que o vídeo alvo esteja visível e seja o mais recente
-            val cvAlvo = ContentValues().apply {
-                put(MediaStore.MediaColumns.IS_PENDING, 0)
-                put(MediaStore.Video.Media.DATE_TAKEN, System.currentTimeMillis())
-            }
-            cr.update(alvoUri, cvAlvo, null, null)
-
-            // Oculta os outros vídeos pertencentes ao app na pasta FabricaAfiliados
-            // Busca ampla: por pasta relativa E por package name (mais robusto)
-            val proj = arrayOf(MediaStore.MediaColumns._ID)
-            val sel = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=?"
-            val args = arrayOf("$PASTA_REL/%", c.packageName)
-
-            cr.query(colecao(), proj, sel, args, null)?.use { cur ->
-                val idCol = cur.getColumnIndex(MediaStore.MediaColumns._ID)
-                while (cur.moveToNext()) {
-                    val id = cur.getLong(idCol)
-                    val u = ContentUris.withAppendedId(colecao(), id)
-                    if (u != alvoUri) {
-                        val cv = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 1) }
-                        if (cr.update(u, cv, null, null) > 0) {
-                            ocultados.add(u)
-                        }
-                    }
-                }
-            }
-
-            // Busca de fallback: por package name em qualquer pasta de Movies
-            val selFallback = "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
-            val argsFallback = arrayOf(c.packageName, "${Environment.DIRECTORY_MOVIES}/%")
-            cr.query(colecao(), proj, selFallback, argsFallback, null)?.use { cur ->
-                val idCol = cur.getColumnIndex(MediaStore.MediaColumns._ID)
-                while (cur.moveToNext()) {
-                    val id = cur.getLong(idCol)
-                    val u = ContentUris.withAppendedId(colecao(), id)
-                    if (u != alvoUri) {
-                        val cv = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 1) }
-                        if (cr.update(u, cv, null, null) > 0) {
-                            ocultados.add(u)
-                        }
-                    }
-                }
-            }
-
-            FabricaLog.i("GaleriaHelper", "Vídeo alvo isolado: $alvoUri | ${ocultados.size} outros ocultados")
-        } catch (e: Exception) {
-            FabricaLog.w("GaleriaHelper", "Falha ao isolar vídeos para a Shopee: ${e.message}", e)
-        }
-        return ocultados
+    private fun argumentos(selecao: String, args: Array<String>) = Bundle().apply {
+        putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, selecao)
+        putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args)
+        // Sem MATCH_INCLUDE, o MediaProvider exclui pending=1 ANTES da cláusula SQL,
+        // inclusive na restauração. O teste no Redmi reproduziu a falsa restauração.
+        putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
     }
 
-    /**
-     * Restaura todos os vídeos ocultados de volta para visíveis (IS_PENDING = 0).
-     */
+    internal fun idDoVideo(uri: Uri): Long {
+        require(uri.scheme == "content" && uri.authority == "media" &&
+            uri.pathSegments.size == 4 && uri.pathSegments[0] in setOf("external", "external_primary") &&
+            uri.pathSegments[1] == "video" && uri.pathSegments[2] == "media") {
+            "URI do vídeo inválida ou fora do armazenamento principal."
+        }
+        return ContentUris.parseId(uri).also { require(it > 0) }
+    }
+
+    fun isolarParaPostagem(c: Context, videoUriStr: String?): Set<Uri> {
+        require(!videoUriStr.isNullOrBlank()) { "Vídeo da postagem ausente." }
+        val alvoId = idDoVideo(Uri.parse(videoUriStr))
+        val alvoUri = ContentUris.withAppendedId(colecao(), alvoId)
+        val cr = c.contentResolver
+        val ocultados = mutableSetOf<Uri>()
+        try {
+            cr.query(alvoUri, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH,
+                MediaStore.MediaColumns.OWNER_PACKAGE_NAME, MediaStore.MediaColumns.IS_PENDING),
+                argumentos("${MediaStore.MediaColumns._ID}=?", arrayOf(alvoId.toString())), null)?.use { cur ->
+                check(cur.moveToFirst() && cur.getString(0) == PASTA_REL && cur.getString(1) == c.packageName && cur.getInt(2) == 0) {
+                    "O vídeo alvo precisa estar exportado no álbum FabricaAfiliados e pertencer ao app."
+                }
+            } ?: error("Vídeo alvo não encontrado no MediaStore.")
+
+            cr.query(colecao(), arrayOf(MediaStore.MediaColumns._ID),
+                argumentos("${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=? AND ${MediaStore.MediaColumns.IS_PENDING}=0",
+                    arrayOf(PASTA_REL, c.packageName)), null)?.use { cur ->
+                while (cur.moveToNext()) {
+                    val id = cur.getLong(0)
+                    // Compare IDs: external e external_primary podem apontar para a mesma mídia.
+                    if (id == alvoId) continue
+                    val u = ContentUris.withAppendedId(colecao(), id)
+                    check(cr.update(u, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 1) }, null, null) == 1) {
+                        "Não foi possível ocultar o vídeo $id."
+                    }
+                    ocultados.add(u)
+                }
+            } ?: error("Não foi possível consultar o álbum.")
+            val nome = validarAlvoIsolado(c, videoUriStr)
+            FabricaLog.i("GaleriaHelper", "Vídeo alvo isolado: $alvoUri | ${ocultados.size} outros ocultados | nome=$nome")
+            return ocultados
+        } catch (e: Exception) {
+            for (u in ocultados) runCatching {
+                cr.update(u, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            }
+            FabricaLog.w("GaleriaHelper", "Isolamento recusado: ${e.message}", e)
+            throw IllegalStateException("Não foi possível isolar o vídeo correto: ${e.message}", e)
+        }
+    }
+
+    /** Confere também fotos e arquivos de outros donos: não os oculta nem escolhe uma posição arbitrária. */
+    fun validarAlvoIsolado(c: Context, videoUriStr: String?): String {
+        require(!videoUriStr.isNullOrBlank()) { "Vídeo da postagem ausente." }
+        val alvoId = idDoVideo(Uri.parse(videoUriStr))
+        val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val itens = mutableListOf<Pair<Long, String>>()
+        c.contentResolver.query(files, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+            argumentos("${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.IS_PENDING}=0 AND ${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (1,3)",
+                arrayOf(PASTA_REL)), null)?.use { cur ->
+            while (cur.moveToNext()) itens.add(cur.getLong(0) to cur.getString(1))
+        } ?: error("Não foi possível conferir o álbum isolado.")
+        check(itens.size == 1 && itens.single().first == alvoId) {
+            "Álbum ambíguo: ${itens.size} mídias visíveis; esperado somente o vídeo $alvoId."
+        }
+        return itens.single().second
+    }
+
+    /** Inclui explicitamente arquivos pending na consulta; nunca modifica outras pastas de Movies. */
     fun restaurarTodos(c: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         val cr = c.contentResolver
         try {
-            val proj = arrayOf(MediaStore.MediaColumns._ID)
-            // Restaura na pasta principal
-            val sel = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=? AND ${MediaStore.MediaColumns.IS_PENDING}=1"
-            val args = arrayOf("$PASTA_REL/%", c.packageName)
-
-            cr.query(colecao(), proj, sel, args, null)?.use { cur ->
-                val idCol = cur.getColumnIndex(MediaStore.MediaColumns._ID)
+            var total = 0
+            cr.query(colecao(), arrayOf(MediaStore.MediaColumns._ID),
+                argumentos("${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=? AND ${MediaStore.MediaColumns.IS_PENDING}=1",
+                    arrayOf(PASTA_REL, c.packageName)), null)?.use { cur ->
                 while (cur.moveToNext()) {
-                    val id = cur.getLong(idCol)
-                    val u = ContentUris.withAppendedId(colecao(), id)
-                    val cv = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                    cr.update(u, cv, null, null)
+                    val u = ContentUris.withAppendedId(colecao(), cur.getLong(0))
+                    check(cr.update(u, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1)
+                    total++
                 }
-            }
-
-            // Fallback: restaura em qualquer pasta de Movies do app
-            val selFallback = "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.IS_PENDING}=1"
-            val argsFallback = arrayOf(c.packageName, "${Environment.DIRECTORY_MOVIES}/%")
-            cr.query(colecao(), proj, selFallback, argsFallback, null)?.use { cur ->
-                val idCol = cur.getColumnIndex(MediaStore.MediaColumns._ID)
-                while (cur.moveToNext()) {
-                    val id = cur.getLong(idCol)
-                    val u = ContentUris.withAppendedId(colecao(), id)
-                    val cv = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                    cr.update(u, cv, null, null)
-                }
-            }
-
-            FabricaLog.i("GaleriaHelper", "Todos os vídeos do app restaurados para visíveis")
+            } ?: error("Consulta de restauração indisponível.")
+            FabricaLog.i("GaleriaHelper", "$total vídeos do álbum restaurados para visíveis")
         } catch (e: Exception) {
             FabricaLog.w("GaleriaHelper", "Falha ao restaurar vídeos da galeria: ${e.message}", e)
         }

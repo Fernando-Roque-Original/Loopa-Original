@@ -48,6 +48,7 @@ saida/
 
 # --- Mídias geradas ---
 *.mp4
+!app/src/androidTest/assets/galeria-amostra.mp4
 *.mov
 *.webm
 *.mkv

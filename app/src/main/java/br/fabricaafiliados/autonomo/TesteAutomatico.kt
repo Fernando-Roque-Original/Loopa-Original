@@ -362,8 +362,9 @@ object TesteAutomatico {
         val macroId = MacroPadraoShopee.garantirMacroPadrao(c)
         val servico = ShopeeAutoPosterService.instancia
 
-        if (servico == null || !servico.telaLivre()) {
-            val motivo = if (servico == null) "Serviço de Acessibilidade inativo." else "Tela bloqueada."
+        if (servico == null || !servico.telaLivre() || servico.estaOcupado()) {
+            val motivo = if (servico == null) "Serviço de Acessibilidade inativo."
+                else if (servico.estaOcupado()) "Serviço ocupado com outra macro." else "Tela bloqueada."
             sessao.registrarFalha("acessibilidade_indisponivel", motivo)
             etapas += ResultadoEtapa(6, "Executar macro 20 passos (Boxes)", false, 0, motivo)
             etapas += ResultadoEtapa(7, "Validar carrinho laranja (OCR)", false, 0, "Ignorado: macro não iniciada.")
@@ -384,11 +385,11 @@ object TesteAutomatico {
         val vars = Publicacao.variaveisDe(itemPronto, prod)
         val macroDeferred = CompletableDeferred<Result<Boolean>>()
 
-        GaleriaHelper.isolarParaPostagem(c, itemPronto.videoUri)
-        val aceitou = servico.executarMacro(macroId, vars, modoTesteSeguro = true) { desfecho ->
-            macroDeferred.complete(desfecho)
-        }
         val resultadoMacro: Result<Boolean> = try {
+            GaleriaHelper.isolarParaPostagem(c, itemPronto.videoUri)
+            val aceitou = servico.executarMacro(macroId, vars, modoTesteSeguro = true) { desfecho ->
+                macroDeferred.complete(desfecho)
+            }
             if (!aceitou) {
                 Result.failure(IllegalStateException("Serviço ocupado com outra macro."))
             } else {
@@ -399,6 +400,10 @@ object TesteAutomatico {
                         Result.failure(IllegalStateException("Timeout aguardando a macro segura."))
                     }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         } finally {
             GaleriaHelper.restaurarTodos(c)
         }

@@ -228,6 +228,7 @@ data class CandidatoNo(
     val visible: Boolean,
     val enabled: Boolean,
     val password: Boolean = false,
+    val resourceIdsAncestrais: List<String> = emptyList(),
 )
 
 /**

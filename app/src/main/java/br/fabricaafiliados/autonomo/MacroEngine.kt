@@ -103,6 +103,11 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         when (tipo) {
             TipoPasso.CLICK_BOX -> {
                 val nomeBox = seletor.removePrefix("box:").trim()
+                val videoGaleria = if (nomeBox == "selecionar_video") {
+                    val nome = GaleriaHelper.validarAlvoIsolado(svc, vars["VIDEO"] ?: vars["video"])
+                    esperarMiniaturaUnica(pacote)
+                    nome
+                } else null
                 val def = BoxRepositorio.obter(svc, nomeBox)
                 if (def != null && def.pularSeIds.isNotEmpty()) {
                     val (cands, _) = svc.coletarCandidatosComMapa(pacote)
@@ -121,6 +126,13 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                     fallbackY = p.y,
                 )
                 if (box != null) {
+                    if (videoGaleria != null) {
+                        val (candidatos, _) = svc.coletarCandidatosComMapa(pacote)
+                        val alvo = SelecaoGaleria.miniaturaUnica(candidatos)
+                        check(box.metodo == MetodoDeteccao.ACCESSIBILITY_ID && box.caixa == alvo.caixa) {
+                            "Detecção não corresponde à miniatura única do vídeo isolado."
+                        }
+                    }
                     // O primeiro ensaio retomou a Shopee na tela de postar;
                     // coordenadas genéricas ali poderiam atingir outro botão.
                     if (modoTesteSeguro && box.metodo == MetodoDeteccao.COORDENADA_RELATIVA && nomeBox != "rotulo_ia") {
@@ -135,6 +147,18 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                         )
                     }
                     check(tocou) { "Não foi possível clicar no box '$nomeBox'." }
+                    if (videoGaleria != null) {
+                        val prazo = System.currentTimeMillis() + 3_000L
+                        var confirmado = false
+                        do {
+                            delay(150)
+                            val (candidatos, _) = svc.coletarCandidatosComMapa(pacote)
+                            confirmado = SelecaoGaleria.selecaoConfirmada(candidatos)
+                        } while (!confirmado && System.currentTimeMillis() < prazo)
+                        check(confirmado) { "A Shopee não confirmou a seleção de um vídeo." }
+                        FabricaLog.i("Galeria", "Vídeo selecionado e confirmado: $videoGaleria | bounds=${box.caixa}")
+                        svc.salvarScreenshotEvidencia("video_selecionado")
+                    }
                 } else if (semFallback) {
                     if (modoTesteSeguro && nomeBox !in setOf("confirmar_video", "legenda_ok", "legenda_editar")) {
                         error("Teste seguro: box obrigatório '$nomeBox' ausente; tela inesperada.")
@@ -342,6 +366,21 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                 for (i in 0 until n.childCount) n.getChild(i)?.let(fila::addLast)
             }
         }
+    }
+
+    private suspend fun esperarMiniaturaUnica(pacote: String) {
+        val prazo = System.currentTimeMillis() + 5_000L
+        var motivo = "Galeria indisponível."
+        do {
+            val (candidatos, _) = svc.coletarCandidatosComMapa(pacote)
+            try {
+                SelecaoGaleria.miniaturaUnica(candidatos)
+                return
+            } catch (e: IllegalStateException) { motivo = e.message.orEmpty() }
+            delay(200)
+        } while (System.currentTimeMillis() < prazo)
+        FabricaLog.sessaoAtual.registrarDeteccaoBox("selecionar_video", false, null)
+        error(motivo)
     }
 
     suspend fun tocarNo(pacote: String, n: AccessibilityNodeInfo): Boolean {

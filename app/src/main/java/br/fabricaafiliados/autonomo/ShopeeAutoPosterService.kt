@@ -137,13 +137,15 @@ class ShopeeAutoPosterService : AccessibilityService() {
         }
         if (raizes.isEmpty()) return emptyList<CandidatoNo>() to emptyMap()
 
-        val fila = ArrayDeque<AccessibilityNodeInfo>().apply { addAll(raizes) }
+        val fila = ArrayDeque<Pair<AccessibilityNodeInfo, List<String>>>().apply {
+            raizes.forEach { add(it to emptyList()) }
+        }
         val candidatos = ArrayList<CandidatoNo>(128)
         val mapa = HashMap<Int, AccessibilityNodeInfo>(128)
         var idx = 0
 
         while (fila.isNotEmpty() && idx < 4000) {
-            val n = fila.removeFirst()
+            val (n, ancestrais) = fila.removeFirst()
             val r = Rect().apply(n::getBoundsInScreen)
             val cand = CandidatoNo(
                 indice = idx,
@@ -158,11 +160,13 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 visible = n.isVisibleToUser,
                 enabled = n.isEnabled,
                 password = n.isPassword,
+                resourceIdsAncestrais = ancestrais,
             )
             candidatos.add(cand)
             mapa[idx] = n
             idx++
-            for (i in 0 until n.childCount) n.getChild(i)?.let(fila::addLast)
+            val ids = n.viewIdResourceName?.takeIf(String::isNotBlank)?.let { ancestrais + it } ?: ancestrais
+            for (i in 0 until n.childCount) n.getChild(i)?.let { fila.addLast(it to ids) }
         }
         return candidatos to mapa
     }
@@ -425,6 +429,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
                         put("visivel", c.visible)
                         put("habilitado", c.enabled)
                         put("senha", c.password)
+                        put("ancestrais", JSONArray(c.resourceIdsAncestrais))
                     }
                 )
             }
@@ -688,18 +693,23 @@ class ShopeeAutoPosterService : AccessibilityService() {
     /**
      * Salva automaticamente um screenshot em PNG quando ocorre falha em alguma etapa.
      */
-    internal suspend fun salvarScreenshotFalha(etapa: String): File? {
+    internal suspend fun salvarScreenshotFalha(etapa: String): File? = salvarScreenshot(etapa, falha = true)
+
+    internal suspend fun salvarScreenshotEvidencia(etapa: String): File? = salvarScreenshot(etapa, falha = false)
+
+    private suspend fun salvarScreenshot(etapa: String, falha: Boolean): File? {
         val bmp = capturarTelaBitmap() ?: return null
         return withContext(Dispatchers.IO) {
             try {
                 val pasta = File(getExternalFilesDir("screenshots") ?: File(filesDir, "screenshots"), "").apply { mkdirs() }
                 val slug = etapa.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(40)
                 val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())
-                val arquivo = File(pasta, "falha_${slug}_$ts.png")
+                val arquivo = File(pasta, "${if (falha) "falha" else "evidencia"}_${slug}_$ts.png")
                 FileOutputStream(arquivo).use { out ->
                     bmp.compress(Bitmap.CompressFormat.PNG, 90, out)
                 }
-                FabricaLog.sessaoAtual.registrarScreenshot(arquivo)
+                if (falha) FabricaLog.sessaoAtual.registrarScreenshot(arquivo)
+                else FabricaLog.i("Screenshot", "Evidência $etapa: ${arquivo.absolutePath}")
                 arquivo
             } catch (e: Exception) {
                 FabricaLog.w("Screenshot", "Erro ao gravar screenshot de falha ($etapa): ${e.message}")

@@ -49,6 +49,7 @@ internal object Publicacao {
         val macroId = Configuracoes.macroDePublicacao(c) ?: return Resultado.SEM_MACRO
 
         val servico = ShopeeAutoPosterService.instancia ?: return Resultado.SEM_MACRO
+        if (servico.estaOcupado()) return Resultado.FALHOU
         if (!servico.telaLivre()) {
             dao.mudarEstado(postagemId, item.estado, Estado.AGUARDA_DESBLOQUEIO.name,
                 "Desbloqueie o Android para executar a publicação.", agora)
@@ -64,7 +65,17 @@ internal object Publicacao {
         if (!reservado) return Resultado.FALHOU
 
         val manual = item.confirmacaoManual
-        GaleriaHelper.isolarParaPostagem(c, item.videoUri)
+        try {
+            GaleriaHelper.isolarParaPostagem(c, item.videoUri)
+        } catch (e: IllegalStateException) {
+            dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name,
+                e.message ?: "Falha ao isolar o vídeo.", agora)
+            return Resultado.FALHOU
+        } catch (e: IllegalArgumentException) {
+            dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name,
+                e.message ?: "Vídeo inválido.", agora)
+            return Resultado.FALHOU
+        }
         val aceitou = servico.executarMacro(macroId, variaveisDe(item, produto)) { desfecho ->
             // O callback chega na thread principal; o banco roda em IO.
             CoroutineScope(Dispatchers.IO).launch {
