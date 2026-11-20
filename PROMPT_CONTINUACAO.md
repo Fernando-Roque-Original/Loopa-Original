@@ -1,3 +1,42 @@
+ATUALIZAÇÃO PRIORITÁRIA — 20/11/2026
+
+O Flow autônomo foi implementado e homologado no Redmi Note 8/Android 13 com
+Google Flow 1.620.2. Leia `docs/google-flow-celular.md`,
+`docs/homologacao-flow-autonomo.md` e `docs/meta-flow-autonomo.md` antes de agir.
+O texto abaixo desta atualização registra checkpoints históricos e pode descrever
+um modo guiado que já foi substituído.
+
+- Trabalhe somente na pasta atual do projeto; não mover para Documentos.
+- Linux Mint/Bash, JDK 17, Android SDK em ~/Android/Sdk; nada de Windows/PowerShell.
+- Branch sem-api-celular; commits pequenos em português e push para novo.
+- Google Flow opera no próprio celular, sem API: projetos estáveis por cena,
+  foto com ID/hash, Animar, prompt, Veo 3.1 Lite, 9:16/x1, espera real,
+  download original, captura do MediaStore, validação e montagem FFmpeg/TTS.
+- Intenção é gravada ANTES de Gerar/Baixar. Na dúvida, observar; nunca repetir
+  pedido incerto. Falha explicitamente reembolsada permite uma tentativa extra,
+  com projeto -T2 e histórico. Duas falhas param a sessão.
+- Foto/vídeo não são escolhidos por posição arbitrária nem por arquivo mais recente.
+- Acessibilidade coordena Flow e Shopee no mesmo executor; lixeira cancela a sessão.
+- A geração automática acaba em PRONTO, sem aprovação nem horário. Nunca aprovar
+  vídeos ou publicar em testes. Teste Flow termina aguardando conferência humana.
+- Homologação #112: duas cenas reais, retomada após atualização do APK, downloads
+  distintos, vídeo 1080×1920/10,6 s com áudio/legendas. Fonte: cópia isolada dos dados
+  já preparados do anúncio #106; não houve escolha de foto/clique Gerar/importação
+  manual durante esse ciclo. A cópia #112 foi removida pela lixeira após a prova,
+  preservando o vídeo exportado. #106 permanece como anúncio real para conferência.
+- #105: Google retornou duas falhas reembolsadas; na segunda apareceu falha ao gerar
+  áudio. O app parou e não deve tentar indefinidamente. Não comprar créditos/plano.
+- 69 testes JVM; quatro instrumentados de sessão/remoção. NÃO rodar toda a suíte
+  Android: testes legados de conferência/resumo limpam o banco real do usuário.
+- `PrepararHomologacaoFlowDeviceTest` exige opt-in explícito e usa créditos reais;
+  seu sucesso só comprova preparação, não conclusão de geração. Não executar por padrão.
+- Logs, vídeos, capturas e cópias do banco estão ignorados em saida/flow-autonomo/.
+  Nunca commitar banco, tokens, contas, capturas pessoais nem mídia gerada do usuário.
+- Confira git status/log antes de retomar. Aguarde as próximas ordens do usuário;
+  não recrie o modo guiado nem repita gerações para refazer uma prova já registrada.
+
+--- CHECKPOINTS HISTÓRICOS ---
+
 META ATIVA CORRIGIDA PELO USUÁRIO EM 19/11/2026:
 Google Flow deve fazer tudo sozinho no Android, como antes. Leia primeiro
 `docs/meta-flow-autonomo.md`. A versão guiada atual é incompleta: automatizar

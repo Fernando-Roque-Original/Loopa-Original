@@ -1,135 +1,94 @@
-# Google Flow no celular, compartilhamento e lixeira
+# Google Flow automático no celular
 
-**Correção de escopo em 19/11/2026:** o usuário exige que o Flow faça todo o
-processo sozinho no celular, como antes. O modo guiado descrito abaixo é o
-estado provisório da implementação e **não atende à meta de autonomia**.
-Leia a [meta ativa e os critérios de conclusão](meta-flow-autonomo.md).
+Implementado e homologado em 20/11/2026 no Redmi Note 8, Android 13, Google Flow
+1.620.2. O executor usa a interface nativa do Google, sem API do Flow nem API de
+postagem da Shopee. A geração do roteiro mantém o provedor de IA já configurado.
+Veja a [meta](meta-flow-autonomo.md) e as [evidências reais](homologacao-flow-autonomo.md).
 
-## Compartilhar um anúncio
+## Uso
 
-Compartilhe o anúncio na Shopee com **Fábrica Shopee Autônoma**. Os links curtos
-móveis podem responder HTTP 200 com uma página que manda o navegador para
-`CONFIG.httpUrl`. O app agora interpreta esse destino HTTPS da Shopee sem
-executar JavaScript, segue até o anúncio e extrai o ID, o título e as fotos.
-Também reconhece IDs em universal links e URLs internas de redirecionamento.
-A origem compartilhada continua guardada no produto.
+1. Deixe o app oficial Google Flow instalado e conectado à sua conta. Ative a
+   acessibilidade da Fábrica e conceda as permissões solicitadas no setup.
+2. No painel, mantenha **Vídeos: Google Flow no celular** selecionado.
+3. Na Shopee, compartilhe um anúncio com **Fábrica Shopee Autônoma**.
+4. Deixe o celular desbloqueado. Após preparar os dados e o roteiro, o app abre
+   o Flow, cria os projetos, anexa a foto, preenche os prompts e gera duas cenas.
+   Ele confere 9:16/x1, baixa os resultados, valida os clipes e monta com voz e legendas.
+5. Acompanhe em **Acompanhar geração no Google Flow**. O vídeo pronto aparece
+   em **Conferir e aprovar vídeo**. Assista antes de aprovar.
+6. Somente a aprovação humana libera o agendamento. A agenda pausada impede
+   agendamento/publicação; a preparação e a geração continuam disponíveis.
 
-Se o anúncio já estava em ERRO, compartilhá-lo novamente solicita outra
-preparação. Também existe **Tentar preparar novamente** no card da fila.
+Não é necessário escolher fotos, colar prompts, apertar Gerar ou importar clipes
+por cena. O PC serve para desenvolvimento/instalação e não executa esse caminho.
+A alternativa de montagem local com fotos continua disponível no painel.
 
-## Remover da fila
+## Retomada e erros
 
-Cada card tem uma lixeira com descrição acessível. Um toque cancela o item,
-libera seu horário, solicita cancelamento dos trabalhos em segundo plano e faz
-sumir o card da fila e da conferência. A cópia exportada do vídeo na galeria é
-preservada. Durante uma macro de postagem em execução, a lixeira fica
-indisponível para evitar que uma publicação continue depois de ocultar o item.
+A sessão fica no armazenamento privado, separada do pacote versionado. Cada
+cena tem projeto estável: `FAB{id}-{versaoEmBase36}-C{cena}`. A intenção de Gerar
+é persistida antes do toque. Após interrupção, a acessibilidade retoma o projeto
+existente e observa o resultado; não envia outro pedido por falta de recibo.
+Projetos antigos são buscados na lista; a retomada de um envio nunca cria projeto novo.
 
-A remoção usa o estado CANCELADO, em vez de apagar o registro durante um worker.
-Callbacks atrasados não podem salvar nem agendar esse item. Compartilhar o
-mesmo anúncio novamente reabre a preparação, por decisão do operador.
+O Flow é aberto no modo **Animar** da referência correta, que já é geração de
+vídeo. A configuração homologada é **Veo 3.1 - Lite**, **9:16**, **x1**. O prompt
+pede 8 segundos e o arquivo automático precisa ter 8 ± 0,5 s. Não há seletor
+separado de duração nessa tela da versão homologada. O download usa 720p original;
+a montagem exporta 1080×1920 com narração portuguesa e legendas.
 
-## Gerar usando o Flow
+Uma falha explicitamente reembolsada permite uma tentativa extra, em projeto
+`-T2`, mantendo o recibo anterior. Duas falhas param a sessão. Mensagens incertas,
+login/permissões ausentes, interface diferente ou download ambíguo preservam o
+estado e exibem o erro. **Iniciar ou retomar geração automática** acompanha o
+pedido existente; não apaga seu recibo nem repete Gerar automaticamente.
 
-O seletor **Vídeos: Google Flow no celular**, no início do painel, escolhe entre
-Flow e a montagem local anterior. Flow é a opção inicial. A preparação cria um
-pacote persistente por postagem com a foto real e dois prompts diferentes.
+No caso #105, o Google informou falha ao gerar áudio. Isso é erro da geração
+remota; o app detectou a falha e encerrou após o limite. Para solicitar outro
+pacote após conferir o problema, remova o item e compartilhe o anúncio novamente.
+Não há compra automática de créditos, assinatura ou troca de conta.
 
-1. Compartilhe o anúncio e aguarde **AGUARDANDO_FLOW** na fila.
-2. Toque em **Gerar e importar cenas no Google Flow**.
-3. Toque em **Preparar cena 1 no Google Flow**. A foto é salva no álbum
-   `FAB-FLOW-{id}` e o prompt é copiado. Com a acessibilidade ativa e o app
-   oficial instalado, o assistente procura os controles por seus metadados,
-   seleciona o modo Vídeo e preenche o texto. Se o Flow estiver em outra tela,
-   abra um projeto e cole o prompt.
-4. No Flow, anexe a foto em **Adicionar mídia → Imagens**. Confira orientação
-   vertical 9:16, uma saída e duração de 8 segundos. Gere e baixe a cena.
-5. Volte ao pacote e use **Importar clipe da cena 1**. O seletor de arquivos do
-   Android permite escolher o MP4 que você acabou de baixar.
-6. Repita para a cena 2, usando o prompt correspondente.
-7. Toque em **Montar vídeo e enviar para conferência**. A montagem continua em
-   segundo plano: une as cenas, normaliza para 1080×1920, acrescenta voz em
-   português e legendas, e exporta o MP4 para `Movies/FabricaAfiliados/`.
-8. Confira o resultado e aprove. Só então ele pode receber horário na agenda.
+Pacotes do modo guiado anterior não são iniciados em massa pela atualização.
+Use **Iniciar ou retomar geração automática** para ativar um deles. Clipes antigos
+sem recibo não são sobrescritos por gerações novas; quando os dois já existem,
+a tela oferece montar os clipes importados.
 
-Esta implementação provisória usa a interface e a sessão da sua conta no
-aplicativo oficial. Atualmente a referência e a geração ainda dependem do
-operador, assim como o download e a importação. Essas dependências devem ser
-eliminadas no caminho automático exigido. Não há API privada nem acesso a
-cookies da conta. O caminho guiado pode servir como contingência, mas não é a
-entrega final solicitada.
+## Referência, downloads e lixeira
 
-O Google descreve a criação a partir de prompts e referências no
-[guia do Flow para Android](https://support.google.com/flow/answer/16353334?co=GENIE.Platform%3DAndroid&hl=en).
-O aplicativo oficial instalado é
-[Google Flow, da Google Labs](https://play.google.com/store/apps/details?id=com.google.android.apps.labs.whisk).
-Modelos e créditos são escolhidos na interface do Google, conforme a sua conta.
+A foto é exportada em álbum próprio, com nome `FAB-FLOW-{id}-{sha12}.jpg` (ou a
+extensão original). O seletor encontra esse nome exato, revela o arquivo inteiro
+e usa sua ação nativa. O botão de prévia não é confundido com seleção. Os limites
+reais são usados na contingência por gesto, inclusive em paisagem.
 
-## Garantias e recuperação
+O download se ancora no projeto e no único resultado de vídeo da cena. Antes da
+confirmação final são salvos os IDs já presentes no MediaStore e o instante.
+Somente arquivo novo, publicado, não vazio e de propriedade do app Google Flow
+pode ser associado. Dois candidatos interrompem o fluxo: não se escolhe o mais
+recente. O formato/duração são validados, e os hashes impedem usar o mesmo clipe
+nas duas cenas. A montagem confere novamente os hashes privados da sessão.
 
-- Os clipes são associados explicitamente à postagem e à cena escolhidas.
-  O app não procura um vídeo arbitrário recente na pasta Downloads.
-- Arquivos sem vídeo, fora do formato vertical ou fora de 3–60 segundos são
-  recusados. O mesmo arquivo não pode preencher as duas cenas.
-- O pacote tem versão; um resultado de importação aberto antes da regeneração
-  não pode ser associado ao pacote novo.
-- Se um item for removido durante preparação ou montagem, os workers não
-  conseguem transformá-lo em PRONTO nem agendá-lo.
-- Uma montagem interrompida pode ser retomada pelo trabalho único do WorkManager.
-  Se houver erro de montagem, os clipes permanecem disponíveis para corrigir e
-  tentar novamente.
-- O vídeo montado termina em PRONTO, sem horário e sem aprovação automática.
-- A opção local anterior continua disponível no seletor do painel.
+A lixeira marca CANCELADO primeiro, cancela a sessão e aguarda o executor do Flow
+parar, além de cancelar os trabalhos de produção/montagem. Callbacks atrasados
+não podem salvar PRONTO, aprovar, agendar nem recolocar o item na fila. O vídeo
+já exportado na galeria é preservado. Uma solicitação remota já aceita pelo Google
+pode terminar lá; a Fábrica não continua baixando ou montando o item cancelado.
 
-O botão de teste completo aleatório foi escrito para geração sem interação.
-Com Flow selecionado, ele informa que o pacote está pronto e aguarda as cenas;
-não inventa um resultado de geração no Google nem aguarda três minutos sem aviso.
+Flow e Shopee compartilham um único executor de acessibilidade. A gravação de
+macros também bloqueia o início de outra tarefa. Mudanças na interface do Google
+ou outro seletor de arquivos podem exigir adaptação; o app para com a sessão salva.
+A conferência humana também deve verificar se o vídeo gerado representa fielmente
+as características do anúncio; ter anexado a foto correta não garante fidelidade do modelo.
 
-## Validação
+## Validação e desenvolvimento
 
-A suíte JVM inclui os formatos de links e os prompts das duas cenas.
-Os testes instrumentados específicos são:
+69 testes JVM; quatro testes instrumentados de sessão/remoção; ciclo real #112
+com duas gerações/downloads e montagem. Os detalhes e comandos ficam em
+[homologacao-flow-autonomo.md](homologacao-flow-autonomo.md).
 
-- `CompartilhamentoDeviceTest`: consulta o link curto móvel que reproduziu o
-  erro e confere IDs, título e imagens.
-- `RemoverFilaDeviceTest`: usa banco em memória para conferir remoção, callbacks
-  atrasados, montagem cancelada e compartilhamento posterior.
-- `FlowDeviceTest`: usa duas amostras MP4 controladas para testar importação,
-  rejeição de duplicata, montagem real via WorkManager/FFmpeg/TTS, exportação e
-  o bloqueio do agendamento sem aprovação. Cria e remove somente seus próprios
-  registros e arquivos. Esse teste não consome gerações do Google Flow.
+O teste completo do painel aguarda a produção do Flow e termina na conferência
+humana. Não aprova o resultado nem inicia a macro de postagem no modo Flow.
+O setup instrumentado de homologação exige opt-in e usa créditos reais; não faz
+parte da suíte normal nem equivale, sozinho, a uma geração concluída.
 
-```bash
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
-export ANDROID_HOME="$HOME/Android/Sdk"
-./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
-adb -s SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
-adb -s SERIAL install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb -s SERIAL shell am instrument -w -r \
-  -e class br.fabricaafiliados.autonomo.CompartilhamentoDeviceTest,br.fabricaafiliados.autonomo.RemoverFilaDeviceTest,br.fabricaafiliados.autonomo.FlowDeviceTest \
-  br.fabricaafiliados.autonomo.test/androidx.test.runner.AndroidJUnitRunner
-```
-
-Os testes antigos de banco têm limpezas amplas; não execute toda a suíte
-instrumentada em um aparelho com dados de uso.
-
-### Resultado no Redmi Note 8 em 19/11/2026
-
-- 60 testes JVM aprovados.
-- Os três testes instrumentados acima passaram juntos em 20,8 segundos.
-- O teste Flow utilizou os clipes azul e verde controlados, gerou um MP4 real
-  pelo worker, conferiu 1080×1920, áudio e duração, e terminou em PRONTO com
-  `aprovadaEm` e `horario` nulos. Os arquivos e registros de teste foram removidos.
-- Os dois anúncios reais que antes apresentavam erro de IDs chegaram a
-  AGUARDANDO_FLOW: a Air Fryer Gaabor e o kit de capa/película para Moto G56.
-- O título da Air Fryer contém `200°C`. Foi corrigido também o validador que
-  confundia o símbolo de grau com emoji; os testes continuam recusando emojis.
-- A lixeira foi inspecionada na interface instalada e seus efeitos foram
-  testados em banco em memória, incluindo cancelamento de montagem em andamento.
-- No Google Flow instalado, o assistente selecionou `creation_mode_video` e
-  confirmou o texto do prompt no campo nativo para a cena 1 da Air Fryer.
-  A foto correspondente foi exportada ao álbum FAB-FLOW-106.
-
-A validação não disparou uma geração na conta Google. A etapa de gerar e baixar
-no Flow continua guiada pelo operador; a montagem posterior foi exercitada com
-clipes controlados. Logs e capturas locais estão em `saida/novas-correcoes/`.
+Logs, mídia e cópias privadas do banco ficam ignorados em `saida/flow-autonomo/`.
+Não versionar contas, tokens, banco do usuário ou capturas pessoais.

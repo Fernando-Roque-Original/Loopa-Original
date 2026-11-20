@@ -4,13 +4,15 @@ Registrada em 19/11/2026 por determinação do usuário:
 
 > Era para fazer tudo sozinho que nem antes, coloca como meta e documenta.
 
-**Status: ABERTA — ainda não implementada de ponta a ponta.**
+**Status: IMPLEMENTADA E HOMOLOGADA no aparelho em 20/11/2026.**
+
+Ciclo real #112 concluído sem operação manual por cena, incluindo retomada após
+interrupção. Ver [evidências e limites da homologação](homologacao-flow-autonomo.md).
 
 A intenção do projeto é automatizar o trabalho no Google Flow no próprio celular,
 sem API e sem intervenção por cena, como no fluxo automático do projeto original.
-A versão guiada entregue anteriormente não atende a essa intenção. Ela é apenas
-uma alternativa provisória para recuperação e diagnóstico, não o resultado final
-solicitado. Não reduzir novamente o objetivo a copiar prompts e importar arquivos
+A versão guiada entregue anteriormente não atendia a essa intenção e foi
+substituída pelo executor autônomo. Não reduzir novamente o objetivo a copiar prompts e importar arquivos
 manualmente.
 
 ## Resultado exigido
@@ -34,27 +36,25 @@ A conferência humana final continua sendo um requisito do projeto. Ela não dev
 ser confundida com intervenção manual para gerar cada cena. A meta de autonomia
 abrange a preparação, a operação do Flow, os downloads e a montagem.
 
-## O que já existe e o que falta
+## Situação da entrega
 
-| Etapa | Situação atual |
+| Etapa | Evidência |
 | --- | --- |
-| Resolver o compartilhamento móvel da Shopee | Implementado e testado com anúncios do aparelho |
-| Cancelar/remover item pela lixeira | Implementado; cancela preparação/montagem e libera horário |
-| Preparar foto e prompts por postagem | Implementado |
-| Abrir Flow, selecionar Vídeo e preencher prompt | Assistência implementada e conferida no app nativo |
-| Anexar referência automaticamente | **Pendente** |
-| Configurar e conferir todos os parâmetros automaticamente | **Pendente** |
-| Gerar todas as cenas sem intervenção | **Pendente** |
-| Acompanhar conclusão/erro real no Google Flow | **Pendente** |
-| Baixar e importar automaticamente os clipes corretos | **Pendente** |
-| Montar e exportar cenas com voz e legendas | Implementado e testado com clipes controlados |
-| Aprovação humana antes do agendamento | Deve ser preservada |
-| Homologar um ciclo real inteiro sem operação manual no Flow | **Pendente** |
+| Resolver compartilhamento e preparar dados/prompts | Implementação anterior preservada; testes de links e extração |
+| Iniciar pela fila ao conectar a acessibilidade | Pacote automático #112 iniciou sem comando por cena |
+| Criar projetos e anexar a foto exata | Duas cenas do #112; arquivo com ID e hash no seletor nativo |
+| Configurar vídeo e conferir parâmetros | Animar referência, Veo 3.1 Lite, 9:16 e x1; clipes de ~8 s validados |
+| Gerar e acompanhar estado real | Progresso e resultado nativos do #112; falhas reembolsadas do #105 |
+| Baixar e associar cada clipe | Dois MediaStore IDs novos do Flow; SHA-256 distintos |
+| Montar com voz e legendas | Exportação real 1080×1920, 10,6 s, com áudio e legendas |
+| Retomar sem repetir pedido incerto | Mesmo projeto e envioArmadoEm antes/depois da interrupção do #112 |
+| Cancelar pela lixeira | API real de remoção + sessão persistente + bloqueio de callbacks testados no Android |
+| Preservar aprovação humana | #112 terminou PRONTO com aprovadaEm e horario nulos |
 
-Os 60 testes JVM e os três testes instrumentados da entrega anterior não
-comprovam geração autônoma no Google Flow. A montagem foi exercitada com
-amostras MP4 controladas; o teste de interface comprovou preenchimento de texto.
-Nenhuma dessas evidências substitui um ciclo real de geração e download.
+69 testes JVM e quatro testes instrumentados de sessão/remoção passaram na entrega.
+A preparação opt-in do caso #112 é separada da prova real: o teste de preparação
+não gera MP4 nem simula sucesso do Google. A conclusão foi observada posteriormente
+no aparelho e conferida no banco, arquivos e vídeo exportado.
 
 ## Direção da implementação
 
@@ -107,16 +107,15 @@ em entrega concluída e não autoriza declarar a autonomia como homologada.
 
 ## Referências no repositório
 
-- `FlowAssistente.kt`: atualmente preenche o prompt; precisa evoluir para a
-  operação das etapas exigidas acima.
-- `FlowRepositorio.kt`: pacote, referência e importação atualmente explícita.
-- `FlowActivity.kt`: interface guiada atual, que deve deixar de ser obrigatória
-  por cena no caminho automático.
+- `FlowAutomatico.kt`: orquestra preparação, geração, espera, download e importação.
+- `FlowInterface.kt`: controles nativos, projetos, referência, configurações e resultados.
+- `SessaoFlow.kt` e `FlowAutoStore.kt`: intenção/recibo duráveis, retomada, falha confirmada e cancelamento.
+- `FlowDownloads.kt`: isolamento por baseline, proprietário, data e publicação do arquivo; rejeita ambiguidade.
+- `FlowRepositorio.kt`: pacote versionado, exportação da referência, importação e montagem.
+- `FlowActivity.kt`: acompanhamento e retomada; não exige operação por cena.
 - `PromptFlow.kt`: prompts das duas cenas.
-- `MontagemFlowWorker.kt` e `VideoRenderEngine.kt`: montagem e exportação.
-- `FilaLocal.kt`, `Dados.kt` e `ShopeeAutoPosterService.kt`: fila, estados,
-  cancelamento e coordenação da acessibilidade.
-- [Estado da versão guiada e seus testes](google-flow-celular.md).
+- `MontagemFlowWorker.kt` e `VideoRenderEngine.kt`: voz, legendas e exportação.
+- `FilaLocal.kt`, `Dados.kt` e `ShopeeAutoPosterService.kt`: fila, cancelamento e executor único para Flow/Shopee.
+- [Uso e recuperação](google-flow-celular.md).
 
-Os arquivos Kotlin citados ficam em
-`app/src/main/java/br/fabricaafiliados/autonomo/`.
+Os arquivos Kotlin citados ficam em `app/src/main/java/br/fabricaafiliados/autonomo/`.

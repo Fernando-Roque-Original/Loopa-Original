@@ -2,14 +2,14 @@
 
 App Android nativo em Kotlin para preparar, conferir e publicar vídeos UGC de produtos da Shopee **sem PC**.
 
-**Meta ativa: automatizar integralmente o Google Flow no celular.** A versão
-guiada atual ainda não atende ao objetivo: anexar a foto, configurar, gerar,
-aguardar e baixar as cenas deve acontecer sem intervenção por cena. A aprovação
-humana do vídeo final permanece. Veja a [meta e seus critérios de conclusão](docs/meta-flow-autonomo.md).
+**Google Flow automático no celular, homologado em 20/11/2026.** O app anexa a
+foto, configura, gera, acompanha e baixa duas cenas e monta o vídeo. A aprovação
+humana final permanece obrigatória. Veja [uso e recuperação](docs/google-flow-celular.md)
+e [evidências do ciclo real](docs/homologacao-flow-autonomo.md).
 
 O fluxo inteiro roda no aparelho: você compartilha um anúncio da Shopee, o app
-extrai os dados públicos e gera o roteiro com IA. Você pode usar o Google Flow
-no celular para gerar duas cenas ou escolher a montagem local com fotos. O app
+extrai os dados públicos e gera o roteiro com IA. O modo Google Flow
+gera duas cenas automaticamente; a montagem local com fotos também está disponível. O app
 monta o vídeo com narração e legendas e, após aprovação, executa a macro de acessibilidade — até 15 vezes
 por dia entre 08h e 23h.
 
