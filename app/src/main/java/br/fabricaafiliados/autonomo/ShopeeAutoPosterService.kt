@@ -86,11 +86,12 @@ class ShopeeAutoPosterService : AccessibilityService() {
                     for (item in pendentes) {
                       try {
                         val pacote = FlowRepositorio.carregar(this@ShopeeAutoPosterService, item.id) ?: continue
-                        val sessao = FlowAutoStore.obter(this@ShopeeAutoPosterService, item.id)
+                        val sessao = if (pacote.automatico) FlowAutoStore.iniciar(this@ShopeeAutoPosterService, pacote)
+                            else FlowAutoStore.obter(this@ShopeeAutoPosterService, item.id)
                         // Pacotes do modo guiado anterior só entram quando o usuário solicita Retomar.
                         if (!pacote.automatico && sessao == null) continue
                         if (sessao?.cancelada == true || sessao?.ultimoErro != null || sessao?.proximaCena?.ultimoErro != null) continue
-                        if (sessao?.concluida == true) {
+                        if (sessao?.concluida == true || pacote.motor == "local") {
                             val trabalhos = withContext(Dispatchers.IO) {
                                 androidx.work.WorkManager.getInstance(this@ShopeeAutoPosterService).getWorkInfosForUniqueWork("montagem-flow-${item.id}").get()
                             }
@@ -138,8 +139,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
             val energia = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "$packageName:flow")
             try {
                 energia.acquire(35 * 60_000L)
-                if (FlowRepositorio.carregar(this@ShopeeAutoPosterService, id)?.motor == "gemini") GeminiAutomatico.executar(this@ShopeeAutoPosterService, id)
-                else FlowAutomatico.executar(this@ShopeeAutoPosterService, id)
+                OrdemGeracao.executar(this@ShopeeAutoPosterService, id)
             }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {

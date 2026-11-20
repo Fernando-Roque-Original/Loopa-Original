@@ -50,8 +50,11 @@ internal object GeminiAutomatico {
                     conferir()
                     val nos = ui.nos()
                     val resposta = nos.filter { it.resourceId.endsWith("/assistant_robin_text") }.joinToString("\n") { it.texto }
-                    check(!resposta.contains("limite", true) && !resposta.contains("não posso gerar", true) && !resposta.contains("upgrade", true)) { "Gemini informou: $resposta" }
                     if (nos.any { it.resourceId.endsWith("/assistant_robin_toucan_video_gen_player") }) { pronto = true; break }
+                    if (RecusaGeracao.confirmada(resposta)) {
+                        salvar(cena.confirmarFalha(resposta, System.currentTimeMillis()))
+                        error("Gemini indisponível: $resposta")
+                    }
                     delay(3_000)
                 }
                 check(pronto) { "O Gemini não confirmou o vídeo. Retome a mesma conversa, sem reenviar." }

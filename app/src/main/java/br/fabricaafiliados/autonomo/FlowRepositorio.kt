@@ -12,13 +12,22 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-internal data class PacoteFlow(val id: Long, val versao: Long, val prompts: List<String>, val automatico: Boolean = false, val motor: String = "flow")
+internal data class PacoteFlow(val id: Long, val versao: Long, val prompts: List<String>, val automatico: Boolean = false, val motor: String = "flow", val ordem: List<String> = emptyList(), val visual: String = "", val indisponiveis: List<String> = emptyList())
 
 internal object FlowRepositorio {
     const val PACOTE_GOOGLE = "com.google.android.apps.labs.whisk"
     private val trava = Any()
-    fun motor(c: Context): String = c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).getString("motor", null) ?: if (c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).getBoolean("usar_flow", true)) "flow" else "local"
-    fun escolherMotor(c: Context, motor: String) { require(motor in listOf("flow", "gemini", "local")); c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).edit().putString("motor", motor).apply() }
+    fun ordem(c: Context): List<String> {
+        val prefs = c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE)
+        val antiga = prefs.getString("motor", null) ?: if (prefs.getBoolean("usar_flow", true)) "flow" else "local"
+        return OrdemGeracao.normalizar(prefs.getString("ordem", null)?.split(",") ?: emptyList(), antiga)
+    }
+    fun salvarOrdem(c: Context, ordem: List<String>) {
+        require(ordem.size == 3 && ordem.toSet() == OrdemGeracao.motores.toSet())
+        c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).edit().putString("ordem", ordem.joinToString(",")).apply()
+    }
+    fun motor(c: Context) = ordem(c).first()
+    fun escolherMotor(c: Context, motor: String) { require(motor in OrdemGeracao.motores); salvarOrdem(c, OrdemGeracao.normalizar(listOf(motor))) }
     fun usarFlow(c: Context) = motor(c) != "local"
     fun escolher(c: Context, flow: Boolean) { escolherMotor(c, if (flow) "flow" else "local") }
     private fun pasta(c: Context, id: Long): File {
@@ -35,20 +44,28 @@ internal object FlowRepositorio {
         runCatching {
             val o = JSONObject(f.readText()); val a = o.getJSONArray("prompts")
             require(a.length() == if (o.optString("motor", "flow") == "gemini") 1 else 2)
-            PacoteFlow(id, o.getLong("versao"), (0 until a.length()).map(a::getString), o.optBoolean("automatico", false), o.optString("motor", "flow"))
+            PacoteFlow(id, o.getLong("versao"), (0 until a.length()).map(a::getString), o.optBoolean("automatico", false), o.optString("motor", "flow"), o.lista("ordem"), o.optString("visual", ""), o.lista("indisponiveis"))
         }.getOrNull()
     }
-    fun preparar(c: Context, id: Long, produto: String, conteudo: ConteudoUgc): PacoteFlow = synchronized(trava) {
-        val gemini = motor(c) == "gemini"
+    private fun JSONObject.lista(chave: String): List<String> = optJSONArray(chave)?.let { a -> (0 until a.length()).map(a::getString) } ?: emptyList()
+    fun preparar(c: Context, id: Long, produto: String, conteudo: ConteudoUgc, motor: String = motor(c), ordem: List<String> = ordem(c), indisponiveis: List<String> = emptyList()): PacoteFlow = synchronized(trava) {
+        val gemini = motor == "gemini"
         val prompts = PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro)
-        val pacote = PacoteFlow(id, System.currentTimeMillis(), if (gemini) listOf("Gere um único vídeo de exatamente 10 segundos, vertical 9:16, em tela cheia, sem bordas. Use a imagem anexada como referência exata do produto. " + prompts.first().replace("scene 1 of 2", "single complete scene").replace("8-second", "10-second").replace("after joining both clips", "during final assembly")) else prompts, automatico = true, motor = if (gemini) "gemini" else "flow")
+        val pacote = PacoteFlow(id, maxOf(System.currentTimeMillis(), (carregar(c, id)?.versao ?: 0) + 1), if (gemini) listOf("Gere um único vídeo de exatamente 10 segundos, vertical 9:16, em tela cheia, sem bordas. Use a imagem anexada como referência exata do produto. " + prompts.first().replace("scene 1 of 2", "single complete scene").replace("8-second", "10-second").replace("after joining both clips", "during final assembly")) else prompts, automatico = true, motor = motor, ordem = ordem, visual = conteudo.promptVisual, indisponiveis = indisponiveis)
         (0..1).forEach { clipe(c, id, it).delete() }
-        val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts)).put("automatico", pacote.automatico).put("motor", pacote.motor)
+        val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts)).put("automatico", pacote.automatico).put("motor", pacote.motor).put("ordem", JSONArray(pacote.ordem)).put("visual", pacote.visual).put("indisponiveis", JSONArray(pacote.indisponiveis))
         val atomico = AtomicFile(File(pasta(c, id), "pacote.json"))
         val stream = atomico.startWrite()
         try { stream.write(o.toString().toByteArray()); atomico.finishWrite(stream) }
         catch (e: Exception) { atomico.failWrite(stream); throw e }
         pacote
+    }
+    fun arquivarTentativa(c: Context, pacote: PacoteFlow) = synchronized(trava) {
+        val destino = File(pasta(c, pacote.id), "historico-${pacote.versao}").apply { mkdirs() }
+        for (nome in listOf("pacote.json", "cena-1.mp4", "cena-2.mp4")) {
+            val origem = File(pasta(c, pacote.id), nome)
+            if (origem.isFile) origem.copyTo(File(destino, nome), overwrite = true)
+        }
     }
     fun completos(c: Context, id: Long) = (0 until (carregar(c, id)?.prompts?.size ?: 2)).all { clipe(c, id, it).isFile && clipe(c, id, it).length() > 0 }
     fun limpar(c: Context, id: Long) { synchronized(trava) { pasta(c, id).deleteRecursively() } }
@@ -88,7 +105,7 @@ internal object FlowRepositorio {
     }
 
     fun montar(c: Context, id: Long) {
-        require(completos(c, id)) { "Importe as duas cenas antes de montar." }
+        require(carregar(c, id)?.motor == "local" || completos(c, id)) { "Importe as duas cenas antes de montar." }
         val req = OneTimeWorkRequestBuilder<MontagemFlowWorker>().setInputData(workDataOf("id" to id)).build()
         WorkManager.getInstance(c).enqueueUniqueWork("montagem-flow-$id", ExistingWorkPolicy.KEEP, req)
     }

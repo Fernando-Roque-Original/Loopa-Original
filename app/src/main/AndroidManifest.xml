@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <queries>
+        <package android:name="com.google.android.apps.bard"/>
+        <package android:name="com.google.android.googlequicksearchbox"/>
         <package android:name="com.shopee.br"/>
         <package android:name="com.google.android.apps.labs.whisk"/>
         <intent>

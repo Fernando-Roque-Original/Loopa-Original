@@ -333,14 +333,19 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             val fotos = usadas.map(::File).onEach { check(it.isFile) }
 
             val inicioVideo = System.currentTimeMillis()
-            if (FlowRepositorio.usarFlow(c)) {
-                FlowRepositorio.preparar(c, id, produto.titulo.orEmpty(), conteudo)
+            val ordem = FlowRepositorio.ordem(c)
+            val indisponiveis = ordem.takeWhile { OrdemGeracao.motivoIndisponivel(c, it) != null }
+                .mapNotNull { OrdemGeracao.motivoIndisponivel(c, it) }
+            val motor = ordem.first { OrdemGeracao.motivoIndisponivel(c, it) == null }
+            FabricaLog.i("Geracao", "Postagem $id: ordem=$ordem; selecionado=$motor; indisponíveis=$indisponiveis")
+            if (motor != "local") {
+                FlowRepositorio.preparar(c, id, produto.titulo.orEmpty(), conteudo, motor, ordem, indisponiveis)
                 val fotosJson = FotosBase.Conjunto(aprovadas = caminhos, usadas = usadas).toJson()
                 check(dao.aguardarFlow(id, conteudo.roteiro, conteudo.legenda, fotosJson, System.currentTimeMillis()) == 1) {
                     "A postagem foi removida durante a preparação do Flow."
                 }
                 salvo = true
-                FilaLocal.notificar(c, "Preparação concluída. O Flow gerará as cenas automaticamente com o celular desbloqueado.")
+                FilaLocal.notificar(c, "Preparação concluída. Verificando ${OrdemGeracao.nome(motor)} pela ordem configurada.")
                 return@withContext Result.success()
             }
             val render = VideoRenderEngine(c)

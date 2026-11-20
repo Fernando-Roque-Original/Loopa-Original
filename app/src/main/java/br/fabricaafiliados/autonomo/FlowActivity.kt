@@ -34,7 +34,8 @@ class FlowActivity : Tela() {
         val produto = db.dao().produto(item.produtoId)
         val pacoteAtual = FlowRepositorio.carregar(this, id)
         val gemini = pacoteAtual?.motor == "gemini"
-        val nomeMotor = if (gemini) "Gemini" else "Google Flow"
+        val local = pacoteAtual?.motor == "local"
+        val nomeMotor = OrdemGeracao.nome(pacoteAtual?.motor ?: "flow")
         val registro = withContext(Dispatchers.IO) { runCatching { FlowAutoStore.obter(this@FlowActivity, id) } }
         val sessao = registro.getOrNull()
         val executando = ShopeeAutoPosterService.instancia?.flowEmExecucao(id) == true
@@ -43,7 +44,7 @@ class FlowActivity : Tela() {
         assinatura = nova
         raiz.removeAllViews()
         raiz.tituloSecao(produto?.titulo ?: "Anúncio #$id")
-        raiz.textoMuted("$nomeMotor · ${if (gemini) "1 vídeo de 10 segundos · 9:16" else "2 cenas verticais 9:16"}")
+        raiz.textoMuted("$nomeMotor · ${if (gemini) "1 vídeo de 10 segundos · 9:16" else if (local) "Fotos com voz e legendas" else "2 cenas verticais 9:16"}")
         if (item.estado == Estado.PRONTO.name) {
             raiz.texto("Vídeo pronto. Assista e aprove antes de agendar.")
             raiz.botaoPrimario("Conferir vídeo") { startActivity(Intent(this, ConferenciaActivity::class.java).putExtra("id", id)); finish() }
@@ -51,19 +52,13 @@ class FlowActivity : Tela() {
         }
         if (item.estado == Estado.MONTANDO_FLOW.name) { raiz.texto("Montando o vídeo com voz e legendas. Você receberá um aviso ao concluir."); return }
         if (item.estado != Estado.AGUARDANDO_FLOW.name) { raiz.texto("Aguarde a preparação do anúncio."); return }
-        raiz.texto(if (executando) "O app está operando o $nomeMotor. Deixe o celular desbloqueado e aguarde."
+        raiz.texto(if (local) "Montando o vídeo com as fotos do produto, voz e legendas." else if (executando) "O app está operando o $nomeMotor. Deixe o celular desbloqueado e aguarde."
             else "O app anexa a foto, gera e baixa ${if (gemini) "um vídeo no Gemini" else "duas cenas no Flow"} e monta o vídeo final. Deixe o celular desbloqueado e a conta conectada.")
-        if (!executando && FlowRepositorio.motor(this) == "gemini" && !gemini) raiz.botaoSecundario("Gerar este anúncio no Gemini · 1 vídeo 9:16") {
-            tarefas.launch {
-                withContext(Dispatchers.IO) {
-                    FlowRepositorio.preparar(this@FlowActivity, id, produto?.titulo.orEmpty(),
-                        ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(), "Demonstrate the referenced product with hands only."))
-                    FlowAutoStore.iniciar(this@FlowActivity, requireNotNull(FlowRepositorio.carregar(this@FlowActivity, id)))
-                }
-                assinatura = ""
-            }
+        pacoteAtual?.ordem?.takeIf { it.isNotEmpty() }?.let { ordem ->
+            raiz.textoMuted("Ordem deste vídeo: " + ordem.joinToString(" → ", transform = OrdemGeracao::nome))
         }
-        sessao?.cenas?.forEach { cena ->
+        pacoteAtual?.indisponiveis?.forEach { raiz.textoMuted(it) }
+        sessao?.cenas?.takeUnless { local }?.forEach { cena ->
             val card = raiz.card()
             card.tituloSecao("Cena ${cena.indice + 1} de ${sessao.cenas.size}")
             card.texto(when (cena.fase) {

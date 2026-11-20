@@ -16,7 +16,8 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val c = applicationContext; val id = inputData.getLong("id", 0)
         val dao = FabricaDb.obter(c).dao()
-        val motor = if (FlowRepositorio.carregar(c, id)?.motor == "gemini") "Gemini" else "Google Flow"
+        val pacote = requireNotNull(FlowRepositorio.carregar(c, id))
+        val motor = OrdemGeracao.nome(pacote.motor)
         // O trabalho único do WorkManager pode retomar após o Android encerrar o processo.
         val retomando = dao.postagem(id)?.estado == Estado.MONTANDO_FLOW.name
         if (!retomando && dao.mudarEstado(id, Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name,
@@ -29,9 +30,9 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                 .setSmallIcon(android.R.drawable.ic_menu_slideshow).setOngoing(true).build()
             setForeground(ForegroundInfo(9300 + (id % 900).toInt(), n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
             val item = requireNotNull(dao.postagem(id))
-            check(FlowRepositorio.completos(c, id)) { "Importe os dois clipes do Flow." }
+            check(pacote.motor == "local" || FlowRepositorio.completos(c, id)) { "Importe os dois clipes do Flow." }
             val render = VideoRenderEngine(c)
-            val video = render.montarClipesFlow((0 until (FlowRepositorio.carregar(c, id)?.prompts?.size ?: 2)).map { FlowRepositorio.clipe(c, id, it) }, item.roteiro.orEmpty(), pasta)
+            val video = if (pacote.motor == "local") render.renderizar(FotosBase.Conjunto.de(item.fotosBase).usadas.map(::File), item.roteiro.orEmpty(), pasta) else render.montarClipesFlow((0 until (FlowRepositorio.carregar(c, id)?.prompts?.size ?: 2)).map { FlowRepositorio.clipe(c, id, it) }, item.roteiro.orEmpty(), pasta)
             val sha = render.hash(video)
             check(dao.duplicados(sha, id) == 0) { "Este vídeo já existe na fila." }
             exportado = render.exportar(video, "FAB-$id.mp4")
