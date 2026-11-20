@@ -124,7 +124,20 @@ interface FabricaDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun inserirPostagem(postagem: PostagemAgendada): Long
     @Query("SELECT * FROM PostagemAgendada WHERE id = :id") suspend fun postagem(id: Long): PostagemAgendada?
     @Query("SELECT * FROM PostagemAgendada WHERE produtoId = :id") suspend fun postagemDoProduto(id: Long): PostagemAgendada?
-    @Query("SELECT * FROM PostagemAgendada ORDER BY id DESC") fun fila(): Flow<List<PostagemAgendada>>
+    @Query("SELECT * FROM PostagemAgendada WHERE estado <> 'CANCELADO' ORDER BY id DESC") fun fila(): Flow<List<PostagemAgendada>>
+    @Query("""
+        UPDATE PostagemAgendada SET estado='CANCELADO', horario=NULL, aprovadaEm=NULL,
+        detalhe='Removido da fila pelo operador.', atualizadoEm=:agora
+        WHERE id=:id AND estado NOT IN ('EXECUTANDO','CANCELADO')
+    """)
+    suspend fun removerDaFila(id: Long, agora: Long): Int
+
+    @Query("""
+        UPDATE PostagemAgendada SET estado='PENDENTE', horario=NULL, videoUri=NULL, videoSha256=NULL,
+        roteiro=NULL, legenda=NULL, fotosBase=NULL, aprovadaEm=NULL, publicacaoObservada=NULL,
+        detalhe=NULL, atualizadoEm=:agora WHERE id=:id AND estado='CANCELADO'
+    """)
+    suspend fun receberNovamente(id: Long, agora: Long): Int
     @Query("SELECT * FROM PostagemAgendada WHERE estado IN ('PENDENTE','PREPARANDO') ORDER BY id")
     suspend fun paraPreparar(): List<PostagemAgendada>
     /** Aguardando conferencia do operador. Nada aqui entra na grade. */
@@ -226,7 +239,7 @@ interface FabricaDao {
 
     @Query("""
         UPDATE PostagemAgendada SET estado = 'CONFERIR_PUBLICACAO', detalhe = :detalhe,
-        publicacaoObservada = :observado, atualizadoEm = :agora WHERE id = :id
+        publicacaoObservada = :observado, atualizadoEm = :agora WHERE id = :id AND estado <> 'CANCELADO'
     """)
     suspend fun marcarConferirPublicacao(id: Long, observado: Boolean, detalhe: String?, agora: Long): Int
 
@@ -270,6 +283,10 @@ abstract class FabricaDb : RoomDatabase() {
             }
         }
         dao.inserirPostagem(PostagemAgendada(produtoId = produtoId))
+        val atual = requireNotNull(dao.postagemDoProduto(produtoId))
+        if (atual.estado == Estado.CANCELADO.name) {
+            dao.receberNovamente(atual.id, System.currentTimeMillis())
+        }
         requireNotNull(dao.postagemDoProduto(produtoId))
     }
 

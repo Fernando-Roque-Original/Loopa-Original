@@ -41,6 +41,15 @@ internal object FilaLocal {
     private const val COD_AGENDA = 8100
     const val ACAO_ALARME = "br.fabricaafiliados.autonomo.AGENDA"
 
+    suspend fun remover(c: Context, id: Long): Boolean = withContext(Dispatchers.IO) {
+        // Marque primeiro: um worker atrasado não pode salvar nem reagendar um item removido.
+        if (FabricaDb.obter(c).dao().removerDaFila(id, System.currentTimeMillis()) != 1) return@withContext false
+        WorkManager.getInstance(c).cancelUniqueWork("producao-$id").result.get()
+        atualizarAlarme(c)
+        ResumoAgenda.atualizar(c)
+        true
+    }
+
     fun preparar(c: Context, id: Long, substituir: Boolean = false) {
         val req = OneTimeWorkRequestBuilder<ProducaoWorker>()
             .setInputData(Data.Builder().putLong("id", id).build())

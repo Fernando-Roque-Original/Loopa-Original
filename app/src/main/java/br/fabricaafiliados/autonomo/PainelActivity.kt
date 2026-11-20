@@ -12,6 +12,8 @@ import android.text.InputType
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.ImageButton
+import android.view.Gravity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -111,7 +113,33 @@ class PainelActivity : Tela() {
                         else -> { corT = COR_TEXTO_MUTED; corF = COR_CARD }
                     }
 
-                    sub.badge("${item.estado} $horario".trim(), corT, corF)
+                    val linha = LinearLayout(this@PainelActivity).apply { gravity = Gravity.CENTER_VERTICAL }
+                    val estado = LinearLayout(this@PainelActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                    estado.badge("${item.estado} $horario".trim(), corT, corF)
+                    linha.addView(estado)
+                    linha.addView(ImageButton(this@PainelActivity).apply {
+                        setImageResource(android.R.drawable.ic_menu_delete)
+                        imageTintList = android.content.res.ColorStateList.valueOf(COR_AMBER_TEXTO)
+                        setBackgroundColor(Color.TRANSPARENT)
+                        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                        contentDescription = "Remover da fila: ${produto.titulo ?: "anúncio ${item.id}"}"
+                        isEnabled = item.estado != Estado.EXECUTANDO.name
+                        alpha = if (isEnabled) 1f else .35f
+                        setOnClickListener {
+                            isEnabled = false
+                            tarefas.launch {
+                                try {
+                                    if (FilaLocal.remover(this@PainelActivity, item.id)) aviso("Removido da fila.")
+                                    else aviso("A postagem já está em execução. Aguarde terminar.")
+                                } catch (e: Exception) { aviso("Não foi possível remover: ${e.message}") }
+                                finally { isEnabled = true }
+                            }
+                        }
+                    })
+                    sub.addView(linha)
                     sub.texto(produto.titulo ?: produto.origem, tamanhoSp = 14f)
                     if (!item.detalhe.isNullOrBlank()) sub.textoMuted(item.detalhe)
 
