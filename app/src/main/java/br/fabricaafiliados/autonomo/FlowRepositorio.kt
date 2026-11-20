@@ -12,7 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-internal data class PacoteFlow(val id: Long, val versao: Long, val prompts: List<String>, val automatico: Boolean = false, val motor: String = "flow", val ordem: List<String> = emptyList(), val visual: String = "", val indisponiveis: List<String> = emptyList())
+internal data class PacoteFlow(val id: Long, val versao: Long, val prompts: List<String>, val automatico: Boolean = false, val motor: String = "flow", val ordem: List<String> = emptyList(), val visual: String = "", val indisponiveis: List<String> = emptyList(), val direcaoVoz: String = "")
 
 internal object FlowRepositorio {
     const val PACOTE_GOOGLE = "com.google.android.apps.labs.whisk"
@@ -44,16 +44,16 @@ internal object FlowRepositorio {
         runCatching {
             val o = JSONObject(f.readText()); val a = o.getJSONArray("prompts")
             require(a.length() == if (o.optString("motor", "flow") == "gemini") 1 else 2)
-            PacoteFlow(id, o.getLong("versao"), (0 until a.length()).map(a::getString), o.optBoolean("automatico", false), o.optString("motor", "flow"), o.lista("ordem"), o.optString("visual", ""), o.lista("indisponiveis"))
+            PacoteFlow(id, o.getLong("versao"), (0 until a.length()).map(a::getString), o.optBoolean("automatico", false), o.optString("motor", "flow"), o.lista("ordem"), o.optString("visual", ""), o.lista("indisponiveis"), o.optString("direcao_voz", ""))
         }.getOrNull()
     }
     private fun JSONObject.lista(chave: String): List<String> = optJSONArray(chave)?.let { a -> (0 until a.length()).map(a::getString) } ?: emptyList()
     fun preparar(c: Context, id: Long, produto: String, conteudo: ConteudoUgc, motor: String = motor(c), ordem: List<String> = ordem(c), indisponiveis: List<String> = emptyList()): PacoteFlow = synchronized(trava) {
         val gemini = motor == "gemini"
         val prompts = PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro)
-        val pacote = PacoteFlow(id, maxOf(System.currentTimeMillis(), (carregar(c, id)?.versao ?: 0) + 1), if (gemini) listOf("Gere um único vídeo de exatamente 10 segundos, vertical 9:16, em tela cheia, sem bordas. Use a imagem anexada como referência exata do produto. " + prompts.first().replace("scene 1 of 2", "single complete scene").replace("8-second", "10-second").replace("after joining both clips", "during final assembly")) else prompts, automatico = true, motor = motor, ordem = ordem, visual = conteudo.promptVisual, indisponiveis = indisponiveis)
+        val pacote = PacoteFlow(id, maxOf(System.currentTimeMillis(), (carregar(c, id)?.versao ?: 0) + 1), if (gemini) listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro)) else prompts, automatico = true, motor = motor, ordem = ordem, visual = conteudo.promptVisual, indisponiveis = indisponiveis, direcaoVoz = conteudo.direcaoVoz)
         (0..1).forEach { clipe(c, id, it).delete() }
-        val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts)).put("automatico", pacote.automatico).put("motor", pacote.motor).put("ordem", JSONArray(pacote.ordem)).put("visual", pacote.visual).put("indisponiveis", JSONArray(pacote.indisponiveis))
+        val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts)).put("automatico", pacote.automatico).put("motor", pacote.motor).put("ordem", JSONArray(pacote.ordem)).put("visual", pacote.visual).put("indisponiveis", JSONArray(pacote.indisponiveis)).put("direcao_voz", pacote.direcaoVoz)
         val atomico = AtomicFile(File(pasta(c, id), "pacote.json"))
         val stream = atomico.startWrite()
         try { stream.write(o.toString().toByteArray()); atomico.finishWrite(stream) }

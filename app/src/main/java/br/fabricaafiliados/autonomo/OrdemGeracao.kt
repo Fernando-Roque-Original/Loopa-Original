@@ -64,7 +64,7 @@ internal object OrdemGeracao {
         val produto = dao.produto(item.produtoId)
         FlowRepositorio.arquivarTentativa(c, pacote)
         val novo = FlowRepositorio.preparar(c, id, produto?.titulo.orEmpty(),
-            ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(), pacote.visual.ifBlank { "Hands demonstrating the referenced product." }),
+            ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(), pacote.visual.ifBlank { "Hands demonstrating the referenced product." }, pacote.direcaoVoz.ifBlank { "Voz PT-BR, tom ágil, comercial e persuasivo" }),
             proximo, pacote.ordem, historico)
         FlowAutoStore.iniciar(c, novo)
         dao.mudarEstado(id, Estado.AGUARDANDO_FLOW.name, Estado.AGUARDANDO_FLOW.name,

@@ -71,19 +71,22 @@ internal class VideoRenderEngine(private val contexto: Context) {
     suspend fun montarClipesFlow(clipes: List<File>, roteiro: String, pasta: File): File {
         require(clipes.size in 1..2)
         clipes.forEach(::validarClipeFlow)
+        val vozOriginal = File(pasta, "fala-flow-original.wav")
+        narrar(roteiro, vozOriginal)
         val wav = File(pasta, "fala-flow.wav")
-        narrar(roteiro, wav)
+        ffmpeg(listOf("-nostdin", "-y", "-i", vozOriginal.path, "-af",
+            "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-48dB", "-c:a", "pcm_s16le", wav.path))
         val duracao = FFprobeKit.getMediaInformation(wav.path).mediaInformation?.duration?.toDoubleOrNull()
             ?: error("A voz não produziu áudio utilizável.")
         val total = if (clipes.size == 1) 10.0 else duracao.coerceIn(9.67, 15.97)
         val tempo = duracao / total
         require(tempo in .5..1.5) { "O roteiro é longo demais para os clipes. Gere um roteiro mais curto." }
         fun numero(n: Double) = String.format(Locale.ROOT, "%.5f", n)
-        val ass = File(pasta, "flow.ass").apply { writeText(legendas(roteiro, (total * 100).toInt())) }
+        val ass = File(pasta, "flow.ass").apply { writeText(legendas(roteiro, (total * 100).toInt(), fechamento = true)) }
         val filtros = clipes.indices.joinToString(";") { i ->
             "[$i:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
                 "setsar=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=16,trim=duration=${numero(total / clipes.size)}[v$i]"
-        } + ";" + clipes.indices.joinToString("") { "[v$it]" } + "concat=n=${clipes.size}:v=1:a=0[j];[j]ass=filename=${ass.path}:fontsdir=/system/fonts[v];" +
+        } + ";" + clipes.indices.joinToString("") { "[v$it]" } + "concat=n=${clipes.size}:v=1:a=0[j];[j]ass=filename=${ass.path}:fontsdir=/system/fonts,fade=t=out:st=${numero(total - .22)}:d=0.18[v];" +
             "[${clipes.size}:a]atempo=${numero(tempo)},loudnorm=I=-16:TP=-1.5:LRA=11,apad,atrim=duration=${numero(total)}[a]"
         val saida = File(pasta, "video-flow.mp4")
         ffmpeg((listOf("-nostdin", "-y", "-threads", "2") + clipes.flatMap { listOf("-i", it.path) } + listOf(
@@ -164,7 +167,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
         }
     }
 
-    private fun legendas(roteiro: String, centesimos: Int = 965): String {
+    private fun legendas(roteiro: String, centesimos: Int = 965, fechamento: Boolean = false): String {
         val termos = roteiro.replace(Regex("[{}\\\\]"), "").split(Regex("\\s+")).filter(String::isNotBlank)
         val blocos = termos.chunked(4)
         return buildString {
@@ -177,6 +180,11 @@ internal class VideoRenderEngine(private val contexto: Context) {
                 val inicio = i * centesimos / blocos.size
                 val fim = (i + 1) * centesimos / blocos.size
                 appendLine("Dialogue: 0,${assTempo(inicio)},${assTempo(fim)},Default,,0,0,0,,{\\fad(70,70)}${palavras.joinToString(" ")}")
+            }
+            if (fechamento) {
+                val inicio = centesimos * 7 / 10
+                val fim = centesimos - 22
+                appendLine("Dialogue: 1,${assTempo(inicio)},${assTempo(fim)},Default,,0,0,0,,{\\an5\\pos(540,960)\\fs80\\b1\\fad(80,80)}CONFIRA JÁ")
             }
         }
     }

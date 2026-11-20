@@ -23,7 +23,7 @@ class GeminiPacoteDeviceTest {
             FlowRepositorio.escolherMotor(c, "gemini")
             val gemini = FlowRepositorio.preparar(c, 1, "Capa", conteudo)
             assertEquals(1, gemini.prompts.size)
-            assertTrue(gemini.prompts.single().contains("10 segundos"))
+            assertTrue(gemini.prompts.single().contains("10-second"))
             assertTrue(gemini.prompts.single().contains("9:16"))
             assertFalse(gemini.prompts.single().contains("8-second"))
             assertEquals(gemini, FlowRepositorio.carregar(c, 1))

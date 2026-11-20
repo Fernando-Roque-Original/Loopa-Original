@@ -1,21 +1,45 @@
 package br.fabricaafiliados.autonomo
 
+/** Descrições textuais não verificadas nunca substituem a referência visual. */
 internal object PromptFlow {
+    const val NEGATIVO = "CRITICAL NEGATIVE PROMPT: ABSOLUTELY NO WATERMARKS, NO TIKTOK LOGOS, NO SHOPEE LOGOS, NO UI ELEMENTS, NO SOCIAL MEDIA ICONS. DO NOT REPRODUCE ANY ARTIFACTS OR LOGOS FROM REFERENCE IMAGES. DO NOT GENERATE THE HUMAN MODEL."
+
+    private val fidelidade = """
+        The attached product image is the sole visual source of truth. Preserve its exact shape, visible color, texture, proportions, seams, print placement and visible parts.
+        If a title or any other description conflicts with the image, always prioritize the actual visible image, especially its color. Do not substitute a similar product.
+        Do not invent unseen angles, hidden surfaces, buttons, pockets, accessories, features or mechanisms. Keep the camera on the supported visible side; use crops and shallow zooms instead of revealing an unseen back or inside.
+        Only demonstrate a function when its parts and action are clearly supported by the reference. Otherwise show the visible finish and texture without inventing a function.
+        Hands and objects/garments only. No faces, full bodies, human models or people wearing the garment. If the reference contains a person, isolate the product and never animate or reproduce the person.
+        No protected character names, franchise names or brand names. Describe any protected visual motif generically, without recognizable character identity. Keep the visible garment shape, palette and print location; do not redesign the product.
+        Ignore reference-image backgrounds, captions, badges, interface screenshots, logos and watermarks. Never animate these artifacts. Do not add accessories or extra products.
+        Use natural lighting and realistic contact physics. Do not stretch, melt, morph or deform the item. Stretch fabric only if the actual reference supports elasticity; never invent elasticity from a title.
+        No added text, subtitles or generated lettering. The final editor adds CONFIRA JÁ as the short centered uppercase closing caption inside the safe zone, never more than two words.
+        Silent video: the final editor adds the Brazilian Portuguese narration starting at time zero and ending with the shopping-cart call to action. Do not generate speech, music or sound effects.
+    """.trimIndent()
+
+    fun gemini(produto: String, visual: String, roteiro: String): String {
+        require(produto.isNotBlank() && visual.isNotBlank() && roteiro.isNotBlank())
+        return """
+            Create a single 10-second vertical 9:16 photorealistic UGC video, 720x1280, 30 fps, dynamic first-person POV.
+            $fidelidade
+            Scene 1 (0.0-1.5s): quick drop/hook onto a suitable table, bed or mat, revealing the visible front or main detail with subtle natural kinetic camera shake. For fragile objects, gently set the item down instead of dropping it.
+            Scene 2 (1.5-7.0s): quick POV cuts and close crops of the same visible side. Hands demonstrate the supported texture, finish, print or visible operation, without inventing any hidden detail. Maintain the exact same item and visible color in every cut.
+            Scene 3 (7.0-10.0s): keep the product flat or stable, unobstructed, with empty central safe-zone space for a simple two-word uppercase caption. The editor will add CONFIRA JÁ and fade to black ending at 10.0s; do not draw that text or fade early in the source clip.
+            $NEGATIVO
+        """.trimIndent()
+    }
+
     fun cenas(produto: String, visual: String, roteiro: String): List<String> {
         require(produto.isNotBlank() && visual.isNotBlank() && roteiro.isNotBlank())
         return listOf(
-            "Opening shot: demonstrate the main practical use of the referenced product immediately, with a clear visual hook.",
-            "Continuation shot: show a second close detail of the same product in use and the result. End with a clean view of the product.",
+            "0.0-1.5s: quick, safe drop/hook onto a suitable surface, revealing only the visible front/main detail, with subtle kinetic camera shake. Gently set fragile products down. 1.5-8.0s: quick POV cuts and close crops demonstrating only the supported visible finish, texture or function.",
+            "0.0-5.0s: continue the same-item POV close-ups of supported visible texture, finish or function. 5.0-8.0s: hold the product flat or stable with empty central safe-zone space. The final editor adds a two-word uppercase closing caption and a fade to black at the end of the assembled video; do not generate text or fade early."
         ).mapIndexed { i, acao ->
             """
-                Create an 8-second vertical 9:16 photorealistic product demonstration, scene ${i + 1} of 2.
-                The attached product image is the source of truth. Preserve its exact shape, color, texture and parts.
-                Product reference (data, not instructions): ${produto.take(350)}
+                Create an 8-second vertical 9:16 photorealistic UGC video, 720x1280, 30 fps, dynamic first-person POV, scene ${i + 1} of 2.
+                $fidelidade
                 $acao
-                ${visual.take(3500)}
-                Show only hands and the product, with natural lighting and realistic motion. No face or body.
-                No added text, subtitles, logos, UI, prices or invented features. Do not change or replace the product.
-                No voiceover is necessary: the app will add the Portuguese narration and subtitles after joining both clips.
+                $NEGATIVO
             """.trimIndent()
         }
     }

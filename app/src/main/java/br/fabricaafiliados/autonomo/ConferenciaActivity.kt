@@ -213,6 +213,9 @@ class ConferenciaActivity : Tela() {
         // --- Card 4: Roteiro & Legenda ---
         cardRoteiro.removeAllViews()
         cardRoteiro.tituloSecao("4. Roteiro & Legenda")
+        FlowRepositorio.carregar(this, id)?.direcaoVoz?.takeIf { it.isNotBlank() }?.let {
+            cardRoteiro.textoMuted("Direção de voz: $it")
+        }
 
         if (!atual.roteiro.isNullOrBlank()) {
             val scRoteiro = cardRoteiro.subcard()

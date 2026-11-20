@@ -38,6 +38,14 @@ class RegrasTest {
         assertThrows(IllegalArgumentException::class.java) { RegrasUgc.validar(base.copy(roteiro = "Olá! " + base.roteiro)) }
     }
 
+    @Test fun cabecalhoDeVozNaoPodeSerNarrado() {
+        val erro = assertThrows(IllegalArgumentException::class.java) {
+            RegrasUgc.validar(base.copy(roteiro = "Voz masculina: " + base.roteiro))
+        }
+        assertTrue(erro.message.orEmpty().contains("cabeçalho separado"))
+        RegrasUgc.validar(base.copy(direcaoVoz = "Voz PT-BR, tom ágil, nicho tech"))
+    }
+
     @Test fun calculaQuinzeHorariosSemSairDaJanela() {
         val dia = LocalDate.of(2026, 11, 8)
         val fuso = ZoneId.of("America/Bahia")

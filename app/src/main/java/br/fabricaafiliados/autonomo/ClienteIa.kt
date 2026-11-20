@@ -66,7 +66,8 @@ internal class ClienteIa(
             val conteudo = ConteudoUgc(
                 r.optString("roteiro").trim(),
                 r.optString("legenda").trim(),
-                r.optString("prompt_visual").trim()
+                r.optString("prompt_visual").trim(),
+                r.optString("direcao_voz").trim().ifBlank { "Voz PT-BR, tom ágil, comercial e persuasivo" }
             )
             try {
                 ConteudoUgc.validar(conteudo, produto.titulo)
