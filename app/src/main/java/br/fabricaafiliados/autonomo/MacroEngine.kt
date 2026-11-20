@@ -105,6 +105,10 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         when (tipo) {
             TipoPasso.CLICK_BOX -> {
                 val nomeBox = seletor.removePrefix("box:").trim()
+                if (nomeBox == "album_fabrica") {
+                    abrirAlbumFabrica(pacote)
+                    return
+                }
                 if (nomeBox == "rotulo_ia") {
                     garantirRotuloIa(pacote)
                     return
@@ -372,6 +376,76 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                 for (i in 0 until n.childCount) n.getChild(i)?.let(fila::addLast)
             }
         }
+    }
+
+    /** Procura o nome exato com rolagem, sem coordenada de clique de álbum. */
+    internal suspend fun abrirAlbumFabrica(pacote: String) {
+        // A Shopee pode lembrar a posição anterior da lista. Se o álbum não
+        // estiver visível, volte ao início antes de procurar para baixo.
+        for (volta in 0 until 30) {
+            coroutineContext.ensureActive()
+            val (candidatos, _) = svc.coletarCandidatosComMapa(pacote)
+            if (SelecaoGaleria.albumAberto(candidatos)) return
+            val atuais = nos(pacote).filter { it.isVisibleToUser && it.isEnabled }
+            val encontrou = atuais.any { idBate(it.viewIdResourceName, "com.shopee.br:id/tv_folder_name") &&
+                (it.text?.toString() == SelecaoGaleria.ALBUM || it.contentDescription?.toString() == SelecaoGaleria.ALBUM) }
+            if (encontrou) break
+            val lista = atuais.firstOrNull { idBate(it.viewIdResourceName, "com.shopee.br:id/rv_folder") }
+                ?: error("O seletor de álbuns da Shopee não está aberto.")
+            check(svc.rootInActiveWindow?.packageName?.toString() == pacote) { "A Shopee saiu da tela durante a busca do álbum." }
+            if (!lista.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) break
+            delay(350)
+        }
+        var assinaturaAnterior: List<String>? = null
+        var repeticoes = 0
+        repeat(30) { pagina ->
+            coroutineContext.ensureActive()
+            val (candidatos, _) = svc.coletarCandidatosComMapa(pacote)
+            if (SelecaoGaleria.albumAberto(candidatos)) return
+            val atuais = nos(pacote).filter { it.isVisibleToUser && it.isEnabled }
+            check(atuais.any { idBate(it.viewIdResourceName, "com.shopee.br:id/rv_folder") }) {
+                "O seletor de álbuns da Shopee não está aberto."
+            }
+            val alvo = atuais.firstOrNull { n ->
+                idBate(n.viewIdResourceName, "com.shopee.br:id/tv_folder_name") &&
+                    (n.text?.toString() == SelecaoGaleria.ALBUM || n.contentDescription?.toString() == SelecaoGaleria.ALBUM)
+            }
+            if (alvo != null) {
+                check(alvo.refresh() && (alvo.text?.toString() == SelecaoGaleria.ALBUM || alvo.contentDescription?.toString() == SelecaoGaleria.ALBUM)) {
+                    "O álbum mudou durante a busca. Nenhum vídeo foi selecionado."
+                }
+                check(tocarNo(pacote, alvo)) { "A Shopee não aceitou abrir o álbum FabricaAfiliados." }
+                val fim = System.currentTimeMillis() + 5_000
+                do {
+                    delay(200)
+                    if (SelecaoGaleria.albumAberto(svc.coletarCandidatosComMapa(pacote).first)) {
+                        FabricaLog.i("Galeria", "Álbum FabricaAfiliados aberto e confirmado após $pagina rolagem(ns).")
+                        return
+                    }
+                } while (System.currentTimeMillis() < fim)
+                error("A Shopee não confirmou a abertura do álbum FabricaAfiliados. Nenhum vídeo foi selecionado.")
+            }
+            val assinatura = atuais.map { it.text?.toString().orEmpty() + "|" + it.contentDescription?.toString().orEmpty() }
+                .filter { it != "|" }
+            repeticoes = if (assinatura == assinaturaAnterior) repeticoes + 1 else 0
+            check(repeticoes < 3) { "Álbum FabricaAfiliados não encontrado: a lista parou de avançar. Nenhum vídeo foi selecionado." }
+            assinaturaAnterior = assinatura
+            val lista = atuais.firstOrNull { idBate(it.viewIdResourceName, "com.shopee.br:id/rv_folder") }
+                ?: error("A lista de álbuns não permite rolagem. Nenhum vídeo foi selecionado.")
+            check(svc.rootInActiveWindow?.packageName?.toString() == pacote) { "A Shopee saiu da tela durante a busca do álbum." }
+            if (!lista.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                val r = Rect().also(lista::getBoundsInScreen)
+                val tela = svc.tamanhoTela()
+                check(r.width() > 0 && r.height() > 100) { "Lista de álbuns fora da tela." }
+                val x = r.centerX().toFloat() / tela.x
+                val y1 = (r.top + r.height() * .8f) / tela.y
+                val y2 = (r.top + r.height() * .25f) / tela.y
+                check(gesto(pacote, x, y1, x, y2, 450)) { "Não foi possível rolar a lista de álbuns." }
+            }
+            FabricaLog.i("Galeria", "Procurando FabricaAfiliados: rolagem ${pagina + 1}.")
+            delay(700)
+        }
+        error("Álbum FabricaAfiliados não encontrado após 30 rolagens. Nenhum vídeo foi selecionado.")
     }
 
     private suspend fun esperarMiniaturaUnica(pacote: String) {

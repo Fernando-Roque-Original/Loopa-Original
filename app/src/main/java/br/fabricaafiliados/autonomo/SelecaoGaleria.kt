@@ -2,6 +2,12 @@ package br.fabricaafiliados.autonomo
 
 /** A posição sozinha não identifica um arquivo. Exige álbum correto e uma única mídia isolada. */
 internal object SelecaoGaleria {
+    const val ALBUM = "FabricaAfiliados"
+    fun albumAberto(candidatos: List<CandidatoNo>): Boolean =
+        candidatos.none { it.visible && BoxDetector.idBate(it.resourceId, "com.shopee.br:id/rv_folder") } && candidatos.any {
+        it.visible && BoxDetector.idBate(it.resourceId, "com.shopee.br:id/tv_pick_title") && it.texto == ALBUM
+    } && candidatos.any { it.visible && BoxDetector.idBate(it.resourceId, "com.shopee.br:id/rv_gallery") }
+
     fun miniaturaUnica(candidatos: List<CandidatoNo>): CandidatoNo {
         val visiveis = candidatos.filter { it.visible && !it.password }
         check(visiveis.any { BoxDetector.idBate(it.resourceId, "com.shopee.br:id/tv_pick_title") &&

@@ -52,6 +52,8 @@ class CalibracaoRemotaReceiver : BroadcastReceiver() {
         FabricaLog.i(TAG, "Comando remoto recebido: acao=$acao box=${intent.getStringExtra("box")}")
 
         when (acao) {
+            "teste_album" -> if (BuildConfig.DEBUG) svc.testarSelecaoGaleria(intent.getLongExtra("id", 0), apenasLista = true)
+            "teste_galeria" -> if (BuildConfig.DEBUG) svc.testarSelecaoGaleria(intent.getLongExtra("id", 0))
             "conferir" -> svc.mostrarConferenciaPronta(intent.getLongExtra("id", 0))
             "flow" -> if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) svc.iniciarFlow(intent.getLongExtra("id", 0))
             "capturar" -> {

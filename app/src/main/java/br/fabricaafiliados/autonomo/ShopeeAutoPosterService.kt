@@ -161,6 +161,39 @@ class ShopeeAutoPosterService : AccessibilityService() {
         }
     }
 
+    /** Diagnóstico ADB: só abre biblioteca, procura álbum e marca um vídeo. Nunca publica. */
+    internal fun testarSelecaoGaleria(id: Long, apenasLista: Boolean = false): Boolean {
+        if (estaOcupado() || !telaLivre()) return false
+        tarefa = escopo.launch {
+            var isolado = false
+            try {
+                val item = withContext(Dispatchers.IO) { FabricaDb.obter(this@ShopeeAutoPosterService).dao().postagem(id) }
+                    ?: error("Postagem ausente.")
+                check(item.estado in setOf(Estado.APROVADO.name, Estado.AGENDADO.name, Estado.CONFERIR_PUBLICACAO.name)) {
+                    "Conﬁra e aprove o vídeo antes do teste de seleção."
+                }
+                GaleriaHelper.isolarParaPostagem(this@ShopeeAutoPosterService, item.videoUri)
+                isolado = true
+                val passos = MacroPadraoShopee.obterPassos().take(6)
+                check(passos.map { it.seletor.removePrefix("box:") } ==
+                    listOf("live_video", "criar", "biblioteca", "seletor_album", "album_fabrica", "selecionar_video"))
+                val engine = MacroEngine(this@ShopeeAutoPosterService, modoTesteSeguro = true)
+                if (!apenasLista) {
+                    abrirAplicativo(MacroPadraoShopee.PACOTE_SHOPEE)
+                    delay(2_000)
+                }
+                for (passo in if (apenasLista) passos.drop(4) else passos) {
+                    engine.executar(MacroPadraoShopee.PACOTE_SHOPEE, passo, mapOf("VIDEO" to item.videoUri.orEmpty()))
+                    delay(passo.esperaMs)
+                }
+                FabricaLog.i("GaleriaTeste", "OK: vídeo #$id selecionado; teste encerrado sem avançar ou publicar.")
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { FabricaLog.w("GaleriaTeste", "Falha: ${e.message}")
+            } finally { if (isolado) GaleriaHelper.restaurarTodos(this@ShopeeAutoPosterService) }
+        }
+        return true
+    }
+
     internal fun flowEmExecucao(id: Long) = flowId == id && tarefa?.isActive == true
 
     internal suspend fun cancelarFlow(id: Long) {

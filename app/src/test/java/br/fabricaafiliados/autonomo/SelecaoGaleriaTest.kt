@@ -18,6 +18,14 @@ class SelecaoGaleriaTest {
             if (it.resourceId.endsWith("ll_check")) it.copy(enabled = false) else it
         }).caixa)
     }
+    @Test fun aberturaExigeNomeExatoNoCabecalhoEGradeVisivel() {
+        assertFalse(SelecaoGaleria.albumAberto(listOf(no("album_name", "FabricaAfiliados"), grade)))
+        assertFalse(SelecaoGaleria.albumAberto(listOf(titulo)))
+        assertFalse(SelecaoGaleria.albumAberto(listOf(titulo.copy(texto = "FabricaAfiliadosTeste"), grade)))
+        assertFalse(SelecaoGaleria.albumAberto(listOf(titulo, grade.copy(visible = false))))
+        assertFalse(SelecaoGaleria.albumAberto(listOf(titulo, grade, no("rv_folder"))))
+        assertTrue(SelecaoGaleria.albumAberto(listOf(titulo, grade)))
+    }
     @Test fun recusaOutroAlbumMesmoComChecksValidos() {
         assertThrows(IllegalStateException::class.java) {
             SelecaoGaleria.miniaturaUnica(listOf(titulo.copy(texto = "FabricaUSB"), grade, check))
