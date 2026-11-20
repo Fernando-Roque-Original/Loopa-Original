@@ -19,7 +19,7 @@ class FlowActivity : Tela() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         id = intent.getLongExtra("id", 0)
-        raiz = layout("Google Flow no celular", "Geração automática → montagem → sua aprovação")
+        raiz = layout("Geração de vídeo no celular", "Geração automática → montagem → sua aprovação")
     }
     override fun onResume() {
         super.onResume()
@@ -32,6 +32,9 @@ class FlowActivity : Tela() {
         val item = db.dao().postagem(id)
         if (item == null || item.estado == Estado.CANCELADO.name) { aviso("Postagem removida."); finish(); return }
         val produto = db.dao().produto(item.produtoId)
+        val pacoteAtual = FlowRepositorio.carregar(this, id)
+        val gemini = pacoteAtual?.motor == "gemini"
+        val nomeMotor = if (gemini) "Gemini" else "Google Flow"
         val registro = withContext(Dispatchers.IO) { runCatching { FlowAutoStore.obter(this@FlowActivity, id) } }
         val sessao = registro.getOrNull()
         val executando = ShopeeAutoPosterService.instancia?.flowEmExecucao(id) == true
@@ -40,6 +43,7 @@ class FlowActivity : Tela() {
         assinatura = nova
         raiz.removeAllViews()
         raiz.tituloSecao(produto?.titulo ?: "Anúncio #$id")
+        raiz.textoMuted("$nomeMotor · ${if (gemini) "1 vídeo de 10 segundos · 9:16" else "2 cenas verticais 9:16"}")
         if (item.estado == Estado.PRONTO.name) {
             raiz.texto("Vídeo pronto. Assista e aprove antes de agendar.")
             raiz.botaoPrimario("Conferir vídeo") { startActivity(Intent(this, ConferenciaActivity::class.java).putExtra("id", id)); finish() }
@@ -47,14 +51,24 @@ class FlowActivity : Tela() {
         }
         if (item.estado == Estado.MONTANDO_FLOW.name) { raiz.texto("Montando o vídeo com voz e legendas. Você receberá um aviso ao concluir."); return }
         if (item.estado != Estado.AGUARDANDO_FLOW.name) { raiz.texto("Aguarde a preparação do anúncio."); return }
-        raiz.texto(if (executando) "O app está operando o Google Flow. Deixe o celular desbloqueado e aguarde."
-            else "O app anexa a foto, gera e baixa as duas cenas e monta o vídeo. Deixe o celular desbloqueado e o Flow conectado à sua conta.")
+        raiz.texto(if (executando) "O app está operando o $nomeMotor. Deixe o celular desbloqueado e aguarde."
+            else "O app anexa a foto, gera e baixa ${if (gemini) "um vídeo no Gemini" else "duas cenas no Flow"} e monta o vídeo final. Deixe o celular desbloqueado e a conta conectada.")
+        if (!executando && FlowRepositorio.motor(this) == "gemini" && !gemini) raiz.botaoSecundario("Gerar este anúncio no Gemini · 1 vídeo 9:16") {
+            tarefas.launch {
+                withContext(Dispatchers.IO) {
+                    FlowRepositorio.preparar(this@FlowActivity, id, produto?.titulo.orEmpty(),
+                        ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(), "Demonstrate the referenced product with hands only."))
+                    FlowAutoStore.iniciar(this@FlowActivity, requireNotNull(FlowRepositorio.carregar(this@FlowActivity, id)))
+                }
+                assinatura = ""
+            }
+        }
         sessao?.cenas?.forEach { cena ->
             val card = raiz.card()
             card.tituloSecao("Cena ${cena.indice + 1} de ${sessao.cenas.size}")
             card.texto(when (cena.fase) {
                 FaseCenaFlow.PREPARAR -> "Preparando foto e vídeo"
-                FaseCenaFlow.ENVIO_ARMADO, FaseCenaFlow.GERANDO -> "Acompanhando a geração no Google Flow"
+                FaseCenaFlow.ENVIO_ARMADO, FaseCenaFlow.GERANDO -> "Acompanhando a geração no $nomeMotor"
                 FaseCenaFlow.FALHOU_CONFIRMADO -> if (cena.falhas.isEmpty() && cena.ultimoErro == null)
                     "O Flow confirmou falha. Uma tentativa adicional está disponível."
                 else "O Flow confirmou falha. A geração está parada."
@@ -76,7 +90,7 @@ class FlowActivity : Tela() {
             it.fase == FaseCenaFlow.FALHOU_CONFIRMADO && it.falhas.isNotEmpty()
         } == true
         if (esgotouTentativas) raiz.botaoSecundario("Abrir Google Flow para verificar") {
-            val abrir = packageManager.getLaunchIntentForPackage(FlowRepositorio.PACOTE_GOOGLE)
+            val abrir = packageManager.getLaunchIntentForPackage(if (gemini) "com.google.android.apps.bard" else FlowRepositorio.PACOTE_GOOGLE)
             if (abrir == null) aviso("Google Flow não está instalado.") else startActivity(abrir)
         }
         if (esgotouTentativas && !executando) raiz.botaoSecundario("Preparar nova tentativa após verificar o Flow") {

@@ -12,13 +12,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-internal data class PacoteFlow(val id: Long, val versao: Long, val prompts: List<String>, val automatico: Boolean = false)
+internal data class PacoteFlow(val id: Long, val versao: Long, val prompts: List<String>, val automatico: Boolean = false, val motor: String = "flow")
 
 internal object FlowRepositorio {
     const val PACOTE_GOOGLE = "com.google.android.apps.labs.whisk"
     private val trava = Any()
-    fun usarFlow(c: Context) = c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).getBoolean("usar_flow", true)
-    fun escolher(c: Context, flow: Boolean) { c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).edit().putBoolean("usar_flow", flow).apply() }
+    fun motor(c: Context): String = c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).getString("motor", null) ?: if (c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).getBoolean("usar_flow", true)) "flow" else "local"
+    fun escolherMotor(c: Context, motor: String) { require(motor in listOf("flow", "gemini", "local")); c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).edit().putString("motor", motor).apply() }
+    fun usarFlow(c: Context) = motor(c) != "local"
+    fun escolher(c: Context, flow: Boolean) { escolherMotor(c, if (flow) "flow" else "local") }
     private fun pasta(c: Context, id: Long): File {
         require(id > 0)
         return File(c.filesDir, "flow/$id").apply { mkdirs() }
@@ -32,21 +34,23 @@ internal object FlowRepositorio {
         if (!f.isFile) return@synchronized null
         runCatching {
             val o = JSONObject(f.readText()); val a = o.getJSONArray("prompts")
-            require(a.length() == 2)
-            PacoteFlow(id, o.getLong("versao"), (0..1).map(a::getString), o.optBoolean("automatico", false))
+            require(a.length() == if (o.optString("motor", "flow") == "gemini") 1 else 2)
+            PacoteFlow(id, o.getLong("versao"), (0 until a.length()).map(a::getString), o.optBoolean("automatico", false), o.optString("motor", "flow"))
         }.getOrNull()
     }
     fun preparar(c: Context, id: Long, produto: String, conteudo: ConteudoUgc): PacoteFlow = synchronized(trava) {
-        val pacote = PacoteFlow(id, System.currentTimeMillis(), PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro), automatico = true)
+        val gemini = motor(c) == "gemini"
+        val prompts = PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro)
+        val pacote = PacoteFlow(id, System.currentTimeMillis(), if (gemini) listOf("Gere um único vídeo de exatamente 10 segundos, vertical 9:16, em tela cheia, sem bordas. Use a imagem anexada como referência exata do produto. " + prompts.first().replace("scene 1 of 2", "single complete scene").replace("8-second", "10-second").replace("after joining both clips", "during final assembly")) else prompts, automatico = true, motor = if (gemini) "gemini" else "flow")
         (0..1).forEach { clipe(c, id, it).delete() }
-        val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts)).put("automatico", pacote.automatico)
+        val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts)).put("automatico", pacote.automatico).put("motor", pacote.motor)
         val atomico = AtomicFile(File(pasta(c, id), "pacote.json"))
         val stream = atomico.startWrite()
         try { stream.write(o.toString().toByteArray()); atomico.finishWrite(stream) }
         catch (e: Exception) { atomico.failWrite(stream); throw e }
         pacote
     }
-    fun completos(c: Context, id: Long) = (0..1).all { clipe(c, id, it).isFile && clipe(c, id, it).length() > 0 }
+    fun completos(c: Context, id: Long) = (0 until (carregar(c, id)?.prompts?.size ?: 2)).all { clipe(c, id, it).isFile && clipe(c, id, it).length() > 0 }
     fun limpar(c: Context, id: Long) { synchronized(trava) { pasta(c, id).deleteRecursively() } }
 
     suspend fun importar(c: Context, pacote: PacoteFlow, cena: Int, uri: Uri) = withContext(Dispatchers.IO) {

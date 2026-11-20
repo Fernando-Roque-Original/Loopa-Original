@@ -69,33 +69,33 @@ internal class VideoRenderEngine(private val contexto: Context) {
     }
 
     suspend fun montarClipesFlow(clipes: List<File>, roteiro: String, pasta: File): File {
-        require(clipes.size == 2)
+        require(clipes.size in 1..2)
         clipes.forEach(::validarClipeFlow)
         val wav = File(pasta, "fala-flow.wav")
         narrar(roteiro, wav)
         val duracao = FFprobeKit.getMediaInformation(wav.path).mediaInformation?.duration?.toDoubleOrNull()
             ?: error("A voz não produziu áudio utilizável.")
-        val total = duracao.coerceIn(9.67, 15.97)
+        val total = if (clipes.size == 1) 10.0 else duracao.coerceIn(9.67, 15.97)
         val tempo = duracao / total
         require(tempo in .5..1.5) { "O roteiro é longo demais para os clipes. Gere um roteiro mais curto." }
         fun numero(n: Double) = String.format(Locale.ROOT, "%.5f", n)
         val ass = File(pasta, "flow.ass").apply { writeText(legendas(roteiro, (total * 100).toInt())) }
-        val filtros = (0..1).joinToString(";") { i ->
+        val filtros = clipes.indices.joinToString(";") { i ->
             "[$i:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
-                "setsar=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=16,trim=duration=${numero(total / 2)}[v$i]"
-        } + ";[v0][v1]concat=n=2:v=1:a=0[j];[j]ass=filename=${ass.path}:fontsdir=/system/fonts[v];" +
-            "[2:a]atempo=${numero(tempo)},loudnorm=I=-16:TP=-1.5:LRA=11,apad,atrim=duration=${numero(total)}[a]"
+                "setsar=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=16,trim=duration=${numero(total / clipes.size)}[v$i]"
+        } + ";" + clipes.indices.joinToString("") { "[v$it]" } + "concat=n=${clipes.size}:v=1:a=0[j];[j]ass=filename=${ass.path}:fontsdir=/system/fonts[v];" +
+            "[${clipes.size}:a]atempo=${numero(tempo)},loudnorm=I=-16:TP=-1.5:LRA=11,apad,atrim=duration=${numero(total)}[a]"
         val saida = File(pasta, "video-flow.mp4")
-        ffmpeg(listOf("-nostdin", "-y", "-threads", "2", "-i", clipes[0].path, "-i", clipes[1].path,
+        ffmpeg((listOf("-nostdin", "-y", "-threads", "2") + clipes.flatMap { listOf("-i", it.path) } + listOf(
             "-i", wav.path, "-filter_complex_threads", "2", "-filter_complex", filtros,
             "-map", "[v]", "-map", "[a]", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12", "-b:v", "5M",
-            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-map_metadata", "-1", "-t", numero(total), saida.path))
+            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-map_metadata", "-1", "-t", numero(total), saida.path)))
         verificarSaida(saida, 16_250_000L)
         return saida
     }
 
     companion object {
-        fun validarClipeFlow(arquivo: File, duracaoEsperadaUs: Long? = null) {
+        fun validarClipeFlow(arquivo: File, duracaoEsperadaUs: Long? = null, proporcaoEsperada: Double? = null) {
             require(arquivo.isFile && arquivo.length() > 0) { "Clipe vazio ou indisponível." }
             val extrator = MediaExtractor()
             try {
@@ -107,10 +107,11 @@ internal class VideoRenderEngine(private val contexto: Context) {
                 if (f.containsKey(MediaFormat.KEY_ROTATION) && f.getInteger(MediaFormat.KEY_ROTATION) % 180 != 0) {
                     val troca = w; w = h; h = troca
                 }
+                if (proporcaoEsperada != null) require(w > 0 && h > 0 && kotlin.math.abs(w.toDouble() / h - proporcaoEsperada) <= .01) { "O Gemini não entregou o clipe em 9:16. Confira a geração antes de continuar." }
                 require(w > 0 && h > 0 && w.toDouble() / h in .48.. .65) { "Gere o clipe no Flow em vertical 9:16." }
                 require(f.getLong(MediaFormat.KEY_DURATION) in 3_000_000L..60_000_000L) { "Escolha um clipe de 3 a 60 segundos." }
                 if (duracaoEsperadaUs != null) require(kotlin.math.abs(f.getLong(MediaFormat.KEY_DURATION) - duracaoEsperadaUs) <= 500_000L) {
-                    "O Flow não produziu a duração de 8 segundos esperada para esta cena."
+                    "O serviço não produziu a duração esperada de ${duracaoEsperadaUs / 1_000_000} segundos para este clipe."
                 }
             } finally { extrator.release() }
         }

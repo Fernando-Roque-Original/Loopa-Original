@@ -138,7 +138,8 @@ class ShopeeAutoPosterService : AccessibilityService() {
             val energia = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "$packageName:flow")
             try {
                 energia.acquire(35 * 60_000L)
-                FlowAutomatico.executar(this@ShopeeAutoPosterService, id)
+                if (FlowRepositorio.carregar(this@ShopeeAutoPosterService, id)?.motor == "gemini") GeminiAutomatico.executar(this@ShopeeAutoPosterService, id)
+                else FlowAutomatico.executar(this@ShopeeAutoPosterService, id)
             }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {

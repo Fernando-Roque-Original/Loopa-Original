@@ -44,13 +44,14 @@ class PainelActivity : Tela() {
         cardHero.botaoSecundario("⚙️ Configurar Chaves de IA (River / Gemini / NVIDIA)") {
             startActivity(Intent(this, SetupWizardActivity::class.java).putExtra("editar", true))
         }
-        val motor = cardHero.botaoSecundario(if (FlowRepositorio.usarFlow(this)) "🎥 Vídeos: Google Flow no celular" else "🎥 Vídeos: montagem local") { }
+        val motores = listOf("flow", "gemini", "local")
+        val nomes = arrayOf("Google Flow no celular", "Gemini no celular · 1 vídeo de 10s · 9:16", "Montagem local com fotos e voz")
+        val motor = cardHero.botaoSecundario("🎥 Vídeos: ${nomes[motores.indexOf(FlowRepositorio.motor(this))]}") { }
         motor.setOnClickListener {
             AlertDialog.Builder(this).setTitle("Como gerar os vídeos")
-                .setSingleChoiceItems(arrayOf("Google Flow no celular", "Montagem local com fotos e voz"),
-                    if (FlowRepositorio.usarFlow(this)) 0 else 1) { dialog, indice ->
-                    FlowRepositorio.escolher(this, indice == 0)
-                    motor.text = if (indice == 0) "🎥 Vídeos: Google Flow no celular" else "🎥 Vídeos: montagem local"
+                .setSingleChoiceItems(nomes, motores.indexOf(FlowRepositorio.motor(this))) { dialog, indice ->
+                    FlowRepositorio.escolherMotor(this, motores[indice])
+                    motor.text = "🎥 Vídeos: ${nomes[indice]}"
                     dialog.dismiss()
                 }.setNegativeButton("Voltar", null).show()
         }

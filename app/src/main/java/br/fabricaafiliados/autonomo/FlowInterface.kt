@@ -14,8 +14,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /** Controles nativos do Flow. Cada ação exige uma pós-condição; nenhuma coordenada fixa. */
-internal class FlowInterface(private val svc: ShopeeAutoPosterService) {
-    private val google = FlowRepositorio.PACOTE_GOOGLE
+internal class FlowInterface(private val svc: ShopeeAutoPosterService, private val google: String = FlowRepositorio.PACOTE_GOOGLE) {
     suspend fun nos(pkg: String = google): List<CandidatoNo> {
         if (!svc.telaLivre()) throw kotlinx.coroutines.CancellationException("Flow aguardando celular desbloqueado.")
         return svc.coletarCandidatosComMapa(pkg).first.filter { it.visible && it.enabled && it.caixa.valida }
