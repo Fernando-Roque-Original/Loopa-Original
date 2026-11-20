@@ -85,37 +85,91 @@ class ConferenciaActivity : Tela() {
         cardProduto.badge(badgeTxt, corTexto = badgeCor, corFundo = badgeBg)
 
         // --- Card 2: Vídeo Player ---
+        //
+        // O defeito anterior: o VideoView usava MATCH_PARENT de largura e 280dp
+        // fixos de altura. Num vídeo 9:16 com ajuste automático, o Surface recebia
+        // 433x1540 px de conteúdo dentro de uma janela de 433x770 px, das quais
+        // quase tudo sobrava em preto. A prévia ficava preta e cortada, apesar de
+        // o MP4 existir.
+        //
+        // Agora o contêiner recebe exatamente a proporção do arquivo, medida pelo
+        // MediaMetadataRetriever, e o vídeo é desenhado como CENTER_CROP — como o
+        // próprio app da Shopee exibe o vídeo vertical.
         cardVideo.removeAllViews()
         cardVideo.tituloSecao("2. Vídeo Vertical UGC (9:16)")
         val uriVideo = atual.videoUri?.let(Uri::parse)
-        val existeVideo = uriVideo?.let { uri ->
-            runCatching {
-                contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
-            }.getOrDefault(false)
-        } ?: false
+        val metadados = uriVideo?.let(::medirVideo)
+        val existeVideo = metadados != null
 
-        if (existeVideo && uriVideo != null) {
-            val vv = VideoView(this).apply {
-                setVideoURI(uriVideo)
-                setMediaController(MediaController(this@ConferenciaActivity).also { it.setAnchorView(this) })
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(280)
-                ).apply {
+        if (existeVideo && uriVideo != null && metadados != null) {
+            val proporcao = proporcaoVideo(metadados)
+            cardVideo.textoMuted(
+                "${metadados.largura}x${metadados.altura} · " +
+                    "${"%.1f".format(metadados.duracaoMs / 1000.0)}s · " +
+                    "${if (metadados.temAudio) "com áudio PT-BR" else "sem áudio"} · " +
+                    "${"%.2f".format(proporcao)}:1"
+            )
+
+            // A prévia é limitada pela altura útil da tela, senão um 9:16 ocuparia
+            // mais que o visor inteiro e o operador não veria os botões de decisão.
+            val larguraAlvo = resources.displayMetrics.widthPixels - dp(2 * 16 + 2 * 16 + 2)
+            val alturaMax = (resources.displayMetrics.heightPixels * 0.62f).toInt()
+            val (larguraCaixa, alturaCaixa) = PreviaVideo.moldura(larguraAlvo, alturaMax, proporcao)
+
+            val moldura = android.widget.FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(larguraCaixa, alturaCaixa).apply {
                     bottomMargin = dp(8)
                 }
                 background = GradientDrawable().apply {
                     setColor(Color.BLACK)
                     cornerRadius = dp(12).toFloat()
                 }
+                clipToOutline = true
+            }
+
+            val vv = VideoView(this).apply {
+                setVideoURI(uriVideo)
+                setMediaController(MediaController(this@ConferenciaActivity).also { it.setAnchorView(this) })
+                layoutParams = android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                // O MediaController da plataforma troca o layout para WRAP_CONTENT
+                // em onPrepared e o vídeo voltava a encolher. O contentor externo
+                // fixa o tamanho; aqui o vídeo preenche a moldura.
+                setOnPreparedListener { mp ->
+                    player = mp
+                    mp.isLooping = true
+                    mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
+                    val lp = layoutParams
+                    lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                    lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                    layoutParams = lp
+                    start()
+                }
+                setOnErrorListener { _, oQue, extra ->
+                    // Sem retorno true o Android mostra o diálogo "Não é possível
+                    // reproduzir o vídeo"; aqui a falha vira mensagem do próprio app.
+                    cardVideo.texto(
+                        "O Android não conseguiu reproduzir este vídeo (erro $oQue/$extra). Abra pelo botão abaixo.",
+                        cor = COR_AMBER_TEXTO
+                    )
+                    true
+                }
             }
             video = vv
-            cardVideo.addView(vv)
-            vv.setOnPreparedListener { mp ->
-                player = mp
-                mp.isLooping = true
+            moldura.addView(vv)
+            cardVideo.addView(moldura)
+
+            cardVideo.botaoSecundario("▶ Abrir no player do sistema") {
+                runCatching {
+                    startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW)
+                            .setDataAndType(uriVideo, "video/mp4")
+                            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    )
+                }.onFailure { aviso("Nenhum player disponível para abrir o vídeo.") }
             }
-            vv.start()
-            cardVideo.textoMuted("Vídeo com gancho nos 2 primeiros segundos, zoom cinético e locução em PT-BR.")
+            cardVideo.textoMuted("Gancho nos 2 primeiros segundos, zoom cinético e locução em PT-BR.")
         } else {
             cardVideo.texto("O arquivo de vídeo não está disponível neste dispositivo.", cor = COR_AMBER_TEXTO)
         }
@@ -197,8 +251,41 @@ class ConferenciaActivity : Tela() {
         }
     }
 
-    private fun ampliar(caminho: String) {
-        val img = ImageView(this).apply {
+    /**
+     * Lê largura, altura, duração e trilha de áudio do MP4 exportado.
+     *
+     * Devolve `null` quando o arquivo não existe ou está ilegível, para a tela
+     * cair na mensagem de indisponibilidade em vez de mostrar uma moldura preta.
+     */
+    internal fun medirVideo(uri: Uri): MetadadosVideo? = try {
+        contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+            val extrator = android.media.MediaExtractor()
+            try {
+                extrator.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                val formatos = (0 until extrator.trackCount).map(extrator::getTrackFormat)
+                val faixa = formatos.firstOrNull {
+                    it.getString(android.media.MediaFormat.KEY_MIME)?.startsWith("video/") == true
+                }
+                faixa?.let {
+                    MetadadosVideo(
+                        largura = it.getInteger(android.media.MediaFormat.KEY_WIDTH),
+                        altura = it.getInteger(android.media.MediaFormat.KEY_HEIGHT),
+                        duracaoMs = it.getLong(android.media.MediaFormat.KEY_DURATION) / 1000L,
+                        temAudio = formatos.any { f ->
+                            f.getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+                        },
+                    )
+                }
+            } finally {
+                extrator.release()
+            }
+        }
+    } catch (e: Exception) {
+        FabricaLog.w("Conferencia", "Não foi possível medir o vídeo $uri: ${e.message}")
+        null
+    }
+
+    private fun ampliar(caminho: String) {        val img = ImageView(this).apply {
             setImageBitmap(BitmapFactory.decodeFile(caminho))
             adjustViewBounds = true
         }
@@ -341,5 +428,51 @@ class ConferenciaActivity : Tela() {
         player?.release()
         player = null
         video = null
+    }
+
+    internal data class MetadadosVideo(
+        val largura: Int,
+        val altura: Int,
+        val duracaoMs: Long,
+        val temAudio: Boolean,
+    )
+
+    internal companion object {
+        /**
+         * Proporção (largura / altura) usada para dimensionar o contentor do
+         * vídeo. Delega para [PreviaVideo] para o cálculo ser verificável na JVM,
+         * sem carregar a Activity nem as cores do tema.
+         */
+        fun proporcaoVideo(m: MetadadosVideo): Float =
+            PreviaVideo.proporcao(m.largura, m.altura)
+    }
+}
+
+/**
+ * Geometria da prévia de vídeo da conferência.
+ *
+ * Fica fora da Activity porque a classe base [Tela] resolve cores no bloco
+ * estático: qualquer teste JVM que tocasse na Activity falhava com
+ * `ExceptionInInitializerError` antes mesmo de medir a proporção.
+ */
+internal object PreviaVideo {
+    const val PROPORCAO_PADRAO = 9f / 16f
+
+    /** Proporção largura/altura; sem metadados válidos usa o 9:16 do pipeline. */
+    fun proporcao(largura: Int, altura: Int): Float =
+        if (largura > 0 && altura > 0) largura.toFloat() / altura.toFloat() else PROPORCAO_PADRAO
+
+    /**
+     * Tamanho exato do contentor do vídeo.
+     *
+     * A largura é a variável independente; a altura vem da proporção real do
+     * arquivo e é limitada por [alturaMaxima] para a prévia não engolir os
+     * botões de decisão do operador.
+     */
+    fun moldura(larguraDisponivel: Int, alturaMaxima: Int, proporcao: Float): Pair<Int, Int> {
+        val largura = larguraDisponivel.coerceAtLeast(1)
+        val p = if (proporcao > 0f) proporcao else PROPORCAO_PADRAO
+        val altura = (largura / p).toInt().coerceIn(1, alturaMaxima.coerceAtLeast(1))
+        return largura to altura
     }
 }
