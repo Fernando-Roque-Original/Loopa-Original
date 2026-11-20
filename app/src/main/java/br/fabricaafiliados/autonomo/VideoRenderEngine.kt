@@ -95,7 +95,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
     }
 
     companion object {
-        fun validarClipeFlow(arquivo: File) {
+        fun validarClipeFlow(arquivo: File, duracaoEsperadaUs: Long? = null) {
             require(arquivo.isFile && arquivo.length() > 0) { "Clipe vazio ou indisponível." }
             val extrator = MediaExtractor()
             try {
@@ -109,6 +109,9 @@ internal class VideoRenderEngine(private val contexto: Context) {
                 }
                 require(w > 0 && h > 0 && w.toDouble() / h in .48.. .65) { "Gere o clipe no Flow em vertical 9:16." }
                 require(f.getLong(MediaFormat.KEY_DURATION) in 3_000_000L..60_000_000L) { "Escolha um clipe de 3 a 60 segundos." }
+                if (duracaoEsperadaUs != null) require(kotlin.math.abs(f.getLong(MediaFormat.KEY_DURATION) - duracaoEsperadaUs) <= 500_000L) {
+                    "O Flow não produziu a duração de 8 segundos esperada para esta cena."
+                }
             } finally { extrator.release() }
         }
     }

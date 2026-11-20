@@ -52,6 +52,7 @@ class CalibracaoRemotaReceiver : BroadcastReceiver() {
         FabricaLog.i(TAG, "Comando remoto recebido: acao=$acao box=${intent.getStringExtra("box")}")
 
         when (acao) {
+            "flow" -> if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) svc.iniciarFlow(intent.getLongExtra("id", 0))
             "capturar" -> {
                 val nomeBox = intent.getStringExtra("box")
                 if (nomeBox.isNullOrBlank()) {

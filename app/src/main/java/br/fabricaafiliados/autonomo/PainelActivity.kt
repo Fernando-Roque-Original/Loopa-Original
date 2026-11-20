@@ -75,7 +75,7 @@ class PainelActivity : Tela() {
         cardGuia.texto("1. Abra a Shopee e escolha qualquer produto.")
         cardGuia.texto("2. Toque no ícone de Compartilhar do anúncio.")
         cardGuia.texto("3. Escolha 'Fábrica Shopee Autônoma'.")
-        cardGuia.textoMuted("O app prepara o roteiro e as fotos. No modo Flow, gere e importe as duas cenas. Confira e aprove o vídeo antes do agendamento.")
+        cardGuia.textoMuted("Compartilhe o anúncio. O app prepara o roteiro, gera as cenas no Flow e monta o vídeo. Deixe o celular desbloqueado. Confira e aprove o resultado antes do agendamento.")
 
         // CARD 5: Conferência (Vídeos Aguardando Aprovação)
         val cardConferir = raiz.card()
@@ -153,7 +153,7 @@ class PainelActivity : Tela() {
                     sub.texto(produto.titulo ?: produto.origem, tamanhoSp = 14f)
                     if (!item.detalhe.isNullOrBlank()) sub.textoMuted(item.detalhe)
                     if (item.estado == Estado.AGUARDANDO_FLOW.name) {
-                        sub.botaoPrimario("🎥 Gerar e importar cenas no Google Flow") {
+                        sub.botaoPrimario("🎥 Acompanhar geração no Google Flow") {
                             startActivity(Intent(this@PainelActivity, FlowActivity::class.java).putExtra("id", item.id))
                         }
                     }
@@ -261,7 +261,7 @@ class PainelActivity : Tela() {
                     statusBadge.text = "⏸️ AGENDA PAUSADA"
                     statusBadge.background = badgeDrawable(COR_AMBER_FUNDO)
                     statusBadge.setTextColor(COR_AMBER_TEXTO)
-                    statusTexto.text = "A automação está pausada. Toque no botão abaixo para ligar."
+                    statusTexto.text = "Agendamento pausado. A preparação e a geração dos vídeos continuam disponíveis."
                 }
                 ResumoAgenda.agendarPeriodica(this@PainelActivity)
                 ResumoAgenda.atualizar(this@PainelActivity)

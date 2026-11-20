@@ -284,6 +284,7 @@ object TesteAutomatico {
         }
 
         val idPost = requireNotNull(postagemId)
+        val usaFlowNesteTeste = FlowRepositorio.usarFlow(c)
 
         // =====================================================================
         // ETAPAS 4 e 5: Gerar conteúdo (ClienteIa.criar) + Produzir vídeo (ProducaoWorker)
@@ -292,12 +293,16 @@ object TesteAutomatico {
         val t45 = System.currentTimeMillis()
         var postagemPronta: PostagemAgendada? = null
         try {
-            val limiteProducao = System.currentTimeMillis() + 180_000L
+            val limiteProducao = System.currentTimeMillis() + if (usaFlowNesteTeste) 35 * 60_000L else 180_000L
             while (System.currentTimeMillis() < limiteProducao) {
                 val atual = dao.postagem(idPost)
                 if (atual != null) {
                     when (atual.estado) {
-                        Estado.AGUARDANDO_FLOW.name -> error("Pacote Google Flow pronto. Gere e importe as cenas pela fila; a geração no Flow precisa da sua operação no app Google.")
+                        Estado.AGUARDANDO_FLOW.name -> {
+                            val sessaoFlow = FlowAutoStore.obter(c, idPost)
+                            sessaoFlow?.ultimoErro?.let { error(it) }
+                            progresso("5/9 Aguardando as cenas automáticas do Google Flow. Mantenha o celular desbloqueado.")
+                        }
                         Estado.CANCELADO.name -> error("A postagem foi removida da fila.")
                         Estado.PRONTO.name -> {
                             postagemPronta = atual
@@ -353,6 +358,15 @@ object TesteAutomatico {
             if (etapas.size < 5) {
                 etapas += ResultadoEtapa(5, "Produzir vídeo (FFmpeg/MediaCodec)", false, dur, e.message ?: "Falha no vídeo")
             }
+            return finalizarRelatorio(false)
+        }
+
+        if (usaFlowNesteTeste || FlowAutoStore.obter(c, idPost) != null) {
+            // A produção autônoma termina na conferência, inclusive quando iniciada por um teste.
+            estadoFinalDb = dao.postagem(idPost)?.estado
+            etapas += ResultadoEtapa(6, "Conferência humana pendente", false, 0,
+                "Vídeo pronto. Confira e aprove na fila antes de testar ou agendar a postagem.")
+            progresso("Vídeo do Flow pronto para sua conferência.")
             return finalizarRelatorio(false)
         }
 

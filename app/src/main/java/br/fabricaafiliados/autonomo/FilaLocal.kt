@@ -44,6 +44,8 @@ internal object FilaLocal {
     suspend fun remover(c: Context, id: Long): Boolean = withContext(Dispatchers.IO) {
         // Marque primeiro: um worker atrasado não pode salvar nem reagendar um item removido.
         if (FabricaDb.obter(c).dao().removerDaFila(id, System.currentTimeMillis()) != 1) return@withContext false
+        runCatching { FlowAutoStore.cancelar(c, id) }.onFailure { FabricaLog.w("FlowAuto", "Cancelamento da sessão $id: ${it.message}") }
+        withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.cancelarFlow(id) }
         WorkManager.getInstance(c).cancelUniqueWork("producao-$id").result.get()
         WorkManager.getInstance(c).cancelUniqueWork("montagem-flow-$id").result.get()
         atualizarAlarme(c)
@@ -238,7 +240,7 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
                     "A postagem foi removida durante a preparação do Flow."
                 }
                 salvo = true
-                FilaLocal.notificar(c, "Pacote Google Flow pronto. Abra a fila para gerar as duas cenas no celular.")
+                FilaLocal.notificar(c, "Preparação concluída. O Flow gerará as cenas automaticamente com o celular desbloqueado.")
                 return@withContext Result.success()
             }
             val render = VideoRenderEngine(c)

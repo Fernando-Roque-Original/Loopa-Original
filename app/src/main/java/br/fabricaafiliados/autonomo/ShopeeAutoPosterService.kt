@@ -42,6 +42,8 @@ import org.json.JSONObject
 class ShopeeAutoPosterService : AccessibilityService() {
     private val escopo = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var tarefa: Job? = null
+    private var flowId: Long? = null
+    private var filaFlow: Job? = null
     private var gravando: Gravação? = null
 
     @Volatile internal var ultimoResultadoCarrinho: ResultadoValidacaoCarrinho? = null
@@ -50,6 +52,34 @@ class ShopeeAutoPosterService : AccessibilityService() {
     override fun onServiceConnected() {
         instancia = this
         FabricaLog.i("ShopeeAutoPoster", "Serviço de Acessibilidade conectado (BoxDetector + Screenshot ativos).")
+        filaFlow?.cancel()
+        filaFlow = escopo.launch {
+            while (true) {
+                delay(3_000)
+                if (estaOcupado() || !telaLivre()) continue
+                try {
+                    val pendentes = FabricaDb.obter(this@ShopeeAutoPosterService).dao().geracoesFlowPendentes()
+                    for (item in pendentes) {
+                      try {
+                        val pacote = FlowRepositorio.carregar(this@ShopeeAutoPosterService, item.id) ?: continue
+                        val sessao = FlowAutoStore.obter(this@ShopeeAutoPosterService, item.id)
+                        // Pacotes do modo guiado anterior só entram quando o usuário solicita Retomar.
+                        if (!pacote.automatico && sessao == null) continue
+                        if (sessao?.cancelada == true || sessao?.ultimoErro != null || sessao?.proximaCena?.ultimoErro != null) continue
+                        if (sessao?.concluida == true) {
+                            val trabalhos = withContext(Dispatchers.IO) {
+                                androidx.work.WorkManager.getInstance(this@ShopeeAutoPosterService).getWorkInfosForUniqueWork("montagem-flow-${item.id}").get()
+                            }
+                            if (trabalhos.any { !it.state.isFinished || it.state == androidx.work.WorkInfo.State.FAILED || it.state == androidx.work.WorkInfo.State.CANCELLED }) continue
+                        }
+                        if (iniciarFlow(item.id)) break
+                      } catch (e: CancellationException) { throw e }
+                      catch (e: Exception) { FabricaLog.w("FlowAuto", "Sessão ${item.id} preservada: ${e.message}") }
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { FabricaLog.w("FlowAuto", "Fila preservada: ${e.message}"); delay(12_000) }
+            }
+        }
     }
 
     /**
@@ -72,17 +102,29 @@ class ShopeeAutoPosterService : AccessibilityService() {
 
     internal fun estaOcupado(): Boolean = tarefa?.isActive == true || gravando != null
 
-    internal fun preencherPromptFlow(prompt: String): Boolean {
-        if (estaOcupado()) return false
+    internal fun iniciarFlow(id: Long): Boolean {
+        if (estaOcupado() || !telaLivre() || id <= 0) return false
+        flowId = id
         tarefa = escopo.launch {
-            try { FlowAssistente.preencher(this@ShopeeAutoPosterService, prompt) }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) {
-                FabricaLog.w("Flow", "Preenchimento assistido: ${e.message}")
-                FilaLocal.notificar(this@ShopeeAutoPosterService, e.message ?: "Cole o prompt copiado no Google Flow.")
+            @Suppress("DEPRECATION")
+            val energia = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "$packageName:flow")
+            try {
+                energia.acquire(35 * 60_000L)
+                FlowAutomatico.executar(this@ShopeeAutoPosterService, id)
             }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                FabricaLog.w("FlowAuto", "Anúncio $id: ${e.message}")
+                FilaLocal.notificar(this@ShopeeAutoPosterService, "Flow #$id: ${e.message}")
+            } finally { if (energia.isHeld) energia.release(); flowId = null }
         }
         return true
+    }
+
+    internal fun flowEmExecucao(id: Long) = flowId == id && tarefa?.isActive == true
+
+    internal suspend fun cancelarFlow(id: Long) {
+        if (flowId == id) tarefa?.cancelAndJoin()
     }
 
     internal fun telaLivre() = getSystemService(PowerManager::class.java).isInteractive &&

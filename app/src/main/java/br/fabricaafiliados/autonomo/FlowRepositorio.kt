@@ -12,7 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-internal data class PacoteFlow(val id: Long, val versao: Long, val prompts: List<String>)
+internal data class PacoteFlow(val id: Long, val versao: Long, val prompts: List<String>, val automatico: Boolean = false)
 
 internal object FlowRepositorio {
     const val PACOTE_GOOGLE = "com.google.android.apps.labs.whisk"
@@ -33,13 +33,13 @@ internal object FlowRepositorio {
         runCatching {
             val o = JSONObject(f.readText()); val a = o.getJSONArray("prompts")
             require(a.length() == 2)
-            PacoteFlow(id, o.getLong("versao"), (0..1).map(a::getString))
+            PacoteFlow(id, o.getLong("versao"), (0..1).map(a::getString), o.optBoolean("automatico", false))
         }.getOrNull()
     }
     fun preparar(c: Context, id: Long, produto: String, conteudo: ConteudoUgc): PacoteFlow = synchronized(trava) {
-        val pacote = PacoteFlow(id, System.currentTimeMillis(), PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro))
+        val pacote = PacoteFlow(id, System.currentTimeMillis(), PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro), automatico = true)
         (0..1).forEach { clipe(c, id, it).delete() }
-        val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts))
+        val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts)).put("automatico", pacote.automatico)
         val atomico = AtomicFile(File(pasta(c, id), "pacote.json"))
         val stream = atomico.startWrite()
         try { stream.write(o.toString().toByteArray()); atomico.finishWrite(stream) }
@@ -89,7 +89,7 @@ internal object FlowRepositorio {
         WorkManager.getInstance(c).enqueueUniqueWork("montagem-flow-$id", ExistingWorkPolicy.KEEP, req)
     }
 
-    /** A foto fica em álbum próprio para ser escolhida em Adicionar mídia → Imagens no Flow. */
+    /** Álbum e nome com hash permitem ao executor escolher a referência exata no seletor nativo. */
     @Synchronized fun exportarFoto(c: Context, id: Long, foto: File): Uri {
         require(foto.isFile)
         val cr = c.contentResolver

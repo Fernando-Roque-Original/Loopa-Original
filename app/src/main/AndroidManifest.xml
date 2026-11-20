@@ -73,10 +73,10 @@
         </receiver>
         <!--
             Calibração remota via `adb shell am broadcast`.
-            Exportado de propósito: é a única forma de calibrar os boxes sem
-            toque humano. Não expõe dados e apenas grava coordenadas do próprio app.
+            Restrito à permissão privilegiada DUMP do shell ADB. Além da calibração,
+            a variante depurável permite iniciar uma sessão real do Flow para homologação.
         -->
-        <receiver android:name=".CalibracaoRemotaReceiver" android:exported="true">
+        <receiver android:name=".CalibracaoRemotaReceiver" android:exported="true" android:permission="android.permission.DUMP">
             <intent-filter>
                 <action android:name="br.fabricaafiliados.autonomo.CALIBRAR"/>
             </intent-filter>

@@ -126,6 +126,8 @@ interface FabricaDao {
     @Query("SELECT * FROM PostagemAgendada WHERE id = :id") suspend fun postagem(id: Long): PostagemAgendada?
     @Query("SELECT * FROM PostagemAgendada WHERE produtoId = :id") suspend fun postagemDoProduto(id: Long): PostagemAgendada?
     @Query("SELECT * FROM PostagemAgendada WHERE estado <> 'CANCELADO' ORDER BY id DESC") fun fila(): Flow<List<PostagemAgendada>>
+    @Query("SELECT * FROM PostagemAgendada WHERE estado='AGUARDANDO_FLOW' ORDER BY id")
+    suspend fun geracoesFlowPendentes(): List<PostagemAgendada>
     @Query("""
         UPDATE PostagemAgendada SET estado='CANCELADO', horario=NULL, aprovadaEm=NULL,
         detalhe='Removido da fila pelo operador.', atualizadoEm=:agora
@@ -208,7 +210,7 @@ interface FabricaDao {
     @Query("""
         UPDATE PostagemAgendada SET estado='AGUARDANDO_FLOW', roteiro=:roteiro, legenda=:legenda,
         fotosBase=:fotos, videoUri=NULL, videoSha256=NULL, horario=NULL, aprovadaEm=NULL,
-        detalhe='Abra o Google Flow para gerar as duas cenas e importar os clipes.', atualizadoEm=:agora
+        detalhe='Aguardando celular desbloqueado para gerar as cenas automaticamente no Flow.', atualizadoEm=:agora
         WHERE id=:id AND estado='PREPARANDO'
     """)
     suspend fun aguardarFlow(id: Long, roteiro: String, legenda: String, fotos: String, agora: Long): Int
