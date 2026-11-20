@@ -1,3 +1,73 @@
+ATUALIZAÇÃO — AGENDAMENTO COM TELA APAGADA, 20/11/2026
+
+O dono removeu o bloqueio de tela e pediu despertar automático no horário.
+Implementado e validado no Redmi Note 8/Android 13, sem publicar durante o ensaio.
+Leia docs/agendamento-tela-apagada.md. Preservar as alterações anteriores e não
+fazer commit/push sem pedido.
+
+- AgendaReceiver chama Publicacao mesmo com display apagado quando há macro.
+- Publicacao reserva exclusivamente a tela no serviço, desperta/confere antes
+  da reserva SQL e do isolamento. Agenda pausada é revalidada antes de executar.
+- DespertarAgendaActivity privada usa setTurnScreenOn/setShowWhenLocked e
+  requestDismissKeyguard somente para bloqueio não seguro. Prazo de 6s;
+  senha exigida ou falha mantém AGUARDA_DESBLOQUEIO com motivo.
+- ReservaTelaPublicacao mantém a tela ligada até o finally da macro (teto 15min),
+  bloqueia outros usos da tela e libera energia nas falhas/cancelamento/destruição.
+  O alarme tem wake lock parcial curto, também liberado no finally.
+- 114 testes JVM e 17 instrumentados selecionados passaram. Teste opt-in de
+  alarme real/tela apagada usa Room/prefs próprios e para antes de tocar na Shopee.
+  Verificado zero wake locks ativos ao terminar. Reativar acessibilidade após
+  instrumentação. Não rodar indiscriminadamente os testes Android legados.
+
+--- ATUALIZAÇÃO ANTERIOR ---
+
+ATUALIZAÇÃO ATUAL — 20/11/2026, continuação da abertura a frio/motion design
+
+Esta atualização prevalece sobre checkpoints e ordens antigas abaixo.
+Não fazer commit nem push sem solicitação. Preservar as alterações existentes.
+
+- Antes do primeiro passo, MacroEngine.reproduzir chama reiniciarAplicativo
+  para a Shopee. A janela ativa precisa confirmar Live e Vídeo por metadados.
+  Ícone e texto da aba compartilham indiceAcionavel; não são dois alvos.
+- Até oito Voltar são observados individualmente; há um CLEAR_TASK e reabertura
+  via HOME limitados. Nunca navegar durante splash nem em outro pacote.
+  Editor/diálogo de rascunho e alvos ambíguos interrompem preservando o estado.
+- O clique live_video usa nó acessível e exige a pós-condição Criar. O teste
+  completo de galeria usa a mesma home; passo avulso e teste_album não reiniciam.
+  Publicacao/FilaLocal chegam pela mesma reprodução; falhas guardam o motivo.
+- RenderDeviceTest agora mede H.264/AAC, 1080×1920, 9,5–10s, laterais sem barras,
+  nitidez do card em relação ao blur e legenda branca acima do centro. Testa
+  uma e três fotos. A textura sintética permite distinguir card e fundo.
+- FlowDeviceTest fixa motor=flow sem mudar preferências e exige final de 12s.
+  CotaGeminiDeviceTest usa SharedPreferences exclusivas para não bloquear a conta.
+- ReinicioShopeeDeviceTest tem opt-ins de navegação sem publicação e de abertura
+  a frio sem gerar. A instrumentação reconecta a acessibilidade sem suprimir
+  serviços. Não usar a suíte Android inteira: testes legados limpam o banco real.
+- 110 testes JVM com --rerun-tasks e 35 instrumentados selecionados passaram.
+  Render local de uma/três fotos e Flow de 12s validados. Recuperação da home
+  Shopee passou 3×, com dois Voltar e passo 1 por metadado em cada repetição.
+  Abertura a frio dos dois apps validada. Após o dono corrigir a conta, o ciclo
+  real Gemini #132 terminou PRONTO: fonte 720×1280/10s, final 1080×1920/10s com
+  áudio e sem aprovação/horário; cópia removida preservando MP4. A conta foi
+  comparada antes/depois da abertura a frio sem acionar seletor de conta.
+  #131 é a sessão da conta anterior, preservada sem reenvio.
+  A cópia Flow #133 parou em PREPARAR no aviso de direitos de imagem; não
+  armar/envio nem repetir geração sem observar a sessão. Resultado final em
+  docs/reinicio-shopee.md. Não estender autorização para compra/assinatura.
+- O atalho accessibility_button_targets do próprio app reapareceu sobre Criar
+  e desligava o serviço; foi removido novamente, mantendo a acessibilidade.
+- Leia docs/reinicio-shopee.md para resultados finais, limites e comandos.
+  Evidências desta rodada: saida/validacao-2026-11-20/ (ignorado pelo Git).
+- EnvioGemini.kt/EnvioGeminiTest.kt corrigem o Send do Compose não clicável;
+  GeminiAutomatico aceita Show player controls e Mostrar controles do player.
+  O preparador opt-in aceita motorHomologacao=gemini/flow, com um motor por
+  ensaio, transação e fotos/roteiro já preparados; não exige prompt Kinetic antigo.
+- CotaGemini, MotionDesignLocal, PopupTrabalhoOverlay e alterações da rodada
+  anterior estavam no working tree. Não tratá-las como código novo desta sessão.
+  Flow pede 2×6s e monta 12s; Gemini mantém 10s; local mantém 9,67s.
+
+--- CHECKPOINT ANTERIOR ---
+
 CORREÇÃO POSTERIOR — 20/11/2026: Publicar Imediatamente na conferência
 recusava PRONTO. Agora a confirmação humana passa aprovarNaConferencia=true;
 Publicacao.reservar usa aprovarEIniciarPublicacao (PRONTO → EXECUTANDO com

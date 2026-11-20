@@ -42,38 +42,51 @@ internal object FlowAutomatico {
             sessao = FlowAutoStore.alterar(svc, id, pacote.versao) { it.copy(referenciaUri = uri.toString(), referenciaSha256 = hash) }
             val nome = "FAB-FLOW-$id-${hash.take(12)}.${foto.extension}"
             val ui = FlowInterface(svc)
+            svc.atualizarPopupTrabalho("Iniciando Google Flow…", "NÃO MEXA · Operando Flow")
             while (!sessao.concluida) {
                 conferir()
                 val cena = sessao.proximaCena ?: error("Sessão cancelada.")
+                val rotuloCena = "Cena ${cena.indice + 1}/${sessao.cenas.size}"
                 FabricaLog.i("FlowAuto", "Anúncio $id, cena ${cena.indice + 1}: ${cena.fase}")
                 when (cena.proximaAcao) {
                     AcaoCenaFlow.PREPARAR_INTERFACE -> {
+                        svc.atualizarPopupTrabalho("$rotuloCena · Abrindo projeto…")
                         ui.projeto(cena.projeto)
                         val recursos = ui.nos().filter { it.clickable && it.contentDesc.endsWith(", 1 item") }
-                        if (recursos.isEmpty()) ui.anexar(nome)
-                        else check(recursos.size == 1) { "O projeto contém recursos inesperados; não será gerado novamente." }
+                        if (recursos.isEmpty()) {
+                            svc.atualizarPopupTrabalho("$rotuloCena · Anexando foto…")
+                            ui.anexar(nome)
+                        } else {
+                            check(recursos.size == 1) { "O projeto contém recursos inesperados; não será gerado novamente." }
+                        }
+                        svc.atualizarPopupTrabalho("$rotuloCena · Preenchendo prompt…")
                         ui.prepararGeracao(pacote.prompts[cena.indice])
                         conferir()
                         // Intenção durável ANTES do toque que pode consumir créditos.
                         sessao = FlowAutoStore.alterar(svc, id, pacote.versao) { it.atualizar(it.cenas[cena.indice].armarEnvio(System.currentTimeMillis())) }
+                        svc.atualizarPopupTrabalho("$rotuloCena · Iniciando geração…")
                         ui.gerar()
                     }
                     AcaoCenaFlow.OBSERVAR_GERACAO -> {
                         // O recibo é observado na interface. Nunca repete Gerar após uma interrupção.
+                        svc.atualizarPopupTrabalho("$rotuloCena · Gerando vídeo no Flow…")
                         aguardarResultado(svc, ui, id, pacote, cena, ::conferir)
                         sessao = FlowAutoStore.obter(svc, id)!!
                     }
                     AcaoCenaFlow.REPETIR_FALHA_CONFIRMADA -> {
+                        svc.atualizarPopupTrabalho("$rotuloCena · Preparando nova tentativa…")
                         delay(5_000)
                         conferir()
                         sessao = FlowAutoStore.alterar(svc, id, pacote.versao) { it.atualizar(it.cenas[cena.indice].repetirFalhaConfirmada()) }
                     }
                     AcaoCenaFlow.BAIXAR_RESULTADO -> {
+                        svc.atualizarPopupTrabalho("$rotuloCena · Abrindo download…")
                         ui.menuDownload(cena)
                         sessao = FlowAutoStore.alterar(svc, id, pacote.versao) { it.atualizar(it.cenas[cena.indice].copy(fase = FaseCenaFlow.OPCOES_DOWNLOAD)) }
                         ui.baixar()
                     }
                     AcaoCenaFlow.CONFIRMAR_DOWNLOAD -> {
+                        svc.atualizarPopupTrabalho("$rotuloCena · Confirmando 720p…")
                         ui.opcoesDownload(cena)
                         conferir()
                         val baseline = withContext(Dispatchers.IO) { FlowDownloads.listar(svc).map { it.id }.toSet() }
@@ -81,6 +94,7 @@ internal object FlowAutomatico {
                         ui.baixar()
                     }
                     AcaoCenaFlow.OBSERVAR_DOWNLOAD -> {
+                        svc.atualizarPopupTrabalho("$rotuloCena · Baixando clipe…")
                         var encontrado: VideoBaixadoFlow? = null
                         for (tentativa in 0 until 100) {
                             conferir()
@@ -92,11 +106,13 @@ internal object FlowAutomatico {
                         sessao = FlowAutoStore.alterar(svc, id, pacote.versao) { it.atualizar(it.cenas[cena.indice].observarDownload(video.uri.toString(), video.id)) }
                     }
                     AcaoCenaFlow.IMPORTAR -> {
+                        svc.atualizarPopupTrabalho("$rotuloCena · Validando clipe…")
                         conferir()
                         FlowRepositorio.importar(svc, pacote, cena.indice, Uri.parse(cena.videoUri))
                         val hashClipe = withContext(Dispatchers.IO) {
                             val clipe = FlowRepositorio.clipe(svc, id, cena.indice)
-                            VideoRenderEngine.validarClipeFlow(clipe, duracaoEsperadaUs = 8_000_000L)
+                            // Aceita tanto 6s quanto 8s do Veo no Flow; a montagem final entrega 2 clipes de 6s.
+                            VideoRenderEngine.validarClipeFlow(clipe, duracaoMinUs = 5_500_000L, duracaoMaxUs = 8_500_000L)
                             VideoRenderEngine(svc).hash(clipe)
                         }
                         sessao = FlowAutoStore.alterar(svc, id, pacote.versao) { it.atualizar(it.cenas[cena.indice].concluir(hashClipe)) }
@@ -111,6 +127,7 @@ internal object FlowAutomatico {
                     check(clipe.isFile && VideoRenderEngine(svc).hash(clipe) == c.sha256) { "Um clipe validado da sessão foi alterado ou removido." }
                 }
             }
+            svc.atualizarPopupTrabalho("Iniciando montagem final (2×6s)…")
             FlowRepositorio.montar(svc, id)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
@@ -133,6 +150,9 @@ internal object FlowAutomatico {
         ui.videos()
         repeat(240) {
             conferir()
+            if (it % 5 == 0) {
+                svc.atualizarPopupTrabalho("Cena ${cena.indice + 1}/2 · Aguardando Flow (${it * 3}s)…")
+            }
             val nos = ui.nos()
             val recursosVideo = nos.filter { n -> n.clickable && (n.contentDesc.endsWith(", 1 item") || n.contentDesc.contains("Gerando…") || n.contentDesc.contains("Falhou. Você vai receber um reembolso por esta geração.")) }
             check(recursosVideo.size <= 1) { "Há mais de uma geração ou resultado no projeto desta cena." }

@@ -139,6 +139,17 @@ Ativar acessibilidade por script (útil em testes):
 
 ---
 
+## Agenda com tela apagada
+
+Com bloqueio em **Nenhum**, o app acorda a tela no horário aprovado, confirma
+que ela está acessível e mantém ligada durante a macro. Depois libera a
+manutenção para o Android voltar ao tempo normal de tela. Acessibilidade,
+alarmes exatos e a macro de publicação precisam estar configurados. Se houver
+senha exigida ou o Android impedir o despertar, o item aguarda desbloqueio.
+Veja [funcionamento e testes](docs/agendamento-tela-apagada.md).
+
+---
+
 ## Macro de publicação
 
 A macro padrão da Shopee tem 20 passos: buscar o produto, abrir o vídeo, escrever

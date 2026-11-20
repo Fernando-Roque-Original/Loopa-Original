@@ -1,0 +1,453 @@
+package br.fabricaafiliados.autonomo
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import java.io.File
+import java.util.Locale
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Gerador de legendas ASS estilo "vídeos de cortes":
+ * palavras maiores, centralizadas na tela ligeiramente acima do meio (faixa dourada ~38% do topo),
+ * contorno espesso e micro-animação de entrada para máxima leitura sem cobrir o fechamento ou a UI.
+ */
+internal object LegendasAss {
+    const val TAMANHO_FONTE = 94
+    const val TAMANHO_FECHAMENTO = 96
+    const val ALINHAMENTO = 2
+    /** Em 1920px de altura, MarginV=1130 ancora a base da legenda em y=790 (centro óptico ~y=735, acima do centro). */
+    const val MARGEM_VERTICAL = 1130
+    const val MARGEM_LATERAL = 64
+
+    fun agruparPalavras(roteiro: String): List<String> {
+        val termos = roteiro.replace(Regex("[{}\\\\]"), "")
+            .split(Regex("\\s+"))
+            .filter(String::isNotBlank)
+        if (termos.isEmpty()) return emptyList()
+        val blocos = mutableListOf<String>()
+        val atual = mutableListOf<String>()
+        var chars = 0
+        for (palavra in termos) {
+            val proximoChars = if (atual.isEmpty()) palavra.length else chars + 1 + palavra.length
+            val excede = atual.size >= 3 || (atual.size >= 2 && proximoChars > 18) || (atual.isNotEmpty() && proximoChars > 22)
+            if (excede) {
+                blocos += atual.joinToString(" ")
+                atual.clear()
+                chars = 0
+            }
+            atual += palavra
+            chars = if (atual.size == 1) palavra.length else chars + 1 + palavra.length
+        }
+        if (atual.isNotEmpty()) blocos += atual.joinToString(" ")
+        return blocos
+    }
+
+    fun gerar(
+        roteiro: String,
+        centesimosLegenda: Int = 965,
+        fechamento: Boolean = false,
+        centesimosVideo: Int = centesimosLegenda,
+    ): String {
+        val blocos = agruparPalavras(roteiro)
+        val totalCentesimosLegenda = centesimosLegenda.coerceAtLeast(100)
+        val totalCentesimosVideo = centesimosVideo.coerceAtLeast(totalCentesimosLegenda)
+        return buildString {
+            appendLine("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0")
+            appendLine("[V4+ Styles]")
+            appendLine("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding")
+            appendLine("Style: Default,Roboto,$TAMANHO_FONTE,&H00FFFFFF,&H0000FFFF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,7,4,$ALINHAMENTO,$MARGEM_LATERAL,$MARGEM_LATERAL,$MARGEM_VERTICAL,1")
+            appendLine("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text")
+            if (blocos.isNotEmpty()) {
+                val pesos = blocos.map { it.length.coerceAtLeast(4) }
+                val somaPesos = pesos.sum().coerceAtLeast(1)
+                var acumulado = 0
+                blocos.forEachIndexed { i, texto ->
+                    val inicio = acumulado * totalCentesimosLegenda / somaPesos
+                    acumulado += pesos[i]
+                    val fim = if (i == blocos.lastIndex) totalCentesimosLegenda else acumulado * totalCentesimosLegenda / somaPesos
+                    val fimSeguro = fim.coerceAtLeast(inicio + 12).coerceAtMost(totalCentesimosVideo)
+                    appendLine("Dialogue: 0,${assTempo(inicio)},${assTempo(fimSeguro)},Default,,0,0,0,,{\\fscx92\\fscy92\\t(0,75,\\fscx100\\fscy100)\\fad(40,40)}$texto")
+                }
+            }
+            if (fechamento) {
+                val inicio = totalCentesimosVideo * 7 / 10
+                val fim = (totalCentesimosVideo - 22).coerceAtLeast(inicio + 30)
+                appendLine("Dialogue: 1,${assTempo(inicio)},${assTempo(fim)},Default,,0,0,0,,{\\an5\\pos(540,960)\\fs$TAMANHO_FECHAMENTO\\b1\\bord7\\shad4\\fad(80,80)}CONFIRA JÁ")
+            }
+        }
+    }
+
+    internal fun assTempo(cent: Int): String {
+        val total = cent.coerceAtLeast(0)
+        val minutos = total / 6000
+        val segundos = (total % 6000) / 100
+        val resto = total % 100
+        return String.format(Locale.ROOT, "0:%02d:%02d.%02d", minutos, segundos, resto)
+    }
+}
+
+/**
+ * Prepara camadas de motion design para a montagem local a partir de fotos paradas:
+ * - Fundo 9:16 preenchido com blur bokeh suave + vinheta + luz de estúdio (sem bordas pretas)
+ * - Card flutuante do produto com cantos arredondados, borda de vidro e sombra realista
+ * - Faixa diagonal de brilho (light sweep) para animação sobre o produto
+ */
+internal object MotionDesignLocal {
+    const val BG_LARGURA = 1224
+    const val BG_ALTURA = 2176
+    private const val CARD_MAX_LARGURA = 876
+    private const val CARD_MAX_ALTURA = 1020
+    private const val CARD_PADDING = 72
+    private const val CARD_RAIO = 46f
+
+    internal data class CamadaSlide(val fundo: File, val card: File)
+    internal data class PacoteCamadas(val slides: List<CamadaSlide>, val brilho: File)
+
+    fun prepararCamadas(imagens: List<File>, pasta: File): PacoteCamadas {
+        val slides = imagens.mapIndexed { idx, foto ->
+            val src = decodificarSeguro(foto, 1600)
+            try {
+                val fundoFile = File(pasta, "motion-bg-$idx.jpg")
+                val cardFile = File(pasta, "motion-card-$idx.png")
+                gerarFundoBlur(src, fundoFile)
+                gerarCardFlutuante(src, cardFile)
+                CamadaSlide(fundoFile, cardFile)
+            } finally {
+                src.recycle()
+            }
+        }
+        val brilhoFile = File(pasta, "motion-sheen.png")
+        gerarFaixaBrilho(brilhoFile)
+        return PacoteCamadas(slides, brilhoFile)
+    }
+
+    /** Monta o filtro FFmpeg de motion design (parallax + card flutuante + brilho + xfade). */
+    fun montarFiltroGrafico(
+        quantidadeSlides: Int,
+        duracaoSlideSeg: Double,
+        transicaoSeg: Double,
+        caminhoAss: String,
+        tempoAudio: Double,
+    ): String {
+        fun num(v: Double) = String.format(Locale.ROOT, "%.5f", v)
+        val n = quantidadeSlides
+        val idxBrilho = n * 2
+        val idxAudio = n * 2 + 1
+        val partes = mutableListOf<String>()
+
+        if (n > 1) {
+            val saidasBrilho = (0 until n).joinToString("") { "[sh$it]" }
+            partes += "[$idxBrilho:v]split=$n$saidasBrilho"
+        }
+
+        for (i in 0 until n) {
+            val bgIn = i * 2
+            val cardIn = i * 2 + 1
+            val shIn = if (n > 1) "[sh$i]" else "[$idxBrilho:v]"
+            val fase = String.format(Locale.ROOT, "%.2f", i * 1.7)
+            val dir = if (i % 2 == 0) "1" else "-1"
+
+            // 1. Fundo bokeh em paralaxe lenta (sem zoompan trêmulo e sem bordas pretas)
+            partes += "[$bgIn:v]crop=1080:1920:x='72+52*sin(2*PI*t/6.0+$fase)':y='128+58*cos(2*PI*t/7.5+$fase)',setsar=1[bg$i]"
+
+            // 2. Card do produto com entrada elástica ease-out + flutuação contínua + contra-paralaxe
+            partes += "[bg$i][$cardIn:v]overlay=" +
+                "x='(W-w)/2+$dir*16*sin(2*PI*t/3.6)':" +
+                "y='(H-h)/2+115+135*pow(max(0,1-t/0.45),3)+14*sin(2*PI*t/2.6)':" +
+                "shortest=1[c$i]"
+
+            // 3. Passagem de brilho diagonal suave sobre o produto
+            partes += "[c$i]${shIn}overlay=" +
+                "x='if(between(t,0.55,1.65),-w+(W+w)*(t-0.55)/1.10,-w-100)':" +
+                "y='(H-h)/2+110':" +
+                "shortest=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v$i]"
+        }
+
+        val streamJunto = when (n) {
+            1 -> "[v0]"
+            2 -> {
+                val off0 = (duracaoSlideSeg - transicaoSeg).coerceAtLeast(0.5)
+                partes += "[v0][v1]xfade=transition=smoothleft:duration=${num(transicaoSeg)}:offset=${num(off0)}[junto]"
+                "[junto]"
+            }
+            else -> {
+                var atual = "[v0]"
+                val transicoes = listOf("smoothleft", "smoothup", "smoothright")
+                for (i in 1 until n) {
+                    val off = (i * (duracaoSlideSeg - transicaoSeg)).coerceAtLeast(0.5)
+                    val saida = if (i == n - 1) "[junto]" else "[xf$i]"
+                    val tipo = transicoes[(i - 1) % transicoes.size]
+                    partes += "$atual[v$i]xfade=transition=$tipo:duration=${num(transicaoSeg)}:offset=${num(off)}$saida"
+                    atual = saida
+                }
+                "[junto]"
+            }
+        }
+
+        partes += "${streamJunto}ass=filename=$caminhoAss:fontsdir=/system/fonts,fade=t=in:st=0:d=0.18,fade=t=out:st=9.45:d=0.22[v]"
+        partes += "[$idxAudio:a]atempo=${num(tempoAudio)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a]"
+        return partes.joinToString(";")
+    }
+
+    private fun decodificarSeguro(arquivo: File, maxLado: Int): Bitmap {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(arquivo.path, opts)
+        var sample = 1
+        while (opts.outWidth / sample > maxLado * 2 || opts.outHeight / sample > maxLado * 2) {
+            sample *= 2
+        }
+        val dec = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeFile(arquivo.path, dec)
+            ?: error("Não foi possível decodificar a imagem ${arquivo.name}.")
+    }
+
+    private fun gerarFundoBlur(src: Bitmap, destino: File) {
+        // 1. Center-crop para 9:16 em baixa resolução (135x240) para blur bokeh rápido e uniforme
+        val miniW = 135
+        val miniH = 240
+        val mini = Bitmap.createBitmap(miniW, miniH, Bitmap.Config.ARGB_8888)
+        val escala = maxOf(miniW.toFloat() / src.width, miniH.toFloat() / src.height)
+        val dx = (miniW - src.width * escala) / 2f
+        val dy = (miniH - src.height * escala) / 2f
+        val matriz = Matrix().apply {
+            setScale(escala, escala)
+            postTranslate(dx, dy)
+        }
+        Canvas(mini).drawBitmap(src, matriz, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+
+        // 2. Duas passagens de box blur (equivale a blur gaussiano de estúdio sigma ~60px em 1080x1920)
+        aplicarBoxBlur(mini, raio = 10)
+        aplicarBoxBlur(mini, raio = 8)
+
+        // 3. Amplia suavemente para BG_LARGURA x BG_ALTURA (com sobra para paralaxe)
+        val fundo = Bitmap.createBitmap(BG_LARGURA, BG_ALTURA, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(fundo)
+            canvas.drawBitmap(
+                mini,
+                null,
+                Rect(0, 0, BG_LARGURA, BG_ALTURA),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+            )
+            // Gradiente vertical de contraste para vinheta editorial
+            val gradVinheta = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, 0f, BG_ALTURA.toFloat(),
+                    intArrayOf(
+                        Color.parseColor("#780A0F1A"),
+                        Color.parseColor("#380A0F1A"),
+                        Color.parseColor("#300A0F1A"),
+                        Color.parseColor("#880A0F1A"),
+                    ),
+                    floatArrayOf(0f, 0.30f, 0.72f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(0f, 0f, BG_LARGURA.toFloat(), BG_ALTURA.toFloat(), gradVinheta)
+
+            // Halo luminoso sutil atrás do card central
+            val luzCentro = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    BG_LARGURA / 2f, BG_ALTURA * 0.56f, BG_LARGURA * 0.58f,
+                    intArrayOf(Color.parseColor("#30FFFFFF"), Color.TRANSPARENT),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(0f, 0f, BG_LARGURA.toFloat(), BG_ALTURA.toFloat(), luzCentro)
+
+            destino.outputStream().use { out ->
+                fundo.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            }
+        } finally {
+            mini.recycle()
+            fundo.recycle()
+        }
+    }
+
+    private fun gerarCardFlutuante(src: Bitmap, destino: File) {
+        val escala = min(CARD_MAX_LARGURA.toFloat() / src.width, CARD_MAX_ALTURA.toFloat() / src.height)
+        val cardW = ((src.width * escala).roundToInt().coerceAtLeast(240) / 2) * 2
+        val cardH = ((src.height * escala).roundToInt().coerceAtLeast(240) / 2) * 2
+        val totalW = cardW + CARD_PADDING * 2
+        val totalH = cardH + CARD_PADDING * 2
+
+        val saida = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.ARGB_8888)
+        val sombraMiniW = (totalW / 4).coerceAtLeast(32)
+        val sombraMiniH = (totalH / 4).coerceAtLeast(32)
+        val sombraMini = Bitmap.createBitmap(sombraMiniW, sombraMiniH, Bitmap.Config.ARGB_8888)
+        try {
+            // 1. Sombra suave realista renderizada por box blur (independente de aceleração de hardware)
+            val cSombra = Canvas(sombraMini)
+            val rectMini = RectF(
+                CARD_PADDING / 4f,
+                (CARD_PADDING + 22f) / 4f,
+                (CARD_PADDING + cardW) / 4f,
+                (CARD_PADDING + cardH + 22f) / 4f,
+            )
+            cSombra.drawRoundRect(
+                rectMini, CARD_RAIO / 4f, CARD_RAIO / 4f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(175, 0, 0, 0) },
+            )
+            aplicarBoxBlur(sombraMini, raio = 7)
+            aplicarBoxBlur(sombraMini, raio = 5)
+
+            val canvas = Canvas(saida)
+            canvas.drawBitmap(
+                sombraMini,
+                null,
+                Rect(0, 0, totalW, totalH),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+            )
+
+            // 2. Foto nítida recortada com cantos arredondados suaves
+            val cardRect = RectF(
+                CARD_PADDING.toFloat(),
+                CARD_PADDING.toFloat(),
+                (CARD_PADDING + cardW).toFloat(),
+                (CARD_PADDING + cardH).toFloat(),
+            )
+            val clip = Path().apply { addRoundRect(cardRect, CARD_RAIO, CARD_RAIO, Path.Direction.CW) }
+            canvas.save()
+            canvas.clipPath(clip)
+            canvas.drawBitmap(
+                src,
+                null,
+                cardRect,
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+            )
+            // Brilho sutil superior para sensação de vidro/estúdio
+            val brilhoTopo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    cardRect.left, cardRect.top, cardRect.left, cardRect.top + cardH * 0.24f,
+                    intArrayOf(Color.parseColor("#24FFFFFF"), Color.TRANSPARENT),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(cardRect, brilhoTopo)
+            canvas.restore()
+
+            // 3. Borda fina translúcida de vidro ao redor do card
+            val paintBorda = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 3f
+                shader = LinearGradient(
+                    cardRect.left, cardRect.top, cardRect.right, cardRect.bottom,
+                    intArrayOf(Color.parseColor("#66FFFFFF"), Color.parseColor("#22FFFFFF"), Color.parseColor("#44FFFFFF")),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRoundRect(cardRect, CARD_RAIO, CARD_RAIO, paintBorda)
+
+            destino.outputStream().use { out ->
+                saida.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        } finally {
+            sombraMini.recycle()
+            saida.recycle()
+        }
+    }
+
+    private fun gerarFaixaBrilho(destino: File) {
+        val w = 440
+        val h = 1120
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(bmp)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, w.toFloat(), h * 0.35f,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        Color.parseColor("#18FFFFFF"),
+                        Color.parseColor("#34FFFFFF"),
+                        Color.parseColor("#18FFFFFF"),
+                        Color.TRANSPARENT,
+                    ),
+                    floatArrayOf(0f, 0.34f, 0.50f, 0.66f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            val caminho = Path().apply {
+                moveTo(w * 0.24f, 0f)
+                lineTo(w.toFloat(), 0f)
+                lineTo(w * 0.76f, h.toFloat())
+                lineTo(0f, h.toFloat())
+                close()
+            }
+            canvas.drawPath(caminho, paint)
+            destino.outputStream().use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    /** Box blur separável em memória (O(W*H) independente do raio), incluindo canal alfa. */
+    private fun aplicarBoxBlur(bmp: Bitmap, raio: Int) {
+        if (raio < 1) return
+        val w = bmp.width
+        val h = bmp.height
+        val pix = IntArray(w * h)
+        val tmp = IntArray(w * h)
+        bmp.getPixels(pix, 0, w, 0, 0, w, h)
+        val div = raio * 2 + 1
+
+        // Horizontal
+        for (y in 0 until h) {
+            val base = y * w
+            var sa = 0; var sr = 0; var sg = 0; var sb = 0
+            for (i in -raio..raio) {
+                val p = pix[base + i.coerceIn(0, w - 1)]
+                sa += (p ushr 24) and 255; sr += (p ushr 16) and 255
+                sg += (p ushr 8) and 255; sb += p and 255
+            }
+            for (x in 0 until w) {
+                tmp[base + x] = ((sa / div) shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                val pOut = pix[base + (x - raio).coerceIn(0, w - 1)]
+                val pIn = pix[base + (x + raio + 1).coerceIn(0, w - 1)]
+                sa += ((pIn ushr 24) and 255) - ((pOut ushr 24) and 255)
+                sr += ((pIn ushr 16) and 255) - ((pOut ushr 16) and 255)
+                sg += ((pIn ushr 8) and 255) - ((pOut ushr 8) and 255)
+                sb += (pIn and 255) - (pOut and 255)
+            }
+        }
+
+        // Vertical
+        for (x in 0 until w) {
+            var sa = 0; var sr = 0; var sg = 0; var sb = 0
+            for (i in -raio..raio) {
+                val p = tmp[i.coerceIn(0, h - 1) * w + x]
+                sa += (p ushr 24) and 255; sr += (p ushr 16) and 255
+                sg += (p ushr 8) and 255; sb += p and 255
+            }
+            for (y in 0 until h) {
+                pix[y * w + x] = ((sa / div) shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                val pOut = tmp[(y - raio).coerceIn(0, h - 1) * w + x]
+                val pIn = tmp[(y + raio + 1).coerceIn(0, h - 1) * w + x]
+                sa += ((pIn ushr 24) and 255) - ((pOut ushr 24) and 255)
+                sr += ((pIn ushr 16) and 255) - ((pOut ushr 16) and 255)
+                sg += ((pIn ushr 8) and 255) - ((pOut ushr 8) and 255)
+                sb += (pIn and 255) - (pOut and 255)
+            }
+        }
+        bmp.setPixels(pix, 0, w, 0, 0, w, h)
+    }
+}

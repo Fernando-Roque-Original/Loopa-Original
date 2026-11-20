@@ -220,39 +220,53 @@ class DesbloqueioReceiver : BroadcastReceiver() {
 }
 
 class AgendaReceiver : BroadcastReceiver() {
+    internal suspend fun processarAlarme(
+        c: Context,
+        dao: FabricaDao,
+        publicar: suspend (Long, Long) -> Unit = { id, agora -> Publicacao.executar(c, id, agora); Unit },
+    ) {
+        val bloqueadoAgora = c.getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
+            !c.getSystemService(PowerManager::class.java).isInteractive
+        // Desbloqueado: devolve primeiro os itens que ficaram presos
+        // esperando o desbloqueio, senao eles nunca voltam para a grade.
+        if (!bloqueadoAgora) {
+            val devolvidos = FilaLocal.retomarAguardandoDesbloqueio(dao)
+            if (devolvidos > 0) FilaLocal.notificar(c, "$devolvidos vídeo(s) retomados após o desbloqueio.")
+        }
+        val item = dao.proximo()
+        val cfg = dao.config()
+        val agora = System.currentTimeMillis()
+        if (cfg?.setupCompleto == true && cfg.agendaLigada && item != null && (item.horario ?: Long.MAX_VALUE) <= agora) {
+            val temMacro = Configuracoes.macroDePublicacao(c) != null &&
+                ShopeeAutoPosterService.instancia != null
+            when {
+                // A publicação reserva a tela e tenta acordá-la antes de exigir ação manual.
+                temMacro -> publicar(item.id, agora)
+                bloqueadoAgora -> {
+                    val motivo = "Desbloqueie o Android para abrir o vídeo agendado."
+                    if (dao.mudarEstado(item.id, Estado.AGENDADO.name, Estado.AGUARDA_DESBLOQUEIO.name,
+                            motivo, agora) == 1) FilaLocal.notificar(c, motivo)
+                }
+                else -> {
+                    val motivo = "Vídeo agendado pronto para conferir e vincular ao anúncio na Shopee."
+                    if (dao.mudarEstado(item.id, Estado.AGENDADO.name, Estado.CONFERIR_PUBLICACAO.name,
+                            motivo, agora) == 1) FilaLocal.notificar(c, motivo)
+                }
+            }
+        }
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         val c = context.applicationContext
         val pendente = goAsync()
+        val energia = c.getSystemService(PowerManager::class.java).newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK, "${c.packageName}:despertar-agenda")
+        energia.acquire(10_000L)
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val dao = FabricaDb.obter(c).dao()
                 if (intent.action == FilaLocal.ACAO_ALARME) {
-                    val bloqueadoAgora = c.getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
-                        !c.getSystemService(PowerManager::class.java).isInteractive
-                    // Desbloqueado: devolve primeiro os itens que ficaram presos
-                    // esperando o desbloqueio, senao eles nunca voltam para a grade.
-                    if (!bloqueadoAgora) FilaLocal.retomarAguardandoDesbloqueio(c)
-                    val item = dao.proximo()
-                    val cfg = dao.config()
-                    val agora = System.currentTimeMillis()
-                    if (cfg?.setupCompleto == true && cfg.agendaLigada && item != null && (item.horario ?: Long.MAX_VALUE) <= agora) {
-                        val temMacro = Configuracoes.macroDePublicacao(c) != null &&
-                            ShopeeAutoPosterService.instancia != null
-                        when {
-                            // Sem macro configurada, o horario apenas encaminha para conferencia manual.
-                            bloqueadoAgora -> {
-                                val motivo = "Desbloqueie o Android para abrir o vídeo agendado."
-                                if (dao.mudarEstado(item.id, Estado.AGENDADO.name, Estado.AGUARDA_DESBLOQUEIO.name,
-                                        motivo, agora) == 1) FilaLocal.notificar(c, motivo)
-                            }
-                            temMacro -> Publicacao.executar(c, item.id, agora)
-                            else -> {
-                                val motivo = "Vídeo agendado pronto para conferir e vincular ao anúncio na Shopee."
-                                if (dao.mudarEstado(item.id, Estado.AGENDADO.name, Estado.CONFERIR_PUBLICACAO.name,
-                                        motivo, agora) == 1) FilaLocal.notificar(c, motivo)
-                            }
-                        }
-                    }
+                    processarAlarme(c, dao)
                 } else {
                     // Reinicio: recupera execucoes interrompidas, devolve os videos
                     // que ficaram ocultos no album e reenfileira a preparacao.
@@ -267,7 +281,10 @@ class AgendaReceiver : BroadcastReceiver() {
                 }
                 FilaLocal.atualizarAlarme(c)
                 ResumoAgenda.atualizar(c)
-            } finally { pendente.finish() }
+            } finally {
+                if (energia.isHeld) energia.release()
+                pendente.finish()
+            }
         }
     }
 }

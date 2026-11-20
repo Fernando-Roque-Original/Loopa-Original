@@ -132,3 +132,42 @@ SHA-256 é usado para reconhecer o arquivo que foi produzido e rejeitar duplicat
 - A permissão de notificação foi a causa de a notificação não aparecer na primeira tentativa: com `POST_NOTIFICATIONS` negada, o Android descarta a notificação em silêncio e o teste falha em `assertNotNull`. Concedida a permissão, os três testes do resumo passam.
 - A migração 1→2 foi exercitada sobre um banco v1 existente no aparelho: `user_version` passou a 2 e as quatro colunas novas apareceram, sem perda de dados.
 - A extração em anúncios ativos, a validação de credencial real, a captura de macros no aparelho, o dia completo de alarmes e a publicação por macro permanecem como gates de homologação.
+
+## Pré-condição da macro Shopee — 20/11/2026
+
+MacroEngine.reproduzir exige a home por texto/descrição exatos de Live e Vídeo
+antes do passo 1, inclusive nas execuções da agenda e na retomada de publicação
+que chegam por Publicacao.executar. ReinicioShopee decide a partir da janela
+ativa, com cobertura JVM; ShopeeAutoPosterService aplica ações e revalida.
+Até oito Voltar podem recuperar a home. Há um relançamento CLEAR_TASK e uma
+reabertura via HOME limitados; nenhuma ação substitui a confirmação da âncora.
+Dois alvos separados, editor com legenda ou confirmação de rascunho interrompem
+com erro explícito. O motivo acompanha o detalhe da postagem em caso de falha.
+
+O box live_video exige identidade acessível também em calibrações antigas:
+seu caminho dedicado verifica a home, toca o nó e exige a tela com Criar.
+Teste de galeria desde o início usa a mesma preparação. Passos avulsos do
+editor/calibrador e o diagnóstico da lista já aberta mantêm a tela corrente.
+Não há reinício entre passos. Detalhes: [reinício da Shopee](docs/reinicio-shopee.md).
+
+MotionDesignLocal prepara fundo blur/card/brilho e grafo com paralaxe e xfade.
+LegendasAss usa blocos curtos em Roboto 94 px acima do centro. CotaGemini guarda
+a espera entre tentativas; PopupTrabalhoOverlay acompanha a tarefa com janela
+animada sem foco nem toque. A montagem Flow tem 12s (2×6s), Gemini 10s e local
+9,67s. Evidências e limites da validação atual constam no documento de reinício.
+
+
+## Despertar automático da agenda — 20/11/2026
+
+O AgendaReceiver agora encaminha a publicação configurada para a preparação de
+tela mesmo quando o display está apagado. Uma reserva exclusiva no serviço
+impede concorrência com Flow/Gemini e acompanha a preparação, o isolamento e a
+macro. DespertarAgendaActivity é privada e só atende uma solicitação vigente:
+acende a tela, dispensa Keyguard não seguro e confirma o estado antes dos toques.
+Sem liberação em 6s ou com senha exigida, mantém AGUARDA_DESBLOQUEIO e o motivo.
+O wake lock da publicação é transferido para a macro e liberado em seu finally;
+na falha anterior ao início, a preparação o libera. Há limites de tempo e
+liberação também na destruição do serviço. Nada altera o portão de aprovação.
+
+Validado no Redmi Note 8 com alarme real/tela apagada e dados isolados, sem
+executar publicação. Detalhes e limites em [agendamento com tela apagada](docs/agendamento-tela-apagada.md).

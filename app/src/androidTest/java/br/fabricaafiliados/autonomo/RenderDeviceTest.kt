@@ -1,10 +1,16 @@
 package br.fabricaafiliados.autonomo
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -15,22 +21,80 @@ import kotlin.math.sin
 
 @RunWith(AndroidJUnit4::class)
 class RenderDeviceTest {
-    @Test fun codificaH264EAacComMídiaSintética() = runBlocking {
+    @Test fun codificaH264EAacComMídiaSintética() = validarRender(1)
+
+    @Test fun tresFotosRenderizamTransicoesSemPerderDuracaoOuCamadas() = validarRender(3)
+
+    private fun validarRender(quantidadeFotos: Int) = runBlocking {
         val c = InstrumentationRegistry.getInstrumentation().targetContext
-        val pasta = requireNotNull(c.cacheDir).resolve("teste-render").apply { mkdirs() }
+        val pasta = requireNotNull(c.cacheDir).resolve("teste-render-${System.nanoTime()}").apply { mkdirs() }
         try {
             val quadro = File(pasta, "imagem.jpg")
             val bmp = Bitmap.createBitmap(540, 960, Bitmap.Config.ARGB_8888)
-            bmp.eraseColor(0xFF274E69.toInt())
+            val canvas = Canvas(bmp)
+            val tinta = Paint()
+            // Textura conhecida: o blur remove os quadrados do fundo, mas o card precisa
+            // preservá-los. Uma foto totalmente lisa não distingue as duas camadas.
+            for (y in 0 until 960 step 40) for (x in 0 until 540 step 40) {
+                tinta.color = if ((x / 40 + y / 40) % 2 == 0) 0xFFF4D9AD.toInt() else 0xFF274E69.toInt()
+                canvas.drawRect(x.toFloat(), y.toFloat(), (x + 40).toFloat(), (y + 40).toFloat(), tinta)
+            }
             quadro.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
             bmp.recycle()
             val audio = File(pasta, "teste.wav")
             audio.writeBytes(wav())
             val roteiro = "Ganhe espaço na mesa com este suporte. Deixe o fone sempre à mão e libere sua bancada. Clica no carrinho laranja aqui embaixo."
-            val saida = VideoRenderEngine(c).renderizarComAudio(listOf(quadro), roteiro, audio, pasta)
+            val saida = VideoRenderEngine(c).renderizarComAudio(List(quantidadeFotos) { quadro }, roteiro, audio, pasta)
             assertTrue(saida.length() > 10_000)
+            val extrator = MediaExtractor()
+            try {
+                extrator.setDataSource(saida.path)
+                val formatos = (0 until extrator.trackCount).map(extrator::getTrackFormat)
+                val video = formatos.single { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
+                assertEquals("video/avc", video.getString(MediaFormat.KEY_MIME))
+                assertEquals(1080, video.getInteger(MediaFormat.KEY_WIDTH))
+                assertEquals(1920, video.getInteger(MediaFormat.KEY_HEIGHT))
+                assertTrue(video.getLong(MediaFormat.KEY_DURATION) in 9_500_000L..10_000_000L)
+                assertTrue(formatos.any { it.getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm" })
+            } finally { extrator.release() }
+            val leitor = MediaMetadataRetriever()
+            try {
+                leitor.setDataSource(saida.path)
+                // O quadro zero tem fade de entrada intencional. Medir depois dele distingue
+                // barras pretas permanentes do fechamento/entrada que cobrem o quadro todo.
+                val primeiro = requireNotNull(leitor.getFrameAtTime(400_000, MediaMetadataRetriever.OPTION_CLOSEST))
+                try {
+                    for (x in listOf(4, 1076)) {
+                        val media = (300..1600 step 10).map { y -> luminancia(primeiro.getPixel(x, y)) }.average()
+                        assertTrue("Fundo deve preencher a lateral x=$x, luminância=$media", media > 30)
+                    }
+                } finally { primeiro.recycle() }
+                val meio = requireNotNull(leitor.getFrameAtTime(4_500_000, MediaMetadataRetriever.OPTION_CLOSEST))
+                try {
+                    val card = (1000..1200 step 10).flatMap { y -> (430..650 step 10).map { x -> luminancia(meio.getPixel(x, y)) } }
+                    val fundo = (1000..1200 step 10).map { y -> luminancia(meio.getPixel(4, y)) }
+                    val contrasteCard = card.max() - card.min()
+                    val contrasteFundo = fundo.max() - fundo.min()
+                    assertTrue("Card deve preservar textura nítida: $contrasteCard", contrasteCard > 100)
+                    assertTrue("Fundo deve suavizar a textura: $contrasteFundo", contrasteFundo < 30)
+                    val brancosLegenda = (550..795 step 2).sumOf { y -> (70..1010 step 2).count { x ->
+                        val p = meio.getPixel(x, y)
+                        (p shr 16 and 255) > 225 && (p shr 8 and 255) > 225 && (p and 255) > 225
+                    } }
+                    assertTrue("Legenda grande deve aparecer acima do centro: $brancosLegenda pixels", brancosLegenda > 150)
+                    if (InstrumentationRegistry.getArguments().getString("preservarArtefatos") == "true") {
+                        val evidencias = File(c.filesDir, "homologacao-render").apply { mkdirs() }
+                        saida.copyTo(File(evidencias, "local-$quantidadeFotos.mp4"), overwrite = true)
+                        File(evidencias, "local-$quantidadeFotos-meio.png").outputStream().use { meio.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    }
+                    println("RENDER_LOCAL_OK fotos=$quantidadeFotos contrasteCard=$contrasteCard contrasteFundo=$contrasteFundo legenda=$brancosLegenda tamanho=${saida.length()}")
+                } finally { meio.recycle() }
+            } finally { leitor.release() }
         } finally { pasta.deleteRecursively() }
     }
+
+    private fun luminancia(p: Int): Double =
+        .2126 * (p shr 16 and 255) + .7152 * (p shr 8 and 255) + .0722 * (p and 255)
 
     private fun wav(): ByteArray {
         val taxa = 16_000

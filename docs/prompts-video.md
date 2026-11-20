@@ -1,7 +1,7 @@
 # Direção visual baseada nas fotos
 
 Os pedidos de vídeo são montados em inglês por PromptFlow. O Gemini recebe um
-único pedido de 10s/9:16/720x1280/30fps. O Flow mantém duas cenas de 8s, com a
+único pedido de 10s/9:16/720x1280/30fps. O Flow mantém duas cenas de 6s, com a
 mesma direção de fotografia e ações adaptadas a esse formato.
 
 A imagem anexada é a única fonte de características visuais. Título e
@@ -30,8 +30,8 @@ não autorizam inventar novos ângulos ou partes ocultas.
 Texto e fade são feitos na montagem, e não desenhados pelo modelo: CONFIRA JÁ,
 centralizado na safe zone, duas palavras, nos últimos 30% do vídeo. O fade cobre
 o quadro inteiro ao final. No Gemini o vídeo final mantém 10s; no Flow o fechamento
-acompanha a duração total da montagem das duas cenas. As legendas faladas seguem
-na faixa inferior. A narração sintetizada perde o silêncio inicial antes da
+acompanha a duração total da montagem das duas cenas. As legendas faladas usam Roboto bold de 94 px em blocos de até três palavras,
+centralizadas acima do meio (base em y≈790 no canvas 1080×1920). A narração sintetizada perde o silêncio inicial antes da
 montagem, preserva o CTA e não narra as instruções de voz.
 
 A IA de texto retorna direcao_voz como cabeçalho separado de roteiro. A direção
@@ -52,3 +52,11 @@ Essa verificação confirma instruções e montagem. Não demonstra que todo res
 futuro do Google terá identidade visual correta. A aparência continua sendo
 avaliada pelo operador na conferência. Pacotes e vídeos anteriores não são
 alterados nem reenviados automaticamente ao Google.
+
+## Montagem local e duração
+
+O Flow solicita 6s por cena e aceita clipes de 5,5–8,5s; a montagem normaliza
+cada um para 6s, totalizando 12s. O Gemini mantém um clipe/final de 10s.
+A montagem local dura aproximadamente 9,67s: fundo da própria foto com blur,
+card com sombra e borda, paralaxe, brilho e transições xfade entre fotos.
+As animações são aplicadas localmente e não alteram os pedidos ao Google.

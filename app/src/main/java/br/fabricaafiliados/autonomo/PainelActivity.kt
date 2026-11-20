@@ -25,6 +25,7 @@ import java.time.format.DateTimeFormatter
 class PainelActivity : Tela() {
     private lateinit var statusBadge: TextView
     private lateinit var statusTexto: TextView
+    private lateinit var statusGeminiCota: TextView
     private lateinit var statusTeste: TextView
     private lateinit var publicacao: LinearLayout
     private lateinit var conferir: LinearLayout
@@ -65,6 +66,25 @@ class PainelActivity : Tela() {
                     }.setNegativeButton("Cancelar", null).show()
             }
             escolherProximo()
+        }
+        statusGeminiCota = cardHero.badge("", COR_AMBER_TEXTO, COR_AMBER_FUNDO).apply {
+            visibility = android.view.View.GONE
+            setOnClickListener {
+                val motivo = CotaGemini.motivo(this@PainelActivity).orEmpty()
+                AlertDialog.Builder(this@PainelActivity)
+                    .setTitle("Espera do Gemini ativa")
+                    .setMessage(
+                        (CotaGemini.resumoEspera(this@PainelActivity) ?: "Espera concluída.") +
+                            (if (motivo.isNotBlank()) "\n\nAviso observado: ${motivo.take(220)}" else "") +
+                            "\n\nO app pula o Gemini automaticamente até esse horário. Deseja liberar antes?"
+                    )
+                    .setNegativeButton("Manter espera", null)
+                    .setPositiveButton("Liberar Gemini agora") { _, _ ->
+                        CotaGemini.limpar(this@PainelActivity)
+                        atualizarStatusGeminiCota()
+                        aviso("Espera do Gemini limpa.")
+                    }.show()
+            }
         }
 
         // CARD 2: Publicação Automática Shopee (Boxes Nomeados + Teste Completo)
@@ -258,6 +278,7 @@ class PainelActivity : Tela() {
 
     override fun onResume() {
         super.onResume()
+        atualizarStatusGeminiCota()
         tarefas.launch {
             // Processa fila de compartilhamento se houver (exceto se o TesteAutomatico estiver controlando a fila)
             if (!TesteAutomatico.estaExecutando()) {
@@ -286,6 +307,16 @@ class PainelActivity : Tela() {
                 statusBadge.setTextColor(COR_AMBER_TEXTO)
                 statusTexto.text = "Toque em 'Configurar Chaves' para validar sua API."
             }
+        }
+    }
+
+    private fun atualizarStatusGeminiCota() {
+        val resumo = CotaGemini.resumoEspera(this)
+        if (resumo == null) {
+            statusGeminiCota.visibility = android.view.View.GONE
+        } else {
+            statusGeminiCota.text = "⏳ $resumo (toque para gerenciar)"
+            statusGeminiCota.visibility = android.view.View.VISIBLE
         }
     }
 

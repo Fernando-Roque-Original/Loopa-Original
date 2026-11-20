@@ -46,9 +46,11 @@ Projetos antigos são buscados na lista; a retomada de um envio nunca cria proje
 
 O Flow é aberto no modo **Animar** da referência correta, que já é geração de
 vídeo. A configuração homologada é **Veo 3.1 - Lite**, **9:16**, **x1**. O prompt
-pede 8 segundos e o arquivo automático precisa ter 8 ± 0,5 s. Não há seletor
+pede 6 segundos por cena; o arquivo automático aceita 5,5–8,5 s, pois a
+interface pode entregar 8s mesmo com pedido de 6s. Não há seletor
 separado de duração nessa tela da versão homologada. O download usa 720p original;
-a montagem exporta 1080×1920 com narração portuguesa e legendas.
+a montagem normaliza as duas cenas para 6s cada e exporta 12s em
+1080×1920 com narração portuguesa e legendas acima do centro.
 
 Uma falha explicitamente reembolsada permite uma tentativa extra, em projeto
 `-T2`, mantendo o recibo anterior. Duas falhas param a sessão. Mensagens incertas,
@@ -105,3 +107,14 @@ parte da suíte normal nem equivale, sozinho, a uma geração concluída.
 
 Logs, mídia e cópias privadas do banco ficam ignorados em `saida/flow-autonomo/`.
 Não versionar contas, tokens, banco do usuário ou capturas pessoais.
+
+## Abertura e acompanhamento
+
+O executor abre o Flow a frio e aguarda a interface carregada antes de navegar.
+Não envia Voltar durante o splash. A intenção persistida de Gerar/Baixar continua
+impedindo duplicação após interrupção. A pílula flutuante mostra a etapa de
+trabalho, sem receber toques. O modo local usa fotos com fundo blur e card
+animado; não usa barras pretas para completar o enquadramento.
+
+Antes da macro de publicação e do teste completo de galeria, a Shopee precisa
+confirmar a home por metadados. Veja [reinício da Shopee](reinicio-shopee.md).

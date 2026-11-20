@@ -3,6 +3,8 @@ package br.fabricaafiliados.autonomo
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /**
@@ -41,8 +43,9 @@ internal object Publicacao {
      * PRONTO so pode entrar mediante aprovacao explicita na conferencia;
      * os chamados da agenda continuam exigindo o estado previamente aprovado.
      */
-    suspend fun executar(c: Context, postagemId: Long, agora: Long, aprovarNaConferencia: Boolean = false): Resultado {
-        val db = FabricaDb.obter(c)
+    suspend fun executar(c: Context, postagemId: Long, agora: Long, aprovarNaConferencia: Boolean = false,
+                         banco: FabricaDb = FabricaDb.obter(c)): Resultado {
+        val db = banco
         val dao = db.dao()
         val item = dao.postagem(postagemId) ?: return Resultado.FALHOU
         val cfg = dao.config() ?: return Resultado.FALHOU
@@ -64,47 +67,56 @@ internal object Publicacao {
         val macroId = Configuracoes.macroDePublicacao(c) ?: return Resultado.SEM_MACRO
 
         val servico = ShopeeAutoPosterService.instancia ?: return Resultado.SEM_MACRO
-        if (servico.estaOcupado()) return Resultado.FALHOU
-        if (!servico.telaLivre()) {
-            dao.mudarEstado(postagemId, item.estado, Estado.AGUARDA_DESBLOQUEIO.name,
-                "Desbloqueie o Android para executar a publicação.", agora)
-            return Resultado.FALHOU
-        }
-
-        val reservado = reservar(dao, postagemId, agora, aprovarNaConferencia)
-        if (!reservado) return Resultado.FALHOU
-
-        // Publicacao imediata aprovada na conferencia precisa sair da grade.
-        // reservar() cai no ramo APROVADO/AGENDADO quando o item ja tinha
-        // horario; sem esta limpeza a linha continuava contando em
-        // horariosOcupados() e planejadosNoIntervalo(), gastando duas vezes o
-        // mesmo horario do dia.
-        if (aprovarNaConferencia) {
-            dao.limparHorario(postagemId, agora)
-        }
-
-        val manual = item.confirmacaoManual
+        val reservaTela = servico.reservarTelaPublicacao() ?: return Resultado.FALHOU
         try {
-            GaleriaHelper.isolarParaPostagem(c, item.videoUri)
-        } catch (e: IllegalStateException) {
-            devolver(dao, postagemId, e.message ?: "Falha ao isolar o vídeo.", agora)
-            return Resultado.FALHOU
-        } catch (e: IllegalArgumentException) {
-            devolver(dao, postagemId, e.message ?: "Vídeo inválido.", agora)
-            return Resultado.FALHOU
-        }
-        val aceitou = servico.executarMacro(macroId, variaveisDe(item, produto)) { desfecho ->
-            // O callback chega na thread principal; o banco roda em IO.
-            CoroutineScope(Dispatchers.IO).launch {
-                resolver(c, postagemId, desfecho.isSuccess, desfecho.getOrDefault(false), manual)
+            val tela = servico.prepararTelaPublicacao(reservaTela)
+            if (!tela.pronta) {
+                dao.mudarEstado(postagemId, item.estado, Estado.AGUARDA_DESBLOQUEIO.name,
+                    tela.motivo, System.currentTimeMillis())
+                FilaLocal.notificar(c, tela.motivo)
+                return Resultado.FALHOU
             }
+            if (!aprovarNaConferencia && dao.config()?.agendaLigada != true) return Resultado.FALHOU
+            val reservado = reservar(dao, postagemId, agora, aprovarNaConferencia)
+            if (!reservado) return Resultado.FALHOU
+
+            // Publicacao imediata aprovada na conferencia precisa sair da grade.
+            // reservar() cai no ramo APROVADO/AGENDADO quando o item ja tinha
+            // horario; sem esta limpeza a linha continuava contando em
+            // horariosOcupados() e planejadosNoIntervalo(), gastando duas vezes o
+            // mesmo horario do dia.
+            if (aprovarNaConferencia) {
+                dao.limparHorario(postagemId, agora)
+            }
+
+            val manual = item.confirmacaoManual
+            try {
+                GaleriaHelper.isolarParaPostagem(c, item.videoUri)
+            } catch (e: IllegalStateException) {
+                devolver(dao, postagemId, e.message ?: "Falha ao isolar o vídeo.", agora)
+                return Resultado.FALHOU
+            } catch (e: IllegalArgumentException) {
+                devolver(dao, postagemId, e.message ?: "Vídeo inválido.", agora)
+                return Resultado.FALHOU
+            }
+            val aceitou = withContext(Dispatchers.Main.immediate) {
+                servico.executarMacro(macroId, variaveisDe(item, produto), reservaTela = reservaTela) { desfecho ->
+                    // O callback chega na thread principal; o banco roda em IO.
+                    CoroutineScope(Dispatchers.IO).launch {
+                        resolver(c, postagemId, desfecho.isSuccess, desfecho.getOrDefault(false), manual,
+                            motivoFalha = desfecho.exceptionOrNull()?.message, banco = db)
+                    }
+                }
+            }
+            if (!aceitou) {
+                GaleriaHelper.restaurarTodos(c)
+                devolver(dao, postagemId, "Já existe uma macro em execução.", agora)
+                return Resultado.FALHOU
+            }
+            return Resultado.EXECUTADA
+        } finally {
+            withContext(NonCancellable) { servico.liberarTelaPublicacao(reservaTela) }
         }
-        if (!aceitou) {
-            GaleriaHelper.restaurarTodos(c)
-            devolver(dao, postagemId, "Já existe uma macro em execução.", agora)
-            return Resultado.FALHOU
-        }
-        return Resultado.EXECUTADA
     }
 
     /**
@@ -133,13 +145,14 @@ internal object Publicacao {
      * Com confirmacao manual, o operador decide se foi publicado. Sem ela, a
      * execucao bem-sucedida e tratada como publicada.
      */
-    internal suspend fun resolver(c: Context, postagemId: Long, sucesso: Boolean, observado: Boolean, manual: Boolean) {
+    internal suspend fun resolver(c: Context, postagemId: Long, sucesso: Boolean, observado: Boolean, manual: Boolean,
+                                  motivoFalha: String? = null, banco: FabricaDb = FabricaDb.obter(c)) {
         GaleriaHelper.restaurarTodos(c)
-        val dao = FabricaDb.obter(c).dao()
+        val dao = banco.dao()
         val agora = System.currentTimeMillis()
         if (!sucesso) {
             dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name,
-                "A macro falhou. A postagem continua pendente.", agora)
+                motivoFalha?.let { "A macro falhou: $it" } ?: "A macro falhou. A postagem continua pendente.", agora)
             ResumoAgenda.atualizar(c)
             return
         }

@@ -92,8 +92,10 @@ limite de repetição, corrupção do registro, cancelamento e callbacks atrasad
 de conferência/resumo limpam o banco. Os testes acima isolam seus próprios dados.
 
 Preparação de um novo ciclo real: somente opt-in explícito; usa créditos da conta.
-O caso fonte precisa ter foto/roteiro preparados e o prompt Kinetic POV usado nesta
-homologação. Não executar para refazer uma evidência já obtida.
+O caso fonte precisa ter foto e roteiro preparados. A preparação atual usa os
+prompts vigentes, sem exigir a frase Kinetic POV de pacotes históricos.
+O argumento motorHomologacao seleciona flow (padrão) ou gemini; o pacote de
+teste usa somente esse motor, sem troca automática durante a homologação. Não executar para refazer uma evidência já obtida.
 
 ```bash
 adb -d shell am instrument -w \

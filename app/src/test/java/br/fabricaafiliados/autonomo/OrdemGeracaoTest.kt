@@ -20,7 +20,9 @@ class OrdemGeracaoTest {
     }
     @Test fun recusaExigeRespostaExplicitaNaoMencaoGenericaALimite() {
         assertTrue(RecusaGeracao.confirmada("Você atingiu o limite de geração de vídeos. Tente amanhã."))
+        assertTrue(RecusaGeracao.confirmada("You've reached your video generation limit until Nov 21, 8:21 AM."))
         assertTrue(RecusaGeracao.confirmada("Créditos insuficientes para gerar."))
+        assertTrue(RecusaGeracao.confirmada("Você está sem créditos no Google Flow."))
         assertFalse(RecusaGeracao.confirmada("Seu vídeo está sendo gerado dentro do limite permitido."))
         assertFalse(RecusaGeracao.confirmada("Erro de conexão. Confira o resultado."))
     }

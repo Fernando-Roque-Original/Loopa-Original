@@ -47,14 +47,19 @@ class ShopeeAutoPosterService : AccessibilityService() {
     private var flowId: Long? = null
     private var filaFlow: Job? = null
     private var gravando: Gravação? = null
+    private var preparacaoPublicacao: ReservaTelaPublicacao? = null
+    private var telaDaMacro: ReservaTelaPublicacao? = null
     private val desbloqueioReceiver = DesbloqueioReceiver()
     private var desbloqueioRegistrado = false
+    private var popupTrabalho: PopupTrabalhoOverlay? = null
+    @Volatile private var popupExternoAtivo = false
 
     @Volatile internal var ultimoResultadoCarrinho: ResultadoValidacaoCarrinho? = null
         private set
 
     override fun onServiceConnected() {
         instancia = this
+        if (popupTrabalho == null) popupTrabalho = PopupTrabalhoOverlay(this)
         if (!desbloqueioRegistrado) {
             ContextCompat.registerReceiver(this, desbloqueioReceiver,
                 IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_EXPORTED)
@@ -118,6 +123,13 @@ class ShopeeAutoPosterService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        preparacaoPublicacao?.liberar()
+        preparacaoPublicacao = null
+        telaDaMacro?.liberar()
+        telaDaMacro = null
+        popupTrabalho?.ocultar()
+        popupTrabalho = null
+        popupExternoAtivo = false
         if (desbloqueioRegistrado) {
             unregisterReceiver(desbloqueioReceiver)
             desbloqueioRegistrado = false
@@ -129,7 +141,71 @@ class ShopeeAutoPosterService : AccessibilityService() {
         super.onDestroy()
     }
 
-    internal fun estaOcupado(): Boolean = tarefa?.isActive == true || gravando != null
+    internal fun mostrarPopupTrabalho(
+        titulo: String,
+        subtitulo: String,
+        modo: PopupTrabalhoOverlay.Modo = PopupTrabalhoOverlay.Modo.AUTOMACAO,
+    ) {
+        popupExternoAtivo = false
+        (popupTrabalho ?: PopupTrabalhoOverlay(this).also { popupTrabalho = it })
+            .mostrar(titulo, subtitulo, modo)
+    }
+
+    internal fun atualizarPopupTrabalho(subtitulo: String, titulo: String? = null) {
+        popupTrabalho?.atualizar(titulo, subtitulo)
+    }
+
+    internal fun ocultarPopupTrabalho() {
+        popupExternoAtivo = false
+        popupTrabalho?.ocultar()
+    }
+
+    internal fun mostrarMontagemSeLivre(subtitulo: String) {
+        if (estaOcupado() || !telaLivre()) return
+        popupExternoAtivo = true
+        (popupTrabalho ?: PopupTrabalhoOverlay(this).also { popupTrabalho = it })
+            .mostrar("Montando vídeo…", subtitulo, PopupTrabalhoOverlay.Modo.MONTAGEM)
+    }
+
+    internal fun ocultarMontagemSeLivre() {
+        if (popupExternoAtivo && !estaOcupado()) {
+            popupExternoAtivo = false
+            popupTrabalho?.ocultar()
+        }
+    }
+
+    internal fun estaOcupado(): Boolean = tarefa?.isActive == true || gravando != null || preparacaoPublicacao != null
+
+    internal suspend fun reservarTelaPublicacao(): ReservaTelaPublicacao? = withContext(Dispatchers.Main.immediate) {
+        if (instancia !== this@ShopeeAutoPosterService || estaOcupado()) null
+        else ReservaTelaPublicacao(this@ShopeeAutoPosterService).also { preparacaoPublicacao = it }
+    }
+
+    internal suspend fun prepararTelaPublicacao(reserva: ReservaTelaPublicacao): DespertarAgenda.Resultado =
+        withContext(Dispatchers.Main.immediate) {
+            check(preparacaoPublicacao === reserva) { "A reserva da tela não está mais disponível." }
+            try {
+                reserva.manterTelaLigada()
+                DespertarAgenda.preparar(this@ShopeeAutoPosterService).also {
+                    if (it.pronta) FabricaLog.i("DespertarAgenda", it.motivo)
+                    else FabricaLog.w("DespertarAgenda", it.motivo)
+                }
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) {
+                val motivo = "Não foi possível preparar a tela: ${e.message}"
+                FabricaLog.w("DespertarAgenda", motivo)
+                DespertarAgenda.Resultado(false, motivo)
+            }
+        }
+
+    internal suspend fun liberarTelaPublicacao(reserva: ReservaTelaPublicacao) = withContext(Dispatchers.Main.immediate) {
+        // Depois da transferência, só o finally da macro libera a energia. A liberação
+        // da preparação não pode apagar a tela enquanto os toques ainda estão rodando.
+        if (preparacaoPublicacao === reserva) {
+            preparacaoPublicacao = null
+            reserva.liberar()
+        }
+    }
 
     internal fun iniciarFlow(id: Long): Boolean {
         if (estaOcupado() || !telaLivre() || id <= 0) return false
@@ -137,6 +213,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         tarefa = escopo.launch {
             @Suppress("DEPRECATION")
             val energia = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "$packageName:flow")
+            mostrarPopupTrabalho("NÃO MEXA · Gerando vídeo", "Preparando anúncio #$id…")
             try {
                 energia.acquire(35 * 60_000L)
                 OrdemGeracao.executar(this@ShopeeAutoPosterService, id)
@@ -145,7 +222,11 @@ class ShopeeAutoPosterService : AccessibilityService() {
             catch (e: Exception) {
                 FabricaLog.w("FlowAuto", "Anúncio $id: ${e.message}")
                 FilaLocal.notificar(this@ShopeeAutoPosterService, "Flow #$id: ${e.message}")
-            } finally { if (energia.isHeld) energia.release(); flowId = null }
+            } finally {
+                ocultarPopupTrabalho()
+                if (energia.isHeld) energia.release()
+                flowId = null
+            }
         }
         return true
     }
@@ -166,6 +247,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         if (estaOcupado() || !telaLivre()) return false
         tarefa = escopo.launch {
             var isolado = false
+            mostrarPopupTrabalho("NÃO MEXA · Testando Galeria", "Abrindo biblioteca da Shopee…")
             try {
                 val item = withContext(Dispatchers.IO) { FabricaDb.obter(this@ShopeeAutoPosterService).dao().postagem(id) }
                     ?: error("Postagem ausente.")
@@ -179,8 +261,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
                     listOf("live_video", "criar", "biblioteca", "seletor_album", "album_fabrica", "selecionar_video"))
                 val engine = MacroEngine(this@ShopeeAutoPosterService, modoTesteSeguro = true)
                 if (!apenasLista) {
-                    abrirAplicativo(MacroPadraoShopee.PACOTE_SHOPEE)
-                    delay(2_000)
+                    reiniciarAplicativo(MacroPadraoShopee.PACOTE_SHOPEE)
                 }
                 for (passo in if (apenasLista) passos.drop(4) else passos) {
                     engine.executar(MacroPadraoShopee.PACOTE_SHOPEE, passo, mapOf("VIDEO" to item.videoUri.orEmpty()))
@@ -189,7 +270,10 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 FabricaLog.i("GaleriaTeste", "OK: vídeo #$id selecionado; teste encerrado sem avançar ou publicar.")
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) { FabricaLog.w("GaleriaTeste", "Falha: ${e.message}")
-            } finally { if (isolado) GaleriaHelper.restaurarTodos(this@ShopeeAutoPosterService) }
+            } finally {
+                ocultarPopupTrabalho()
+                if (isolado) GaleriaHelper.restaurarTodos(this@ShopeeAutoPosterService)
+            }
         }
         return true
     }
@@ -247,15 +331,94 @@ class ShopeeAutoPosterService : AccessibilityService() {
     internal fun abrirAplicativo(pacote: String) {
         check(telaLivre()) { "Desbloqueie o aparelho." }
         val i = packageManager.getLaunchIntentForPackage(pacote) ?: error("O aplicativo alvo não tem uma tela inicial disponível.")
-        startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+    }
+
+    internal suspend fun reiniciarAplicativo(pacote: String, timeoutMs: Long = 45_000L) {
+        require(pacote == MacroPadraoShopee.PACOTE_SHOPEE) { "Home ainda não homologada para $pacote." }
+        require(timeoutMs > 0)
+        check(telaLivre()) { "Desbloqueie o aparelho para preparar a Shopee." }
+        atualizarPopupTrabalho("Conferindo tela inicial da Shopee…")
+        val inicio = SystemClock.elapsedRealtime()
+        var voltas = 0
+        var relancou = false
+        var voltouAoLauncher = false
+        var assinaturaAnterior: List<String>? = null
+        var desdeRelancamento = inicio
+        if (rootInActiveWindow?.packageName?.toString() != pacote) abrirAplicativo(pacote)
+        try {
+            while (SystemClock.elapsedRealtime() - inicio < timeoutMs) {
+                check(telaLivre()) { "A tela foi bloqueada; preparação da Shopee interrompida." }
+                val ativo = rootInActiveWindow?.packageName?.toString()
+                val (nos, _) = coletarCandidatosComMapa(pacote, apenasJanelaAtiva = true)
+                val assinatura = listOf(ativo.orEmpty()) + nos.filter { it.visible }.map {
+                    "${it.resourceId}|${it.texto}|${it.contentDesc}|${it.caixa}|${it.enabled}"
+                }
+                // Splash e transições não autorizam navegação: a árvore precisa permanecer
+                // igual em duas leituras antes de cada decisão, inclusive depois de Voltar.
+                if (assinatura != assinaturaAnterior) {
+                    assinaturaAnterior = assinatura
+                    delay(600)
+                    continue
+                }
+                when (ReinicioShopee.decidir(ativo, nos, voltas, relancou)) {
+                    ReinicioShopee.Acao.PRONTO -> {
+                        FabricaLog.i("ReinicioShopee", "Home confirmada por metadado live_video; voltas=$voltas relancou=$relancou.")
+                        return
+                    }
+                    ReinicioShopee.Acao.PRESERVAR -> error(
+                        "Shopee com edição ou confirmação pendente. Salve ou descarte o rascunho manualmente e tente novamente; estado preservado.")
+                    ReinicioShopee.Acao.AMBIGUO -> error("Home da Shopee ambígua: mais de uma aba Live e Vídeo; estado preservado.")
+                    ReinicioShopee.Acao.VOLTAR -> {
+                        check(rootInActiveWindow?.packageName?.toString() == pacote &&
+                            performGlobalAction(GLOBAL_ACTION_BACK)) { "A Shopee não aceitou Voltar; estado preservado." }
+                        voltas++
+                        FabricaLog.i("ReinicioShopee", "Voltar $voltas/${ReinicioShopee.MAX_VOLTAS}; aguardando pós-condição.")
+                        assinaturaAnterior = null
+                        delay(1_000)
+                    }
+                    ReinicioShopee.Acao.RELANCAR -> {
+                        val intent = packageManager.getLaunchIntentForPackage(pacote)
+                            ?: error("A Shopee não oferece tela inicial para relançar.")
+                        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                        startActivity(intent)
+                        relancou = true
+                        desdeRelancamento = SystemClock.elapsedRealtime()
+                        assinaturaAnterior = null
+                        FabricaLog.i("ReinicioShopee", "Teto de Voltar alcançado; relançamento limpo, aguardando home.")
+                        delay(1_000)
+                    }
+                    ReinicioShopee.Acao.AGUARDAR -> {
+                        if (!voltouAoLauncher && voltas > 0 && ativo != pacote &&
+                            SystemClock.elapsedRealtime() - desdeRelancamento > 7_000) {
+                            check(performGlobalAction(GLOBAL_ACTION_HOME)) { "Não foi possível abrir a tela inicial do Android." }
+                            abrirAplicativo(pacote)
+                            voltouAoLauncher = true
+                            assinaturaAnterior = null
+                            FabricaLog.i("ReinicioShopee", "Shopee fora do primeiro plano; HOME e reabertura com revalidação.")
+                        }
+                        delay(400)
+                    }
+                }
+            }
+            error("A home da Shopee (Live e Vídeo) não foi confirmada em ${timeoutMs / 1000}s. Nenhum passo da macro foi iniciado.")
+        } catch (e: CancellationException) { throw e
+        } catch (e: Exception) {
+            FabricaLog.w("ReinicioShopee", e.message ?: "Falha ao preparar a home da Shopee.")
+            throw e
+        }
     }
 
     /**
      * Coleta todos os nós visíveis das janelas do pacote alvo e converte em [CandidatoNo]
      * preservando referência para os [AccessibilityNodeInfo] originais.
      */
-    internal fun coletarCandidatosComMapa(pacote: String): Pair<List<CandidatoNo>, Map<Int, AccessibilityNodeInfo>> {
+    internal fun coletarCandidatosComMapa(pacote: String, apenasJanelaAtiva: Boolean = false): Pair<List<CandidatoNo>, Map<Int, AccessibilityNodeInfo>> {
         val raizes = buildList {
+            if (apenasJanelaAtiva) {
+                rootInActiveWindow?.takeIf { it.packageName?.toString() == pacote && it.refresh() }?.let { add(it) }
+                return@buildList
+            }
             raizAlvo(pacote)?.let { if (it.refresh()) add(it) }
             for (win in windows) {
                 win.root?.let { r ->
@@ -265,15 +428,16 @@ class ShopeeAutoPosterService : AccessibilityService() {
         }
         if (raizes.isEmpty()) return emptyList<CandidatoNo>() to emptyMap()
 
-        val fila = ArrayDeque<Pair<AccessibilityNodeInfo, List<String>>>().apply {
-            raizes.forEach { add(it to emptyList()) }
+        val fila = ArrayDeque<Triple<AccessibilityNodeInfo, List<String>, Int?>>().apply {
+            raizes.forEach { add(Triple(it, emptyList(), null)) }
         }
         val candidatos = ArrayList<CandidatoNo>(128)
         val mapa = HashMap<Int, AccessibilityNodeInfo>(128)
         var idx = 0
 
         while (fila.isNotEmpty() && idx < 4000) {
-            val (n, ancestrais) = fila.removeFirst()
+            val (n, ancestrais, ancestralAcionavel) = fila.removeFirst()
+            val acionavel = if (n.isClickable && n.isEnabled) idx else ancestralAcionavel
             val r = Rect().apply(n::getBoundsInScreen)
             val cand = CandidatoNo(
                 indice = idx,
@@ -293,12 +457,13 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 checked = n.isChecked,
                 selected = n.isSelected,
                 stateDescription = n.stateDescription?.toString().orEmpty(),
+                indiceAcionavel = acionavel,
             )
             candidatos.add(cand)
             mapa[idx] = n
             idx++
             val ids = n.viewIdResourceName?.takeIf(String::isNotBlank)?.let { ancestrais + it } ?: ancestrais
-            for (i in 0 until n.childCount) n.getChild(i)?.let { fila.addLast(it to ids) }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { fila.addLast(Triple(it, ids, acionavel)) }
         }
         return candidatos to mapa
     }
@@ -932,7 +1097,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
     @Volatile private var sucessoObservado: Boolean = false
 
     internal fun executarMacro(id: Long, vars: Map<String, String> = emptyMap()): Boolean =
-        executarMacro(id, vars, false, null)
+        executarMacro(id, vars, false, aoTerminar = null)
 
     internal suspend fun cancelarMacro() {
         tarefa?.cancelAndJoin()
@@ -948,17 +1113,26 @@ class ShopeeAutoPosterService : AccessibilityService() {
         id: Long,
         vars: Map<String, String>,
         modoTesteSeguro: Boolean = false,
+        reservaTela: ReservaTelaPublicacao? = null,
         aoTerminar: ((Result<Boolean>) -> Unit)?,
     ): Boolean {
         if (tarefa?.isActive == true || gravando != null) return false
+        if (reservaTela != null && preparacaoPublicacao !== reservaTela) return false
+        if (preparacaoPublicacao != null && preparacaoPublicacao !== reservaTela) return false
+        if (reservaTela != null) {
+            preparacaoPublicacao = null
+            telaDaMacro = reservaTela
+        }
         sucessoObservado = false
         ultimoResultadoCarrinho = null
         tarefa = escopo.launch {
             val inicioMacro = System.currentTimeMillis()
+            mostrarPopupTrabalho("NÃO MEXA · Publicando", "Iniciando automação…")
             val desfecho: Result<Boolean> = try {
                 val dao = FabricaDb.obter(this@ShopeeAutoPosterService).dao()
                 val macro = dao.macro(id) ?: error("Macro não encontrada.")
                 FabricaLog.i("ShopeeAutoPoster", "Iniciando macro '${macro.nome}' (id=$id) pacote=${macro.pacote}")
+                atualizarPopupTrabalho("Abrindo ${macro.nome}…", "NÃO MEXA · ${macro.nome.take(18)}")
                 MacroEngine(this@ShopeeAutoPosterService, modoTesteSeguro).reproduzir(macro, dao.passos(id), vars)
                 val duracao = System.currentTimeMillis() - inicioMacro
                 FabricaLog.sessaoAtual.registrarEtapa(
@@ -983,6 +1157,10 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 salvarScreenshotFalha("erro_macro")
                 FilaLocal.notificar(this@ShopeeAutoPosterService, msg)
                 Result.failure(e)
+            } finally {
+                ocultarPopupTrabalho()
+                reservaTela?.liberar()
+                if (telaDaMacro === reservaTela) telaDaMacro = null
             }
             if (aoTerminar != null) withContext(Dispatchers.Main.immediate) { aoTerminar(desfecho) }
         }
@@ -990,8 +1168,9 @@ class ShopeeAutoPosterService : AccessibilityService() {
     }
 
     internal fun testarPasso(pacote: String, passo: PassoMacro): Boolean {
-        if (tarefa?.isActive == true || gravando != null) return false
+        if (estaOcupado()) return false
         tarefa = escopo.launch {
+            mostrarPopupTrabalho("NÃO MEXA · Testando passo", passo.seletor.ifBlank { passo.tipo })
             try {
                 abrirAplicativo(pacote)
                 MacroEngine(this@ShopeeAutoPosterService).executar(pacote, passo)
@@ -1004,13 +1183,15 @@ class ShopeeAutoPosterService : AccessibilityService() {
             } catch (e: Exception) {
                 salvarScreenshotFalha("testar_passo_erro")
                 FilaLocal.notificar(this@ShopeeAutoPosterService, e.message ?: "O passo foi interrompido.")
+            } finally {
+                ocultarPopupTrabalho()
             }
         }
         return true
     }
 
     internal fun iniciarGravacao(pacote: String): Boolean {
-        if (gravando != null || tarefa?.isActive == true || pacote == packageName || !telaLivre()) return false
+        if (estaOcupado() || pacote == packageName || !telaLivre()) return false
         gravando = Gravação(pacote)
         return true
     }

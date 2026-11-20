@@ -13,6 +13,9 @@ internal object OrdemGeracao {
 
     fun motivoIndisponivel(c: Context, motor: String): String? {
         if (motor == "local") return null
+        if (motor == "gemini") {
+            CotaGemini.resumoEspera(c)?.let { return "$it." }
+        }
         val pacote = if (motor == "gemini") "com.google.android.apps.bard" else FlowRepositorio.PACOTE_GOOGLE
         if (c.packageManager.getLaunchIntentForPackage(pacote) == null) return "${nome(motor)} não está instalado ou está desativado."
         val rede = c.getSystemService(ConnectivityManager::class.java)
@@ -78,8 +81,14 @@ internal object OrdemGeracao {
 internal object RecusaGeracao {
     fun confirmada(texto: String): Boolean = listOf(
         "atingiu seu limite", "atingiu o limite", "limite de geração de vídeos foi atingido",
-        "não posso gerar vídeos", "não consigo gerar vídeos", "não está disponível para sua conta",
-        "you've reached your", "you have reached your", "can't generate videos", "cannot generate videos",
-        "créditos insuficientes", "insufficient credits"
+        "limite de geração de vídeo", "limite de criação de vídeos", "limite de criação de vídeo",
+        "limite diário atingido", "limite diario atingido", "cota de geração de vídeos",
+        "não posso gerar vídeos", "não consigo gerar vídeos", "não posso criar vídeos",
+        "não consigo criar vídeos", "não é possível gerar mais vídeos", "não está disponível para sua conta",
+        "you've reached your", "you have reached your", "video generation limit",
+        "reached the limit", "daily limit", "can't generate videos", "cannot generate videos",
+        "can't generate more videos", "cannot generate more videos",
+        "créditos insuficientes", "sem créditos", "créditos acabaram", "acabaram seus créditos",
+        "out of credits", "insufficient credits", "no credits left"
     ).any { texto.contains(it, ignoreCase = true) }
 }

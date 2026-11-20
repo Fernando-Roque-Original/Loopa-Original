@@ -44,7 +44,10 @@ class FlowActivity : Tela() {
         assinatura = nova
         raiz.removeAllViews()
         raiz.tituloSecao(produto?.titulo ?: "Anúncio #$id")
-        raiz.textoMuted("$nomeMotor · ${if (gemini) "1 vídeo de 10 segundos · 9:16" else if (local) "Fotos com voz e legendas" else "2 cenas verticais 9:16"}")
+        raiz.textoMuted("$nomeMotor · ${if (gemini) "1 vídeo de 10 segundos · 9:16" else if (local) "Motion design local (blur + card) com voz e legendas" else "2 cenas de 6 segundos · 9:16"}")
+        CotaGemini.resumoEspera(this)?.let { espera ->
+            raiz.badge("⏳ $espera", COR_AMBER_TEXTO, COR_AMBER_FUNDO)
+        }
         if (item.estado == Estado.PRONTO.name) {
             raiz.texto("Vídeo pronto. Assista e aprove antes de agendar.")
             raiz.botaoPrimario("Conferir vídeo") { startActivity(Intent(this, ConferenciaActivity::class.java).putExtra("id", id)); finish() }
@@ -52,8 +55,8 @@ class FlowActivity : Tela() {
         }
         if (item.estado == Estado.MONTANDO_FLOW.name) { raiz.texto("Montando o vídeo com voz e legendas. Você receberá um aviso ao concluir."); return }
         if (item.estado != Estado.AGUARDANDO_FLOW.name) { raiz.texto("Aguarde a preparação do anúncio."); return }
-        raiz.texto(if (local) "Montando o vídeo com as fotos do produto, voz e legendas." else if (executando) "O app está operando o $nomeMotor. Deixe o celular desbloqueado e aguarde."
-            else "O app anexa a foto, gera e baixa ${if (gemini) "um vídeo no Gemini" else "duas cenas no Flow"} e monta o vídeo final. Deixe o celular desbloqueado e a conta conectada.")
+        raiz.texto(if (local) "Montando o vídeo com motion design local, fotos do produto, voz e legendas." else if (executando) "O app está operando o $nomeMotor. Deixe o celular desbloqueado e aguarde."
+            else "O app anexa a foto, gera e baixa ${if (gemini) "um vídeo de 10s no Gemini" else "duas cenas de 6s no Flow"} e monta o vídeo final. Deixe o celular desbloqueado e a conta conectada.")
         pacoteAtual?.ordem?.takeIf { it.isNotEmpty() }?.let { ordem ->
             raiz.textoMuted("Ordem deste vídeo: " + ordem.joinToString(" → ", transform = OrdemGeracao::nome))
         }

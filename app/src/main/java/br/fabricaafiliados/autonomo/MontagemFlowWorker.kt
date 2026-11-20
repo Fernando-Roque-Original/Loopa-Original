@@ -29,6 +29,7 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             val n = NotificationCompat.Builder(c, FilaLocal.CH_EXEC).setContentTitle("Montando vídeo do $motor")
                 .setSmallIcon(android.R.drawable.ic_menu_slideshow).setOngoing(true).build()
             setForeground(ForegroundInfo(9300 + (id % 900).toInt(), n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
+            ShopeeAutoPosterService.instancia?.mostrarMontagemSeLivre("$motor · anúncio #$id")
             val item = requireNotNull(dao.postagem(id))
             check(pacote.motor == "local" || FlowRepositorio.completos(c, id)) { "Importe os dois clipes do Flow." }
             val render = VideoRenderEngine(c)
@@ -49,6 +50,7 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                 (e.message ?: "Erro ao montar clipes do Flow.").take(220), System.currentTimeMillis())
             Result.failure()
         } finally {
+            ShopeeAutoPosterService.instancia?.ocultarMontagemSeLivre()
             if (!salvo) exportado?.let { c.contentResolver.delete(it, null, null) }
             pasta.deleteRecursively()
         }

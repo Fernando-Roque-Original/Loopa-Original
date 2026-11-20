@@ -9,16 +9,20 @@ class PromptFlowTest {
             assertTrue("Regra ausente: $regra", c.contains(regra))
         }
     }
-    @Test fun duasCenasMantemOitoSegundosComReferenciaSemDescricoesInventadas() {
+    @Test fun duasCenasMantemSeisSegundosComReferenciaSemDescricoesInventadas() {
         val cenas = PromptFlow.cenas("Organizador Azul", "Invented green hidden buttons", "Roteiro em português")
         assertEquals(2, cenas.size)
         assertNotEquals(cenas[0], cenas[1])
         for (c in cenas) {
             regras(c)
-            assertTrue(c.contains("8-second"))
+            assertTrue(c.contains("6-second"))
+            assertFalse(c.contains("8-second"))
             assertFalse(c.contains("Organizador Azul"))
             assertFalse(c.contains("Invented green hidden buttons"))
+            assertFalse("Prompt não deve ter indentação acidental", c.lines().any { it.startsWith("    ") })
         }
+        assertTrue(cenas[0].contains("1.5-6.0s"))
+        assertTrue(cenas[1].contains("3.5-6.0s"))
     }
     @Test fun geminiUnicoDezSegundosComAsTresFasesETituloSemContaminarImagem() {
         val prompt = PromptFlow.gemini("Disney Marvel Avengers Motorola PRETO", "Rotate to show an invented back button", "Narração")

@@ -3,6 +3,7 @@ package br.fabricaafiliados.autonomo
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.SystemClock
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.delay
@@ -25,7 +26,8 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                 it.seletor.removePrefix("box:").startsWith("btn_post", ignoreCase = true)
             }) { "Teste seguro exige marco explícito antes da publicação." }
         }
-        svc.abrirAplicativo(macro.pacote)
+        if (macro.pacote == MacroPadraoShopee.PACOTE_SHOPEE) svc.reiniciarAplicativo(macro.pacote)
+        else svc.abrirAplicativo(macro.pacote)
         esperarJanela(macro.pacote)
 
         var carrinhoValidado = false
@@ -35,6 +37,8 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
             coroutineContext.ensureActive()
             val inicioPasso = System.currentTimeMillis()
             val rotuloPasso = "passo_${i + 1}_${p.seletor.ifBlank { p.tipo }}"
+            val nomeAmigavel = p.seletor.removePrefix("box:").ifBlank { p.tipo }
+            svc.atualizarPopupTrabalho("Passo ${i + 1}/${passos.size} · $nomeAmigavel")
             FabricaLog.i("MacroEngine", "Passo ${i + 1}/${passos.size} ${p.tipo} seletor='${p.seletor}' (${p.texto.take(40)})")
 
             // Antes de clicar em Publicar (btn_post), valida o carrinho laranja via OCR/acessibilidade + cor
@@ -94,6 +98,28 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         }
     }
 
+    private suspend fun abrirLiveVideo(pacote: String) {
+        val (nos, mapa) = svc.coletarCandidatosComMapa(pacote, apenasJanelaAtiva = true)
+        check(ReinicioShopee.decidir(svc.rootInActiveWindow?.packageName?.toString(), nos, 0, false) == ReinicioShopee.Acao.PRONTO) {
+            "A home da Shopee mudou antes do passo live_video; nenhum clique foi executado."
+        }
+        val alvo = nos.filter(ReinicioShopee::ancora).minBy { it.caixa.area }
+        val no = mapa[alvo.indice] ?: error("A aba Live e Vídeo deixou de existir.")
+        check(tocarNo(pacote, no)) { "A aba Live e Vídeo não aceitou o clique por acessibilidade." }
+        val prazo = SystemClock.elapsedRealtime() + 10_000L
+        do {
+            delay(300)
+            val (atuais, _) = svc.coletarCandidatosComMapa(pacote, apenasJanelaAtiva = true)
+            if (atuais.any { it.visible && it.enabled &&
+                (it.contentDesc == "click top right create icon" ||
+                    it.resourceId in setOf("com.shopee.br:id/iv_create", "com.shopee.br:id/iv_post", "com.shopee.br:id/btn_create")) }) {
+                FabricaLog.i("MacroEngine", "Box 'live_video' metodo=ACCESSIBILITY_TEXT/DESC exigirMetadado=true; pós-condição Criar confirmada.")
+                return
+            }
+        } while (SystemClock.elapsedRealtime() < prazo)
+        error("A aba Live e Vídeo não confirmou a tela com Criar; macro interrompida.")
+    }
+
     suspend fun executar(pacote: String, p: PassoMacro, vars: Map<String, String> = emptyMap()) {
         val tipo = TipoPasso.valueOf(p.tipo)
         if (tipo == TipoPasso.DELAY) { delay(p.duracaoMs.coerceIn(0, 120_000)); return }
@@ -105,6 +131,10 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         when (tipo) {
             TipoPasso.CLICK_BOX -> {
                 val nomeBox = seletor.removePrefix("box:").trim()
+                if (nomeBox == "live_video" && pacote == MacroPadraoShopee.PACOTE_SHOPEE) {
+                    abrirLiveVideo(pacote)
+                    return
+                }
                 if (nomeBox == "album_fabrica") {
                     abrirAlbumFabrica(pacote)
                     return

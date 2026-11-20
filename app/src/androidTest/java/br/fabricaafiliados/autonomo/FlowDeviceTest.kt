@@ -25,7 +25,7 @@ class FlowDeviceTest {
             val amostras = mutableListOf<android.net.Uri>()
             try {
                 val conteudo = ConteudoUgc("Organize seus itens com praticidade e veja cada detalhe deste produto em uso. Clica no carrinho laranja aqui embaixo", "Produto de teste Flow #casa #organizacao", "Hands using the referenced product")
-                val pacote = FlowRepositorio.preparar(c, item.id, "Produto de teste Flow", conteudo)
+                val pacote = FlowRepositorio.preparar(c, item.id, "Produto de teste Flow", conteudo, motor = "flow")
                 assertEquals(pacote, FlowRepositorio.carregar(c, item.id))
                 assertEquals(1, dao.iniciarPreparacao(item.id, 1))
                 assertEquals(1, dao.aguardarFlow(item.id, conteudo.roteiro, conteudo.legenda, "{}", 2))
@@ -56,7 +56,7 @@ class FlowDeviceTest {
                     val formatos = (0 until ex.trackCount).map(ex::getTrackFormat)
                     val v = formatos.first { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
                     assertEquals(1080, v.getInteger(MediaFormat.KEY_WIDTH)); assertEquals(1920, v.getInteger(MediaFormat.KEY_HEIGHT))
-                    assertTrue(v.getLong(MediaFormat.KEY_DURATION) in 9_000_000L..16_250_000L)
+                    assertTrue(v.getLong(MediaFormat.KEY_DURATION) in 11_900_000L..12_150_000L)
                     assertTrue(formatos.any { it.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true })
                 } finally { ex.release() }
                 val final = dao.postagem(item.id)!!

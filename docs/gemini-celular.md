@@ -58,3 +58,28 @@ Validação: 88 testes JVM sem falhas. No aparelho foi chamado o mesmo retorno
 usado pela conclusão da montagem, com o arquivo existente do #23 (sem nova
 solicitação ao Gemini): a Activity ativa passou de Gemini para ConferenciaActivity,
 a tela exibiu 1080x1920/10,0s/com áudio e o banco continuou PRONTO, aprovadaEm NULL.
+
+## Abertura a frio e cota de vídeo
+
+Antes de compartilhar a foto, o executor abre o processo do Gemini e aguarda
+a interface. Recompartilhar um anexo ausente não repete o envio de geração: a
+intenção de enviar continua persistida antes do toque e uma resposta incerta
+é preservada para observação.
+
+Avisos de limite são reconhecidos antes do envio e durante a espera.
+CotaGemini persiste o prazo informado em português/inglês com margem de 2 min.
+Sem horário explícito, usa 5h; amanhã sem hora usa 24h; o parser limita a
+espera a 5 min–7 dias, antes da margem. A ordem automática pula Gemini enquanto
+o prazo estiver ativo. O painel mostra a espera em âmbar; tocar permite
+consultar o motivo e liberar antes manualmente. O texto real de um aviso de
+cota ainda precisa ser capturado para confirmar sua interpretação no aparelho.
+
+
+## Continuação da validação em 20/11/2026
+
+Após o dono corrigir a conta selecionada, o ciclo real #132 abriu o Gemini a
+frio e terminou em PRONTO: fonte 720×1280/10s, final 1080×1920/10s com áudio,
+sem aprovação/horário. A conferência abriu automaticamente. A prova exigiu
+corrigir Send não clicável no Compose e reconhecer Show player controls em inglês.
+A cópia de teste foi removida preservando o vídeo da galeria. Resultados,
+limites e preparação inicial em [reinício e validação](reinicio-shopee.md).

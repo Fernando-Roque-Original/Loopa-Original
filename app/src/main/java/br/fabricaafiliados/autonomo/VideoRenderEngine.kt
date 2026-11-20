@@ -37,27 +37,33 @@ internal class VideoRenderEngine(private val contexto: Context) {
             "-c:a", "pcm_s16le", semSilencio.path))
         val duracao = FFprobeKit.getMediaInformation(semSilencio.path).mediaInformation?.duration?.toDoubleOrNull()
             ?: error("A voz não produziu áudio utilizável.")
+        val total = 9.67
         val tempo = duracao / 9.65
         require(tempo in 0.75..1.35) { "O roteiro não cabe em 9 a 10 segundos com a voz configurada." }
 
         val saida = File(pasta, "video.mp4")
-        val legenda = File(pasta, "legenda.ass").apply { writeText(legendas(roteiro)) }
-        val framesTotais = 290
-        val filtros = imagens.indices.joinToString(";") { i ->
-            val frames = framesTotais / imagens.size + if (i < framesTotais % imagens.size) 1 else 0
-            "[$i:v]scale=2160:3840:force_original_aspect_ratio=decrease,pad=2160:3840:(ow-iw)/2:(oh-ih)/2:color=black," +
-                "setsar=1,zoompan=z='1+0.045*on/$frames':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':" +
-                "d=$frames:s=1080x1920:fps=30,format=yuv420p[v$i]"
+        val legenda = File(pasta, "legenda.ass").apply {
+            writeText(LegendasAss.gerar(roteiro, centesimosLegenda = 965, fechamento = true, centesimosVideo = 967))
         }
-        val fontes = imagens.indices.joinToString("") { "[v$it]" }
         val caminhoAss = legenda.path.also { require(it.matches(Regex("[a-zA-Z0-9/_.-]+"))) }
-        val grafico = "$filtros;${fontes}concat=n=${imagens.size}:v=1:a=0[junto];" +
-            "[junto]ass=filename=$caminhoAss:fontsdir=/system/fonts[v];" +
-            "[${imagens.size}:a]atempo=${String.format(Locale.ROOT, "%.5f", tempo)}," +
-            "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a]"
+        val camadas = MotionDesignLocal.prepararCamadas(imagens, pasta)
+        val transicao = if (imagens.size > 1) 0.42 else 0.0
+        val duracaoSlide = (total + transicao * (imagens.size - 1)) / imagens.size
+        val duracaoSlideStr = String.format(Locale.ROOT, "%.3f", duracaoSlide + 0.10)
+        val grafico = MotionDesignLocal.montarFiltroGrafico(
+            quantidadeSlides = imagens.size,
+            duracaoSlideSeg = duracaoSlide,
+            transicaoSeg = transicao,
+            caminhoAss = caminhoAss,
+            tempoAudio = tempo,
+        )
         val args = buildList {
             addAll(listOf("-nostdin", "-y", "-threads", "2"))
-            imagens.forEach { addAll(listOf("-i", it.path)) }
+            camadas.slides.forEach { slide ->
+                addAll(listOf("-loop", "1", "-framerate", "30", "-t", duracaoSlideStr, "-i", slide.fundo.path))
+                addAll(listOf("-loop", "1", "-framerate", "30", "-t", duracaoSlideStr, "-i", slide.card.path))
+            }
+            addAll(listOf("-loop", "1", "-framerate", "30", "-t", duracaoSlideStr, "-i", camadas.brilho.path))
             addAll(listOf("-i", semSilencio.path, "-filter_complex_threads", "2", "-filter_complex", grafico,
                 "-map", "[v]", "-map", "[a]", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12",
                 "-b:v", "5M", "-r", "30", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
@@ -70,7 +76,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
 
     suspend fun montarClipesFlow(clipes: List<File>, roteiro: String, pasta: File): File {
         require(clipes.size in 1..2)
-        clipes.forEach(::validarClipeFlow)
+        clipes.forEach { validarClipeFlow(it) }
         val vozOriginal = File(pasta, "fala-flow-original.wav")
         narrar(roteiro, vozOriginal)
         val wav = File(pasta, "fala-flow.wav")
@@ -78,11 +84,22 @@ internal class VideoRenderEngine(private val contexto: Context) {
             "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-48dB", "-c:a", "pcm_s16le", wav.path))
         val duracao = FFprobeKit.getMediaInformation(wav.path).mediaInformation?.duration?.toDoubleOrNull()
             ?: error("A voz não produziu áudio utilizável.")
-        val total = if (clipes.size == 1) 10.0 else duracao.coerceIn(9.67, 15.97)
-        val tempo = duracao / total
+        // Gemini: 1 clipe de 10s. Flow: 2 clipes de 6s = 12s totais.
+        val total = if (clipes.size == 1) 10.0 else 12.0
+        val tempo = if (duracao > total) duracao / total else 1.0
         require(tempo in .5..1.5) { "O roteiro é longo demais para os clipes. Gere um roteiro mais curto." }
         fun numero(n: Double) = String.format(Locale.ROOT, "%.5f", n)
-        val ass = File(pasta, "flow.ass").apply { writeText(legendas(roteiro, (total * 100).toInt(), fechamento = true)) }
+        val duracaoFalaFinal = (duracao / tempo).coerceAtMost(total)
+        val ass = File(pasta, "flow.ass").apply {
+            writeText(
+                LegendasAss.gerar(
+                    roteiro = roteiro,
+                    centesimosLegenda = (duracaoFalaFinal * 100).toInt(),
+                    fechamento = true,
+                    centesimosVideo = (total * 100).toInt(),
+                )
+            )
+        }
         val filtros = clipes.indices.joinToString(";") { i ->
             "[$i:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
                 "setsar=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=16,trim=duration=${numero(total / clipes.size)}[v$i]"
@@ -98,7 +115,13 @@ internal class VideoRenderEngine(private val contexto: Context) {
     }
 
     companion object {
-        fun validarClipeFlow(arquivo: File, duracaoEsperadaUs: Long? = null, proporcaoEsperada: Double? = null) {
+        fun validarClipeFlow(
+            arquivo: File,
+            duracaoEsperadaUs: Long? = null,
+            proporcaoEsperada: Double? = null,
+            duracaoMinUs: Long? = null,
+            duracaoMaxUs: Long? = null,
+        ) {
             require(arquivo.isFile && arquivo.length() > 0) { "Clipe vazio ou indisponível." }
             val extrator = MediaExtractor()
             try {
@@ -112,9 +135,13 @@ internal class VideoRenderEngine(private val contexto: Context) {
                 }
                 if (proporcaoEsperada != null) require(w > 0 && h > 0 && kotlin.math.abs(w.toDouble() / h - proporcaoEsperada) <= .01) { "O Gemini não entregou o clipe em 9:16. Confira a geração antes de continuar." }
                 require(w > 0 && h > 0 && w.toDouble() / h in .48.. .65) { "Gere o clipe no Flow em vertical 9:16." }
-                require(f.getLong(MediaFormat.KEY_DURATION) in 3_000_000L..60_000_000L) { "Escolha um clipe de 3 a 60 segundos." }
-                if (duracaoEsperadaUs != null) require(kotlin.math.abs(f.getLong(MediaFormat.KEY_DURATION) - duracaoEsperadaUs) <= 500_000L) {
+                val duracaoUs = f.getLong(MediaFormat.KEY_DURATION)
+                require(duracaoUs in 3_000_000L..60_000_000L) { "Escolha um clipe de 3 a 60 segundos." }
+                if (duracaoEsperadaUs != null) require(kotlin.math.abs(duracaoUs - duracaoEsperadaUs) <= 500_000L) {
                     "O serviço não produziu a duração esperada de ${duracaoEsperadaUs / 1_000_000} segundos para este clipe."
+                }
+                if (duracaoMinUs != null && duracaoMaxUs != null) require(duracaoUs in duracaoMinUs..duracaoMaxUs) {
+                    "O clipe recebido (${"%.1f".format(Locale.ROOT, duracaoUs / 1_000_000.0)}s) está fora da faixa esperada."
                 }
             } finally { extrator.release() }
         }
@@ -166,30 +193,6 @@ internal class VideoRenderEngine(private val contexto: Context) {
             c.invokeOnCancellation { engine?.shutdown() }
         }
     }
-
-    private fun legendas(roteiro: String, centesimos: Int = 965, fechamento: Boolean = false): String {
-        val termos = roteiro.replace(Regex("[{}\\\\]"), "").split(Regex("\\s+")).filter(String::isNotBlank)
-        val blocos = termos.chunked(4)
-        return buildString {
-            appendLine("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0")
-            appendLine("[V4+ Styles]")
-            appendLine("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding")
-            appendLine("Style: Default,Roboto,64,&H00FFFFFF,&H0000FFFF,&H00111111,&H60000000,-1,0,0,0,100,100,0,0,1,4,0,2,90,90,335,1")
-            appendLine("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text")
-            blocos.forEachIndexed { i, palavras ->
-                val inicio = i * centesimos / blocos.size
-                val fim = (i + 1) * centesimos / blocos.size
-                appendLine("Dialogue: 0,${assTempo(inicio)},${assTempo(fim)},Default,,0,0,0,,{\\fad(70,70)}${palavras.joinToString(" ")}")
-            }
-            if (fechamento) {
-                val inicio = centesimos * 7 / 10
-                val fim = centesimos - 22
-                appendLine("Dialogue: 1,${assTempo(inicio)},${assTempo(fim)},Default,,0,0,0,,{\\an5\\pos(540,960)\\fs80\\b1\\fad(80,80)}CONFIRA JÁ")
-            }
-        }
-    }
-
-    private fun assTempo(cent: Int) = String.format(Locale.ROOT, "0:00:%02d.%02d", cent / 100, cent % 100)
 
     private fun verificarSaida(arquivo: File, duracaoMaxima: Long = 11_000_000L) {
         val extrator = MediaExtractor()

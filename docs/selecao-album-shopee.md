@@ -42,3 +42,10 @@ A versão final também passou no percurso completo dos seis primeiros passos,
 partindo da tela inicial da Shopee: em 15:21:40 o álbum foi confirmado após uma
 rolagem; em 15:21:44 a seleção de FAB-23 (4).mp4 foi confirmada; em 15:21:47 o
 ensaio parou e restaurou as outras mídias. Suíte JVM: 91 testes, zero falhas.
+
+## Pré-condição antes de abrir a biblioteca
+
+O diagnóstico teste_galeria agora confirma a home da Shopee antes de executar
+live_video, criar e biblioteca, pelo mesmo caminho da macro de publicação.
+O diagnóstico teste_album parte da lista já aberta e mantém essa tela.
+Veja [reinício da Shopee](reinicio-shopee.md). Nenhuma dessas opções publica.

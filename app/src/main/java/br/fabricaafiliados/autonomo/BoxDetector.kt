@@ -233,6 +233,8 @@ data class CandidatoNo(
     val checked: Boolean = false,
     val selected: Boolean = false,
     val stateDescription: String = "",
+    /** Mesmo alvo de clique pode expor ícone e texto em nós separados da aba. */
+    val indiceAcionavel: Int? = null,
 )
 
 /**
