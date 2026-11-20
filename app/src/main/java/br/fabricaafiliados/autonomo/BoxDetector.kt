@@ -102,6 +102,8 @@ data class BoxDefinicao(
     val templateArquivo: String? = null,
     /** Exige casar por id/texto/desc: desliga casamento só por classe e o fallback de coordenada. */
     val exigirMetadado: Boolean = false,
+    /** Restringe candidatos ao texto/descrição exatos, mesmo quando compartilham um ID. */
+    val exigirTextoExato: Boolean = false,
     /** Se algum destes resource-ids estiver visível, o passo é pulado (tela já avançou). */
     val pularSeIds: List<String> = emptyList(),
     val atualizadoEm: Long = System.currentTimeMillis(),
@@ -133,6 +135,7 @@ data class BoxDefinicao(
         if (corAlvoRgb != null) put("corAlvoRgb", corAlvoRgb)
         if (!templateArquivo.isNullOrBlank()) put("templateArquivo", templateArquivo)
         put("exigirMetadado", exigirMetadado)
+        put("exigirTextoExato", exigirTextoExato)
         put("pularSeIds", JSONArray(pularSeIds))
         put("atualizadoEm", atualizadoEm)
     }
@@ -154,6 +157,7 @@ data class BoxDefinicao(
             corAlvoRgb: Int? = null,
             templateArquivo: String? = null,
             exigirMetadado: Boolean = false,
+            exigirTextoExato: Boolean = false,
             pularSeIds: List<String> = emptyList(),
         ): BoxDefinicao {
             val l = min(x1, x2).coerceIn(0f, 1f)
@@ -175,6 +179,7 @@ data class BoxDefinicao(
                 corAlvoRgb = corAlvoRgb,
                 templateArquivo = templateArquivo,
                 exigirMetadado = exigirMetadado,
+                exigirTextoExato = exigirTextoExato,
                 pularSeIds = pularSeIds,
             )
         }
@@ -199,6 +204,7 @@ data class BoxDefinicao(
                 corAlvoRgb = if (o.has("corAlvoRgb") && !o.isNull("corAlvoRgb")) o.optInt("corAlvoRgb") else null,
                 templateArquivo = o.optString("templateArquivo").takeIf(String::isNotBlank),
                 exigirMetadado = o.optBoolean("exigirMetadado", false),
+                exigirTextoExato = o.optBoolean("exigirTextoExato", false),
                 pularSeIds = lerLista("pularSeIds"),
                 atualizadoEm = o.optLong("atualizadoEm", System.currentTimeMillis()),
             )
@@ -274,11 +280,23 @@ internal object BoxRepositorio {
         val combinados = LinkedHashMap<String, BoxDefinicao>()
         combinados.putAll(MacroPadraoShopee.BOXES_PADRAO)
         combinados.putAll(carregarUsuario(c))
-        return combinados
+        return combinados.mapValues { (_, box) -> aplicarProtecoesGaleria(box) }
     }
 
     fun obter(c: Context, nome: String): BoxDefinicao? =
-        carregarUsuario(c)[nome] ?: MacroPadraoShopee.BOXES_PADRAO[nome]
+        (carregarUsuario(c)[nome] ?: MacroPadraoShopee.BOXES_PADRAO[nome])?.let(::aplicarProtecoesGaleria)
+
+    /** Calibrações antigas podem guardar IDs genéricos; mantenha a geometria sem perder a identidade. */
+    internal fun aplicarProtecoesGaleria(box: BoxDefinicao): BoxDefinicao = when (box.nome) {
+        "album_fabrica" -> box.copy(
+            textos = listOf("FabricaAfiliados"), contentDescs = listOf("FabricaAfiliados"),
+            resourceIds = emptyList(), exigirMetadado = true, exigirTextoExato = true,
+        )
+        "selecionar_video" -> box.copy(
+            resourceIds = listOf("com.shopee.br:id/ll_check"), exigirMetadado = true,
+        )
+        else -> box
+    }
 
     fun salvar(c: Context, box: BoxDefinicao) {
         synchronized(lock) {
@@ -375,6 +393,10 @@ internal object BoxRepositorio {
  *    normalizada sem acentos + OCR via visão quando disponível).
  */
 internal object BoxDetector {
+
+    private fun textoExatoBate(definicao: BoxDefinicao, c: CandidatoNo): Boolean =
+        definicao.textos.any { it.isNotBlank() && normalizar(it) == normalizar(c.texto) } ||
+            definicao.contentDescs.any { it.isNotBlank() && normalizar(it) == normalizar(c.contentDesc) }
 
     /**
      * Pipeline completo de detecção para uma definição de box.
@@ -473,6 +495,7 @@ internal object BoxDetector {
 
         for (c in candidatos) {
             if (!c.visible || c.password) continue
+            if (definicao.exigirTextoExato && !textoExatoBate(definicao, c)) continue
             // Sobre `enabled`: a Shopee marca botões ativos com isEnabled=false.
             // O "Próximo" da galeria (tv_pick_next) medido no Redmi Note 8 vinha
             // com clicavel=true e habilitado=false — descartá-lo fazia o passo
@@ -854,6 +877,7 @@ internal object BoxDetector {
 
         // Busca por tokens parciais nos candidatos visíveis (inclui nós desabilitados/pais com texto)
         for (c in candidatos) {
+            if (definicao.exigirTextoExato && (!c.visible || !textoExatoBate(definicao, c))) continue
             val textoCand = normalizar("${c.texto} ${c.contentDesc} ${c.hintText}")
             if (textoCand.isBlank()) continue
             val bate = termosAlvo.any { termo ->
@@ -881,7 +905,7 @@ internal object BoxDetector {
         }
 
         // Se o OCR visual confirmou presença do texto na tela e há box de referência, retorna a região
-        if (!ocrTextoExtra.isNullOrBlank() && definicao.temCoordenadaValida) {
+        if (!definicao.exigirTextoExato && !ocrTextoExtra.isNullOrBlank() && definicao.temCoordenadaValida) {
             val ocrNorm = normalizar(ocrTextoExtra)
             if (termosAlvo.any { ocrNorm.contains(it) }) {
                 val caixa = definicao.paraCaixaPx(larguraTela, alturaTela)

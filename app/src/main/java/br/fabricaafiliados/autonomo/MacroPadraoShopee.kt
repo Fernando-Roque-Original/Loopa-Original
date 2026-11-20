@@ -70,12 +70,14 @@ object MacroPadraoShopee {
             contentDescs = listOf("FabricaAfiliados"),
             // Nome próprio do álbum: ancorar impede casar com "FabricaUSB".
             exigirMetadado = true,
+            exigirTextoExato = true,
             classes = listOf("android.widget.TextView", "android.view.ViewGroup"),
         ),
         "selecionar_video" to BoxDefinicao.deLimitesNorm(
             nome = "selecionar_video",
             x1 = 0.1556f, y1 = 0.1543f, x2 = 0.2472f, y2 = 0.1966f,
             resourceIds = listOf("com.shopee.br:id/ll_check"),
+            exigirMetadado = true,
             classes = listOf("android.widget.LinearLayout", "android.widget.FrameLayout"),
         ),
         "confirmar_video" to BoxDefinicao.deLimitesNorm(

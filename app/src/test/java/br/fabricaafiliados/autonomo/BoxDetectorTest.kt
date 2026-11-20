@@ -142,6 +142,49 @@ class BoxDetectorTest {
     }
 
     @Test
+    fun calibracaoLegadaNaoEscolheFabricaUsbPeloIdGenerico() {
+        val legada = MacroPadraoShopee.BOXES_PADRAO.getValue("album_fabrica").copy(
+            resourceIds = listOf("com.shopee.br:id/tv_folder_name"),
+            exigirMetadado = false, exigirTextoExato = false,
+        )
+        val usb = CandidatoNo(1, "com.shopee.br:id/tv_folder_name", "FabricaUSB", "", "",
+            "android.widget.TextView", CaixaPx(253, 1533, 1080, 1655), true, false, true, true)
+        val correto = usb.copy(indice = 2, texto = "FabricaAfiliados", caixa = CaixaPx(253, 2292, 1080, 2340))
+        // Reprodução da árvore e calibração medidas: antes, o ID vencia o nome do álbum.
+        assertEquals(usb.caixa, BoxDetector.detectarPorAcessibilidade(legada, listOf(usb, correto), telaW, telaH)!!.caixa)
+        val protegida = BoxRepositorio.aplicarProtecoesGaleria(legada)
+        for (lista in listOf(listOf(usb, correto), listOf(correto, usb))) {
+            val res = BoxDetector.detectarPorAcessibilidade(protegida, lista, telaW, telaH)!!
+            assertEquals(correto.caixa, res.caixa)
+            assertEquals(MetodoDeteccao.ACCESSIBILITY_TEXT, res.metodo)
+        }
+        assertEquals(legada.x, protegida.x)
+        assertEquals(legada.templateArquivo, protegida.templateArquivo)
+        assertTrue(protegida.exigirTextoExato)
+        assertTrue(protegida.exigirMetadado)
+    }
+
+    @Test
+    fun albumExigeNomeExatoENaoAceitaNomeParecidoNemOcrSemLocalizacao() {
+        val def = MacroPadraoShopee.BOXES_PADRAO.getValue("album_fabrica")
+        val falso = CandidatoNo(1, "com.shopee.br:id/tv_folder_name", "FabricaAfiliados backup", "", "",
+            "android.widget.TextView", CaixaPx(253, 1533, 1080, 1655), true, false, true, true)
+        assertEquals(null, BoxDetector.detectar(def, listOf(falso), telaW, telaH,
+            ocrTextoExtra = "FabricaAfiliados"))
+    }
+
+    @Test
+    fun miniaturaNaoCasaSomentePorClasseOuCoordenada() {
+        val def = BoxRepositorio.aplicarProtecoesGaleria(MacroPadraoShopee.BOXES_PADRAO.getValue("selecionar_video"))
+        val container = CandidatoNo(1, "", "", "", "", "android.widget.FrameLayout",
+            def.paraCaixaPx(telaW, telaH), true, false, true, true)
+        assertEquals(null, BoxDetector.detectar(def, listOf(container), telaW, telaH))
+        // Os controles clicáveis da Shopee continuam válidos se enabled=false.
+        val check = container.copy(resourceId = "com.shopee.br:id/ll_check", enabled = false)
+        assertEquals(MetodoDeteccao.ACCESSIBILITY_ID, BoxDetector.detectar(def, listOf(check), telaW, telaH)!!.metodo)
+    }
+
+    @Test
     fun fallbackCoordenadaRelativaEOcrQuandoAcessibilidadeNaoEncontra() {
         val boxPost = MacroPadraoShopee.BOXES_PADRAO["btn_post"]!!
         // Sem nós na tela -> cai para coordenada relativa calibrada
