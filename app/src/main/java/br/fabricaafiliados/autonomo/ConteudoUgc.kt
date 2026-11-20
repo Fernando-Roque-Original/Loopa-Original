@@ -39,8 +39,9 @@ internal object RegrasUgc {
             "A legenda deve ter até 149 caracteres, uma frase e duas ou três hashtags."
         }
         require(c.legenda.codePoints().noneMatch { cp ->
-            Character.getType(cp) == Character.OTHER_SYMBOL.toInt() ||
-                cp in 0x1F000..0x1FAFF || cp == 0xFE0F || cp == 0x200D || cp == 0x20E3
+            // OTHER_SYMBOL também inclui °, usado em títulos reais como "200°C".
+            cp in 0x1F000..0x1FAFF || cp in 0x2600..0x27BF || cp in 0x2300..0x23FF ||
+                cp in setOf(0x2B50, 0x2B55, 0x2B1B, 0x2B1C, 0x2934, 0x2935, 0xFE0F, 0x200D, 0x20E3)
         }) { "A legenda contém emoji." }
         require(c.promptVisual.isNotBlank()) { "Prompt visual ausente." }
     }
