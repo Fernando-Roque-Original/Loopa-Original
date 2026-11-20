@@ -52,6 +52,13 @@ class ShopeeAutoPosterService : AccessibilityService() {
     override fun onServiceConnected() {
         instancia = this
         FabricaLog.i("ShopeeAutoPoster", "Serviço de Acessibilidade conectado (BoxDetector + Screenshot ativos).")
+        // Isolar o video da postagem marca as outras midias do album como
+        // IS_PENDING=1. Se o processo morrer entre o isolamento e o fim da macro,
+        // esses videos ficam invisiveis para sempre na galeria. Aqui e no boot e
+        // o ponto mais cedo em que da para recupera-los.
+        escopo.launch {
+            withContext(Dispatchers.IO) { runCatching { GaleriaHelper.restaurarTodos(this@ShopeeAutoPosterService) } }
+        }
         filaFlow?.cancel()
         filaFlow = escopo.launch {
             while (true) {

@@ -72,6 +72,16 @@
             </intent-filter>
         </receiver>
         <!--
+            Retoma os itens que ficaram em AGUARDA_DESBLOQUEIO. Registrado no
+            manifesto porque precisa chegar com o app fechado: o operador
+            desbloqueia o celular e a fila volta sozinha para a grade.
+        -->
+        <receiver android:name=".DesbloqueioReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.USER_PRESENT"/>
+            </intent-filter>
+        </receiver>
+        <!--
             Calibração remota via `adb shell am broadcast`.
             Restrito à permissão privilegiada DUMP do shell ADB. Além da calibração,
             a variante depurável permite iniciar uma sessão real do Flow para homologação.

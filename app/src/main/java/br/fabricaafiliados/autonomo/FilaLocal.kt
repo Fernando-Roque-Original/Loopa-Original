@@ -63,6 +63,42 @@ internal object FilaLocal {
         WorkManager.getInstance(c).enqueueUniqueWork("producao-$id", politica, req)
     }
 
+    /**
+     * Devolve para a grade os itens que pararam esperando o desbloqueio.
+     *
+     * O alarme move a postagem para AGUARDA_DESBLOQUEIO quando a tela esta
+     * bloqueada, mas `proximo()` so enxerga `AGENDADO`: sem esta retomada o
+     * horario passava e a postagem ficava presa para sempre, sem aviso na tela.
+     * Chamada quando o aparelho esta desbloqueado e antes de avaliar o alarme.
+     */
+    suspend fun retomarAguardandoDesbloqueio(c: Context): Int {
+        val dao = FabricaDb.obter(c).dao()
+        val devolvidos = retomarAguardandoDesbloqueio(dao)
+        if (devolvidos > 0) notificar(c, "$devolvidos vídeo(s) retomados após o desbloqueio.")
+        return devolvidos
+    }
+
+    /**
+     * Nucleo da retomada, sem [Context], para poder ser verificado contra um
+     * banco isolado. A versao anterior lia `FabricaDb.obter` internamente, o que
+     * tornava o caminho impossivel de testar sem mexer no banco real.
+     */
+    internal suspend fun retomarAguardandoDesbloqueio(dao: FabricaDao): Int {
+        val presos = dao.aguardandoDesbloqueio()
+        if (presos.isEmpty()) return 0
+        val agora = System.currentTimeMillis()
+        var devolvidos = 0
+        for (item in presos) {
+            // Mantem o horario original; se ele ja passou, o alarme mais abaixo
+            // executa imediatamente pela condicao (item.horario ?: MAX) <= agora.
+            if (dao.retomarAguardaDesbloqueio(item.id, null, agora) == 1) {
+                devolvidos++
+                FabricaLog.i("FilaLocal", "Postagem ${item.id} retomada da espera de desbloqueio.")
+            }
+        }
+        return devolvidos
+    }
+
     suspend fun distribuir(c: Context) {
         val db = FabricaDb.obter(c)
         db.withTransaction {
@@ -79,6 +115,18 @@ internal object FilaLocal {
                 }
             // Somente o que o operador aprovou na conferencia entra na grade.
             // PRONTO permanece aguardando conferencia e nao consome horario.
+            //
+            // A grade tem 15 horarios, mas "Publicar Imediatamente" executa fora
+            // dela e nao consumia horario: era possivel publicar 15 pela grade
+            // mais qualquer numero de imediatas no mesmo dia. O que ja foi
+            // publicado hoje desconta da grade.
+            val inicioHoje = dia.atStartOfDay(fuso).toInstant().toEpochMilli()
+            val fimHoje = dia.plusDays(1).atStartOfDay(fuso).toInstant().toEpochMilli()
+            var restanteHoje = (Agenda.LIMITE_DIARIO - dao.publicadosNoIntervalo(inicioHoje, fimHoje))
+                .coerceAtLeast(0)
+            if (restanteHoje == 0) FabricaLog.i("FilaLocal",
+                "Limite diário de ${Agenda.LIMITE_DIARIO} já alcançado por publicações imediatas.")
+
             val prontos = ArrayDeque(dao.aprovados())
             for (d in 0L..30L) {
                 if (prontos.isEmpty()) break
@@ -88,7 +136,11 @@ internal object FilaLocal {
                 val ocupados = dao.horariosOcupados(inicio, fim).toSet()
                 for (horario in Agenda.horarios(data, fuso, seed)) {
                     if (prontos.isEmpty()) break
-                    if (horario > agora && horario !in ocupados) dao.agendar(prontos.removeFirst().id, horario, agora)
+                    // O limite diario vale para hoje; dias futuros usam a grade cheia.
+                    if (d == 0L && restanteHoje <= 0) break
+                    if (horario > agora && horario !in ocupados) {
+                        if (dao.agendar(prontos.removeFirst().id, horario, agora) == 1 && d == 0L) restanteHoje--
+                    }
                 }
             }
         }
@@ -133,6 +185,33 @@ internal object FilaLocal {
     }
 }
 
+/**
+ * Retoma os itens presos em AGUARDA_DESBLOQUEIO assim que o operador desbloqueia.
+ *
+ * Depender so do proximo alarme nao basta: se o item preso era o unico da grade,
+ * `proximo()` fica nulo, o alarme e cancelado e nao existe mais nenhum disparo
+ * para reavaliar a fila. Sem este receptor o item so voltaria num reinicio.
+ */
+class DesbloqueioReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_USER_PRESENT) return
+        val c = context.applicationContext
+        val pendente = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                if (FilaLocal.retomarAguardandoDesbloqueio(c) > 0) {
+                    FilaLocal.atualizarAlarme(c)
+                    ResumoAgenda.atualizar(c)
+                }
+            } catch (e: Exception) {
+                FabricaLog.w("FilaLocal", "Falha ao retomar itens apos o desbloqueio: ${e.message}")
+            } finally {
+                pendente.finish()
+            }
+        }
+    }
+}
+
 class AgendaReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val c = context.applicationContext
@@ -141,17 +220,20 @@ class AgendaReceiver : BroadcastReceiver() {
             try {
                 val dao = FabricaDb.obter(c).dao()
                 if (intent.action == FilaLocal.ACAO_ALARME) {
+                    val bloqueadoAgora = c.getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
+                        !c.getSystemService(PowerManager::class.java).isInteractive
+                    // Desbloqueado: devolve primeiro os itens que ficaram presos
+                    // esperando o desbloqueio, senao eles nunca voltam para a grade.
+                    if (!bloqueadoAgora) FilaLocal.retomarAguardandoDesbloqueio(c)
                     val item = dao.proximo()
                     val cfg = dao.config()
                     val agora = System.currentTimeMillis()
                     if (cfg?.setupCompleto == true && cfg.agendaLigada && item != null && (item.horario ?: Long.MAX_VALUE) <= agora) {
-                        val bloqueado = c.getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
-                            !c.getSystemService(PowerManager::class.java).isInteractive
                         val temMacro = Configuracoes.macroDePublicacao(c) != null &&
                             ShopeeAutoPosterService.instancia != null
                         when {
                             // Sem macro configurada, o horario apenas encaminha para conferencia manual.
-                            bloqueado -> {
+                            bloqueadoAgora -> {
                                 val motivo = "Desbloqueie o Android para abrir o vídeo agendado."
                                 if (dao.mudarEstado(item.id, Estado.AGENDADO.name, Estado.AGUARDA_DESBLOQUEIO.name,
                                         motivo, agora) == 1) FilaLocal.notificar(c, motivo)
@@ -165,7 +247,13 @@ class AgendaReceiver : BroadcastReceiver() {
                         }
                     }
                 } else {
+                    // Reinicio: recupera execucoes interrompidas, devolve os videos
+                    // que ficaram ocultos no album e reenfileira a preparacao.
+                    withContext(Dispatchers.IO) { runCatching { GaleriaHelper.restaurarTodos(c) } }
                     dao.recuperarExecucoesInterrompidas("Confira na Shopee antes de repetir uma execução interrompida.")
+                    // Itens presos esperando desbloqueio (o aparelho reiniciou
+                    // bloqueado) voltam para a grade antes de reavaliar o alarme.
+                    FilaLocal.retomarAguardandoDesbloqueio(c)
                     dao.paraPreparar().forEach { FilaLocal.preparar(c, it.id) }
                     // Um reinicio apaga a notificacao; o resumo precisa voltar.
                     ResumoAgenda.agendarPeriodica(c)

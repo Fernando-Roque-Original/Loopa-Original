@@ -153,6 +153,24 @@ interface FabricaDao {
     suspend fun aprovados(): List<PostagemAgendada>
     @Query("SELECT * FROM PostagemAgendada WHERE estado = 'AGENDADO' ORDER BY horario LIMIT 1")
     suspend fun proximo(): PostagemAgendada?
+
+    /**
+     * Itens que ficaram esperando o desbloqueio, do mais antigo para o mais novo.
+     *
+     * `AGUARDA_DESBLOQUEIO` nao estava em nenhuma consulta de retomada: o alarme
+     * movia o item para esse estado quando a tela estava bloqueada e
+     * [proximo] so enxerga `AGENDADO`, entao o horario passava e a postagem
+     * ficava presa para sempre, sem aviso.
+     */
+    @Query("SELECT * FROM PostagemAgendada WHERE estado = 'AGUARDA_DESBLOQUEIO' ORDER BY horario")
+    suspend fun aguardandoDesbloqueio(): List<PostagemAgendada>
+
+    /** Devolve o item bloqueado para a grade para o alarme avalia-lo de novo. */
+    @Query("""
+        UPDATE PostagemAgendada SET estado = 'AGENDADO', detalhe = :detalhe, atualizadoEm = :agora
+        WHERE id = :id AND estado = 'AGUARDA_DESBLOQUEIO'
+    """)
+    suspend fun retomarAguardaDesbloqueio(id: Long, detalhe: String?, agora: Long): Int
     @Query("SELECT horario FROM PostagemAgendada WHERE horario >= :inicio AND horario < :fim")
     suspend fun horariosOcupados(inicio: Long, fim: Long): List<Long>
 
@@ -179,6 +197,19 @@ interface FabricaDao {
 
     @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE estado = 'PRONTO'")
     suspend fun contarParaConferir(): Int
+
+    /**
+     * Publicacoes efetivamente concluidas dentro da janela do dia.
+     *
+     * A grade tem 15 horarios, mas `Publicar Imediatamente` executa fora dela e
+     * nao consumia horario nenhum: o operador podia publicar 15 pela grade mais
+     * um numero ilimitado de imediatas no mesmo dia.
+     */
+    @Query("""
+        SELECT COUNT(*) FROM PostagemAgendada
+        WHERE estado = 'PUBLICADO' AND publicadaEm >= :inicio AND publicadaEm < :fim
+    """)
+    suspend fun publicadosNoIntervalo(inicio: Long, fim: Long): Int
 
     /** Aprovados que ainda nao conseguiram horario na grade. */
     @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE estado = 'APROVADO'")
@@ -240,9 +271,23 @@ interface FabricaDao {
     @Query("""
         UPDATE PostagemAgendada SET estado='EXECUTANDO', aprovadaEm=:agora, horario=NULL,
         publicacaoObservada=NULL, detalhe='Executando a macro de publicação.', atualizadoEm=:agora
-        WHERE id=:id AND estado='PRONTO' AND videoUri IS NOT NULL AND videoUri<>''
+        WHERE id=:id AND estado IN ('PRONTO','AGENDADO') AND videoUri IS NOT NULL AND videoUri<>''
     """)
     suspend fun aprovarEIniciarPublicacao(id: Long, agora: Long): Int
+
+    /**
+     * Devolve para PRONTO um item aprovado que nao chegou a executar.
+     *
+     * Usado quando a publicacao imediata perde a corrida: o item foi aprovado
+     * pelo caminho `APROVADO/AGENDADO` de [Publicacao.reservar] e depois falhou.
+     * Sem isso, `aprovadaEm` continuava gravado e o item voltava para a grade
+     * como se ja tivesse sido aprovado antes, pulando a conferencia humana.
+     */
+    @Query("""
+        UPDATE PostagemAgendada SET estado='PRONTO', aprovadaEm=NULL, horario=NULL,
+        detalhe=:detalhe, atualizadoEm=:agora WHERE id=:id AND estado='EXECUTANDO'
+    """)
+    suspend fun devolverParaConferencia(id: Long, detalhe: String?, agora: Long): Int
 
     /** Reprovacao: PRONTO -> DESCARTADO, liberando o produto para nova producao. */
     @Query("""
@@ -269,6 +314,9 @@ interface FabricaDao {
         detalhe = :detalhe, atualizadoEm = :agora WHERE id = :id AND estado IN ('CONFERIR_PUBLICACAO','APROVADO','AGENDADO','EXECUTANDO')
     """)
     suspend fun registrarPublicacao(id: Long, observado: Boolean, detalhe: String?, agora: Long): Int
+
+    @Query("UPDATE PostagemAgendada SET horario = NULL, atualizadoEm = :agora WHERE id = :id")
+    suspend fun limparHorario(id: Long, agora: Long): Int
 
     @Query("UPDATE PostagemAgendada SET confirmacaoManual = :manual, atualizadoEm = :agora WHERE id = :id")
     suspend fun atualizarConfirmacaoManual(id: Long, manual: Boolean, agora: Long): Int

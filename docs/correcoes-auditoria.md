@@ -130,3 +130,68 @@ terminais, regeneração após descarte e preservação de item em andamento.
 continuam passando (6 testes). Suíte JVM com 76 testes, sem falhas.
 
 O banco real do aparelho permaneceu intacto durante toda a verificação.
+
+---
+
+## Onda 3 — Espera de desbloqueio, limite diário e horário perdido
+
+### [BUG-08] ALTO — `AGUARDA_DESBLOQUEIO` prendia a postagem para sempre
+
+**Causa:** quando o alarme disparava com a tela bloqueada, `AgendaReceiver` movia
+o item para `AGUARDA_DESBLOQUEIO`. Mas `proximo()` só consulta `AGENDADO` e
+**nenhuma consulta de retomada mencionava esse estado**. O `#105` no banco real
+está preso exatamente nessa família de estado.
+
+**Impacto:** o horário passava, o item saía de `proximo()`, o alarme era
+cancelado por não haver próximo, e não restava nenhum disparo para reavaliar a
+fila. A postagem só voltaria num reinício — sem aviso na tela.
+
+**Correção:** `aguardandoDesbloqueio()` e `retomarAguardaDesbloqueio()` devolvem o
+item para `AGENDADO` **preservando o horário original**. A retomada roda em três
+pontos: ao disparar o alarme com o aparelho desbloqueado, no boot, e num novo
+`DesbloqueioReceiver` para `ACTION_USER_PRESENT` — este último é essencial,
+porque se o item preso era o único da grade não existe mais nenhum alarme para
+reavaliar a fila. O núcleo recebe um `FabricaDao`, o que o tornou verificável
+contra banco isolado.
+
+### [BUG-17] MÉDIO — limite diário burlado por publicações imediatas
+
+**Causa:** a grade tem 15 horários (`Agenda.LIMITE_DIARIO`), mas "Publicar
+Imediatamente" executa fora dela e não consumia horário nenhum.
+
+**Impacto:** era possível publicar 15 pela grade mais um número ilimitado de
+imediatas no mesmo dia — exatamente o limite que o README anuncia.
+
+**Correção:** `publicadosNoIntervalo` conta as publicações concluídas no dia e
+`distribuir` desconta esse total da grade de hoje. Dias futuros continuam usando
+a grade cheia.
+
+### [BUG-11] MÉDIO — horário duplicado e galeria oculta após interrupção
+
+**Causa e correção, em três partes:**
+
+1. O ramo `APROVADO/AGENDADO` de `reservar` não limpava `horario`. O item
+   seguia contando em `horariosOcupados()` e `planejadosNoIntervalo()`, gastando
+   duas vezes o mesmo horário. Agora `Publicacao.executar` chama `limparHorario`
+   quando a publicação é imediata aprovada na conferência.
+2. Falha antes de a macro sair devolvia o item para `APROVADO`, preservando
+   `aprovadaEm`: ele voltava para a grade como se já tivesse sido aprovado,
+   pulando a conferência humana. Agora `devolverParaConferencia` leva a `PRONTO`
+   e zera `aprovadaEm` e `horario`.
+3. `isolarParaPostagem` marca as outras mídias do álbum como `IS_PENDING=1`. Se
+   o processo morresse no meio, esses vídeos ficavam **invisíveis na galeria para
+   sempre**: `restaurarTodos` só era chamado no fim da publicação. Agora também
+   roda no boot e em `onServiceConnected`.
+
+`aprovarEIniciarPublicacao` passou a aceitar `PRONTO` **e** `AGENDADO`, para a
+publicação imediata funcionar também quando o item já tinha horário.
+
+### Testes
+
+`AgendaRecuperacaoDeviceTest` (6 casos, banco em memória): retomada da espera de
+desbloqueio preservando horário, vizinhos não afetados, contagem do limite
+diário, limpeza do horário na publicação imediata, devolução sem aprovação e as
+pré-condições de `aprovarEIniciarPublicacao`.
+
+Suíte segura completa: **20 testes instrumentados, sem falhas**. Suíte JVM com
+76 testes. O banco real permaneceu intacto.

@@ -59,16 +59,23 @@ internal object Publicacao {
         val reservado = reservar(dao, postagemId, agora, aprovarNaConferencia)
         if (!reservado) return Resultado.FALHOU
 
+        // Publicacao imediata aprovada na conferencia precisa sair da grade.
+        // reservar() cai no ramo APROVADO/AGENDADO quando o item ja tinha
+        // horario; sem esta limpeza a linha continuava contando em
+        // horariosOcupados() e planejadosNoIntervalo(), gastando duas vezes o
+        // mesmo horario do dia.
+        if (aprovarNaConferencia) {
+            dao.limparHorario(postagemId, agora)
+        }
+
         val manual = item.confirmacaoManual
         try {
             GaleriaHelper.isolarParaPostagem(c, item.videoUri)
         } catch (e: IllegalStateException) {
-            dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name,
-                e.message ?: "Falha ao isolar o vídeo.", agora)
+            devolver(dao, postagemId, e.message ?: "Falha ao isolar o vídeo.", agora)
             return Resultado.FALHOU
         } catch (e: IllegalArgumentException) {
-            dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name,
-                e.message ?: "Vídeo inválido.", agora)
+            devolver(dao, postagemId, e.message ?: "Vídeo inválido.", agora)
             return Resultado.FALHOU
         }
         val aceitou = servico.executarMacro(macroId, variaveisDe(item, produto)) { desfecho ->
@@ -79,11 +86,22 @@ internal object Publicacao {
         }
         if (!aceitou) {
             GaleriaHelper.restaurarTodos(c)
-            dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name,
-                "Já existe uma macro em execução.", agora)
+            devolver(dao, postagemId, "Já existe uma macro em execução.", agora)
             return Resultado.FALHOU
         }
         return Resultado.EXECUTADA
+    }
+
+    /**
+     * Falha antes de a macro sair: o item volta para conferencia sem aprovacao
+     * previa e sem horario, para nao entrar na grade como se ja tivesse sido
+     * aprovado pelo operador.
+     */
+    private suspend fun devolver(dao: FabricaDao, id: Long, motivo: String?, agora: Long) {
+        val voltou = dao.devolverParaConferencia(id, motivo, agora)
+        if (voltou != 1) {
+            FabricaLog.w("Publicacao", "Postagem $id nao voltou para conferencia: $motivo")
+        }
     }
 
     /** Somente a confirmação da conferência pode liberar um PRONTO. Não agenda entre aprovação e reserva. */
