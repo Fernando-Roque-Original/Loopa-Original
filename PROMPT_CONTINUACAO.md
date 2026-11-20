@@ -1,3 +1,13 @@
+META ATIVA CORRIGIDA PELO USUÁRIO EM 19/11/2026:
+Google Flow deve fazer tudo sozinho no Android, como antes. Leia primeiro
+`docs/meta-flow-autonomo.md`. A versão guiada atual é incompleta: automatizar
+anexo da foto, configuração, geração, espera, download e associação das cenas,
+além da montagem já existente. Não pedir operação manual por cena no caminho
+automático nem declarar a meta concluída com preenchimento de prompt ou testes
+de montagem com clipes controlados. Preservar a aprovação humana final antes
+do agendamento/postagem. Esta definição prevalece sobre a descrição histórica
+do modo guiado abaixo.
+
 ATUALIZAÇÃO DE 19/11/2026 — houve novo trabalho depois do checkpoint abaixo.
 Leia primeiro `docs/google-flow-celular.md` e confira `git log`/`git status`.
 

@@ -1,5 +1,10 @@
 # Google Flow no celular, compartilhamento e lixeira
 
+**Correção de escopo em 19/11/2026:** o usuário exige que o Flow faça todo o
+processo sozinho no celular, como antes. O modo guiado descrito abaixo é o
+estado provisório da implementação e **não atende à meta de autonomia**.
+Leia a [meta ativa e os critérios de conclusão](meta-flow-autonomo.md).
+
 ## Compartilhar um anúncio
 
 Compartilhe o anúncio na Shopee com **Fábrica Shopee Autônoma**. Os links curtos
@@ -47,11 +52,12 @@ pacote persistente por postagem com a foto real e dois prompts diferentes.
    português e legendas, e exporta o MP4 para `Movies/FabricaAfiliados/`.
 8. Confira o resultado e aprove. Só então ele pode receber horário na agenda.
 
-Esta integração usa a interface e a sessão da sua conta no aplicativo oficial.
-A referência e a geração são confirmadas pelo operador no Google Flow; o
-assistente não aperta Gerar silenciosamente. Não há API privada nem acesso a
-cookies da conta. Esse é o caminho guiado de geração, importação e montagem
-adaptado do projeto original para o celular.
+Esta implementação provisória usa a interface e a sessão da sua conta no
+aplicativo oficial. Atualmente a referência e a geração ainda dependem do
+operador, assim como o download e a importação. Essas dependências devem ser
+eliminadas no caminho automático exigido. Não há API privada nem acesso a
+cookies da conta. O caminho guiado pode servir como contingência, mas não é a
+entrega final solicitada.
 
 O Google descreve a criação a partir de prompts e referências no
 [guia do Flow para Android](https://support.google.com/flow/answer/16353334?co=GENIE.Platform%3DAndroid&hl=en).
