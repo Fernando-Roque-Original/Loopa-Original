@@ -141,10 +141,10 @@ class ShopeeAutoPosterService : AccessibilityService() {
      */
     internal fun coletarCandidatosComMapa(pacote: String): Pair<List<CandidatoNo>, Map<Int, AccessibilityNodeInfo>> {
         val raizes = buildList {
-            raizAlvo(pacote)?.let { add(it) }
+            raizAlvo(pacote)?.let { if (it.refresh()) add(it) }
             for (win in windows) {
                 win.root?.let { r ->
-                    if (r.packageName?.toString() == pacote && !contains(r)) add(r)
+                    if (r.packageName?.toString() == pacote && !contains(r) && r.refresh()) add(r)
                 }
             }
         }
@@ -174,6 +174,10 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 enabled = n.isEnabled,
                 password = n.isPassword,
                 resourceIdsAncestrais = ancestrais,
+                checkable = n.isCheckable,
+                checked = n.isChecked,
+                selected = n.isSelected,
+                stateDescription = n.stateDescription?.toString().orEmpty(),
             )
             candidatos.add(cand)
             mapa[idx] = n
@@ -443,6 +447,10 @@ class ShopeeAutoPosterService : AccessibilityService() {
                         put("habilitado", c.enabled)
                         put("senha", c.password)
                         put("ancestrais", JSONArray(c.resourceIdsAncestrais))
+                        put("marcavel", c.checkable)
+                        put("marcado", c.checked)
+                        put("selecionado", c.selected)
+                        put("estado", c.stateDescription)
                     }
                 )
             }

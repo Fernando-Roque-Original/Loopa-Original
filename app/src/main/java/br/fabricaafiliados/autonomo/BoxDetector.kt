@@ -229,6 +229,10 @@ data class CandidatoNo(
     val enabled: Boolean,
     val password: Boolean = false,
     val resourceIdsAncestrais: List<String> = emptyList(),
+    val checkable: Boolean = false,
+    val checked: Boolean = false,
+    val selected: Boolean = false,
+    val stateDescription: String = "",
 )
 
 /**
