@@ -6,6 +6,8 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -103,6 +105,10 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         when (tipo) {
             TipoPasso.CLICK_BOX -> {
                 val nomeBox = seletor.removePrefix("box:").trim()
+                if (nomeBox == "rotulo_ia") {
+                    garantirRotuloIa(pacote)
+                    return
+                }
                 val videoGaleria = if (nomeBox == "selecionar_video") {
                     val nome = GaleriaHelper.validarAlvoIsolado(svc, vars["VIDEO"] ?: vars["video"])
                     esperarMiniaturaUnica(pacote)
@@ -381,6 +387,50 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         } while (System.currentTimeMillis() < prazo)
         FabricaLog.sessaoAtual.registrarDeteccaoBox("selecionar_video", false, null)
         error(motivo)
+    }
+
+    private suspend fun lerRotuloIa(pacote: String): RotuloIaDetector.Controle? {
+        val (candidatos, _) = svc.coletarCandidatosComMapa(pacote)
+        val tela = svc.tamanhoTela()
+        val roi = RotuloIaDetector.regiao(candidatos, tela.x, tela.y) ?: return null
+        val bmp = svc.capturarTelaBitmap() ?: return null
+        return try {
+            if (bmp.width != tela.x || bmp.height != tela.y) return null
+            withContext(Dispatchers.Default) {
+                val pixels = IntArray(bmp.width * bmp.height)
+                bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                RotuloIaDetector.detectar(bmp.width, bmp.height, pixels, roi)
+            }
+        } finally { bmp.recycle() }
+    }
+
+    /** Ativa uma vez e verifica o verde; repetir o passo nunca desliga um rótulo já ativo. */
+    private suspend fun garantirRotuloIa(pacote: String) {
+        try {
+            val controle = lerRotuloIa(pacote) ?: error("Controle de conteúdo gerado por IA não identificado ao lado do título.")
+            FabricaLog.i("BoxDetector", "Box 'rotulo_ia' identificado por título + COR_REGIAO bounds=${controle.caixa} ativo=${controle.ativo}")
+            if (!controle.ativo) {
+                val tela = svc.tamanhoTela()
+                val x = controle.caixa.centerX.toFloat() / tela.x
+                val y = controle.caixa.centerY.toFloat() / tela.y
+                check(gesto(pacote, x, y, x, y, 85)) { "Falha ao ativar o rótulo de IA." }
+            }
+            var ativo = controle.ativo
+            val prazo = System.currentTimeMillis() + 3_000L
+            while (!ativo && System.currentTimeMillis() < prazo) {
+                delay(400)
+                ativo = lerRotuloIa(pacote)?.ativo == true
+            }
+            check(ativo) { "A Shopee não confirmou o rótulo de conteúdo gerado por IA ativo." }
+            FabricaLog.sessaoAtual.registrarDeteccaoBox("rotulo_ia", true, MetodoDeteccao.COR_REGIAO.name)
+            FabricaLog.i("RotuloIA", "Rótulo de conteúdo gerado por IA confirmado ATIVO.")
+            delay(400)
+            svc.salvarScreenshotEvidencia("rotulo_ia_ativo")
+        } catch (e: CancellationException) { throw e
+        } catch (e: Exception) {
+            FabricaLog.sessaoAtual.registrarDeteccaoBox("rotulo_ia", false, null)
+            throw e
+        }
     }
 
     suspend fun tocarNo(pacote: String, n: AccessibilityNodeInfo): Boolean {
