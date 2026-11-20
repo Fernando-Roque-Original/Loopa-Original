@@ -18,8 +18,18 @@ internal object SelecaoGaleria {
         return checks.single()
     }
 
-    fun selecaoConfirmada(candidatos: List<CandidatoNo>): Boolean = candidatos.any {
-        it.visible && BoxDetector.idBate(it.resourceId, "com.shopee.br:id/tv_pick_next") &&
-            Regex("\\(\\s*1\\s*\\)").containsMatchIn(it.texto)
+    fun selecaoConfirmada(candidatos: List<CandidatoNo>): Boolean {
+        val contador = candidatos.any { c ->
+            c.visible && listOf("tv_pick_next", "tv_pick_top_next").any {
+                BoxDetector.idBate(c.resourceId, "com.shopee.br:id/$it")
+            } && Regex("\\(\\s*1\\s*\\)").containsMatchIn(c.texto)
+        }
+        val marcada = candidatos.any { c ->
+            c.visible && BoxDetector.idBate(c.resourceId, "com.shopee.br:id/check") && c.texto == "1" &&
+                listOf("rv_gallery", "ll_check").all { id -> c.resourceIdsAncestrais.any {
+                    BoxDetector.idBate(it, "com.shopee.br:id/$id")
+                } }
+        }
+        return contador && marcada
     }
 }

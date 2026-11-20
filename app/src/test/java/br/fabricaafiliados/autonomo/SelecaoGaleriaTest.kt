@@ -36,8 +36,13 @@ class SelecaoGaleriaTest {
         assertThrows(IllegalStateException::class.java) { SelecaoGaleria.miniaturaUnica(listOf(titulo, grade)) }
     }
     @Test fun exigeConfirmacaoDeExatamenteUmaSelecao() {
+        val marcada = no("check", "1").copy(resourceIdsAncestrais = listOf("com.shopee.br:id/rv_gallery", "com.shopee.br:id/ll_check"))
         assertFalse(SelecaoGaleria.selecaoConfirmada(listOf(no("tv_pick_next", "Próximo"))))
         assertFalse(SelecaoGaleria.selecaoConfirmada(listOf(no("tv_pick_next", "Próximo (2)"))))
-        assertTrue(SelecaoGaleria.selecaoConfirmada(listOf(no("tv_pick_next", "Próximo (1)"))))
+        assertFalse(SelecaoGaleria.selecaoConfirmada(listOf(no("tv_pick_top_next", "Próximo (1)"))))
+        for (id in listOf("tv_pick_next", "tv_pick_top_next")) {
+            assertTrue(SelecaoGaleria.selecaoConfirmada(listOf(no(id, "Próximo (1)"), marcada)))
+            assertFalse(SelecaoGaleria.selecaoConfirmada(listOf(no(id, "Próximo (1)"), marcada.copy(texto = "2"))))
+        }
     }
 }
