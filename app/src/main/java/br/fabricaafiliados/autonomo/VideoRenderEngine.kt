@@ -68,6 +68,51 @@ internal class VideoRenderEngine(private val contexto: Context) {
         return saida
     }
 
+    suspend fun montarClipesFlow(clipes: List<File>, roteiro: String, pasta: File): File {
+        require(clipes.size == 2)
+        clipes.forEach(::validarClipeFlow)
+        val wav = File(pasta, "fala-flow.wav")
+        narrar(roteiro, wav)
+        val duracao = FFprobeKit.getMediaInformation(wav.path).mediaInformation?.duration?.toDoubleOrNull()
+            ?: error("A voz não produziu áudio utilizável.")
+        val total = duracao.coerceIn(9.67, 15.97)
+        val tempo = duracao / total
+        require(tempo in .5..1.5) { "O roteiro é longo demais para os clipes. Gere um roteiro mais curto." }
+        fun numero(n: Double) = String.format(Locale.ROOT, "%.5f", n)
+        val ass = File(pasta, "flow.ass").apply { writeText(legendas(roteiro, (total * 100).toInt())) }
+        val filtros = (0..1).joinToString(";") { i ->
+            "[$i:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
+                "setsar=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=16,trim=duration=${numero(total / 2)}[v$i]"
+        } + ";[v0][v1]concat=n=2:v=1:a=0[j];[j]ass=filename=${ass.path}:fontsdir=/system/fonts[v];" +
+            "[2:a]atempo=${numero(tempo)},loudnorm=I=-16:TP=-1.5:LRA=11,apad,atrim=duration=${numero(total)}[a]"
+        val saida = File(pasta, "video-flow.mp4")
+        ffmpeg(listOf("-nostdin", "-y", "-threads", "2", "-i", clipes[0].path, "-i", clipes[1].path,
+            "-i", wav.path, "-filter_complex_threads", "2", "-filter_complex", filtros,
+            "-map", "[v]", "-map", "[a]", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12", "-b:v", "5M",
+            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-map_metadata", "-1", "-t", numero(total), saida.path))
+        verificarSaida(saida, 16_250_000L)
+        return saida
+    }
+
+    companion object {
+        fun validarClipeFlow(arquivo: File) {
+            require(arquivo.isFile && arquivo.length() > 0) { "Clipe vazio ou indisponível." }
+            val extrator = MediaExtractor()
+            try {
+                extrator.setDataSource(arquivo.path)
+                val f = (0 until extrator.trackCount).map(extrator::getTrackFormat)
+                    .firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
+                    ?: error("O arquivo escolhido não contém vídeo.")
+                var w = f.getInteger(MediaFormat.KEY_WIDTH); var h = f.getInteger(MediaFormat.KEY_HEIGHT)
+                if (f.containsKey(MediaFormat.KEY_ROTATION) && f.getInteger(MediaFormat.KEY_ROTATION) % 180 != 0) {
+                    val troca = w; w = h; h = troca
+                }
+                require(w > 0 && h > 0 && w.toDouble() / h in .48.. .65) { "Gere o clipe no Flow em vertical 9:16." }
+                require(f.getLong(MediaFormat.KEY_DURATION) in 3_000_000L..60_000_000L) { "Escolha um clipe de 3 a 60 segundos." }
+            } finally { extrator.release() }
+        }
+    }
+
     private suspend fun ffmpeg(args: List<String>) = withTimeout(240_000) {
         suspendCancellableCoroutine<Unit> { c ->
             val sessao = FFmpegKit.executeWithArgumentsAsync(args.toTypedArray()) {
@@ -115,7 +160,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
         }
     }
 
-    private fun legendas(roteiro: String): String {
+    private fun legendas(roteiro: String, centesimos: Int = 965): String {
         val termos = roteiro.replace(Regex("[{}\\\\]"), "").split(Regex("\\s+")).filter(String::isNotBlank)
         val blocos = termos.chunked(4)
         return buildString {
@@ -125,8 +170,8 @@ internal class VideoRenderEngine(private val contexto: Context) {
             appendLine("Style: Default,Roboto,64,&H00FFFFFF,&H0000FFFF,&H00111111,&H60000000,-1,0,0,0,100,100,0,0,1,4,0,2,90,90,335,1")
             appendLine("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text")
             blocos.forEachIndexed { i, palavras ->
-                val inicio = i * 965 / blocos.size
-                val fim = (i + 1) * 965 / blocos.size
+                val inicio = i * centesimos / blocos.size
+                val fim = (i + 1) * centesimos / blocos.size
                 appendLine("Dialogue: 0,${assTempo(inicio)},${assTempo(fim)},Default,,0,0,0,,{\\fad(70,70)}${palavras.joinToString(" ")}")
             }
         }
@@ -134,14 +179,14 @@ internal class VideoRenderEngine(private val contexto: Context) {
 
     private fun assTempo(cent: Int) = String.format(Locale.ROOT, "0:00:%02d.%02d", cent / 100, cent % 100)
 
-    private fun verificarSaida(arquivo: File) {
+    private fun verificarSaida(arquivo: File, duracaoMaxima: Long = 11_000_000L) {
         val extrator = MediaExtractor()
         try {
             extrator.setDataSource(arquivo.path)
             val formatos = (0 until extrator.trackCount).map(extrator::getTrackFormat)
             val video = formatos.single { it.getString(MediaFormat.KEY_MIME) == "video/avc" }
             check(video.getInteger(MediaFormat.KEY_WIDTH) == 1080 && video.getInteger(MediaFormat.KEY_HEIGHT) == 1920)
-            check(video.getLong(MediaFormat.KEY_DURATION) in 9_000_000L..11_000_000L)
+            check(video.getLong(MediaFormat.KEY_DURATION) in 9_000_000L..duracaoMaxima)
             check(formatos.any { it.getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm" })
         } finally {
             extrator.release()

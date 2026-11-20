@@ -72,6 +72,19 @@ class ShopeeAutoPosterService : AccessibilityService() {
 
     internal fun estaOcupado(): Boolean = tarefa?.isActive == true || gravando != null
 
+    internal fun preencherPromptFlow(prompt: String): Boolean {
+        if (estaOcupado()) return false
+        tarefa = escopo.launch {
+            try { FlowAssistente.preencher(this@ShopeeAutoPosterService, prompt) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                FabricaLog.w("Flow", "Preenchimento assistido: ${e.message}")
+                FilaLocal.notificar(this@ShopeeAutoPosterService, e.message ?: "Cole o prompt copiado no Google Flow.")
+            }
+        }
+        return true
+    }
+
     internal fun telaLivre() = getSystemService(PowerManager::class.java).isInteractive &&
         !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 

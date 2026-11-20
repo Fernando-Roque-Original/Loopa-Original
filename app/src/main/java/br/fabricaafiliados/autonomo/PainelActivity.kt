@@ -44,6 +44,16 @@ class PainelActivity : Tela() {
         cardHero.botaoSecundario("⚙️ Configurar Chaves de IA (River / Gemini / NVIDIA)") {
             startActivity(Intent(this, SetupWizardActivity::class.java).putExtra("editar", true))
         }
+        val motor = cardHero.botaoSecundario(if (FlowRepositorio.usarFlow(this)) "🎥 Vídeos: Google Flow no celular" else "🎥 Vídeos: montagem local") { }
+        motor.setOnClickListener {
+            AlertDialog.Builder(this).setTitle("Como gerar os vídeos")
+                .setSingleChoiceItems(arrayOf("Google Flow no celular", "Montagem local com fotos e voz"),
+                    if (FlowRepositorio.usarFlow(this)) 0 else 1) { dialog, indice ->
+                    FlowRepositorio.escolher(this, indice == 0)
+                    motor.text = if (indice == 0) "🎥 Vídeos: Google Flow no celular" else "🎥 Vídeos: montagem local"
+                    dialog.dismiss()
+                }.setNegativeButton("Voltar", null).show()
+        }
 
         // CARD 2: Publicação Automática Shopee (Boxes Nomeados + Teste Completo)
         val cardShopee = raiz.card()
@@ -65,7 +75,7 @@ class PainelActivity : Tela() {
         cardGuia.texto("1. Abra a Shopee e escolha qualquer produto.")
         cardGuia.texto("2. Toque no ícone de Compartilhar do anúncio.")
         cardGuia.texto("3. Escolha 'Fábrica Shopee Autônoma'.")
-        cardGuia.textoMuted("O app cria o roteiro com IA, gera o vídeo com áudio e posta sozinho usando os 20 boxes nomeados!")
+        cardGuia.textoMuted("O app prepara o roteiro e as fotos. No modo Flow, gere e importe as duas cenas. Confira e aprove o vídeo antes do agendamento.")
 
         // CARD 5: Conferência (Vídeos Aguardando Aprovação)
         val cardConferir = raiz.card()
@@ -142,6 +152,16 @@ class PainelActivity : Tela() {
                     sub.addView(linha)
                     sub.texto(produto.titulo ?: produto.origem, tamanhoSp = 14f)
                     if (!item.detalhe.isNullOrBlank()) sub.textoMuted(item.detalhe)
+                    if (item.estado == Estado.AGUARDANDO_FLOW.name) {
+                        sub.botaoPrimario("🎥 Gerar e importar cenas no Google Flow") {
+                            startActivity(Intent(this@PainelActivity, FlowActivity::class.java).putExtra("id", item.id))
+                        }
+                    }
+                    if (item.estado == Estado.PRONTO.name) {
+                        sub.botaoPrimario("Conferir e aprovar vídeo") {
+                            startActivity(Intent(this@PainelActivity, ConferenciaActivity::class.java).putExtra("id", item.id))
+                        }
+                    }
 
                     if (item.estado == Estado.ERRO.name) {
                         sub.botao("Tentar preparar novamente") {

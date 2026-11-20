@@ -297,6 +297,8 @@ object TesteAutomatico {
                 val atual = dao.postagem(idPost)
                 if (atual != null) {
                     when (atual.estado) {
+                        Estado.AGUARDANDO_FLOW.name -> error("Pacote Google Flow pronto. Gere e importe as cenas pela fila; a geração no Flow precisa da sua operação no app Google.")
+                        Estado.CANCELADO.name -> error("A postagem foi removida da fila.")
                         Estado.PRONTO.name -> {
                             postagemPronta = atual
                             break

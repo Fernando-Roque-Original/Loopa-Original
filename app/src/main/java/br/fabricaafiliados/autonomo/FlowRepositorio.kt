@@ -1,0 +1,122 @@
+package br.fabricaafiliados.autonomo
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.provider.MediaStore
+import android.util.AtomicFile
+import androidx.work.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+internal data class PacoteFlow(val id: Long, val versao: Long, val prompts: List<String>)
+
+internal object FlowRepositorio {
+    const val PACOTE_GOOGLE = "com.google.android.apps.labs.whisk"
+    private val trava = Any()
+    fun usarFlow(c: Context) = c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).getBoolean("usar_flow", true)
+    fun escolher(c: Context, flow: Boolean) { c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).edit().putBoolean("usar_flow", flow).apply() }
+    private fun pasta(c: Context, id: Long): File {
+        require(id > 0)
+        return File(c.filesDir, "flow/$id").apply { mkdirs() }
+    }
+    fun clipe(c: Context, id: Long, cena: Int): File {
+        require(cena in 0..1)
+        return File(pasta(c, id), "cena-${cena + 1}.mp4")
+    }
+    fun carregar(c: Context, id: Long): PacoteFlow? = synchronized(trava) {
+        val f = File(pasta(c, id), "pacote.json")
+        if (!f.isFile) return@synchronized null
+        runCatching {
+            val o = JSONObject(f.readText()); val a = o.getJSONArray("prompts")
+            require(a.length() == 2)
+            PacoteFlow(id, o.getLong("versao"), (0..1).map(a::getString))
+        }.getOrNull()
+    }
+    fun preparar(c: Context, id: Long, produto: String, conteudo: ConteudoUgc): PacoteFlow = synchronized(trava) {
+        val pacote = PacoteFlow(id, System.currentTimeMillis(), PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro))
+        (0..1).forEach { clipe(c, id, it).delete() }
+        val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts))
+        val atomico = AtomicFile(File(pasta(c, id), "pacote.json"))
+        val stream = atomico.startWrite()
+        try { stream.write(o.toString().toByteArray()); atomico.finishWrite(stream) }
+        catch (e: Exception) { atomico.failWrite(stream); throw e }
+        pacote
+    }
+    fun completos(c: Context, id: Long) = (0..1).all { clipe(c, id, it).isFile && clipe(c, id, it).length() > 0 }
+    fun limpar(c: Context, id: Long) { synchronized(trava) { pasta(c, id).deleteRecursively() } }
+
+    suspend fun importar(c: Context, pacote: PacoteFlow, cena: Int, uri: Uri) = withContext(Dispatchers.IO) {
+        require(uri.scheme == "content") { "Escolha um vídeo pelo seletor de arquivos do Android." }
+        val dao = FabricaDb.obter(c).dao()
+        check(dao.postagem(pacote.id)?.estado == Estado.AGUARDANDO_FLOW.name) { "A postagem não está aguardando clipes do Flow." }
+        check(carregar(c, pacote.id)?.versao == pacote.versao) { "Este pacote foi substituído. Abra novamente." }
+        val destino = clipe(c, pacote.id, cena)
+        val tmp = File(destino.parentFile, "importando-$cena.tmp")
+        try {
+            c.contentResolver.openInputStream(uri)?.use { entrada ->
+                tmp.outputStream().use { saida ->
+                    val buffer = ByteArray(64 * 1024); var total = 0L
+                    while (true) {
+                        val n = entrada.read(buffer); if (n < 0) break
+                        total += n; require(total <= 250L * 1024 * 1024) { "O clipe excede 250 MB." }
+                        saida.write(buffer, 0, n)
+                    }
+                }
+            } ?: error("Não foi possível ler o vídeo escolhido.")
+            VideoRenderEngine.validarClipeFlow(tmp)
+            val outra = clipe(c, pacote.id, 1 - cena)
+            if (outra.isFile) {
+                check(VideoRenderEngine(c).hash(tmp) != VideoRenderEngine(c).hash(outra)) {
+                    "Este clipe já foi usado na outra cena. Escolha o resultado correspondente."
+                }
+            }
+            synchronized(trava) {
+                check(carregar(c, pacote.id)?.versao == pacote.versao) { "Pacote substituído durante a importação." }
+                check(tmp.renameTo(destino)) { "Não foi possível guardar o clipe." }
+            }
+            // Uma remoção durante a cópia não pode iniciar montagem nem ressuscitar o item.
+            check(dao.postagem(pacote.id)?.estado == Estado.AGUARDANDO_FLOW.name) { "A postagem foi removida ou já começou a montagem." }
+        } finally { tmp.delete() }
+    }
+
+    fun montar(c: Context, id: Long) {
+        require(completos(c, id)) { "Importe as duas cenas antes de montar." }
+        val req = OneTimeWorkRequestBuilder<MontagemFlowWorker>().setInputData(workDataOf("id" to id)).build()
+        WorkManager.getInstance(c).enqueueUniqueWork("montagem-flow-$id", ExistingWorkPolicy.KEEP, req)
+    }
+
+    /** A foto fica em álbum próprio para ser escolhida em Adicionar mídia → Imagens no Flow. */
+    @Synchronized fun exportarFoto(c: Context, id: Long, foto: File): Uri {
+        require(foto.isFile)
+        val cr = c.contentResolver
+        val colecao = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val hash = VideoRenderEngine(c).hash(foto).take(12)
+        val nome = "FAB-FLOW-$id-$hash.${foto.extension}"
+        val rel = "Pictures/FAB-FLOW-$id/"
+        val antigas = mutableListOf<Uri>()
+        cr.query(colecao, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+            "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=?",
+            arrayOf(rel, c.packageName), null)?.use { cur ->
+            while (cur.moveToNext()) {
+                val u = android.content.ContentUris.withAppendedId(colecao, cur.getLong(0))
+                if (cur.getString(1) == nome) return u
+                antigas.add(u)
+            }
+        }
+        val mime = when (foto.extension.lowercase()) { "png" -> "image/png"; "webp" -> "image/webp"; else -> "image/jpeg" }
+        val uri = cr.insert(colecao, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, nome); put(MediaStore.MediaColumns.RELATIVE_PATH, rel)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime); put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }) ?: error("Não foi possível criar o álbum de referência.")
+        try {
+            foto.inputStream().use { entrada -> cr.openOutputStream(uri)!!.use { entrada.copyTo(it) } }
+            check(cr.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1)
+            antigas.forEach { cr.delete(it, null, null) }
+            return uri
+        } catch (e: Exception) { cr.delete(uri, null, null); throw e }
+    }
+}

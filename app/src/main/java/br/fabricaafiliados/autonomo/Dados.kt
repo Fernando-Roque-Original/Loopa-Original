@@ -37,6 +37,7 @@ enum class Estado {
 
     /** Reprovado na conferencia. Nao volta para a grade sem uma acao explicita. */
     DESCARTADO,
+    AGUARDANDO_FLOW, MONTANDO_FLOW,
 }
 
 @Entity(
@@ -205,6 +206,21 @@ interface FabricaDao {
                             fotosBase: String?, agora: Long): Int
 
     @Query("""
+        UPDATE PostagemAgendada SET estado='AGUARDANDO_FLOW', roteiro=:roteiro, legenda=:legenda,
+        fotosBase=:fotos, videoUri=NULL, videoSha256=NULL, horario=NULL, aprovadaEm=NULL,
+        detalhe='Abra o Google Flow para gerar as duas cenas e importar os clipes.', atualizadoEm=:agora
+        WHERE id=:id AND estado='PREPARANDO'
+    """)
+    suspend fun aguardarFlow(id: Long, roteiro: String, legenda: String, fotos: String, agora: Long): Int
+
+    @Query("""
+        UPDATE PostagemAgendada SET estado='PRONTO', videoUri=:uri, videoSha256=:sha,
+        detalhe=NULL, aprovadaEm=NULL, horario=NULL, atualizadoEm=:agora
+        WHERE id=:id AND estado='MONTANDO_FLOW'
+    """)
+    suspend fun salvarMontagemFlow(id: Long, uri: String, sha: String, agora: Long): Int
+
+    @Query("""
         UPDATE PostagemAgendada SET estado = 'AGENDADO', horario = :horario, atualizadoEm = :agora
         WHERE id = :id AND estado = 'APROVADO'
     """)
@@ -286,6 +302,8 @@ abstract class FabricaDb : RoomDatabase() {
         val atual = requireNotNull(dao.postagemDoProduto(produtoId))
         if (atual.estado == Estado.CANCELADO.name) {
             dao.receberNovamente(atual.id, System.currentTimeMillis())
+        } else if (atual.estado == Estado.ERRO.name) {
+            dao.mudarEstado(atual.id, Estado.ERRO.name, Estado.PENDENTE.name, null, System.currentTimeMillis())
         }
         requireNotNull(dao.postagemDoProduto(produtoId))
     }

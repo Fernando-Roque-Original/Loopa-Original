@@ -45,6 +45,7 @@ internal object FilaLocal {
         // Marque primeiro: um worker atrasado não pode salvar nem reagendar um item removido.
         if (FabricaDb.obter(c).dao().removerDaFila(id, System.currentTimeMillis()) != 1) return@withContext false
         WorkManager.getInstance(c).cancelUniqueWork("producao-$id").result.get()
+        WorkManager.getInstance(c).cancelUniqueWork("montagem-flow-$id").result.get()
         atualizarAlarme(c)
         ResumoAgenda.atualizar(c)
         true
@@ -230,6 +231,16 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             val fotos = usadas.map(::File).onEach { check(it.isFile) }
 
             val inicioVideo = System.currentTimeMillis()
+            if (FlowRepositorio.usarFlow(c)) {
+                FlowRepositorio.preparar(c, id, produto.titulo.orEmpty(), conteudo)
+                val fotosJson = FotosBase.Conjunto(aprovadas = caminhos, usadas = usadas).toJson()
+                check(dao.aguardarFlow(id, conteudo.roteiro, conteudo.legenda, fotosJson, System.currentTimeMillis()) == 1) {
+                    "A postagem foi removida durante a preparação do Flow."
+                }
+                salvo = true
+                FilaLocal.notificar(c, "Pacote Google Flow pronto. Abra a fila para gerar as duas cenas no celular.")
+                return@withContext Result.success()
+            }
             val render = VideoRenderEngine(c)
             val video = render.renderizar(fotos, conteudo.roteiro, pasta)
             val sha = render.hash(video)

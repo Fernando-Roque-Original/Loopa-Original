@@ -29,6 +29,9 @@ class RemoverFilaDeviceTest {
             assertEquals(1, dao.fila().first().size)
             dao.mudarEstado(novo.id, Estado.PENDENTE.name, Estado.EXECUTANDO.name, null, 14)
             assertEquals(0, dao.removerDaFila(novo.id, 15))
+            dao.mudarEstado(novo.id, Estado.EXECUTANDO.name, Estado.MONTANDO_FLOW.name, null, 16)
+            assertEquals(1, dao.removerDaFila(novo.id, 17))
+            assertEquals(0, dao.salvarMontagemFlow(novo.id, "content://teste", "hash-flow", 18))
         } finally { db.close() }
     }
 }

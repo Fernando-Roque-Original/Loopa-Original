@@ -49,6 +49,8 @@ saida/
 # --- Mídias geradas ---
 *.mp4
 !app/src/androidTest/assets/galeria-amostra.mp4
+!app/src/androidTest/assets/flow-cena.mp4
+!app/src/androidTest/assets/flow-cena-2.mp4
 *.mov
 *.webm
 *.mkv
