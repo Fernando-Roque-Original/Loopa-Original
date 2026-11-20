@@ -1,0 +1,45 @@
+package br.fabricaafiliados.autonomo
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class SessaoFlowTest {
+    @Test fun retomaEnvioIncertoObservandoSemGerarOutraVez() {
+        val cena = SessaoFlowAuto.criar(106, 1795130000000, 2).cenas[0].armarEnvio(100)
+        assertEquals(AcaoCenaFlow.OBSERVAR_GERACAO, cena.proximaAcao)
+        assertThrows(IllegalStateException::class.java) { cena.armarEnvio(200) }
+        val observada = cena.observarEnvio(300).observarEnvio(400)
+        assertEquals(300L, observada.envioObservadoEm)
+        assertEquals(AcaoCenaFlow.OBSERVAR_GERACAO, observada.copy(ultimoErro = "Conexão interrompida").proximaAcao)
+    }
+    @Test fun cadaCenaTemProjetoEstavelESeparado() {
+        val a = SessaoFlowAuto.criar(106, 1000, 2)
+        assertEquals(a, SessaoFlowAuto.criar(106, 1000, 2))
+        assertNotEquals(a.cenas[0].projeto, a.cenas[1].projeto)
+        assertNotEquals(a.cenas[0].projeto, SessaoFlowAuto.criar(105, 1000, 2).cenas[0].projeto)
+        assertNotEquals(a.cenas[0].projeto, SessaoFlowAuto.criar(106, 1001, 2).cenas[0].projeto)
+        assertThrows(IllegalStateException::class.java) { a.conferirVersao(1001) }
+    }
+    @Test fun retomaDownloadSemReaproveitarVideoAnterior() {
+        val cena = SessaoFlowAuto.criar(106, 1000, 2).cenas[0].armarEnvio(1)
+            .observarResultado("video-da-cena-1").armarDownload(2, setOf(20, 21))
+        assertEquals(AcaoCenaFlow.OBSERVAR_DOWNLOAD, cena.proximaAcao)
+        assertThrows(IllegalStateException::class.java) { cena.observarDownload("content://media/external/video/media/20", 20) }
+        val importando = cena.observarDownload("content://media/external/video/media/22", 22)
+        assertEquals(AcaoCenaFlow.IMPORTAR, importando.proximaAcao)
+        assertEquals(AcaoCenaFlow.NENHUMA, importando.concluir("a".repeat(64)).proximaAcao)
+    }
+    @Test fun cancelamentoImpedeCallbacksAtrasadosEConclusao() {
+        val s = SessaoFlowAuto.criar(106, 1000, 2).cancelar()
+        assertNull(s.proximaCena)
+        assertFalse(s.concluida)
+        assertTrue(s.cenas.all { it.proximaAcao == AcaoCenaFlow.NENHUMA })
+        assertThrows(IllegalStateException::class.java) { s.atualizar(s.cenas[0]) }
+        assertThrows(IllegalStateException::class.java) { s.cenas[0].observarResultado("resultado atrasado") }
+    }
+    @Test fun resultadoNaoPodeMudarDeIdentidadeDuranteRetomada() {
+        val c = SessaoFlowAuto.criar(106, 1000, 2).cenas[0].armarEnvio(1).observarResultado("video-1")
+        assertEquals(c, c.observarResultado("video-1"))
+        assertThrows(IllegalStateException::class.java) { c.observarResultado("video-2") }
+    }
+}
