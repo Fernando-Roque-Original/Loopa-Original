@@ -4,6 +4,18 @@ Registro das correções aplicadas depois da auditoria completa. Cada onda tem
 teste, evidência no aparelho e commit próprio. O HEAD de referência da auditoria
 é `8e30cb6`.
 
+> Revisão posterior: algumas conclusões abaixo descrevem as ondas originais e
+> foram contestadas. A reconciliação de anúncios gerava conflitos de índices;
+> agora a cópia é cancelada, preservando a postagem original. A Activity não
+> aceita mais o gatilho externo de teste, inclusive via ADB; o botão interno
+> continua disponível. A retomada por desbloqueio usa registro dinâmico no
+> serviço de acessibilidade e uma tentativa periódica, sujeita às condições do
+> Android; ainda precisa de homologação no aparelho. O limite é verificado ao
+> disparar a macro e ao distribuir a grade. O teste de galeria usa pasta própria
+> e o teste de cancelamento usa banco em memória; este último já não exercita a
+> integração completa da lixeira. Os resultados históricos abaixo não devem ser
+> interpretados como validação dessas mudanças posteriores.
+
 Resumo dos problemas: 23 no total (1 crítica, 8 altas, 10 médias, 4 baixas).
 A ordem abaixo é a ordem de correção combinada.
 

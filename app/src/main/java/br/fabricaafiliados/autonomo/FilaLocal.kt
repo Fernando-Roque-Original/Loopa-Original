@@ -127,7 +127,8 @@ internal object FilaLocal {
             // publicado hoje desconta da grade.
             val inicioHoje = dia.atStartOfDay(fuso).toInstant().toEpochMilli()
             val fimHoje = dia.plusDays(1).atStartOfDay(fuso).toInstant().toEpochMilli()
-            var restanteHoje = (Agenda.LIMITE_DIARIO - dao.publicadosNoIntervalo(inicioHoje, fimHoje))
+            var restanteHoje = (Agenda.LIMITE_DIARIO - dao.publicadosNoIntervalo(inicioHoje, fimHoje) -
+                dao.planejadosNoIntervalo(inicioHoje, fimHoje))
                 .coerceAtLeast(0)
             if (restanteHoje == 0) FabricaLog.i("FilaLocal",
                 "Limite diário de ${Agenda.LIMITE_DIARIO} já alcançado por publicações imediatas.")
@@ -195,7 +196,8 @@ internal object FilaLocal {
  *
  * Depender so do proximo alarme nao basta: se o item preso era o unico da grade,
  * `proximo()` fica nulo, o alarme e cancelado e nao existe mais nenhum disparo
- * para reavaliar a fila. Sem este receptor o item so voltaria num reinicio.
+ * para reavaliar a fila. Registrado dinamicamente pelo servico de acessibilidade;
+ * o trabalho periodico tambem tenta a recuperacao quando o servico nao esta ativo.
  */
 class DesbloqueioReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -297,23 +299,10 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             val precisaExtrair = anterior.titulo.isNullOrBlank() || anterior.imagens.isBlank() || anterior.imagens == "[]"
             val inicioExtracao = System.currentTimeMillis()
             val produto = if (!precisaExtrair) anterior else ExtratorShopee.extrair(anterior).also { extraido ->
-                // A identidade real do anuncio e o par loja/item. Dois links
-                // diferentes do mesmo anuncio (encurtador, universal link,
-                // parametro de afiliado) geram `origem` distintas e criavam dois
-                // produtos: dois videos e duas publicacoes do mesmo anuncio.
-                val par = if (!extraido.lojaId.isNullOrBlank() && !extraido.itemId.isNullOrBlank()) {
-                    dao.produtoPeloPar(extraido.lojaId, extraido.itemId)
-                } else null
-                if (par != null && par.id != extraido.id) {
-                    val postagemAtual = dao.postagem(item.id)
-                    if (postagemAtual != null) {
-                        FabricaLog.w("FilaLocal",
-                            "Anúncio ${extraido.lojaId}/${extraido.itemId} já existe no produto ${par.id}; " +
-                                "reaproveitando o registro em vez de duplicar.")
-                        dao.apontarPostagemParaProduto(item.id, par.id, System.currentTimeMillis())
-                    }
+                if (!db.registrarProdutoExtraido(id, extraido, System.currentTimeMillis())) {
+                    FilaLocal.notificar(c, "Anúncio já cadastrado; produção duplicada interrompida.")
+                    return@withContext Result.success()
                 }
-                dao.atualizarProduto(extraido)
             }
             FabricaLog.sessaoAtual.registrarEtapa("extracao_shopee", System.currentTimeMillis() - inicioExtracao, true, produto.titulo.orEmpty().take(50))
 

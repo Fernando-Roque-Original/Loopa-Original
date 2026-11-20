@@ -178,7 +178,9 @@ interface FabricaDao {
 
     /** Devolve o item bloqueado para a grade para o alarme avalia-lo de novo. */
     @Query("""
-        UPDATE PostagemAgendada SET estado = 'AGENDADO', detalhe = :detalhe, atualizadoEm = :agora
+        UPDATE PostagemAgendada SET estado = CASE WHEN horario IS NULL THEN 'PRONTO' ELSE 'AGENDADO' END,
+        aprovadaEm = CASE WHEN horario IS NULL THEN NULL ELSE aprovadaEm END,
+        detalhe = :detalhe, atualizadoEm = :agora
         WHERE id = :id AND estado = 'AGUARDA_DESBLOQUEIO'
     """)
     suspend fun retomarAguardaDesbloqueio(id: Long, detalhe: String?, agora: Long): Int
@@ -383,6 +385,22 @@ interface FabricaDao {
     version = 2, exportSchema = true)
 abstract class FabricaDb : RoomDatabase() {
     abstract fun dao(): FabricaDao
+
+    /** Registra a extracao ou encerra a copia sem modificar a postagem original. */
+    internal suspend fun registrarProdutoExtraido(postagemId: Long, extraido: Produto, agora: Long): Boolean = withTransaction {
+        val dao = dao()
+        val existente = if (!extraido.lojaId.isNullOrBlank() && !extraido.itemId.isNullOrBlank())
+            dao.produtoPeloPar(extraido.lojaId, extraido.itemId) else null
+        if (existente != null && existente.id != extraido.id) {
+            val original = dao.postagemDoProduto(existente.id)
+            val detalhe = "Anúncio já cadastrado${original?.let { " na postagem #${it.id}" } ?: ""}; produção duplicada interrompida."
+            dao.mudarEstado(postagemId, Estado.PREPARANDO.name, Estado.CANCELADO.name, detalhe, agora)
+            false
+        } else {
+            dao.atualizarProduto(extraido)
+            true
+        }
+    }
 
     suspend fun receber(origem: String, titulo: String? = null): PostagemAgendada = withTransaction {
         val dao = dao()

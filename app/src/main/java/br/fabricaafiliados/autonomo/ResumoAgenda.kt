@@ -162,6 +162,12 @@ internal object ResumoAgenda {
 
 class ResumoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     override suspend fun doWork(): Result {
+        val c = applicationContext
+        val bloqueado = c.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked ||
+            !c.getSystemService(android.os.PowerManager::class.java).isInteractive
+        if (!bloqueado && FilaLocal.retomarAguardandoDesbloqueio(c) > 0) {
+            FilaLocal.atualizarAlarme(c)
+        }
         ResumoAgenda.atualizar(applicationContext)
         return Result.success()
     }

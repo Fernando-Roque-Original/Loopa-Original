@@ -106,6 +106,21 @@ class AgendaRecuperacaoDeviceTest {
         }
     }
 
+    @Test fun desbloqueioDePublicacaoSemHorarioVoltaParaConferencia() = runBlocking {
+        val db = novoDb()
+        try {
+            val dao = db.dao()
+            val item = db.receber("https://shopee.com.br/product/903/8888")
+            assertEquals(1, dao.mudarEstado(item.id, Estado.PENDENTE.name,
+                Estado.AGUARDA_DESBLOQUEIO.name, null, 1))
+            assertEquals(1, FilaLocal.retomarAguardandoDesbloqueio(dao))
+            val recuperado = dao.postagem(item.id)!!
+            assertEquals(Estado.PRONTO.name, recuperado.estado)
+            assertNull(recuperado.horario)
+            assertNull(recuperado.aprovadaEm)
+        } finally { db.close() }
+    }
+
     @Test fun publicacaoImediataLimpaHorarioDaGrade() = runBlocking {
         val db = novoDb()
         try {

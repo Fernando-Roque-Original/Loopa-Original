@@ -30,7 +30,7 @@ internal object GaleriaHelper {
         return ContentUris.parseId(uri).also { require(it > 0) }
     }
 
-    fun isolarParaPostagem(c: Context, videoUriStr: String?): Set<Uri> {
+    fun isolarParaPostagem(c: Context, videoUriStr: String?, pasta: String = PASTA_REL): Set<Uri> {
         require(!videoUriStr.isNullOrBlank()) { "Vídeo da postagem ausente." }
         val alvoId = idDoVideo(Uri.parse(videoUriStr))
         val alvoUri = ContentUris.withAppendedId(colecao(), alvoId)
@@ -40,14 +40,14 @@ internal object GaleriaHelper {
             cr.query(alvoUri, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH,
                 MediaStore.MediaColumns.OWNER_PACKAGE_NAME, MediaStore.MediaColumns.IS_PENDING),
                 argumentos("${MediaStore.MediaColumns._ID}=?", arrayOf(alvoId.toString())), null)?.use { cur ->
-                check(cur.moveToFirst() && cur.getString(0) == PASTA_REL && cur.getString(1) == c.packageName && cur.getInt(2) == 0) {
+                check(cur.moveToFirst() && cur.getString(0) == pasta && cur.getString(1) == c.packageName && cur.getInt(2) == 0) {
                     "O vídeo alvo precisa estar exportado no álbum FabricaAfiliados e pertencer ao app."
                 }
             } ?: error("Vídeo alvo não encontrado no MediaStore.")
 
             cr.query(colecao(), arrayOf(MediaStore.MediaColumns._ID),
                 argumentos("${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=? AND ${MediaStore.MediaColumns.IS_PENDING}=0",
-                    arrayOf(PASTA_REL, c.packageName)), null)?.use { cur ->
+                    arrayOf(pasta, c.packageName)), null)?.use { cur ->
                 while (cur.moveToNext()) {
                     val id = cur.getLong(0)
                     // Compare IDs: external e external_primary podem apontar para a mesma mídia.
@@ -59,7 +59,7 @@ internal object GaleriaHelper {
                     ocultados.add(u)
                 }
             } ?: error("Não foi possível consultar o álbum.")
-            val nome = validarAlvoIsolado(c, videoUriStr)
+            val nome = validarAlvoIsolado(c, videoUriStr, pasta)
             FabricaLog.i("GaleriaHelper", "Vídeo alvo isolado: $alvoUri | ${ocultados.size} outros ocultados | nome=$nome")
             return ocultados
         } catch (e: Exception) {
@@ -72,14 +72,14 @@ internal object GaleriaHelper {
     }
 
     /** Confere também fotos e arquivos de outros donos: não os oculta nem escolhe uma posição arbitrária. */
-    fun validarAlvoIsolado(c: Context, videoUriStr: String?): String {
+    fun validarAlvoIsolado(c: Context, videoUriStr: String?, pasta: String = PASTA_REL): String {
         require(!videoUriStr.isNullOrBlank()) { "Vídeo da postagem ausente." }
         val alvoId = idDoVideo(Uri.parse(videoUriStr))
         val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val itens = mutableListOf<Pair<Long, String>>()
         c.contentResolver.query(files, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
             argumentos("${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.IS_PENDING}=0 AND ${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (1,3)",
-                arrayOf(PASTA_REL)), null)?.use { cur ->
+                arrayOf(pasta)), null)?.use { cur ->
             while (cur.moveToNext()) itens.add(cur.getLong(0) to cur.getString(1))
         } ?: error("Não foi possível conferir o álbum isolado.")
         check(itens.size == 1 && itens.single().first == alvoId) {
@@ -89,13 +89,13 @@ internal object GaleriaHelper {
     }
 
     /** Inclui explicitamente arquivos pending na consulta; nunca modifica outras pastas de Movies. */
-    fun restaurarTodos(c: Context) {
+    fun restaurarTodos(c: Context, pasta: String = PASTA_REL) {
         val cr = c.contentResolver
         try {
             var total = 0
             cr.query(colecao(), arrayOf(MediaStore.MediaColumns._ID),
                 argumentos("${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=? AND ${MediaStore.MediaColumns.IS_PENDING}=1",
-                    arrayOf(PASTA_REL, c.packageName)), null)?.use { cur ->
+                    arrayOf(pasta, c.packageName)), null)?.use { cur ->
                 while (cur.moveToNext()) {
                     val u = ContentUris.withAppendedId(colecao(), cur.getLong(0))
                     check(cr.update(u, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1)

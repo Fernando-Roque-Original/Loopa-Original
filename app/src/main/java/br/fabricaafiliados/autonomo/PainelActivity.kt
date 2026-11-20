@@ -237,36 +237,11 @@ class PainelActivity : Tela() {
             }
         }
 
-        verificarIntentTeste(intent)
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        verificarIntentTeste(intent)
-    }
-
-    private fun verificarIntentTeste(i: Intent?) {
-        if (i?.getBooleanExtra("iniciar_teste_completo", false) != true) return
-        i.removeExtra("iniciar_teste_completo")
-        // O painel e exportado e `adb` tem assinatura de depuracao. Sem esta
-        // trava, qualquer app instalado podia iniciar uma execucao real da macro
-        // da Shopee com um unico startActivity. O gatilho fica restrito a build
-        // depuravel, que e onde o teste automatizado roda de fato.
-        if (!BuildConfig.DEBUG) {
-            FabricaLog.w("Painel", "Gatilho de teste ignorado: disponível apenas em build depuável.")
-            return
-        }
-        // A assinatura sozinha nao basta: um app de terceiros tambem pode pedir
-        // startActivity. Aceitamos apenas quando o chamador e o proprio shell de
-        // depuracao (uid 2000) ou o proprio pacote.
-        val chamador = callingActivity
-        if (chamador != null && chamador.packageName != packageName &&
-            callingPackage != "com.android.shell" && callingPackage != packageName) {
-            FabricaLog.w("Painel", "Gatilho de teste recusado para ${chamador.packageName}.")
-            return
-        }
-        dispararTesteCompleto()
     }
 
     override fun onResume() {

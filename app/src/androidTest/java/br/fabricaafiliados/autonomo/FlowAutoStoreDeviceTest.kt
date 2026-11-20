@@ -1,6 +1,7 @@
 package br.fabricaafiliados.autonomo
 
 import android.content.ContextWrapper
+import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.*
@@ -11,9 +12,28 @@ import kotlinx.coroutines.runBlocking
 
 @RunWith(AndroidJUnit4::class)
 class FlowAutoStoreDeviceTest {
-    @Test fun lixeiraRealCancelaSessaoEImpedeSalvarCallback() = runBlocking {
-        val c = InstrumentationRegistry.getInstrumentation().targetContext
-        val db = FabricaDb.obter(c); val dao = db.dao()
+    @Test fun novaTentativaAutorizadaPreservaHistoricoAoReabrir() {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(base.cacheDir, "teste-flow-retry-${System.nanoTime()}").apply { mkdirs() }
+        val c = object : ContextWrapper(base) { override fun getFilesDir() = dir }
+        val pacote = PacoteFlow(1, 123, listOf("a", "b"))
+        try {
+            FlowAutoStore.iniciar(c, pacote)
+            fun alterar(f: (CenaFlowAuto) -> CenaFlowAuto) = FlowAutoStore.alterar(c, 1, 123) { s -> s.atualizar(f(s.cenas[0])) }
+            alterar { it.armarEnvio(1).confirmarFalha("falha 1", 2) }
+            alterar { it.repetirFalhaConfirmada() }
+            alterar { it.armarEnvio(3).confirmarFalha("falha 2", 4) }
+            alterar { it.novaTentativaAutorizada() }
+            val cena = FlowAutoStore.obter(c, 1)!!.cenas[0]
+            assertTrue(cena.projeto.endsWith("-T3"))
+            assertEquals(2, cena.falhas.size)
+        } finally { dir.deleteRecursively() }
+    }
+    @Test fun cancelamentoIsoladoImpedeSalvarCallback() = runBlocking {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(base.cacheDir, "teste-flow-cancelamento-${System.nanoTime()}").apply { mkdirs() }
+        val c = object : ContextWrapper(base) { override fun getFilesDir() = dir }
+        val db = Room.inMemoryDatabaseBuilder(base, FabricaDb::class.java).build(); val dao = db.dao()
         val item = db.receber("https://shopee.com.br/product/999/${System.nanoTime()}", "Teste isolado de cancelamento Flow")
         try {
             assertEquals(1, dao.iniciarPreparacao(item.id, 1))
@@ -21,16 +41,16 @@ class FlowAutoStoreDeviceTest {
             val p = PacoteFlow(item.id, 123, listOf("a", "b"))
             FlowAutoStore.iniciar(c, p)
             FlowAutoStore.alterar(c, item.id, 123) { it.atualizar(it.cenas[0].armarEnvio(10)) }
-            assertTrue(FilaLocal.remover(c, item.id))
+            assertEquals(1, dao.removerDaFila(item.id, System.currentTimeMillis()))
+            FlowAutoStore.cancelar(c, item.id)
             assertEquals(Estado.CANCELADO.name, dao.postagem(item.id)!!.estado)
             assertTrue(FlowAutoStore.obter(c, item.id)!!.cancelada)
             assertThrows(IllegalStateException::class.java) { FlowAutoStore.alterar(c, item.id, 123) { it } }
             assertEquals(0, dao.salvarMontagemFlow(item.id, "content://teste", "hash", 20))
             assertEquals(0, dao.agendar(item.id, 30, 20))
         } finally {
-            FlowRepositorio.limpar(c, item.id)
-            db.openHelper.writableDatabase.execSQL("DELETE FROM PostagemAgendada WHERE id=?", arrayOf(item.id))
-            db.openHelper.writableDatabase.execSQL("DELETE FROM Produto WHERE id=?", arrayOf(item.produtoId))
+            db.close()
+            dir.deleteRecursively()
         }
     }
     @Test fun intencaoSobreviveReaberturaECancelamentoImpedeCallbackAtrasado() {

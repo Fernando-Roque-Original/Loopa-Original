@@ -72,6 +72,12 @@ internal data class CenaFlowAuto(
         check(falhas.isEmpty()) { "O Flow falhou nas duas tentativas. Confira o erro no Google antes de preparar outro pacote." }
         return CenaFlowAuto(indice, "$projeto-T2", falhas = falhas + falhaConfirmada)
     }
+    fun novaTentativaAutorizada(): CenaFlowAuto {
+        check(fase == FaseCenaFlow.FALHOU_CONFIRMADO && falhaConfirmada != null && falhas.isNotEmpty())
+        val historico = falhas + falhaConfirmada
+        val base = projeto.replace(Regex("-T\\d+$"), "")
+        return CenaFlowAuto(indice, "$base-T${historico.size + 1}", falhas = historico)
+    }
 }
 
 internal data class SessaoFlowAuto(
@@ -90,7 +96,8 @@ internal data class SessaoFlowAuto(
         check(!cancelada) { "A postagem foi removida da fila." }
         require(cena.indice in cenas.indices)
         val anterior = cenas[cena.indice]
-        require(anterior.projeto == cena.projeto || (anterior.fase == FaseCenaFlow.FALHOU_CONFIRMADO && cena == anterior.repetirFalhaConfirmada()))
+        require(anterior.projeto == cena.projeto || (anterior.fase == FaseCenaFlow.FALHOU_CONFIRMADO &&
+            cena == if (anterior.falhas.isEmpty()) anterior.repetirFalhaConfirmada() else anterior.novaTentativaAutorizada()))
         return copy(cenas = cenas.mapIndexed { i, atual -> if (i == cena.indice) cena else atual })
     }
     fun cancelar(): SessaoFlowAuto = copy(cancelada = true, cenas = cenas.map { it.cancelar() })

@@ -55,18 +55,50 @@ class FlowActivity : Tela() {
             card.texto(when (cena.fase) {
                 FaseCenaFlow.PREPARAR -> "Preparando foto e vídeo"
                 FaseCenaFlow.ENVIO_ARMADO, FaseCenaFlow.GERANDO -> "Acompanhando a geração no Google Flow"
-                FaseCenaFlow.FALHOU_CONFIRMADO -> "O Flow confirmou falha. Preparando uma nova tentativa limitada."
+                FaseCenaFlow.FALHOU_CONFIRMADO -> if (cena.falhas.isEmpty() && cena.ultimoErro == null)
+                    "O Flow confirmou falha. Uma tentativa adicional está disponível."
+                else "O Flow confirmou falha. A geração está parada."
                 FaseCenaFlow.RESULTADO, FaseCenaFlow.OPCOES_DOWNLOAD, FaseCenaFlow.BAIXANDO -> "Baixando o resultado"
                 FaseCenaFlow.IMPORTANDO -> "Validando o clipe"
                 FaseCenaFlow.CONCLUIDA -> "Clipe pronto"
                 FaseCenaFlow.CANCELADA -> "Cancelada"
             })
             cena.ultimoErro?.let { card.texto(it) }
+            cena.falhaConfirmada?.let { falha ->
+                card.texto("Mensagem do Google: ${falha.motivo}")
+                card.textoMuted("O Google não informou a causa específica. Confira créditos, avisos e disponibilidade no Flow; falha não significa necessariamente falta de créditos.")
+            }
         }
         if (sessao?.proximaCena == null) sessao?.ultimoErro?.let { raiz.texto(it) }
         registro.exceptionOrNull()?.let { raiz.texto(it.message.orEmpty()) }
         if (!item.detalhe.isNullOrBlank()) raiz.textoMuted(item.detalhe)
-        if (!executando) raiz.botaoPrimario("Iniciar ou retomar geração automática") {
+        val esgotouTentativas = sessao?.proximaCena?.let {
+            it.fase == FaseCenaFlow.FALHOU_CONFIRMADO && it.falhas.isNotEmpty()
+        } == true
+        if (esgotouTentativas) raiz.botaoSecundario("Abrir Google Flow para verificar") {
+            val abrir = packageManager.getLaunchIntentForPackage(FlowRepositorio.PACOTE_GOOGLE)
+            if (abrir == null) aviso("Google Flow não está instalado.") else startActivity(abrir)
+        }
+        if (esgotouTentativas && !executando) raiz.botaoSecundario("Preparar nova tentativa após verificar o Flow") {
+            android.app.AlertDialog.Builder(this)
+                .setMessage("Uma nova tentativa pode consumir créditos do Google Flow. Verifique o saldo e os avisos do Google antes de continuar.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Preparar") { _, _ ->
+                    tarefas.launch {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                val pacote = FlowRepositorio.carregar(this@FlowActivity, id) ?: error("Pacote indisponível.")
+                                FlowAutoStore.alterar(this@FlowActivity, id, pacote.versao) { atual ->
+                                    val cena = requireNotNull(atual.proximaCena)
+                                    atual.atualizar(cena.novaTentativaAutorizada()).copy(ultimoErro = "Tentativa preparada; aguardando você iniciar.")
+                                }
+                            }
+                        }.onSuccess { aviso("Tentativa preparada. Toque em iniciar para gerar.") }
+                            .onFailure { aviso(it.message.orEmpty()) }
+                    }
+                }.show()
+        }
+        if (!executando && !esgotouTentativas) raiz.botaoPrimario("Iniciar ou retomar geração automática") {
             tarefas.launch {
                 try {
                     val svc = ShopeeAutoPosterService.instancia ?: error("Ative a acessibilidade da Fábrica nas configurações do Android.")

@@ -139,7 +139,8 @@ internal object FlowAutomatico {
             val falhaReembolsada = nos.filter { it.clickable && it.contentDesc.contains("Falhou. Você vai receber um reembolso por esta geração.") }
             if (falhaReembolsada.size == 1) {
                 val detalhe = nos.firstOrNull { it.contentDesc.startsWith("Falha na geração.") }?.contentDesc
-                val motivo = listOfNotNull(falhaReembolsada.single().contentDesc, detalhe).joinToString("\n")
+                val credito = nos.firstOrNull { it.contentDesc.contains("créditos do Google Flow estão acabando", true) }?.contentDesc
+                val motivo = listOfNotNull(falhaReembolsada.single().contentDesc, detalhe, credito).joinToString("\n")
                 FlowAutoStore.alterar(svc, id, pacote.versao) { s -> s.atualizar(s.cenas[cena.indice].confirmarFalha(motivo, System.currentTimeMillis())) }
                 return
             }

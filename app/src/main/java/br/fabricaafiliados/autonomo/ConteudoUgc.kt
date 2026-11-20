@@ -38,6 +38,7 @@ internal object RegrasUgc {
         """(?iu)(?:[\p{Sc}]""" +
             """|\b(?:reais?|centavos?|dólares?|dolares?|preços?|precos?|cust(?:a|am|o|os|ando)|parcelas?|parcelad[oa]s?|barat[oa]s?)\b""" +
             """|\b\d{1,3}\s*[x×]\s*(?:de\s+|sem\s+juros|com\s+juros|R\$|[dD]e\b)""" +
+            """|\b(?:[1-9]|1[0-2])\s*[x×]\s+\d+(?:[,.]\d{2})?\b""" +
             """|\bem\s+\d{1,3}\s*[x×]\b""" +
             """|\b\d{1,5},\d{2}\b)"""
     )

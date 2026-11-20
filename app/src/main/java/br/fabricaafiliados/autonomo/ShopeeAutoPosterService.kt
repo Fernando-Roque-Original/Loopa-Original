@@ -3,6 +3,8 @@ package br.fabricaafiliados.autonomo
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.graphics.Bitmap
 import android.graphics.Point
 import android.graphics.Rect
@@ -45,19 +47,34 @@ class ShopeeAutoPosterService : AccessibilityService() {
     private var flowId: Long? = null
     private var filaFlow: Job? = null
     private var gravando: Gravação? = null
+    private val desbloqueioReceiver = DesbloqueioReceiver()
+    private var desbloqueioRegistrado = false
 
     @Volatile internal var ultimoResultadoCarrinho: ResultadoValidacaoCarrinho? = null
         private set
 
     override fun onServiceConnected() {
         instancia = this
+        if (!desbloqueioRegistrado) {
+            ContextCompat.registerReceiver(this, desbloqueioReceiver,
+                IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_EXPORTED)
+            desbloqueioRegistrado = true
+        }
         FabricaLog.i("ShopeeAutoPoster", "Serviço de Acessibilidade conectado (BoxDetector + Screenshot ativos).")
         // Isolar o video da postagem marca as outras midias do album como
         // IS_PENDING=1. Se o processo morrer entre o isolamento e o fim da macro,
         // esses videos ficam invisiveis para sempre na galeria. Aqui e no boot e
         // o ponto mais cedo em que da para recupera-los.
         escopo.launch {
-            withContext(Dispatchers.IO) { runCatching { GaleriaHelper.restaurarTodos(this@ShopeeAutoPosterService) } }
+            withContext(Dispatchers.IO) {
+                runCatching { GaleriaHelper.restaurarTodos(this@ShopeeAutoPosterService) }
+                if (telaLivre()) runCatching {
+                    if (FilaLocal.retomarAguardandoDesbloqueio(this@ShopeeAutoPosterService) > 0) {
+                        FilaLocal.atualizarAlarme(this@ShopeeAutoPosterService)
+                        ResumoAgenda.atualizar(this@ShopeeAutoPosterService)
+                    }
+                }.onFailure { FabricaLog.w("FilaLocal", "Falha ao retomar apos conectar o servico: ${it.message}") }
+            }
         }
         filaFlow?.cancel()
         filaFlow = escopo.launch {
@@ -100,6 +117,10 @@ class ShopeeAutoPosterService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (desbloqueioRegistrado) {
+            unregisterReceiver(desbloqueioReceiver)
+            desbloqueioRegistrado = false
+        }
         if (instancia === this) instancia = null
         gravando = null
         escopo.cancel()

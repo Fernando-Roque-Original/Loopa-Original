@@ -86,6 +86,7 @@ class LinksEPrecosTest {
         for (legenda in listOf(
             "Tapete Antiderrapante 60x40 Para Banheiro em 3x sem juros #banheiro #casa",
             "Tapete Antiderrapante 60x40 Para Banheiro 3x de 12 #banheiro #casa",
+            "Tapete Antiderrapante 60x40 Para Banheiro 3x 12 #banheiro #casa",
             "Tapete Antiderrapante 60x40 Para Banheiro 3x R$ 12 #banheiro #casa",
             "Tapete Antiderrapante 60x40 Para Banheiro por 49,90 #banheiro #casa",
             "Tapete Antiderrapante 60x40 Para Banheiro barato #banheiro #casa",

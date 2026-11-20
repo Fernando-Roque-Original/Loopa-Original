@@ -45,6 +45,21 @@ internal object Publicacao {
         val db = FabricaDb.obter(c)
         val dao = db.dao()
         val item = dao.postagem(postagemId) ?: return Resultado.FALHOU
+        val cfg = dao.config() ?: return Resultado.FALHOU
+        val fuso = java.time.ZoneId.of(cfg.fuso)
+        val dia = java.time.Instant.ofEpochMilli(agora).atZone(fuso).toLocalDate()
+        val inicio = dia.atStartOfDay(fuso).toInstant().toEpochMilli()
+        val fim = dia.plusDays(1).atStartOfDay(fuso).toInstant().toEpochMilli()
+        if (dao.publicadosNoIntervalo(inicio, fim) >= Agenda.LIMITE_DIARIO) {
+            if (!aprovarNaConferencia && item.estado == Estado.AGENDADO.name &&
+                dao.mudarEstado(postagemId, Estado.AGENDADO.name, Estado.APROVADO.name,
+                    "Limite diário atingido; publicação reagendada.", agora) == 1) {
+                dao.limparHorario(postagemId, agora)
+                FilaLocal.distribuir(c)
+            }
+            FilaLocal.notificar(c, "Limite diário de publicações atingido.")
+            return Resultado.FALHOU
+        }
         val produto = dao.produto(item.produtoId)
         val macroId = Configuracoes.macroDePublicacao(c) ?: return Resultado.SEM_MACRO
 

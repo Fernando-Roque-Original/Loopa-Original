@@ -73,10 +73,14 @@ internal object FlowAutoStore {
             val c = lista.getJSONObject(i)
             fun falha(f: JSONObject) = FalhaTentativaFlow(f.getString("projeto"), f.getLong("envioArmadoEm"), f.getLong("confirmadaEm"), f.getString("motivo"))
             val historico = c.optJSONArray("falhas") ?: JSONArray()
-            require(historico.length() in 0..1)
+            require(historico.length() in 0..100)
             val falhas = (0 until historico.length()).map { falha(historico.getJSONObject(it)) }
-            require(falhas.all { it.projeto == modelo.cenas[i].projeto && it.envioArmadoEm > 0 && it.confirmadaEm > 0 && it.motivo.isNotBlank() })
-            val esperado = modelo.cenas[i].projeto + if (falhas.isEmpty()) "" else "-T2"
+            val base = modelo.cenas[i].projeto
+            require(falhas.withIndex().all { (indice, f) ->
+                f.projeto == base + (if (indice == 0) "" else "-T${indice + 1}") &&
+                    f.envioArmadoEm > 0 && f.confirmadaEm > 0 && f.motivo.isNotBlank()
+            })
+            val esperado = base + if (falhas.isEmpty()) "" else "-T${falhas.size + 1}"
             require(c.getInt("indice") == i && c.getString("projeto") == esperado)
             val ids = c.getJSONArray("videosAntesDownload")
             CenaFlowAuto(i, c.getString("projeto"), FaseCenaFlow.valueOf(c.getString("fase")),

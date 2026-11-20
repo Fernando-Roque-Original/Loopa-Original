@@ -18,6 +18,7 @@ class GaleriaHelperDeviceTest {
 
     @Test fun isolaPorIdIncluiPendingNaRestauracaoEPreservaOutrasPastas() {
         val cr = c.contentResolver
+        val pastaTeste = "Movies/FabricaAfiliadosTeste-${System.nanoTime()}/"
         val criados = mutableListOf<android.net.Uri>()
         fun criar(pasta: String): android.net.Uri {
             val uri = cr.insert(colecao, ContentValues().apply {
@@ -40,22 +41,22 @@ class GaleriaHelperDeviceTest {
         }
         try {
             // Recupera também os vídeos ocultados pela versão antiga do helper.
-            GaleriaHelper.restaurarTodos(c)
-            val alvo = criar(GaleriaHelper.PASTA_REL)
-            val outro = criar(GaleriaHelper.PASTA_REL)
+            GaleriaHelper.restaurarTodos(c, pastaTeste)
+            val alvo = criar(pastaTeste)
+            val outro = criar(pastaTeste)
             val fora = criar("Movies/FabricaAfiliadosTeste/")
             val alias = "content://media/external/video/media/${ContentUris.parseId(alvo)}"
-            val ocultos = GaleriaHelper.isolarParaPostagem(c, alias)
+            val ocultos = GaleriaHelper.isolarParaPostagem(c, alias, pastaTeste)
             assertTrue(ocultos.contains(outro))
             assertEquals(0, pending(alvo))
             assertEquals(1, pending(outro))
             assertEquals(0, pending(fora))
-            assertTrue(GaleriaHelper.validarAlvoIsolado(c, alias).startsWith("FAB-teste-"))
-            GaleriaHelper.restaurarTodos(c)
+            assertTrue(GaleriaHelper.validarAlvoIsolado(c, alias, pastaTeste).startsWith("FAB-teste-"))
+            GaleriaHelper.restaurarTodos(c, pastaTeste)
             assertEquals(0, pending(outro))
             println("GALERIA_OK alvo=$alvo ocultos=${ocultos.size} restaurado=${pending(outro)} fora=${pending(fora)}")
         } finally {
-            GaleriaHelper.restaurarTodos(c)
+            GaleriaHelper.restaurarTodos(c, pastaTeste)
             criados.forEach { uri ->
                 // O scanner pode remover uma linha inválida; não esconda a falha original na limpeza.
                 runCatching { cr.delete(uri, null, null) }

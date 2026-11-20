@@ -18,6 +18,7 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class FilaCompartilhamentoDeviceTest {
+    private val preferenciasDeTeste = mutableSetOf<String>()
 
     /**
      * Contexto com `filesDir` temporario.
@@ -30,17 +31,18 @@ class FilaCompartilhamentoDeviceTest {
     private fun contextoIsolado(): ContextWrapper {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val dir = File(base.cacheDir, "teste-fila-${System.nanoTime()}").apply { mkdirs() }
+        val prefixo = "teste-isolado-${dir.name}-"
         return object : ContextWrapper(base) {
             override fun getFilesDir() = dir
             override fun getCacheDir() = dir
             override fun getSharedPreferences(name: String, mode: Int) =
-                base.getSharedPreferences("teste-isolado-$name", mode)
+                base.getSharedPreferences((prefixo + name).also { preferenciasDeTeste.add(it) }, mode)
         }
     }
 
     @org.junit.After fun limparPreferenciasDeTeste() {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
-        for (nome in listOf("teste-isolado-share_queue")) base.deleteSharedPreferences(nome)
+        for (nome in preferenciasDeTeste) base.deleteSharedPreferences(nome)
     }
 
     @Test fun compartilharDoisAnunciosNaoPerdeOPrimeiro() {
@@ -121,6 +123,25 @@ class FilaCompartilhamentoDeviceTest {
     private fun novoDb(): FabricaDb {
         val c = InstrumentationRegistry.getInstrumentation().targetContext
         return Room.inMemoryDatabaseBuilder(c, FabricaDb::class.java).build()
+    }
+
+    @Test fun extracaoDuplicadaPreservaOriginalESuspendeProducao() = runBlocking {
+        val db = novoDb()
+        try {
+            val dao = db.dao()
+            val original = db.receber("https://shopee.com.br/product/111/222")
+            val originalProduto = dao.produto(original.produtoId)!!
+            dao.atualizarProduto(originalProduto.copy(lojaId = "111", itemId = "222"))
+            val copia = db.receber("https://shope.ee/abc")
+            assertEquals(1, dao.iniciarPreparacao(copia.id, 1))
+            val extraido = dao.produto(copia.produtoId)!!.copy(lojaId = "111", itemId = "222")
+
+            assertFalse(db.registrarProdutoExtraido(copia.id, extraido, 2))
+            assertEquals(Estado.CANCELADO.name, dao.postagem(copia.id)!!.estado)
+            assertTrue(dao.postagem(copia.id)!!.detalhe!!.contains("#${original.id}"))
+            assertEquals(Estado.PENDENTE.name, dao.postagem(original.id)!!.estado)
+            assertEquals(original.produtoId, dao.produtoPeloPar("111", "222")!!.id)
+        } finally { db.close() }
     }
 
     @Test fun indiceUnicoDoParLojaItemImpedeProdutoDuplicado() = runBlocking {

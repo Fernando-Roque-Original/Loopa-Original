@@ -16,6 +16,10 @@ class SessaoFlowTest {
         assertEquals(retry, s.atualizar(falhou).atualizar(retry).cenas[0])
         val falhouOutraVez = retry.armarEnvio(3).confirmarFalha("Falhou novamente.", 4)
         assertThrows(IllegalStateException::class.java) { falhouOutraVez.repetirFalhaConfirmada() }
+        val terceira = falhouOutraVez.novaTentativaAutorizada()
+        assertTrue(terceira.projeto.endsWith("-T3"))
+        assertEquals(2, terceira.falhas.size)
+        assertEquals(terceira, s.atualizar(falhou).atualizar(retry).atualizar(falhouOutraVez).atualizar(terceira).cenas[0])
         assertThrows(IllegalArgumentException::class.java) { s.atualizar(envio.copy(projeto = "outro")) }
     }
     @Test fun retomaEnvioIncertoObservandoSemGerarOutraVez() {
