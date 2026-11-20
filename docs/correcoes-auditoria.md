@@ -65,3 +65,68 @@ saiu do recorte exato desses limites em `screencap -p`. Artefatos em
 `PreviaVideoTest` (6 casos) trava o cálculo: 9:16, horizontal, quadrado,
 metadados degenerados, moldura na tela real do Redmi Note 8 e ausência de limite
 de altura. Suíte JVM em 76 testes, sem falhas; `assembleDebug` concluído.
+
+---
+
+## Onda 2 — Publicação, fila e estados terminais
+
+Três defeitos da mesma família: a postagem ficava presa ou registrava o oposto do
+que o operador decidiu.
+
+### [BUG-01] CRÍTICO — modo automático prendia a postagem em `EXECUTANDO`
+
+**Causa:** `Publicacao.resolver` chama `registrarPublicacao`, mas a consulta
+exigia `estado IN ('CONFERIR_PUBLICACAO','APROVADO','AGENDADO')`. A reserva tinha
+acabado de mover o item para `EXECUTANDO`, que não estava na lista. A consulta
+atualizava **zero linhas e retornava 0 sem lançar erro**.
+
+**Impacto:** com `confirmacaoManual = false` (estado em `operacao.xml`
+verificado no aparelho), nenhuma publicação bem-sucedida chegava a `PUBLICADO`:
+o item desaparecia do resumo da agenda, não contava no limite diário de 15 e o
+botão da lixeira ficava permanentemente desabilitado. Saía do limbo só com uma
+operação manual.
+
+**Correção:** `EXECUTANDO` entrou na lista de estados de origem. Além disso,
+`resolver` agora verifica o retorno e, se a linha não fechar, devolve o item para
+`CONFERIR_PUBLICACAO` com um `FabricaLog.w` — uma falha silenciosa de zero linhas
+não pode mais passar despercebida.
+
+### [BUG-02] ALTO — "Ainda não postei" marcava como PUBLICADO
+
+**Causa:** o botão negativo da confirmação chamava
+`registrarPublicacao(id, false, ...)`, que grava `estado = 'PUBLICADO'` e
+`publicadaEm`. O parâmetro `observado = false` só alimentava
+`publicacaoObservada`.
+
+**Impacto:** a negativa explícita do operador consumia horário da grade e
+inflava a contagem diária — o oposto do pretendido.
+
+**Correção:** nova consulta `marcarAindaNaoPostei`, que mantém
+`CONFERIR_PUBLICACAO`, zera `publicacaoObservada` e grava o motivo. A tela passou
+a checar o retorno e avisar quando a postagem mudou de estado.
+
+### [BUG-03] ALTO — regenerar depois de descartar devolvia item morto
+
+**Causa:** `db.receber` só ressuscitava `CANCELADO` e `ERRO`. O índice único de
+`origem` fazia `receber()` devolver o **mesmo item `DESCARTADO`**.
+
+**Impacto:** em "Reprovar → Descartar o vídeo e o anúncio", a tela dizia
+"Gerando novo vídeo para o anúncio..." e nada era produzido. O `#112` no banco
+real está exatamente em `CANCELADO`.
+
+**Correção:** `receberNovamente` cobre `CANCELADO`, `DESCARTADO`, `PUBLICADO` e
+`ERRO`, limpando também `publicadaEm`. `db.receber` passou a chamá-la para todo
+estado terminal, e não mais num encadeamento de `if`. Item em andamento
+(`PREPARANDO`) continua preservado, para um compartilhamento repetido não
+reiniciar a produção em curso.
+
+### Testes
+
+`FilaPublicacaoDeviceTest` (6 casos, banco em memória, sem tocar no banco real):
+fechamento automático a partir de `EXECUTANDO`, reserva a partir de
+`CONFERIR_PUBLICACAO`, negativa que não publica, reset dos quatro estados
+terminais, regeneração após descarte e preservação de item em andamento.
+`PublicarAgoraDeviceTest`, `RemoverFilaDeviceTest` e `FlowAutoStoreDeviceTest`
+continuam passando (6 testes). Suíte JVM com 76 testes, sem falhas.
+
+O banco real do aparelho permaneceu intacto durante toda a verificação.

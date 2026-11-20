@@ -115,9 +115,20 @@ internal object Publicacao {
                 if (observado) "Rascunho confirmado pela Shopee."
                 else "Macro executada. Confirme se o vídeo foi publicado.", agora)
         } else {
-            dao.registrarPublicacao(postagemId, observado,
+            val fechou = dao.registrarPublicacao(postagemId, observado,
                 if (observado) "Confirmado via notificação da Shopee."
                 else "Macro executada com sucesso.", agora)
+            // Sem esta checagem o caminho automatico podia deixar a postagem em
+            // EXECUTANDO para sempre: o item sumia da agenda, nao contava no
+            // limite diario e o botao da lixeira ficava desabilitado, sem log
+            // nem aviso na tela. Se a linha nao fechou, o item saiu do estado
+            // reservado durante a execucao; devolve para conferencia humana.
+            if (fechou != 1) {
+                FabricaLog.w("Publicacao",
+                    "Postagem $postagemId nao fechou como PUBLICADO; devolvida para conferencia.")
+                dao.marcarConferirPublicacao(postagemId, observado,
+                    "A macro terminou, mas a postagem mudou de estado durante a execução. Confirme na Shopee.", agora)
+            }
         }
         FilaLocal.atualizarAlarme(c)
         ResumoAgenda.atualizar(c)

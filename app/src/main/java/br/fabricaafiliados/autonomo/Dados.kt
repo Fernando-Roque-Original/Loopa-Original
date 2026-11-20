@@ -138,7 +138,8 @@ interface FabricaDao {
     @Query("""
         UPDATE PostagemAgendada SET estado='PENDENTE', horario=NULL, videoUri=NULL, videoSha256=NULL,
         roteiro=NULL, legenda=NULL, fotosBase=NULL, aprovadaEm=NULL, publicacaoObservada=NULL,
-        detalhe=NULL, atualizadoEm=:agora WHERE id=:id AND estado='CANCELADO'
+        publicadaEm=NULL, detalhe=NULL, atualizadoEm=:agora
+        WHERE id=:id AND estado IN ('CANCELADO','DESCARTADO','PUBLICADO','ERRO')
     """)
     suspend fun receberNovamente(id: Long, agora: Long): Int
     @Query("SELECT * FROM PostagemAgendada WHERE estado IN ('PENDENTE','PREPARANDO') ORDER BY id")
@@ -254,14 +255,37 @@ interface FabricaDao {
     @Query("UPDATE PostagemAgendada SET fotosBase = :json, atualizadoEm = :agora WHERE id = :id")
     suspend fun trocarFotosBase(id: Long, json: String, agora: Long): Int
 
+    /**
+     * Fecha a publicacao.
+     *
+     * `EXECUTANDO` faz parte da lista de estados de origem. Sem ele o caminho
+     * automatico ([Publicacao.resolver] com `manual = false`) atualizava zero
+     * linhas: o estado permanecia `EXECUTANDO` para sempre, `publicadaEm` ficava
+     * nulo, a postagem sumia do resumo da agenda e o botao da lixeira ficava
+     * desabilitado. O item so saia desse limbo com uma operacao manual.
+     */
     @Query("""
         UPDATE PostagemAgendada SET estado = 'PUBLICADO', publicadaEm = :agora, publicacaoObservada = :observado,
-        detalhe = :detalhe, atualizadoEm = :agora WHERE id = :id AND estado IN ('CONFERIR_PUBLICACAO','APROVADO','AGENDADO')
+        detalhe = :detalhe, atualizadoEm = :agora WHERE id = :id AND estado IN ('CONFERIR_PUBLICACAO','APROVADO','AGENDADO','EXECUTANDO')
     """)
     suspend fun registrarPublicacao(id: Long, observado: Boolean, detalhe: String?, agora: Long): Int
 
     @Query("UPDATE PostagemAgendada SET confirmacaoManual = :manual, atualizadoEm = :agora WHERE id = :id")
     suspend fun atualizarConfirmacaoManual(id: Long, manual: Boolean, agora: Long): Int
+
+    /**
+     * "Ainda nao postei" na conferencia: volta para pendente, nunca para PUBLICADO.
+     *
+     * A tela chamava `registrarPublicacao(id, false, ...)`, que grava
+     * `estado = 'PUBLICADO'` e `publicadaEm`: a negativa do operador consumia o
+     * horario da grade e inflava a contagem diaria. Zero linhas significa que a
+     * postagem saiu de CONFERIR_PUBLICACAO por outro caminho, e a tela avisa.
+     */
+    @Query("""
+        UPDATE PostagemAgendada SET estado = 'CONFERIR_PUBLICACAO', publicacaoObservada = 0,
+        detalhe = :detalhe, atualizadoEm = :agora WHERE id = :id AND estado = 'CONFERIR_PUBLICACAO'
+    """)
+    suspend fun marcarAindaNaoPostei(id: Long, detalhe: String?, agora: Long): Int
 
     @Query("""
         UPDATE PostagemAgendada SET estado = 'CONFERIR_PUBLICACAO', detalhe = :detalhe,
@@ -310,11 +334,13 @@ abstract class FabricaDb : RoomDatabase() {
         }
         dao.inserirPostagem(PostagemAgendada(produtoId = produtoId))
         val atual = requireNotNull(dao.postagemDoProduto(produtoId))
-        if (atual.estado == Estado.CANCELADO.name) {
-            dao.receberNovamente(atual.id, System.currentTimeMillis())
-        } else if (atual.estado == Estado.ERRO.name) {
-            dao.mudarEstado(atual.id, Estado.ERRO.name, Estado.PENDENTE.name, null, System.currentTimeMillis())
-        }
+        // Todo estado terminal volta a PENDENTE. A versao anterior tratava apenas
+        // CANCELADO e ERRO: depois de "Descartar o video e o anuncio", o
+        // regenerar chamava db.receber(origem), o indice unico de origem
+        // devolvia o MESMO item DESCARTADO e a producao nunca comecava — a tela
+        // dizia "Gerando novo video" e nada acontecia. Reprovar e regenerar nao
+        // pode deixar o anuncio preso em DESCARTADO.
+        dao.receberNovamente(atual.id, System.currentTimeMillis())
         requireNotNull(dao.postagemDoProduto(produtoId))
     }
 

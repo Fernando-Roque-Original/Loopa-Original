@@ -405,18 +405,31 @@ class ConferenciaActivity : Tela() {
             .setMessage("Confirme se o vídeo foi postado com sucesso e o produto vinculado ao carrinho laranja.")
             .setNegativeButton("Ainda não postei") { _, _ ->
                 tarefas.launch {
-                    db.dao().registrarPublicacao(id, false, "Operador indicou que ainda não foi postado.",
-                        System.currentTimeMillis())
-                    aviso("Marcado como pendente.")
+                    // Antes isto chamava registrarPublicacao(id, false, ...), que
+                    // grava estado PUBLICADO e publicadaEm: a negativa do operador
+                    // consumia horario da grade e inflava a contagem diaria.
+                    val alterou = db.dao().marcarAindaNaoPostei(id,
+                        "Operador indicou que ainda não foi postado. Confirme na Shopee.", System.currentTimeMillis())
+                    if (alterou == 1) {
+                        aviso("Continua pendente de confirmação na Shopee.")
+                        ResumoAgenda.atualizar(this@ConferenciaActivity)
+                    } else {
+                        aviso("A postagem mudou de estado. Abra novamente.")
+                    }
                     finish()
                 }
             }
             .setPositiveButton("Sim, foi postado!") { _, _ ->
                 tarefas.launch {
-                    db.dao().registrarPublicacao(id, true, "Confirmado manualmente pelo operador.", System.currentTimeMillis())
-                    FilaLocal.atualizarAlarme(this@ConferenciaActivity)
-                    ResumoAgenda.atualizar(this@ConferenciaActivity)
-                    aviso("Publicação confirmada com sucesso!")
+                    val confirmou = db.dao().registrarPublicacao(id, true,
+                        "Confirmado manualmente pelo operador.", System.currentTimeMillis())
+                    if (confirmou != 1) {
+                        aviso("A postagem mudou de estado. Abra novamente para conferir.")
+                    } else {
+                        FilaLocal.atualizarAlarme(this@ConferenciaActivity)
+                        ResumoAgenda.atualizar(this@ConferenciaActivity)
+                        aviso("Publicação confirmada com sucesso!")
+                    }
                     finish()
                 }
             }.show()
