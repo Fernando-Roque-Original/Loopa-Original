@@ -1,90 +1,117 @@
-> Atualização de 21/11/2026: a duração exata do clipe deixou de bloquear a importação.
-> A montagem entrega pelo menos 10 segundos e acompanha a locução. Há suporte a
-> contas Gemini configuradas no painel. Os registros abaixo documentam versões
-> anteriores; veja o [funcionamento atual](ajustes-producao-e-conferencia.md).
-
 # Gemini no celular
 
-O seletor do painel mantém Flow (duas cenas), Gemini (um vídeo de 10 segundos,
-9:16) e montagem local. O motor é gravado no pacote de cada anúncio: mudar a
-preferência não converte silenciosamente sessões existentes.
+Documentação revisada em **21/11/2026**. Veja também
+[ordem e recuperação](ordem-geracao.md) e os
+[ajustes de produção e conferência](ajustes-producao-e-conferencia.md).
 
-A automação compartilha a foto com o aplicativo Gemini, confirma o anexo e o
-prompt, persiste a intenção antes de enviar e acompanha o resultado na mesma
-conversa identificada pelo código da solicitação. Uma interrupção depois do
-envio não autoriza outro pedido. Para retomar, mantenha a conversa correta
-aberta. A primeira utilização pode exigir aceitar a tela do próprio Google
-sobre envio de imagens; aceite no Gemini e retome no painel.
+## Funcionamento atual
 
-O download é associado por baseline do MediaStore, proprietário do arquivo e
-unicidade. Antes da montagem o clipe precisa ser vertical e ter aproximadamente
-10 segundos (tolerância de 500 ms). A montagem usa um único clipe, adiciona voz
-e legendas e entrega 10 segundos em 1080x1920 para aprovação humana. Roteiro
-longo demais gera erro, em vez de publicar sem conferência.
+No painel (`PainelActivity`), o botão **Ordem** define a prioridade entre
+**Gemini**, **Flow** e **Montagem local**. Alterar a ordem também sincroniza
+itens pendentes elegíveis em `AGUARDANDO_FLOW`; veja as regras em
+[ordem dos geradores](ordem-geracao.md).
 
-## Validação em 20/11/2026
+### Contas e rotação
 
-Redmi Note 8, serial 1242de28, Android 13, conta Pro informada pelo usuário.
-Teste real com foto do produto do anúncio #105:
+- Em **Configurar contas do Gemini** (`EditorContasGemini`), cadastre os e-mails
+  das contas Google já conectadas ao Android com acesso a geração de vídeos. O
+  app não armazena senhas nem usa clones; utiliza o seletor oficial de contas do
+  Google (`ContasGemini`).
+- A seleção entre vídeos é cíclica (`RotacaoContasGemini`): A → B → C → A,
+  continuando da última conta tentada (`ultima_tentativa`).
+- Antes de abrir a interface, `ContasGemini.reservar` vincula a conta à versão
+  do pacote. Cada conta possui sua própria espera por cota (`CotaGemini`).
+- Falhas antes do envio (`PREPARAR`) ou falhas confirmadas sem vídeo (como
+  limite de cota ou resposta apenas textual em `MonitorGemini`) acrescentam a
+  conta a `contasGeminiTentadas` no pacote e tentam a próxima conta disponível.
+  Somente quando todas as contas disponíveis se esgotam o app passa para o
+  próximo método da ordem (`OrdemGeracao.alternar`).
+- Envios incertos (`ENVIO_ARMADO`), geração ativa (`GERANDO`), resultado
+  observado (`RESULTADO`), download (`OPCOES_DOWNLOAD`/`BAIXANDO`) e importação
+  (`IMPORTANDO`) bloqueiam a alternância automática de conta ou motor.
+
+### Fluxo de geração, validação e montagem
+
+1. **Abertura a frio e cota:** `GeminiAutomatico` abre o aplicativo Google/Gemini
+   e aguarda a interface carregada antes de enviar a imagem (`garantirAppAberto`),
+   evitando perda do anexo pelo trampoline de compartilhamento. Avisos de limite
+   antes ou depois do envio são tratados por `MonitorGemini` e `RecusaGeracao`.
+   `ParserCotaGemini` interpreta o prazo em português ou inglês e aplica margem
+   de 2 minutos (padrão 5h sem horário explícito; 24h para "amanhã" sem hora;
+   intervalo limitado de 5 min a 7 dias antes da margem). O painel exibe a espera
+   em âmbar e permite liberação manual.
+2. **Anexo e envio:** compartilha a foto de referência (`ACTION_SEND`), aceita o
+   diálogo de confirmação de compartilhamento quando exibido (`Share`/`Compartilhar`),
+   confirma a miniatura anexada, preenche o prompt de 10s/9:16 com a marca da
+   solicitação (`PromptFlow.gemini`), localiza o botão de envio (`EnvioGemini`,
+   inclusive no Compose com rótulo não clicável sobre container válido) e
+   persiste `ENVIO_ARMADO` **antes** do toque em Enviar.
+3. **Download e validação:** acompanha geração, player (`Mostrar controles do
+   player` / `Show player controls`) e download por baseline do MediaStore,
+   proprietário (`com.google.android.googlequicksearchbox`) e unicidade. Na
+   importação automática, `GeminiAutomatico` exige **proporção 9:16** e duração
+   válida (`> 0`), sem exigir exatamente 10s — clipes menores (como 8s) podem ser
+   aproveitados.
+4. **Montagem final e retorno:** `MontagemFlowWorker` analisa quadros em 15%,
+   50% e 85% via `AnaliseVideoProduto` (substituindo por fotos reais se houver
+   reprovação ou indisponibilidade da análise), mantém locução natural sem corte
+   ou aceleração, garante duração mínima de 10s com alvo mínimo de 10,1s
+   (crescendo conforme a fala) e incorpora a foto real no canto superior esquerdo.
+   Ao finalizar em `PRONTO`, `ConclusaoVideo` cria notificação direta para a
+   conferência e `ShopeeAutoPosterService` abre `ConferenciaActivity` quando o
+   app Google ainda está visível, a tela está livre e não há outra automação.
+
+---
+
+## Registros históricos datados (20/11/2026)
+
+> Os trechos abaixo preservam evidências e medições de versões anteriores de
+> **20/11/2026**. Naquela versão, a importação ainda exigia ~10s (±500ms), o
+> painel não possuía rotação de contas Gemini e os números de testes citados
+> pertencem àquele momento do projeto.
+
+### Validação inicial em 20/11/2026 (#105)
+
+Redmi Note 8, serial `1242de28`, Android 13, conta Pro informada pelo usuário.
+Teste real com foto do produto do anúncio `#105`:
 
 - Gemini recebeu a imagem e confirmou geração.
-- Download automático: MediaStore id 1002134918, proprietário
-  com.google.android.googlequicksearchbox, 720x1280, 10027 ms, 4000668 bytes.
-- Montagem inicial revelou duração seguindo a voz (14424 ms). Corrigido para
-  10 segundos no modo de um clipe; remontado sem consumir outra geração.
-- Saída corrigida: id 1002134920, 1080x1920, 10011 ms.
-- Postagem #105 terminou PRONTO, sem aprovadaEm; nenhuma publicação executada.
+- Download automático: MediaStore id `1002134918`, proprietário
+  `com.google.android.googlequicksearchbox`, `720x1280`, `10027 ms`, `4000668`
+  bytes.
+- Montagem inicial revelou duração seguindo a voz (`14424 ms`). Naquela data,
+  foi ajustada para 10 segundos no modo de um clipe e remontada sem consumir
+  outra geração (regra posteriormente substituída em 21/11 para expandir com a
+  locução natural).
+- Saída daquela rodada: id `1002134920`, `1080x1920`, `10011 ms`.
+- Postagem `#105` terminou `PRONTO`, sem `aprovadaEm`; nenhuma publicação
+  executada.
 - O primeiro prompt do teste real ainda pedia 8 segundos antes da alteração
-  solicitada durante o teste; o Gemini entregou 10027 ms. O prompt instalado
-  agora pede explicitamente 10 segundos. Não foi consumida outra geração só
-  para repetir o teste de texto.
-- 84 testes JVM sem falhas e GeminiPacoteDeviceTest aprovado no aparelho
-  (preferências próprias e arquivos temporários). Esse teste confirma uma cena
-  no Gemini, duas no Flow e persistência do motor e do prompt de 10s/9:16.
+  durante o teste; o Gemini entregou `10027 ms`.
+- Registro daquela rodada: 84 testes JVM sem falhas e `GeminiPacoteDeviceTest`
+  aprovado no aparelho (confirmando 1 cena no Gemini, 2 no Flow e prompt 10s/9:16).
 
-A automação depende da interface atual do Google e da conta conectada. Cotas,
-permissões e alterações na interface podem interromper o caminho, com erro
-preservado na sessão. Login e assinatura não são alterados pelo aplicativo.
+### Retorno após a geração em 20/11/2026 (#23)
 
-## Retorno após a geração
+Em 20/11 foi reproduzido no anúncio `#23` um problema em que o Gemini permanecia
+na tela após o recibo ir para `CONCLUIDA` e o vídeo ficar `PRONTO`
+(`1080x1920/10011 ms`), porque a montagem só postava notificação genérica para
+o painel. Foi implementado `ConclusaoVideo` e a reabertura automática da
+`ConferenciaActivity`.
 
-Em 20/11 foi reproduzido um problema de navegação no teste do anúncio #23:
-o Gemini permanecia na tela, mas o recibo já estava CONCLUIDA, o download havia
-sido importado e o banco estava PRONTO com o vídeo final 1080x1920/10011 ms.
-A montagem só publicava uma notificação genérica para o painel.
+Validação registrada naquela data: 88 testes JVM sem falhas; no aparelho, o
+retorno com o arquivo existente do `#23` (sem nova geração) levou a Activity
+ativa do Gemini para `ConferenciaActivity`, exibindo `1080x1920 / 10,0s / com
+áudio`, mantendo `#23` em `PRONTO` com `aprovadaEm NULL`.
 
-Agora a conclusão cria notificação com destino direto à conferência do anúncio.
-O serviço de acessibilidade também abre a conferência quando o gerador ainda
-está visível, a tela está livre, não há outra automação e o vídeo segue PRONTO
-sem aprovação. Se o usuário mudou de aplicativo ou bloqueou a tela, fica o
-acesso pela notificação. A aprovação humana continua obrigatória.
+### Ciclo real após ajuste de conta em 20/11/2026 (#132)
 
-Validação: 88 testes JVM sem falhas. No aparelho foi chamado o mesmo retorno
-usado pela conclusão da montagem, com o arquivo existente do #23 (sem nova
-solicitação ao Gemini): a Activity ativa passou de Gemini para ConferenciaActivity,
-a tela exibiu 1080x1920/10,0s/com áudio e o banco continuou PRONTO, aprovadaEm NULL.
-
-## Abertura a frio e cota de vídeo
-
-Antes de compartilhar a foto, o executor abre o processo do Gemini e aguarda
-a interface. Recompartilhar um anexo ausente não repete o envio de geração: a
-intenção de enviar continua persistida antes do toque e uma resposta incerta
-é preservada para observação.
-
-Avisos de limite são reconhecidos antes do envio e durante a espera.
-CotaGemini persiste o prazo informado em português/inglês com margem de 2 min.
-Sem horário explícito, usa 5h; amanhã sem hora usa 24h; o parser limita a
-espera a 5 min–7 dias, antes da margem. A ordem automática pula Gemini enquanto
-o prazo estiver ativo. O painel mostra a espera em âmbar; tocar permite
-consultar o motivo e liberar antes manualmente. O texto real de um aviso de
-cota ainda precisa ser capturado para confirmar sua interpretação no aparelho.
-
-
-## Continuação da validação em 20/11/2026
-
-Após o dono corrigir a conta selecionada, o ciclo real #132 abriu o Gemini a
-frio e terminou em PRONTO: fonte 720×1280/10s, final 1080×1920/10s com áudio,
-sem aprovação/horário. A conferência abriu automaticamente. A prova exigiu
-corrigir Send não clicável no Compose e reconhecer Show player controls em inglês.
-A cópia de teste foi removida preservando o vídeo da galeria. Resultados,
-limites e preparação inicial em [reinício e validação](reinicio-shopee.md).
+Após o dono corrigir a conta selecionada, o ciclo real `#132` abriu o Gemini a
+frio e terminou em `PRONTO`: fonte `720×1280/10s`, final `1080×1920/10s` com
+áudio, sem aprovação/horário, e abertura automática da conferência. A prova
+exigiu corrigir `Send` não clicável no Compose (`EnvioGemini`) e reconhecer
+`Show player controls` em inglês. A cópia de teste foi removida preservando o
+vídeo da galeria; o pedido anterior `#131` permaneceu preservado em `RESULTADO`
+sem reenvio. Veja detalhes e limites em [reinício e validação](reinicio-shopee.md).
+O texto real de um aviso de cota em produção segue dependente de captura em uso
+real para conferência adicional do parser.

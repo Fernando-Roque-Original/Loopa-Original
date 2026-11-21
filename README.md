@@ -1,278 +1,181 @@
 # Fábrica Shopee Autônoma (Android)
 
-App Android nativo em Kotlin para preparar, conferir e publicar vídeos UGC de produtos da Shopee **sem PC**.
+App Android nativo em Kotlin para preparar, conferir e publicar vídeos de
+produtos da Shopee no próprio celular. O PC é usado para desenvolvimento e
+instalação; a produção usa o provedor de IA configurado e, quando escolhidos,
+os aplicativos Gemini ou Google Flow.
 
-**Atualização de 21/11/2026:** vídeos com mínimo de 10 segundos e locução completa,
-foto real do produto incorporada, análise das cenas, seleção por curtidos, modo
-sem clicar em Publicar, entrada por link, importação de vídeo e múltiplas contas
-Gemini. Veja o [guia dos novos controles](docs/ajustes-producao-e-conferencia.md).
-
-**Google Flow automático no celular, homologado em 20/11/2026.** O app anexa a
-foto, configura, gera, acompanha e baixa duas cenas e monta o vídeo. A aprovação
-humana final permanece obrigatória. Veja [uso e recuperação](docs/google-flow-celular.md)
-e [evidências do ciclo real](docs/homologacao-flow-autonomo.md).
-
-O fluxo inteiro roda no aparelho: você compartilha um anúncio da Shopee, o app
-extrai os dados públicos e gera o roteiro com IA. O modo Google Flow
-gera duas cenas automaticamente; a montagem local com fotos também está disponível. O app
-monta o vídeo com narração e legendas e, após aprovação, executa a macro de acessibilidade — até 15 vezes
-por dia entre 08h e 23h.
-
----
+Documentação revisada em **21/11/2026**. O vídeo pronto sempre passa pela
+conferência humana antes de entrar na agenda ou iniciar a publicação imediata.
 
 ## Como funciona
 
+```text
+Compartilhar ou colar link → Fila → Extração e roteiro
+  → Gemini / Google Flow / Montagem local → Vídeo pronto
+  → Conferência humana → Agenda ou ação imediata
+  → Macro de 19 passos ou preparação sem clicar em Publicar
 ```
-Share Shopee ─► Fila (Room) ─► Extração ─► IA (roteiro/legenda)
-   ─► Vídeo (FFmpeg + TTS) ─► Conferência ─► Macro 20 passos ─► Publicado
-```
 
-1. **Compartilhar** — na Shopee, toque em Compartilhar → *Fábrica Shopee Autônoma*.
-   O link vai para a fila local (`share_queue`).
-2. **Preparar** — um `WorkManager` extrai título, fotos e preço público, e a IA
-   escreve roteiro, legenda SEO e prompt visual.
-3. **Produzir** — no modo Google Flow, abra o pacote da fila, gere e importe as
-   duas cenas no celular. FFmpeg + `MediaCodec` montam um MP4 vertical 1080×1920
-   com narração TTS em português e legendas. A montagem local anterior também
-   está disponível no seletor de vídeos do painel.
-4. **Conferir** — o vídeo aparece na tela de Conferência; você aprova ou reprova.
-5. **Publicar** — só o que for aprovado recebe horário. No horário, a macro de
-   acessibilidade executa os 20 passos na Shopee e publica.
+1. **Receber:** compartilhe um anúncio com Fábrica Shopee Autônoma ou use
+   **Colar link de um produto** no painel. O link fica na fila local.
+2. **Preparar:** o WorkManager extrai os dados públicos e fotos; o provedor de
+   IA configurado escreve roteiro, legenda e direção de voz.
+3. **Produzir:** Gemini gera um clipe, Flow gera duas cenas e a montagem local
+   usa fotografias. Os executores Google operam a interface do celular, incluindo
+   anexo, geração, acompanhamento e download. Login e configuração inicial dos
+   aplicativos precisam estar concluídos.
+4. **Montar e conferir:** o app exporta MP4 vertical 1080×1920, com pelo menos
+   10s, locução completa, legendas e foto real incorporada. Cenas geradas passam
+   por análise visual; se não forem confirmadas, a montagem usa fotos reais.
+   Assista ao vídeo na conferência antes de aprovar.
+5. **Publicar ou preparar:** o aprovado pode receber horário ou ser iniciado
+   imediatamente. A opção **Preparar postagens sem clicar em Publicar** deixa
+   o formulário da Shopee para revisão e publicação manual.
 
-Cada card da fila tem uma lixeira para cancelar e remover o item. Veja o
-[guia de Google Flow, compartilhamento e lixeira](docs/google-flow-celular.md).
+A aprovação humana é obrigatória, inclusive na confirmação da ação imediata.
+A execução da macro e o recebimento de um vídeo pela Shopee são fatos distintos:
+consulte [os modos de confirmação](#macro-e-confirmação-da-publicação).
 
----
+## Primeiro uso
 
-## Requisitos
+1. Configure a conexão de IA em **Configurar Chaves de IA** e use
+   **Testar e Salvar Conexão**. Há suporte a Gemini nativo e provedores
+   compatíveis com `/v1/chat/completions`. Informe um modelo disponível na sua
+   conta; os valores preenchidos pelo app podem precisar de ajuste.
+2. Conclua **Permissões Operacionais do Android**: acessibilidade, bateria sem
+   restrições, alarmes exatos, notificações, leitura de mídias e janela flutuante.
+   O checklist adapta as permissões à versão do Android.
+3. Instale e conecte os apps Google que pretende usar. No painel, configure
+   **Ordem** para escolher a prioridade entre Gemini, Flow e montagem local.
+4. Para várias contas Gemini, abra **Configurar contas do Gemini** e cadastre
+   os e-mails das contas já conectadas ao Android e com acesso a vídeos.
+5. Confira a macro de publicação selecionada, o modo de confirmação e a chave
+   de preparação sem publicar antes de aprovar vídeos e ativar a agenda.
 
-| Item | Versão |
-|------|--------|
-| JDK | 17 |
-| Android SDK | 34 (compileSdk 34, targetSdk 34) |
-| minSdk | 30 (Android 11) |
-| Gradle | 8.11.1 (wrapper incluso) |
+As chaves da conexão de IA são cifradas com Android Keystore. Essa conexão é
+separada das contas usadas nos aplicativos Google para gerar vídeos. O app não
+armazena a senha dessas contas nem contrata planos de geração.
 
----
+## Geradores e duração
+
+| Método | Pedido/fonte | Operação |
+| --- | --- | --- |
+| Gemini | Um clipe, pedido de 10s em 9:16 | Anexo, prompt, envio, acompanhamento e download automáticos |
+| Google Flow | Duas cenas, pedido de 6s cada | Projetos por cena, foto exata, configuração 9:16/x1, geração e download |
+| Montagem local | Uma a três fotos do produto | Fundo com blur, card animado, voz e legendas |
+| Vídeo do celular | Arquivo escolhido na conferência | Permite preservar locução e/ou legendas existentes |
+
+A duração pedida ao Google não fixa a duração do MP4 final. O render usa alvo
+mínimo de 10,1s e amplia o vídeo para preservar a fala. O download automático do
+Flow aceita cenas de 5,5–8,5s; Gemini exige proporção 9:16 e duração válida, sem
+exigir exatamente 10s na importação.
+
+As contas Gemini são usadas ciclicamente: A → B → C → A, continuando da última
+tentativa entre vídeos. Uma conta que falhar antes do envio ou tiver falha
+confirmada sem vídeo dá lugar à próxima disponível. Só depois de esgotar as
+contas disponíveis o app passa ao próximo método. Cada conta tem sua espera
+por cota. Envios incertos e downloads em andamento são preservados para retomada.
+
+Alterar **Ordem** também sincroniza itens pendentes elegíveis; não vale apenas
+para vídeos futuros. Veja [ordem e recuperação](docs/ordem-geracao.md) antes de
+substituir uma sessão com erro.
+
+## Macro e confirmação da publicação
+
+A macro padrão é criada/selecionada pelo painel quando não há outra definida.
+A versão atual tem **19 passos**, além da preparação inicial do produto:
+
+- Abre o anúncio, confere o título e renova a curtida. Se já estiver curtido,
+  descurte, confirma e curte novamente para atualizar sua posição.
+- Abre a criação de vídeo, seleciona o álbum exato `FabricaAfiliados` e exige
+  somente o vídeo isolado, com confirmação de uma seleção.
+- Preenche a legenda, abre **Minhas Curtidas**, confirma a aba e a ordenação
+  **Mais Recente**, e adiciona o primeiro produto sem pesquisar pelo nome.
+- Confirma o produto, ativa/verifica o rótulo de IA e valida o carrinho antes
+  de executar os passos de postagem.
+
+A chave **Preparar postagens sem clicar em Publicar** interrompe antes do botão
+de postagem. Se a seleção de produto falhar nesse modo, o formulário pode ser
+devolvido para vínculo manual. O item aguarda confirmação e bloqueia outra
+preparação da agenda por cima dele.
+
+O controle de confirmação manual (**Pedir minha confirmação antes de postar** /
+**Mudar para 100% Automático**) tem outro propósito: quando ativo, a macro pode
+publicar, mas a Fábrica aguarda o operador confirmar o resultado. Quando desligado
+(padrão), uma macro concluída pode ser registrada como `PUBLICADO` mesmo sem
+confirmação observada da Shopee. O banco registra essa distinção em
+`publicacaoObservada`; o app não recebe URL ou recibo oficial de postagem.
+
+A agenda comporta até 15 publicações por dia no fuso configurado. Os horários
+ficam entre 08h15 e 22h45, com deslocamentos determinísticos. Com bloqueio não
+seguro, tenta despertar a tela; senha exigida ou falha do Android mantêm espera
+por desbloqueio. Veja [agenda com tela apagada](docs/agendamento-tela-apagada.md).
 
 ## Compilar e instalar
 
-Na raiz do repositório:
+| Dependência | Configuração do projeto |
+| --- | --- |
+| JDK | 17 |
+| Android SDK | compileSdk/targetSdk 34 |
+| Android mínimo | API 30 / Android 11 |
+| Gradle | 8.11.1, wrapper incluso |
+
+Na raiz do repositório, com o SDK instalado e `local.properties` apontando para ele:
 
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 export ANDROID_HOME="$HOME/Android/Sdk"
-
-./gradlew :app:assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+adb -s SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Testes unitários JVM:
+Substitua `SERIAL` pelo identificador de `adb devices -l`. Após instalar,
+force-stop ou instrumentação, confira o vínculo da acessibilidade. O script
+`./ativar_acessibilidade.sh SERIAL` ajuda a reconectar o serviço.
+
+Para testes de aparelho, use [o guia de testes](docs/testes.md). Há testes
+legados que limpam o banco: não execute a suíte instrumentada inteira no
+aparelho de uso. O teste completo é iniciado pelo botão interno do painel;
+o antigo extra ADB `iniciar_teste_completo` não é mais atendido.
+
+## Depuração e arquivos locais
 
 ```bash
-./gradlew :app:testDebugUnitTest
+adb -s SERIAL logcat -s FabricaAuto
+adb -s SERIAL shell am broadcast \
+  -a br.fabricaafiliados.autonomo.CALIBRAR --es acao dump --es pacote com.shopee.br
 ```
 
-Testes instrumentados (precisa de aparelho conectado):
+O broadcast grava a árvore em
+`files/arvore_com_shopee_br.json` no armazenamento privado do app; o receiver
+exige a permissão DUMP do shell ADB. Em instalação debug, use `adb shell run-as
+br.fabricaafiliados.autonomo ...` para inspecionar arquivos. O binário `sqlite3`
+não é pressuposto no aparelho.
 
-```bash
-./gradlew :app:connectedDebugAndroidTest
-```
+O diretório `saida/` guarda evidências locais. APKs, logs, cópias do banco,
+credenciais e mídias geradas são ignorados pelo Git. O repositório contém código,
+testes e documentação; o APK não acompanha um push de código.
 
-Se houver mais de um aparelho no ADB, compile o APK de teste e escolha o serial:
+## Documentação
 
-```bash
-./gradlew :app:assembleDebugAndroidTest
-adb -s SERIAL install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb -s SERIAL shell am instrument -w \
-  br.fabricaafiliados.autonomo.test/androidx.test.runner.AndroidJUnitRunner
-```
+| Documento | Uso |
+| --- | --- |
+| [Produção e conferência](docs/ajustes-producao-e-conferencia.md) | Controles e validações de 21/11/2026 |
+| [Ordem dos geradores](docs/ordem-geracao.md) | Alternância, sincronização e contas Gemini |
+| [Gemini no celular](docs/gemini-celular.md) | Contas, geração, retomada e registros anteriores |
+| [Google Flow no celular](docs/google-flow-celular.md) | Uso automático, download e recuperação |
+| [Direção visual e duração](docs/prompts-video.md) | Prompts, voz, legendas e montagem |
+| [Testes](docs/testes.md) | Classes isoladas, navegação opt-in e limites das provas |
+| [Galeria](docs/selecao-album-shopee.md) | Busca obrigatória do álbum e seleção única |
+| [Reinício da Shopee](docs/reinicio-shopee.md) | Preparação da home e proteção de telas pendentes |
+| [Agenda com tela apagada](docs/agendamento-tela-apagada.md) | Despertar, bloqueio seguro e reserva de tela |
+| [Arquitetura](ARQUITETURA.md) | Componentes, persistência e estados |
+| [Contexto de continuação](PROMPT_CONTINUACAO.md) | Ambiente e ponto de entrega atual |
 
----
-
-## Configuração da IA
-
-O app fala com qualquer provedor **compatível com OpenAI** (`/v1/chat/completions`)
-ou com o **Google Gemini** nativo. As chaves ficam cifradas no aparelho
-(`Segredos` / Android Keystore), nunca em texto puro.
-
-No app: **Configurar Chaves de IA** → escolha o provedor → informe modelo,
-base HTTPS e chave → **Testar e Salvar**.
-
-| Provedor | Base HTTPS | Modelo de exemplo |
-|----------|-----------|-------------------|
-| River (OpenAI-compatível) | `https://api.river.ai/v1` | `deepseek-ai/DeepSeek-V4.1-Flash` |
-| OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` |
-| Google Gemini | (nativo) | `gemini-3.5-flash` |
-| NVIDIA NIM | `https://integrate.api.nvidia.com/v1` | `meta/llama-3.2-90b-vision-instruct` |
-
-Também dá para pré-preencher e validar automaticamente via `adb`:
-
-```bash
-adb shell am start -n br.fabricaafiliados.autonomo/.SetupWizardActivity \
-  --es extraToken 'SUA_CHAVE' \
-  --es extraModelo 'deepseek-ai/DeepSeek-V4.1-Flash' \
-  --es extraEndpoint 'https://api.river.ai/v1' \
-  --es extraProvedor 'OPENAI_COMPATIVEL' \
-  --ez auto_validar true
-```
-
----
-
-## Permissões necessárias
-
-O app não publica sozinho sem todas elas:
-
-- **Acessibilidade** (`ShopeeAutoPosterService`) — executar a macro de toques.
-- **Bateria sem restrições** — não deixar o Android matar a produção.
-- **Alarmes exatos** — disparar a grade diária nos horários certos.
-- **Notificações** — resumo da fila e avisos de produção.
-- **Mídias** (`READ_MEDIA_VIDEO` / `READ_MEDIA_IMAGES`) — ler o vídeo gerado.
-- **Janela flutuante** — overlay de calibração dos cliques.
-
-O checklist em **Configuração → Permissões Operacionais** mostra o que falta e
-leva direto à tela do Android correspondente.
-
-Ativar acessibilidade por script (útil em testes):
-
-```bash
-./ativar_acessibilidade.sh
-```
-
-> Após `adb shell am force-stop`, o Android desvincula o serviço de
-> acessibilidade. Rode o script de novo antes de testar.
-
----
-
-## Agenda com tela apagada
-
-Com bloqueio em **Nenhum**, o app acorda a tela no horário aprovado, confirma
-que ela está acessível e mantém ligada durante a macro. Depois libera a
-manutenção para o Android voltar ao tempo normal de tela. Acessibilidade,
-alarmes exatos e a macro de publicação precisam estar configurados. Se houver
-senha exigida ou o Android impedir o despertar, o item aguarda desbloqueio.
-Veja [funcionamento e testes](docs/agendamento-tela-apagada.md).
-
----
-
-## Macro de publicação
-
-A macro padrão da Shopee tem 20 passos: buscar o produto, abrir o vídeo, escrever
-legenda, vincular ao carrinho laranja e publicar.
-
-- **Calibrar cliques** — overlay flutuante mede onde você toca e salva as
-  coordenadas normalizadas (0..1) de cada passo.
-- **Editar passos** — ajuste seletores, coordenadas, pausas e passos de digitação.
-- **Testar passo** — executa um passo isolado para validar antes de publicar.
-
-A detecção de elemento usa cascata de fallbacks: árvore de acessibilidade →
-template visual → cor alvo → coordenadas relativas → OCR.
-
-Na galeria, o álbum exige o nome exato `FabricaAfiliados` e a seleção só avança
-com uma única mídia visível, correspondente ao URI isolado no MediaStore. O
-rótulo de conteúdo gerado por IA é ativado e conferido visualmente antes de
-prosseguir. Veja o [diagnóstico e os testes desses controles](docs/galeria-e-rotulo-ia.md).
-
-Calibração remota por `adb` (sem tocar na tela):
-
-```bash
-./calibrar.sh
-```
-
----
-
-## O que funciona sozinho e o que exige escolha
-
-Depois do setup, o app mantém uma notificação com a quantidade de vídeos
-planejados para hoje e os próximos dias.
-
-Conceder permissões e informar a chave **não** basta para publicar sozinho.
-Faltam duas decisões no painel:
-
-- **A macro de publicação** — sem escolhê-la, o horário apenas encaminha o vídeo
-  para conferência. Publicar é irreversível e o app não cria esse caminho sozinho.
-- **O modo de confirmação** — desligado, a macro executada conta como publicada;
-  ligado, você confirma o desfecho.
-
-Também é preciso que o anúncio traga ao menos uma foto aprovada na triagem.
-
----
-
-## Estrutura do projeto
-
-```
-.
-├── app/src/main/java/br/fabricaafiliados/autonomo/
-│   ├── ShopeeShareReceiverActivity.kt   # recebe o share da Shopee
-│   ├── PainelActivity.kt                # painel principal
-│   ├── SetupWizardActivity.kt           # configuração e checklist
-│   ├── ConferenciaActivity.kt           # aprovar/reprovar vídeos
-│   ├── RadarActivity.kt                 # minerar achadinhos com IA
-│   ├── FilaLocal.kt                     # fila + ProducaoWorker
-│   ├── VideoRenderEngine.kt             # FFmpeg + TTS + legendas
-│   ├── ClienteIa.kt                     # Gemini / OpenAI-compatível
-│   ├── ExtratorShopee.kt                # dados públicos do anúncio
-│   ├── ShopeeAutoPosterService.kt       # AccessibilityService
-│   ├── MacroEngine.kt                   # executor dos passos
-│   ├── BoxDetector.kt                   # detecção de elementos
-│   ├── GaleriaHelper.kt                 # isola o vídeo para a Shopee
-│   └── TesteAutomatico.kt               # teste ponta a ponta (9 etapas)
-├── app/src/test/                        # testes unitários JVM
-├── app/src/androidTest/                 # testes instrumentados
-├── gradle/                              # wrapper do Gradle
-├── ativar_acessibilidade.sh             # habilita o serviço via adb
-├── calibrar.sh                          # calibração remota via adb
-└── ARQUITETURA.md                       # arquitetura e viabilidade
-```
-
----
-
-## Teste automático ponta a ponta
-
-O app traz um teste completo que roda sozinho, com produto **aleatório** da Shopee:
-
-```bash
-adb shell am start -n br.fabricaafiliados.autonomo/.PainelActivity \
-  --ez iniciar_teste_completo true
-adb logcat -s FabricaAuto
-```
-
-Nove etapas verificadas:
-
-1. Minerar produto aleatório (Radar IA)
-2. Compartilhar link → fila
-3. Processar fila → criar postagem
-4. Gerar conteúdo com IA e validar (`ConteudoUgc.validar`)
-5. Produzir vídeo (pelo menos 10 s, 1080×1920, com áudio)
-6. Executar macro até o ponto anterior à publicação
-7. Validar o carrinho laranja (OCR + cor)
-8. Encerrar **antes** de publicar (modo seguro)
-9. Registrar resultado no banco (`CONFERIR_PUBLICACAO`)
-
-O relatório sai no logcat e num diálogo na tela, com tempo por etapa, taxa de
-detecção de elementos e prints de falha.
-
----
-
-## Depuração
-
-```bash
-# Logs unificados do app (métricas, boxes, macro)
-adb logcat -s FabricaAuto
-
-# Estado da fila no banco
-adb shell "run-as br.fabricaafiliados.autonomo \
-  sqlite3 databases/fabrica-autonoma.db \
-  'SELECT id, estado, horario FROM PostagemAgendada ORDER BY id DESC LIMIT 10;'"
-```
-
----
-
-## Aviso
-
-Publicar em nome de uma conta Shopee é irreversível. O app **não** publica nada
-sem que você aprove o vídeo na Conferência e escolha a macro de publicação no
-painel. Use com responsabilidade e respeite os termos de uso da plataforma.
-
-O [relatório de arquitetura e viabilidade](ARQUITETURA.md) detalha o que foi
-implementado, os testes e as condições de homologação.
+Os relatos de [homologação do Flow](docs/homologacao-flow-autonomo.md),
+[meta do Flow autônomo](docs/meta-flow-autonomo.md),
+[auditoria](docs/correcoes-auditoria.md), [galeria/rótulo de IA](docs/galeria-e-rotulo-ia.md)
+e [histórico de continuação](docs/historico-continuacao-2026-11-20.md)
+registram versões e medições datadas até 20/11/2026. Contagens antigas de
+testes e durações nesses relatos não descrevem necessariamente a versão atual.

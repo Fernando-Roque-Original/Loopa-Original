@@ -1,30 +1,97 @@
-# Ordem automática dos geradores
+# Ordem dos geradores e recuperação
 
-No painel, toque em **Ordem** e escolha a primeira e a segunda opção; a terceira
-fica na posição restante. O aplicativo preserva a preferência antiga como
-primeira opção e acrescenta as alternativas. A montagem local usa fotos e voz,
-não gera movimento por IA; colocá-la primeiro faz com que ela seja usada direto.
+Documentação revisada em **21/11/2026**. A ordem padrão dos métodos de vídeo
+fica em **Ordem**, no painel (`PainelActivity`), entre **Gemini**, **Flow** e
+**Montagem local**.
 
-Novos vídeos guardam uma cópia dessa ordem no pacote. Aplicativo ausente ou
-rede sem internet fazem a preparação pular o serviço antes de enviar um pedido.
-Quando o serviço recusa explicitamente por limite ou confirma uma falha, o app
-avança para o próximo, registrando o motivo. No Flow, o limite de duas tentativas
-confirmadas continua valendo antes da troca.
+## Configuração no painel e sincronização de pendentes
 
-Não existe consulta independente de saldo/cota nesta integração por interface.
-App instalado e internet não garantem acesso à geração: a cota é conhecida pela
-resposta do Google. Se houver envio incerto, geração ativa, vídeo já disponível
-ou download, a sessão é preservada para retomada. Não se inicia outra geração
-apenas porque a interface demorou ou mudou. Falhas de importação ou montagem
-não são tratadas como falta de cota.
+No painel, toque em **Ordem** para escolher a 1ª e a 2ª opção; a 3ª completa a
+lista automaticamente (`FlowRepositorio.salvarOrdem`). O aplicativo também
+preserva uma preferência antiga de motor único como primeira opção ao migrar.
 
-Histórico de tentativas e clipes parciais é arquivado antes de alternar. Pacotes
-anteriores que não têm ordem continuam no serviço original, evitando mudança
-silenciosa de sessões antigas. A ordem modificada no painel vale para os próximos
-vídeos. Gemini continua usando um clipe de 10s em 9:16, Flow duas cenas e montagem
-local o renderizador com fotos, voz e legendas. Todos terminam na conferência.
+Mudar **Ordem** no painel **não** afeta apenas vídeos futuros: logo ao salvar, o
+app chama `OrdemGeracao.sincronizarPendentesComPreferencia`, percorrendo itens em
+`AGUARDANDO_FLOW` que não estejam em execução ativa no momento:
 
-Validação: testes JVM da migração, da identificação de recusa e das fases que
-bloqueiam alternância; teste instrumentado com banco em memória e arquivos e
-preferências isolados verifica Gemini → Flow → local, arquivo de histórico e
-bloqueio durante envio incerto. Nenhuma cota real é esgotada para simular recusa.
+- Se a sessão ainda estiver sem envio/download ativo (`podeAlternar`), não tiver
+  sessão iniciada, tiver versão de pacote diferente **ou** possuir erro
+  registrado (`permitirComErro = true`), o app arquiva a tentativa anterior
+  (`FlowRepositorio.arquivarTentativa`) e recria `pacote.json` e `sessao-auto.json`
+  para o primeiro método disponível da nova ordem (ou o primeiro da ordem, se
+  todos estiverem indisponíveis).
+- Sessões com envio incerto (`ENVIO_ARMADO`), geração em curso (`GERANDO`),
+  resultado observado (`RESULTADO`), download (`OPCOES_DOWNLOAD`/`BAIXANDO`) ou
+  importação (`IMPORTANDO`) **sem erro registrado** são preservadas.
+- Ao tocar em **Iniciar ou retomar geração automática** em `FlowActivity`, o app
+  também executa `OrdemGeracao.sincronizarComPreferencia` com `permitirComErro = true`.
+
+Já o botão **Trocar gerador deste vídeo** em `FlowActivity` aplica uma troca
+explícita (`forcarMotor`) para o método escolhido pelo operador. Quando a sessão
+tem etapa que bloqueia troca automática (`!podeAlternar`), a tela pede
+confirmação antes de arquivar a tentativa anterior e substituir o pacote.
+
+> **Cuidado antes de substituir uma sessão com erro:** tanto a sincronização com
+> `permitirComErro = true` quanto a troca explícita em `FlowActivity` arquivam o
+> registro corrente e criam uma nova versão do pacote. Se o erro ocorreu após um
+> envio que pode ter sido aceito no Gemini ou no Flow, confira o histórico no
+> aplicativo Google antes de trocar ou iniciar outra geração.
+
+## Alternância automática durante falhas
+
+Ao produzir um vídeo em `OrdemGeracao.executar`, cada tentativa verifica primeiro
+`OrdemGeracao.motivoIndisponivel` (contas/cotas no Gemini, app instalado e
+conexão com internet validada).
+
+No **Gemini**, o app usa as contas cadastradas em **Configurar contas do Gemini**
+(`ContasGemini`) ciclicamente entre vídeos, continuando da última tentativa:
+
+- Antes de abrir a interface, a conta é reservada e vinculada à versão do pacote.
+- Falhas antes do envio ou falhas confirmadas sem vídeo (incluindo limites de
+  cota ou resposta apenas em texto) registram a conta tentada em
+  `contasGeminiTentadas` do pacote e tentam a próxima conta disponível que não
+  esteja em espera de cota (`CotaGemini`).
+- Somente depois de esgotar as contas Gemini disponíveis o app passa para o
+  próximo método da ordem (`OrdemGeracao.alternar`).
+
+No **Flow**, uma falha confirmada reembolsada permite uma tentativa extra
+automática (`-T2`) antes de `OrdemGeracao.alternar` avançar na ordem.
+
+A alternância automática (`OrdemGeracao.alternar` e
+`GeminiAutomatico.alternarConta`) é **bloqueada** se a versão da sessão divergir,
+se o item estiver cancelado ou fora de `AGUARDANDO_FLOW`, ou se `podeAlternar`
+for falso. `podeAlternar` exige que todas as cenas estejam em `PREPARAR`,
+`FALHOU_CONFIRMADO` ou `CONCLUIDA`, com ao menos uma cena pendente:
+
+- `ENVIO_ARMADO`, `GERANDO`, `RESULTADO`, `OPCOES_DOWNLOAD`, `BAIXANDO` e
+  `IMPORTANDO` preservam a sessão e **impedem** a troca automática.
+
+## Cotas, papel de cada método e montagem
+
+Não existe consulta independente de saldo/cota nesta integração por interface:
+app instalado e internet não garantem geração; o limite de cota só é conhecido
+pela resposta observada no Google. Cada conta Gemini possui espera própria em
+`CotaGemini`. Falhas na etapa de montagem (`MontagemFlowWorker`) devolvem o item
+para `AGUARDANDO_FLOW`, sem registrar cota ou falta de créditos.
+
+- **Gemini:** solicita um clipe de 10s em 9:16; na importação automática exige
+  proporção 9:16 e duração válida (`> 0`), sem exigir exatamente 10s.
+- **Google Flow:** solicita duas cenas de 6s em 9:16; na importação automática
+  aceita clipes de 5,5–8,5s por cena.
+- **Montagem local:** renderiza a partir de 1 a 3 fotos reais do produto com
+  motion design, voz e legendas.
+
+Nos caminhos Gemini e Flow, a montagem final expande a duração para preservar a
+locução natural completa (mínimo de 10s e alvo mínimo de 10,1s), realiza
+análise visual das cenas (`AnaliseVideoProduto`) substituindo por fotos reais em
+caso de reprovação ou indisponibilidade, e incorpora a foto real no MP4 antes de
+encaminhar para a conferência humana (`PRONTO`).
+
+## Validação
+
+As regras de normalização, fases que bloqueiam alternância, reconhecimento de
+recusa/cota e sincronização de preferência estão cobertas em testes JVM
+(`OrdemGeracaoTest`, `RotacaoContasGeminiTest`, `CotaGeminiTest`) e em testes
+instrumentados isolados em memória (`OrdemGeracaoDeviceTest` e
+`RotacaoGeminiDeviceTest`), sem consumir gerações reais do Google. Consulte o
+[guia de testes](testes.md).

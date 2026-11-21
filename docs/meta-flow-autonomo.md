@@ -51,7 +51,9 @@ abrange a preparação, a operação do Flow, os downloads e a montagem.
 | Cancelar pela lixeira | API real de remoção + sessão persistente + bloqueio de callbacks testados no Android |
 | Preservar aprovação humana | #112 terminou PRONTO com aprovadaEm e horario nulos |
 
-69 testes JVM e quatro testes instrumentados de sessão/remoção passaram na entrega.
+69 testes JVM e quatro testes instrumentados de sessão/remoção passaram na entrega
+de **20/11/2026** (para os testes e ajustes atuais, consulte [o guia de testes](testes.md)
+e [os ajustes de produção e conferência](ajustes-producao-e-conferencia.md)).
 A preparação opt-in do caso #112 é separada da prova real: o teste de preparação
 não gera MP4 nem simula sucesso do Google. A conclusão foi observada posteriormente
 no aparelho e conferida no banco, arquivos e vídeo exportado.

@@ -42,10 +42,11 @@ Os passos da Shopee mantêm a validação da home e os seletores de acessibilida
   a tela apagada como espera manual; CPU limitada durante o processamento.
 - `AndroidManifest.xml`: Activity privada, sem entrada nos recentes.
 
-## Validação no Redmi Note 8 / Android 13
+## Validação no Redmi Note 8 / Android 13 (20/11/2026)
 
-114 testes JVM e 17 instrumentados selecionados passaram. O teste de despertar
-usa alarme RTC_WAKEUP real com a tela comprovadamente apagada e percorre a mesma
+Naquela data, 114 testes JVM e 17 instrumentados selecionados passaram (para
+comandos e suíte atuais com `-s SERIAL`, consulte [o guia de testes](testes.md)).
+O teste de despertar usa alarme RTC_WAKEUP real com a tela comprovadamente apagada e percorre a mesma
 rotina de decisão do AgendaReceiver e a preparação real de Publicacao.executar.
 Banco Room e preferências são próprios do ensaio. Um URI inválido faz a operação
 parar antes de alterar o MediaStore ou executar a macro; nenhuma publicação é feita.

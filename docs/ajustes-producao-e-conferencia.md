@@ -72,7 +72,9 @@ vinculado à sua conta para não gerar duplicatas.
 
 ## Validação
 
-- 139 testes unitários aprovados.
+### Rodada inicial de produção e conferência (21/11/2026)
+
+- 139 testes unitários aprovados antes da inclusão dos testes de rotação/curtidos.
 - 5 testes de mídia/cotas no Redmi Note 8: renderização com uma e três fotos,
   locução de 14 segundos, cotas independentes e importação com áudio preservado,
   mínimo de 10 segundos e foto do produto presente em três instantes do MP4.

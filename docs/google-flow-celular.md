@@ -1,120 +1,139 @@
 # Google Flow automático no celular
 
-Implementado e homologado em 20/11/2026 no Redmi Note 8, Android 13, Google Flow
-1.620.2. O executor usa a interface nativa do Google, sem API do Flow nem API de
-postagem da Shopee. A geração do roteiro mantém o provedor de IA já configurado.
-Veja a [meta](meta-flow-autonomo.md) e as [evidências reais](homologacao-flow-autonomo.md).
+Documentação revisada em **21/11/2026**. O executor opera a interface nativa do
+app Google Flow (`com.google.android.apps.labs.whisk`), sem API do Flow nem API
+de postagem da Shopee. A geração de roteiro e as análises visuais mantêm o
+provedor de IA configurado no assistente inicial. Veja a
+[meta do Flow autônomo](meta-flow-autonomo.md), o registro datado de
+[homologação inicial](homologacao-flow-autonomo.md) e os
+[ajustes atuais](ajustes-producao-e-conferencia.md).
 
 ## Uso
 
 1. Deixe o app oficial Google Flow instalado e conectado à sua conta. Ative a
    acessibilidade da Fábrica e conceda as permissões solicitadas no setup.
-2. No painel, mantenha **Vídeos: Google Flow no celular** selecionado.
-3. Na Shopee, compartilhe um anúncio com **Fábrica Shopee Autônoma**.
+2. No painel (`PainelActivity`), configure **Ordem** colocando **Flow** na
+   posição desejada entre Gemini, Flow e Montagem local.
+3. Na Shopee, compartilhe um anúncio com **Fábrica Shopee Autônoma** ou cole o
+   link em **Colar link de um produto**.
 4. Deixe o celular desbloqueado. Após preparar os dados e o roteiro, o app abre
-   o Flow, cria os projetos, anexa a foto, preenche os prompts e gera duas cenas.
-   Ele confere 9:16/x1, baixa os resultados, valida os clipes e monta com voz e legendas.
-5. Acompanhe em **Acompanhar geração no Google Flow**. O vídeo pronto aparece
-   em **Conferir e aprovar vídeo**. Assista antes de aprovar.
+   o Flow a frio, cria os projetos por cena, anexa a foto exata, preenche os
+   prompts e gera duas cenas. Ele confere `9:16`/`x1`, baixa os resultados,
+   valida os clipes, realiza análise visual e monta com voz, legendas e foto
+   real incorporada.
+5. Acompanhe na fila pelo botão **Gerar / acompanhar vídeo (Flow)** (ou **Abrir
+   geração do vídeo** pela conferência). O vídeo pronto aparece para aprovação em
+   **Conferir e aprovar vídeo**. Assista antes de aprovar.
 6. Somente a aprovação humana libera o agendamento. A agenda pausada impede
-   agendamento/publicação; a preparação e a geração continuam disponíveis.
+   agendamento e publicação automática; a preparação e a geração continuam
+   disponíveis.
 
 Não é necessário escolher fotos, colar prompts, apertar Gerar ou importar clipes
 por cena. O PC serve para desenvolvimento/instalação e não executa esse caminho.
-A alternativa de montagem local com fotos continua disponível no painel.
 
 ## Publicar imediatamente da conferência
 
 O botão **Publicar Imediatamente** oferece a confirmação **Aprovar e Iniciar Agora**.
-Essa confirmação aprova o vídeo PRONTO e reserva a execução de forma atômica, fora
-da grade. Antes da correção de 20/11/2026, o botão chamava uma rotina que recusava
-PRONTO e retornava uma falha genérica. A agenda continua sem poder iniciar PRONTO
-sem a decisão humana; dois toques concorrentes só reservam uma execução.
+Essa confirmação aprova o vídeo `PRONTO` e reserva a execução de forma atômica,
+fora da grade (`aprovarEIniciarPublicacao`), limpando eventual horário anterior
+da grade. A agenda continua sem poder iniciar `PRONTO` sem a decisão humana;
+dois toques concorrentes só reservam uma execução.
 
 O app informa o motivo disponível se não conseguir iniciar, inclusive tarefa já
 em andamento, tela bloqueada ou falha de isolamento do vídeo. A validação dessa
-correção usa `PublicarAgoraDeviceTest`, com banco em memória e sem executar a
+operação usa `PublicarAgoraDeviceTest`, com banco em memória e sem executar a
 macro da Shopee ou modificar os registros do usuário.
 
-## Retomada e erros
+## Retomada, ordem e erros
 
-A sessão fica no armazenamento privado, separada do pacote versionado. Cada
-cena tem projeto estável: `FAB{id}-{versaoEmBase36}-C{cena}`. A intenção de Gerar
-é persistida antes do toque. Após interrupção, a acessibilidade retoma o projeto
-existente e observa o resultado; não envia outro pedido por falta de recibo.
-Projetos antigos são buscados na lista; a retomada de um envio nunca cria projeto novo.
+A sessão fica no armazenamento privado (`sessao-auto.json`), separada do pacote
+versionado (`pacote.json`). Cada cena tem projeto estável:
+`FAB{id}-{versaoEmBase36}-C{cena}`. A intenção de Gerar é persistida
+(`ENVIO_ARMADO`) antes do toque. Após interrupção, a acessibilidade retoma o
+projeto existente e observa o resultado; nunca envia outro pedido por falta de
+recibo. Projetos antigos são buscados na lista; a retomada de um envio não cria
+projeto novo.
 
-O Flow é aberto no modo **Animar** da referência correta, que já é geração de
-vídeo. A configuração homologada é **Veo 3.1 - Lite**, **9:16**, **x1**. O prompt
-pede 6 segundos por cena; o arquivo automático aceita 5,5–8,5 s, pois a
-interface pode entregar 8s mesmo com pedido de 6s. Não há seletor
-separado de duração nessa tela da versão homologada. O download usa 720p original;
-a montagem conserva duração suficiente para a narração completa e exporta pelo menos 10s em
-1080×1920 com narração portuguesa, legendas acima do centro e foto real do anúncio.
+O Flow é aberto no modo **Animar** da referência correta. O seletor de modelo
+(`ControlesFlow.seletorModelo`) aceita tanto rótulos **Veo** (como `Veo 3.1 -
+Lite`) quanto **Animar / Animate** com multiplicador (`x1`..`x4`), e confirma
+**9:16** e **x1**. O prompt pede 6 segundos por cena; a validação automática
+aceita **5,5–8,5s** por clipe, pois o modelo pode entregar ~8s mesmo com pedido
+de 6s. O download usa `720p\nTamanho original`.
 
-Uma falha explicitamente reembolsada permite uma tentativa extra, em projeto
-`-T2`, mantendo o recibo anterior. Duas falhas param a sessão. Mensagens incertas,
-login/permissões ausentes, interface diferente ou download ambíguo preservam o
-estado e exibem o erro. **Iniciar ou retomar geração automática** acompanha o
-pedido existente; não apaga seu recibo nem repete Gerar automaticamente.
+Na montagem final (`MontagemFlowWorker` e `VideoRenderEngine`):
 
-No caso #105, o Google informou falha ao gerar áudio. Isso é erro da geração
-remota; o app detectou a falha e encerrou após o limite. Para solicitar outro
-pacote após conferir o problema, remova o item e compartilhe o anúncio novamente.
-Não há compra automática de créditos ou assinatura. O Gemini pode alternar entre contas previamente configuradas; veja os [ajustes de 21/11/2026](ajustes-producao-e-conferencia.md).
+- A duração acompanha a narração natural completa, com mínimo de 10s e alvo
+  mínimo de **10,1s**, expandindo automaticamente quando a locução é maior.
+- `AnaliseVideoProduto` compara a foto de referência com quadros em 15%, 50% e
+  85%; em caso de reprovação ou indisponibilidade da análise, o material gerado
+  é substituído pela montagem local com fotos reais do anúncio.
+- A foto real do produto é incorporada ao MP4 no canto superior esquerdo antes de
+  entrar em `PRONTO`.
 
-Pacotes do modo guiado anterior não são iniciados em massa pela atualização.
-Use **Iniciar ou retomar geração automática** para ativar um deles. Clipes antigos
-sem recibo não são sobrescritos por gerações novas; quando os dois já existem,
-a tela oferece montar os clipes importados.
+Uma falha explicitamente reembolsada permite uma tentativa extra automática em
+projeto `-T2`, mantendo o recibo anterior (`falhas`). Duas falhas param a sessão;
+conforme a **Ordem** configurada, `OrdemGeracao.alternar` pode então avançar
+para o próximo método disponível. Mensagens incertas, login/permissões ausentes,
+interface diferente ou download ambíguo preservam o estado e exibem o erro.
+
+**Iniciar ou retomar geração automática** em `FlowActivity` alinha pendências
+elegíveis (incluindo sessões com erro) à preferência atual do painel via
+`OrdemGeracao.sincronizarComPreferencia`, e nunca apaga um envio incerto sem
+erro ou repete Gerar cegamente. Já **Trocar gerador deste vídeo** força o método
+escolhido mediante confirmação caso haja etapa em curso (`!podeAlternar`).
+Confira o resultado no app Google antes de substituir uma sessão com erro. Veja
+mais detalhes em [ordem dos geradores](ordem-geracao.md).
+
+Pacotes antigos sem flag automática não são iniciados em massa pela fila; use
+**Iniciar ou retomar geração automática** para ativar um deles. Clipes já
+importados sem recibos não são sobrescritos; quando os dois existem sem sessão,
+`FlowActivity` oferece **Montar clipes já importados**.
 
 ## Referência, downloads e lixeira
 
-A foto é exportada em álbum próprio, com nome `FAB-FLOW-{id}-{sha12}.jpg` (ou a
-extensão original). O seletor encontra esse nome exato, revela o arquivo inteiro
-e usa sua ação nativa. O botão de prévia não é confundido com seleção. Os limites
-reais são usados na contingência por gesto, inclusive em paisagem.
+A foto é exportada em álbum próprio, com nome `FAB-FLOW-{id}-{sha12}.{ext}`.
+`FlowInterface` encontra esse nome exato no seletor do Android, revela o item
+inteiro na tela e usa sua ação nativa (com contingência por gesto fora do botão
+de prévia).
 
-O download se ancora no projeto e no único resultado de vídeo da cena. Antes da
+O download ancora-se no projeto e no único resultado de vídeo da cena. Antes da
 confirmação final são salvos os IDs já presentes no MediaStore e o instante.
-Somente arquivo novo, publicado, não vazio e de propriedade do app Google Flow
-pode ser associado. Dois candidatos interrompem o fluxo: não se escolhe o mais
-recente. O formato/duração são validados, e os hashes impedem usar o mesmo clipe
-nas duas cenas. A montagem confere novamente os hashes privados da sessão.
+Somente arquivo novo, publicado (`!pendente`), não vazio e de propriedade do
+Google Flow (`com.google.android.apps.labs.whisk`) pode ser associado. Dois
+candidatos interrompem o fluxo. O formato/duração são validados e os hashes
+SHA-256 impedem usar o mesmo clipe nas duas cenas.
 
-A lixeira marca CANCELADO primeiro, cancela a sessão e aguarda o executor do Flow
-parar, além de cancelar os trabalhos de produção/montagem. Callbacks atrasados
-não podem salvar PRONTO, aprovar, agendar nem recolocar o item na fila. O vídeo
-já exportado na galeria é preservado. Uma solicitação remota já aceita pelo Google
-pode terminar lá; a Fábrica não continua baixando ou montando o item cancelado.
+A lixeira (`FilaLocal.remover`) marca `CANCELADO` primeiro, cancela a sessão e
+o executor em curso no serviço, cancela os trabalhos do WorkManager e limpa as
+fotos em `filesDir/videos/<id>/`. Callbacks atrasados não salvam `PRONTO`,
+aprovam ou agendam. O vídeo já exportado na galeria é preservado.
 
-Flow e Shopee compartilham um único executor de acessibilidade. A gravação de
-macros também bloqueia o início de outra tarefa. Mudanças na interface do Google
-ou outro seletor de arquivos podem exigir adaptação; o app para com a sessão salva.
-A conferência humana também deve verificar se o vídeo gerado representa fielmente
-as características do anúncio; ter anexado a foto correta não garante fidelidade do modelo.
+Flow, Gemini e Shopee compartilham o único executor de acessibilidade; gravação
+de macros e reserva de tela de publicação também bloqueiam execução simultânea.
+A pílula flutuante (`PopupTrabalhoOverlay`) mostra o andamento sem receber toques.
 
-## Validação e desenvolvimento
+## Validação e registros históricos
 
-69 testes JVM; quatro testes instrumentados de sessão/remoção; ciclo real #112
-com duas gerações/downloads e montagem. Os detalhes e comandos ficam em
-[homologacao-flow-autonomo.md](homologacao-flow-autonomo.md).
+- **Validação atual:** consulte [o guia de testes](testes.md) e os
+  [ajustes de produção e conferência](ajustes-producao-e-conferencia.md) para
+  as suítes JVM atuais e testes instrumentados seguros/opt-in (incluindo o
+  reconhecimento de `Animar / x1` e fluxo até `Gerar` habilitado).
+- **Registro histórico (20/11/2026):** na homologação inicial do Flow autônomo
+  (Google Flow `1.620.2`, Redmi Note 8 / Android 13), foram registrados 69
+  testes JVM, 4 testes instrumentados de sessão/remoção (`FlowAutoStoreDeviceTest`
+  e `RemoverFilaDeviceTest`) e o ciclo real `#112` com duas gerações, downloads,
+  retomada após atualização e montagem de `10,6s`. Detalhes e limites daquela
+  homologação permanecem em [homologacao-flow-autonomo.md](homologacao-flow-autonomo.md).
 
-O teste completo do painel aguarda a produção do Flow e termina na conferência
-humana. Não aprova o resultado nem inicia a macro de postagem no modo Flow.
-O setup instrumentado de homologação exige opt-in e usa créditos reais; não faz
-parte da suíte normal nem equivale, sozinho, a uma geração concluída.
+O botão interno **Teste Completo (Produto Aleatório)** do painel aguarda a
+produção configurada e, no modo Flow/Gemini, termina na conferência humana sem
+aprovar nem publicar. O setup opt-in `PrepararHomologacaoFlowDeviceTest` pode
+disparar geração real com créditos da conta; não execute apenas para repetir
+provas já obtidas.
 
-Logs, mídia e cópias privadas do banco ficam ignorados em `saida/flow-autonomo/`.
-Não versionar contas, tokens, banco do usuário ou capturas pessoais.
+Logs, mídia e cópias privadas ficam ignorados em `saida/`. Não versionar
+contas, tokens, banco do usuário ou capturas pessoais.
 
-## Abertura e acompanhamento
-
-O executor abre o Flow a frio e aguarda a interface carregada antes de navegar.
-Não envia Voltar durante o splash. A intenção persistida de Gerar/Baixar continua
-impedindo duplicação após interrupção. A pílula flutuante mostra a etapa de
-trabalho, sem receber toques. O modo local usa fotos com fundo blur e card
-animado; não usa barras pretas para completar o enquadramento.
-
-Antes da macro de publicação e do teste completo de galeria, a Shopee precisa
-confirmar a home por metadados. Veja [reinício da Shopee](reinicio-shopee.md).
+Antes da macro de publicação e do teste completo de galeria, a Shopee confirma a
+home por metadados. Veja [reinício da Shopee](reinicio-shopee.md).

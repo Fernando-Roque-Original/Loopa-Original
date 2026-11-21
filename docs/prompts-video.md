@@ -1,18 +1,21 @@
-# Direção visual baseada nas fotos
+# Direção visual, prompts e duração
 
-Os pedidos de vídeo são montados em inglês por PromptFlow. O Gemini recebe um
-único pedido de 10s/9:16/720x1280/30fps. O Flow mantém duas cenas de 6s, com a
-mesma direção de fotografia e ações adaptadas a esse formato.
+Documentação revisada em **21/11/2026**. Os pedidos de vídeo enviados aos apps
+Google são montados em inglês por `PromptFlow`. O Gemini recebe um único pedido
+de 10s/9:16/720×1280/30 fps; o Google Flow recebe duas cenas de 6s no mesmo
+formato e com ações adaptadas.
+
+## Fonte visual e regras dos pedidos
 
 A imagem anexada é a única fonte de características visuais. Título e
-prompt_visual produzido pela IA de texto não entram mais no pedido enviado ao
-gerador: antes, descrições inferidas do título (por exemplo, uma cor ou botão)
-podiam contrariar a imagem real. Os nomes do título continuam na legenda do
-anúncio para identificar o produto, mas não são usados para instruir o vídeo.
+`prompt_visual` produzido pela IA de texto não entram no pedido enviado ao
+gerador (`PromptFlow.gemini` e `PromptFlow.cenas`), evitando que detalhes
+inferidos do título contrariem a foto real. Os nomes do título permanecem na
+legenda do anúncio para identificar o produto.
 
-Direção obrigatória:
+Direção obrigatória aplicada em todos os prompts de vídeo:
 
-- POV UGC dinâmico; somente mãos e objetos/roupas, sem modelos humanos.
+- POV UGC dinâmico; somente mãos e objetos/roupas, sem rostos ou modelos humanos.
 - Preservar cor visível, proporções, textura, costura e posição da estampa.
 - Não revelar lados, botões, bolsos ou mecanismos ausentes na referência.
 - Demonstrar funcionamento ou elasticidade somente se sustentados pela foto;
@@ -21,42 +24,80 @@ Direção obrigatória:
   interface ou logotipos da referência.
 - Anonimizar personagens/motivos protegidos sem redesenhar a peça; não enviar
   nomes de marcas, franquias ou personagens extraídos do título.
-- Negative prompt literal fornecido pelo usuário incluído em todos os pedidos.
+- `PromptFlow.NEGATIVO` incluído literalmente em todos os pedidos.
 
-No Gemini, a sequência é gancho/apoio do produto em 0–1,5s; cortes e detalhes em
-1,5–7s; produto estável em 7–10s. Objetos frágeis são apoiados sem queda. Os cortes
-não autorizam inventar novos ângulos ou partes ocultas.
+No Gemini, o pedido descreve gancho/apoio do produto em `0.0-1.5s`; cortes e
+detalhes em `1.5-7.0s`; e produto estável em `7.0-10.0s` (objetos frágeis são
+apoiados sem queda). Os cortes não autorizam inventar ângulos ou partes ocultas.
 
-Texto e fade são feitos na montagem, e não desenhados pelo modelo: CONFIRA JÁ,
-centralizado na safe zone, duas palavras, nos últimos 30% do vídeo. O fade cobre
-o quadro inteiro ao final. No Gemini o vídeo final mantém 10s; no Flow o fechamento
-acompanha a duração total da montagem das duas cenas. As legendas faladas usam Roboto bold de 94 px em blocos de até três palavras,
-centralizadas acima do meio (base em y≈790 no canvas 1080×1920). A narração sintetizada perde o silêncio inicial antes da
-montagem, preserva o CTA e não narra as instruções de voz.
+## Voz, legendas e fechamento
 
-A IA de texto retorna direcao_voz como cabeçalho separado de roteiro. A direção
-é PT-BR, ágil/comercial/persuasiva e adequada ao nicho, sem saudações ou pausas
-introdutórias. A voz efetiva continua sendo uma voz offline PT-BR instalada no
-Android; o cabeçalho não troca o sintetizador nem promete um gênero indisponível.
-A conferência exibe essa direção acima do roteiro para os novos pacotes.
+A IA de texto retorna `direcao_voz` como cabeçalho separado do `roteiro`. A
+direção indica voz PT-BR ágil, comercial e persuasiva adequada ao nicho, sem
+saudações ou pausas iniciais. A narração efetiva usa uma voz offline PT-BR
+instalada no Android (`TextToSpeech`); `direcao_voz` é exibida na conferência
+para o operador, sem trocar o sintetizador nem narrar o cabeçalho dentro do
+áudio (`RegrasUgc`).
+
+Na preparação da locução (`VideoRenderEngine`), o silêncio inicial é removido
+antes da montagem (no caminho local, também o silêncio final), preservando o
+CTA do carrinho e a velocidade natural da fala (`tempo = 1.0`).
+
+Texto e fade são aplicados na montagem (`LegendasAss` e `VideoRenderEngine`):
+
+- Legendas faladas em `Roboto` bold, `94 px`, blocos de até 3 palavras,
+  centralizadas acima do centro (base em `y = 790`, `MarginV = 1130` no canvas
+  `1080×1920`).
+- Fechamento `CONFIRA JÁ` (`96 px`, negrito, centralizado na safe zone em
+  `540,960`) nos últimos 30% do vídeo, seguido de fade-out para preto no final.
+
+## Duração, análise visual e foto real
+
+O pedido enviado ao gerador **não fixa** a duração final do MP4. Em todos os
+caminhos, `VideoRenderEngine.verificarSaida` exige saída `1080×1920` (H.264 via
+`h264_mediacodec` / NV12 e áudio AAC) com **pelo menos 10 segundos**:
+
+- **Gemini:** solicita 1 clipe de 10s em 9:16; na importação automática,
+  `GeminiAutomatico` exige apenas proporção **9:16** e duração válida (`> 0`),
+  permitindo aproveitar também resultados menores, como clipes de 8s.
+- **Google Flow:** solicita 2 cenas de 6s em 9:16; na importação automática,
+  `FlowAutomatico` aceita clipes entre **5,5s e 8,5s** por cena.
+- **Montagem de clipes (`VideoRenderEngine.montarClipesFlow`):** usada para
+  Gemini, Flow e vídeo importado pelo usuário. Calcula a duração total como
+  `maxOf(10.1, duracaoFonte, duracaoAudio + 0.15)` (ou `maxOf(10.1, duracaoFonte)`
+  quando mantém a locução do arquivo importado), mantendo a fala em velocidade
+  natural (`1.0x`) e estendendo os últimos quadros quando a locução é maior.
+- **Montagem local (`MotionDesignLocal` / `PlanejamentoAudioLocal`):** usada
+  diretamente com 1 a 3 fotos do produto (ou como substituição quando a análise
+  visual reprova o vídeo gerado). Usa `DURACAO_PADRAO_SEG = 10.1` e
+  `maxOf(10.1, duracaoAudioSeg + 0.15)`, com fundo em blur bokeh + vinheta + luz
+  central, card com sombra e borda, paralaxe, brilho diagonal e transições
+  `xfade`. (Medições antigas de ~9,67s em documentos datados referem-se a
+  versões anteriores.)
+
+Nos vídeos gerados por Gemini ou Flow, `MontagemFlowWorker` executa antes da
+sobreposição final uma análise visual via `AnaliseVideoProduto`, comparando a
+foto real de referência com quadros em 15%, 50% e 85% do vídeo. Se a análise
+reprovar a correspondência ou estiver indisponível, o worker substitui o material
+gerado pela montagem local com fotos reais do anúncio. Por fim,
+`VideoRenderEngine.incorporarProduto` sobrepõe a foto real do produto no canto
+superior esquerdo do MP4 final.
 
 ## Verificação
 
-Testes JVM cobrem ausência de título/marcas/descrições inventadas no pedido,
-negative prompt, etapas do Gemini, formato/duração e rejeição de cabeçalho de
-voz dentro da fala. No aparelho, testes isolados verificaram pacote Gemini,
-ordem de geradores e renderização real de um clipe sintético: vídeo/áudio,
-1080x1920, 10s, aparecimento do texto central e último quadro preto.
+- **Testes JVM:** `PromptFlowTest` verifica ausência de título/marcas/descrições
+  inventadas nos prompts, `NEGATIVO`, etapas do Gemini e cenas de 6s do Flow;
+  `RegrasTest` e `LegendaUgcTest` validam regras de roteiro, legenda, remoção de
+  cabeçalho de voz e não rejeição por contagem de palavras;
+  `MotionDesignELegendasTest` verifica agrupamento de palavras, posicionamento de
+  legendas, ausência de barras pretas, alvo mínimo de `10,1s` e expansão com
+  áudio longo.
+- **Testes de aparelho:** `RenderDeviceTest` verifica H.264/AAC `1080×1920`,
+  render local com 1 e 3 fotos, contraste card/blur, legenda branca acima do
+  centro e expansão da duração para áudio de 14s; `FlowDeviceTest` e
+  `ImportacaoVideoDeviceTest` validam montagem de clipes, foto real incorporada e
+  preservação de áudio/legendas importadas. Consulte [o guia de testes](testes.md).
 
-Essa verificação confirma instruções e montagem. Não demonstra que todo resultado
-futuro do Google terá identidade visual correta. A aparência continua sendo
-avaliada pelo operador na conferência. Pacotes e vídeos anteriores não são
-alterados nem reenviados automaticamente ao Google.
-
-## Montagem local e duração
-
-O Flow solicita 6s por cena e aceita clipes de 5,5–8,5s; a montagem normaliza
-cada um para 6s, totalizando 12s. O Gemini mantém um clipe/final de 10s.
-A montagem local dura aproximadamente 9,67s: fundo da própria foto com blur,
-card com sombra e borda, paralaxe, brilho e transições xfade entre fotos.
-As animações são aplicadas localmente e não alteram os pedidos ao Google.
+Esses testes confirmam a construção dos prompts e da montagem, não que toda
+geração remota futura preservará fielmente o produto. A conferência humana na
+`ConferenciaActivity` continua obrigatória antes de aprovar ou publicar.

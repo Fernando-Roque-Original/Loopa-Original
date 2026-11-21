@@ -22,7 +22,7 @@ A macro agora trata album_fabrica como uma busca obrigatória:
 Nenhuma data de arquivo é alterada. As macros já gravadas com o box album_fabrica
 recebem o comportamento novo sem recalibrar ou substituir seus outros passos.
 
-## Validação no aparelho
+## Validação no aparelho (20/11/2026)
 
 Redmi Note 8/Android 13, Shopee ao vivo, anúncio #23 previamente aprovado.
 Um diagnóstico debug, restrito ao receiver com permissão DUMP, executa somente
@@ -38,10 +38,11 @@ Os testes JVM verificam nome exato, cabeçalho/grade visíveis e recusa de uma
 janela de lista ainda aberta. O diagnóstico ao vivo não é teste instrumentado
 JUnit e não é contabilizado como tal.
 
-A versão final também passou no percurso completo dos seis primeiros passos,
-partindo da tela inicial da Shopee: em 15:21:40 o álbum foi confirmado após uma
-rolagem; em 15:21:44 a seleção de FAB-23 (4).mp4 foi confirmada; em 15:21:47 o
-ensaio parou e restaurou as outras mídias. Suíte JVM: 91 testes, zero falhas.
+A versão de 20/11/2026 também passou no percurso completo dos seis primeiros
+passos, partindo da tela inicial da Shopee: em 15:21:40 o álbum foi confirmado
+após uma rolagem; em 15:21:44 a seleção de FAB-23 (4).mp4 foi confirmada; em
+15:21:47 o ensaio parou e restaurou as outras mídias. Suíte JVM naquela entrega:
+91 testes, zero falhas.
 
 ## Pré-condição antes de abrir a biblioteca
 
