@@ -97,6 +97,16 @@ internal object LegendasAss {
     }
 }
 
+/** Mantém a voz natural e expande o vídeo para conter toda a fala. */
+internal object PlanejamentoAudioLocal {
+    const val DURACAO_PADRAO_SEG = 10.1
+    internal data class Plano(val duracaoTotalSeg: Double, val tempoAudio: Double, val duracaoFalaFinalSeg: Double)
+    fun calcular(duracaoAudioSeg: Double): Plano {
+        require(duracaoAudioSeg.isFinite() && duracaoAudioSeg > 0.0) { "A voz não produziu áudio utilizável." }
+        return Plano(maxOf(DURACAO_PADRAO_SEG, duracaoAudioSeg + 0.15), 1.0, duracaoAudioSeg)
+    }
+}
+
 /**
  * Prepara camadas de motion design para a montagem local a partir de fotos paradas:
  * - Fundo 9:16 preenchido com blur bokeh suave + vinheta + luz de estúdio (sem bordas pretas)
@@ -139,6 +149,7 @@ internal object MotionDesignLocal {
         transicaoSeg: Double,
         caminhoAss: String,
         tempoAudio: Double,
+        duracaoTotalSeg: Double = PlanejamentoAudioLocal.DURACAO_PADRAO_SEG,
     ): String {
         fun num(v: Double) = String.format(Locale.ROOT, "%.5f", v)
         val n = quantidadeSlides
@@ -195,8 +206,9 @@ internal object MotionDesignLocal {
             }
         }
 
-        partes += "${streamJunto}ass=filename=$caminhoAss:fontsdir=/system/fonts,fade=t=in:st=0:d=0.18,fade=t=out:st=9.45:d=0.22[v]"
-        partes += "[$idxAudio:a]atempo=${num(tempoAudio)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a]"
+        val fadeOutSt = (duracaoTotalSeg - 0.22).coerceAtLeast(0.5)
+        partes += "${streamJunto}ass=filename=$caminhoAss:fontsdir=/system/fonts,fade=t=in:st=0:d=0.18,fade=t=out:st=${num(fadeOutSt)}:d=0.22[v]"
+        partes += "[$idxAudio:a]atempo=${num(tempoAudio)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,apad,atrim=duration=${num(duracaoTotalSeg)}[a]"
         return partes.joinToString(";")
     }
 

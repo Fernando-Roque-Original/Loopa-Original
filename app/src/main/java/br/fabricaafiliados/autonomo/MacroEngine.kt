@@ -15,12 +15,31 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import java.io.File
 
 internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val modoTesteSeguro: Boolean = false) {
+    private data class CardConfirmadoBusca(
+        val textoCard: String,
+        val centerY: Int,
+        val metodo: String,
+    )
+    private var cardConfirmadoNaBusca: CardConfirmadoBusca? = null
+    private var usandoCurtidos = false
+
     suspend fun reproduzir(macro: Macro, passos: List<PassoMacro>, variaveis: Map<String, String> = emptyMap()) {
+        usandoCurtidos = false
+        cardConfirmadoNaBusca = null
         require(passos.isNotEmpty() && passos.size <= 100)
         require(macro.pacote != svc.packageName) { "Escolha outro aplicativo para a macro." }
+        val semPublicar = variaveis["SEM_PUBLICAR"] == "true"
+        if (semPublicar) {
+            require(macro.pacote == MacroPadraoShopee.PACOTE_SHOPEE &&
+                passos.map { it.seletor.removePrefix("box:") } == MacroPadraoShopee.obterPassos().map { it.seletor.removePrefix("box:") }) {
+                "Preparar sem publicar exige a macro padrão atual da Shopee. Selecione-a no painel."
+            }
+        }
         if (modoTesteSeguro) {
             require(macro.pacote == MacroPadraoShopee.PACOTE_SHOPEE && passos.any {
                 it.seletor.removePrefix("box:").startsWith("btn_post", ignoreCase = true)
@@ -30,6 +49,10 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         else svc.abrirAplicativo(macro.pacote)
         esperarJanela(macro.pacote)
 
+        if (macro.pacote == MacroPadraoShopee.PACOTE_SHOPEE && !variaveis["LINK_PRODUTO"].isNullOrBlank()) {
+            curtirProduto(variaveis.getValue("LINK_PRODUTO"), variaveis["PRODUTO"].orEmpty())
+        }
+        var vincularManualmente = false
         var carrinhoValidado = false
         val produtoTitulo = variaveis["PRODUTO"] ?: variaveis["produto"]
 
@@ -41,11 +64,20 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
             svc.atualizarPopupTrabalho("Passo ${i + 1}/${passos.size} · $nomeAmigavel")
             FabricaLog.i("MacroEngine", "Passo ${i + 1}/${passos.size} ${p.tipo} seletor='${p.seletor}' (${p.texto.take(40)})")
 
+            val nomeBox = p.seletor.removePrefix("box:")
+            val passoProduto = nomeBox in setOf("abrir_produtos", "produtos_todos", "produtos_curtidos", "pesquisar_produto", "adicionar_produto", "confirmar_produto")
+            if (vincularManualmente && passoProduto) continue
+            // A entrega manual pára antes de qualquer ação de publicação, inclusive sem carrinho.
+            if (semPublicar && nomeBox.startsWith("btn_post", true)) {
+                svc.atualizarPopupTrabalho("Pronto para revisão manual na Shopee")
+                return
+            }
+
             // Antes de clicar em Publicar (btn_post), valida o carrinho laranja via OCR/acessibilidade + cor
             if (!carrinhoValidado &&
                 macro.pacote == MacroPadraoShopee.PACOTE_SHOPEE &&
                 !produtoTitulo.isNullOrBlank() &&
-                (p.seletor.equals("btn_post", ignoreCase = true) || p.seletor.endsWith("btn_post"))
+                (p.seletor.removePrefix("box:").startsWith("btn_post", ignoreCase = true))
             ) {
                 carrinhoValidado = true
                 val inicioCarrinho = System.currentTimeMillis()
@@ -59,6 +91,7 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                     resCarrinho?.valido == true,
                     resCarrinho?.motivo ?: "Validação não pôde ser executada."
                 )
+                check(resCarrinho?.valido == true) { "Produto vinculado não confirmado. ${resCarrinho?.motivo.orEmpty()}" }
             }
 
             // A execução anterior publicou por engano; o teste precisa chegar
@@ -78,6 +111,19 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IllegalStateException) {
+                if (semPublicar && passoProduto) {
+                    vincularManualmente = true
+                    repeat(4) {
+                        if (svc.coletarCandidatosComMapa(macro.pacote).first.none { it.resourceId.endsWith("/et_caption") }) {
+                            svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                            delay(700)
+                        }
+                    }
+                    check(svc.coletarCandidatosComMapa(macro.pacote).first.any { it.resourceId.endsWith("/et_caption") }) {
+                        "Escolha o produto manualmente na tela aberta da Shopee."
+                    }
+                    continue
+                }
                 FabricaLog.sessaoAtual.registrarFalha("passo_falhou", "Passo ${i + 1} (${p.seletor}): ${e.message}")
                 svc.salvarScreenshotFalha(rotuloPasso)
                 throw IllegalStateException("Passo ${i + 1}: ${e.message}", e)
@@ -91,10 +137,144 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
             delay(p.esperaMs.coerceIn(0, 120_000))
         }
 
-        // Se for publicação na Shopee: após publicar, aguarda 10 segundos, fecha a Shopee e volta para o app
-        if (macro.pacote == "com.shopee.br") {
-            delay(10_000)
+        // Ao fim da publicação na Shopee: navega por 1 minuto no Live e Vídeo como humano,
+        // depois fecha a Shopee e volta para o app (e executarMacro desliga a tela em seguida).
+        if (!semPublicar && NavegacaoPosPostagem.deveExecutarPosPostagem(macro.pacote, passos, modoTesteSeguro)) {
+            executarPosPostagemShopee(macro.pacote)
+        }
+    }
+
+    internal suspend fun abaCurtidosConfirmada(pacote: String): Boolean {
+        val (nos, _) = svc.coletarCandidatosComMapa(pacote)
+        if (SelecaoCurtidos.confirmada(nos)) return true
+        val abas = nos.filter(SelecaoCurtidos::ehAba)
+        if (abas.isEmpty()) return false
+        val bmp = svc.capturarTelaBitmap() ?: return false
+        return try {
+            val tela = svc.tamanhoTela()
+            if (bmp.width != tela.x || bmp.height != tela.y) return false
+            val pixels = IntArray(bmp.width * bmp.height)
+            bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+            abas.any { SelecaoCurtidos.confirmadaVisual(bmp.width, bmp.height, pixels, it) }
+        } finally { bmp.recycle() }
+    }
+
+    private suspend fun selecionarAbaCurtidos(pacote: String) {
+        usandoCurtidos = false
+        cardConfirmadoNaBusca = null
+        val fim = SystemClock.elapsedRealtime() + 15_000L
+        var ultimoToque = 0L
+        do {
+            coroutineContext.ensureActive()
+            val (nos, _) = svc.coletarCandidatosComMapa(pacote)
+            if (abaCurtidosConfirmada(pacote)) {
+                // A lista precisa mostrar o curtido mais recente, mesmo se a Shopee recordar outro filtro.
+                val recente = nos.firstOrNull { it.visible && it.enabled && it.texto.equals("Mais Recente", true) }
+                if (recente != null) {
+                    val tela = svc.tamanhoTela()
+                    val x = recente.caixa.centerX.toFloat() / tela.x
+                    val y = recente.caixa.centerY.toFloat() / tela.y
+                    check(gesto(pacote, x, y, x, y, 85)) { "Não foi possível ordenar os curtidos por Mais Recente." }
+                    delay(1_000)
+                }
+                FabricaLog.i("MacroEngine", "Aba Curtidos confirmada; será usado o primeiro produto, sem busca.")
+                return
+            }
+            val aba = nos.filter(SelecaoCurtidos::ehAba).minByOrNull { it.caixa.area }
+            if (aba != null && SystemClock.elapsedRealtime() - ultimoToque >= 2_500L) {
+                val tela = svc.tamanhoTela()
+                // Toca o próprio rótulo: ACTION_CLICK num ancestral pode manter a aba Todos.
+                val x = aba.caixa.centerX.toFloat() / tela.x
+                val y = aba.caixa.centerY.toFloat() / tela.y
+                check(gesto(pacote, x, y, x, y, 85)) { "Não foi possível tocar na aba Curtidos." }
+                ultimoToque = SystemClock.elapsedRealtime()
+            }
+            delay(350)
+        } while (SystemClock.elapsedRealtime() < fim)
+        error("A Shopee não confirmou a aba Curtidos. A seleção do produto foi interrompida.")
+    }
+
+    private suspend fun curtirProduto(link: String, titulo: String) {
+        val url = requireNotNull(LinkShopee.doTexto(link)) { "Link do produto inválido." }
+        svc.atualizarPopupTrabalho("Abrindo e curtindo o produto do anúncio…")
+        svc.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url.toString()))
+            .setPackage(MacroPadraoShopee.PACOTE_SHOPEE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        val ui = FlowInterface(svc, MacroPadraoShopee.PACOTE_SHOPEE)
+        ui.esperar("A Shopee não confirmou a página do produto do anúncio.", 30_000) {
+            it.resourceId == "labelProductPageProductName" && RegrasUgc.validarProdutoNoTexto(it.texto, titulo).valido
+        }
+        val alvo = ui.esperar("Não foi possível identificar o botão Curtir do produto. Nenhum vídeo foi publicado.", 30_000) {
+            CurtidaProduto.ehControle(it)
+        }
+        if (CurtidaProduto.jaCurtido(alvo)) {
+            ui.tocar(alvo)
+            ui.esperar("A Shopee não confirmou a remoção da curtida anterior.", 12_000) {
+                CurtidaProduto.ehControle(it) && !CurtidaProduto.jaCurtido(it)
+            }
+        }
+        val descurtido = ui.esperar("Botão Curtir indisponível.", 12_000) {
+            CurtidaProduto.ehControle(it) && !CurtidaProduto.jaCurtido(it)
+        }
+        ui.tocar(descurtido)
+        ui.esperar("A Shopee não confirmou a nova curtida do produto.", 12_000) { CurtidaProduto.ehControle(it) && CurtidaProduto.jaCurtido(it) }
+        // Volta à página inicial para iniciar os passos de publicação já calibrados.
+        svc.reiniciarAplicativo(MacroPadraoShopee.PACOTE_SHOPEE)
+        esperarJanela(MacroPadraoShopee.PACOTE_SHOPEE)
+    }
+
+    private suspend fun executarPosPostagemShopee(pacote: String) {
+        try {
+            FabricaLog.i("MacroEngine", "Iniciando navegação humanizada de 60s no Live e Vídeo da Shopee…")
+            svc.atualizarPopupTrabalho("Navegando no Live e Vídeo (60s)…", "NÃO MEXA · Pós-postagem")
+
+            // Se após publicar a Shopee voltou à home em vez do feed, entra na aba Live e Vídeo.
+            if (svc.raizAlvo(pacote) != null) {
+                val (nos, mapa) = svc.coletarCandidatosComMapa(pacote, apenasJanelaAtiva = true)
+                if (!NavegacaoPosPostagem.estaNoFeedLiveEVideo(nos)) {
+                    val abaLive = nos.filter(ReinicioShopee::ancora).minByOrNull { it.caixa.area }
+                    val noAba = abaLive?.let { mapa[it.indice] }
+                    if (noAba != null && tocarNo(pacote, noAba)) {
+                        FabricaLog.i("MacroEngine", "Aba Live e Vídeo aberta para navegação pós-postagem.")
+                        delay(2_500L)
+                    }
+                }
+            }
+
+            val acoes = NavegacaoPosPostagem.planejar(NavegacaoPosPostagem.DURACAO_PADRAO_MS)
+            val fimAlvo = SystemClock.elapsedRealtime() + NavegacaoPosPostagem.DURACAO_PADRAO_MS
+            var deslizesExecutados = 0
+
+            for (acao in acoes) {
+                var esperaRestante = acao.pausaAntesMs
+                while (esperaRestante > 0L) {
+                    coroutineContext.ensureActive()
+                    val faltaTotal = fimAlvo - SystemClock.elapsedRealtime()
+                    if (faltaTotal <= 0L || !svc.telaLivre()) break
+                    val segs = ((faltaTotal + 999L) / 1_000L).coerceAtLeast(1L)
+                    svc.atualizarPopupTrabalho("Navegando no Live e Vídeo (${segs}s)…")
+                    val fatia = minOf(1_000L, esperaRestante, faltaTotal)
+                    delay(fatia)
+                    esperaRestante -= fatia
+                }
+                if (SystemClock.elapsedRealtime() >= fimAlvo || !svc.telaLivre()) break
+                val d = acao.deslize
+                if (d != null && svc.raizAlvo(pacote) != null) {
+                    val ok = runCatching {
+                        svc.despacharGesto(d.x1, d.y1, d.x2, d.y2, d.duracaoMs)
+                    }.getOrDefault(false)
+                    if (ok) deslizesExecutados++
+                }
+            }
+
+            FabricaLog.i("MacroEngine", "Navegação pós-postagem concluída ($deslizesExecutados deslizes em 60s). Saindo da Shopee…")
+            svc.atualizarPopupTrabalho("Saindo da Shopee e voltando ao app…")
             svc.fecharShopeeEVoltar()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A postagem já foi concluída; falha na navegação pós-postagem não deve invalidar o envio.
+            FabricaLog.w("MacroEngine", "Navegação pós-postagem encerrada com ressalva: ${e.message}")
+            runCatching { svc.fecharShopeeEVoltar() }
         }
     }
 
@@ -141,6 +321,15 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                 }
                 if (nomeBox == "rotulo_ia") {
                     garantirRotuloIa(pacote)
+                    return
+                }
+                if (nomeBox in setOf("produtos_curtidos", "produtos_todos") && pacote == MacroPadraoShopee.PACOTE_SHOPEE) {
+                    selecionarAbaCurtidos(pacote)
+                    usandoCurtidos = true
+                    return
+                }
+                if (nomeBox == "adicionar_produto" && pacote == MacroPadraoShopee.PACOTE_SHOPEE) {
+                    selecionarProdutoNosResultados(pacote, p, vars)
                     return
                 }
                 val videoGaleria = if (nomeBox == "selecionar_video") {
@@ -250,67 +439,450 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                 }
             }
             TipoPasso.TYPE_TEXT -> {
-                var n: AccessibilityNodeInfo? = null
-                var alvoX = p.x
-                var alvoY = p.y
-
-                if (seletor.startsWith("box:")) {
-                    val nomeBox = seletor.removePrefix("box:").trim()
-                    val box = svc.detectarBox(
-                        nomeBox = nomeBox,
-                        pacote = pacote,
-                        timeoutMs = 3_000L,
-                        fallbackX = p.x,
-                        fallbackY = p.y,
-                    )
-                    if (box != null) {
-                        alvoX = box.centroX
-                        alvoY = box.centroY
-                        if (box.no != null && box.no.isEditable && !box.no.isPassword) {
-                            n = box.no
-                        }
-                    }
-                } else if (seletor.isNotBlank()) {
-                    n = buscarNo(pacote, timeoutMs = if (temCoord) 2500 else 6000) {
-                        it.isEditable && !it.isPassword && (idBate(it.viewIdResourceName, seletor) ||
-                            it.hintText?.toString()?.contains(seletor, ignoreCase = true) == true ||
-                            it.text?.toString()?.contains(seletor, ignoreCase = true) == true)
-                    }
-                }
-
-                val temAlvoCoord = alvoX in 0.001f..0.999f && alvoY in 0.001f..0.999f
-                if (n == null && temAlvoCoord) {
-                    gesto(pacote, alvoX, alvoY, alvoX, alvoY, 85)
-                    delay(400)
-                    n = buscarNo(pacote, timeoutMs = 2500) { it.isEditable && !it.isPassword && it.isFocused }
-                        ?: buscarNo(pacote, timeoutMs = 2000) { it.isEditable && !it.isPassword }
-                }
-
-                if (n != null) {
-                    val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, texto) }
-                    val ok = n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                    if (!ok && temAlvoCoord) {
-                        val clip = svc.getSystemService(android.content.ClipboardManager::class.java)
-                        clip?.setPrimaryClip(android.content.ClipData.newPlainText("texto", texto))
-                        n.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-                    }
-                } else if (temAlvoCoord) {
-                    val clip = svc.getSystemService(android.content.ClipboardManager::class.java)
-                    clip?.setPrimaryClip(android.content.ClipData.newPlainText("texto", texto))
-                    gesto(pacote, alvoX, alvoY, alvoX, alvoY, 85)
-                }
-
                 val ehBusca = p.texto.contains("{BUSCA}", ignoreCase = true) ||
-                              p.texto.contains("busca", ignoreCase = true) ||
-                              p.seletor.contains("search", ignoreCase = true) ||
-                              p.seletor.contains("pesquisar", ignoreCase = true)
+                    p.texto.contains("busca", ignoreCase = true) ||
+                    p.seletor.contains("search", ignoreCase = true) ||
+                    p.seletor.contains("pesquisar", ignoreCase = true)
+
+                if (ehBusca && pacote == MacroPadraoShopee.PACOTE_SHOPEE) {
+                    if (usandoCurtidos) return // Compatibilidade com macros antigas que ainda têm busca.
+                    pesquisarProdutoProgressivamente(pacote, seletor, p, texto, temCoord, vars)
+                    return
+                }
+
+                val (campo, _) = preencherCampoTexto(pacote, seletor, p, texto, temCoord)
                 if (ehBusca) {
                     delay(600)
-                    pressionarEnterOuPesquisar(pacote, n)
+                    pressionarEnterOuPesquisar(pacote, campo)
                 }
             }
             TipoPasso.DELAY -> Unit
         }
+    }
+
+    private suspend fun preencherCampoTexto(
+        pacote: String,
+        seletor: String,
+        p: PassoMacro,
+        texto: String,
+        temCoord: Boolean,
+        reutilizarEditavelAberto: Boolean = false,
+        coordConhecida: Pair<Float, Float>? = null,
+    ): Pair<AccessibilityNodeInfo?, Pair<Float, Float>?> {
+        var n: AccessibilityNodeInfo? = null
+        var alvoX = coordConhecida?.first ?: p.x
+        var alvoY = coordConhecida?.second ?: p.y
+
+        if (reutilizarEditavelAberto) {
+            n = buscarNo(pacote, timeoutMs = 1_200) { it.isEditable && !it.isPassword }
+        }
+
+        if (n == null && seletor.startsWith("box:")) {
+            val nomeBox = seletor.removePrefix("box:").trim()
+            val box = svc.detectarBox(
+                nomeBox = nomeBox,
+                pacote = pacote,
+                timeoutMs = if (reutilizarEditavelAberto) 1_500L else 3_000L,
+                fallbackX = alvoX,
+                fallbackY = alvoY,
+            )
+            if (box != null) {
+                alvoX = box.centroX
+                alvoY = box.centroY
+                if (box.no != null && box.no.isEditable && !box.no.isPassword) {
+                    n = box.no
+                }
+            }
+        } else if (n == null && seletor.isNotBlank()) {
+            n = buscarNo(pacote, timeoutMs = if (temCoord) 2500 else 6000) {
+                it.isEditable && !it.isPassword && (idBate(it.viewIdResourceName, seletor) ||
+                    it.hintText?.toString()?.contains(seletor, ignoreCase = true) == true ||
+                    it.text?.toString()?.contains(seletor, ignoreCase = true) == true)
+            }
+        }
+
+        val temAlvoCoord = alvoX in 0.001f..0.999f && alvoY in 0.001f..0.999f
+        if (n == null && temAlvoCoord) {
+            gesto(pacote, alvoX, alvoY, alvoX, alvoY, 85)
+            delay(400)
+            n = buscarNo(pacote, timeoutMs = 2500) { it.isEditable && !it.isPassword && it.isFocused }
+                ?: buscarNo(pacote, timeoutMs = 2000) { it.isEditable && !it.isPassword }
+        }
+
+        if (n != null) {
+            if (!n.isFocused) {
+                n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                delay(150)
+                n.refresh()
+            }
+            val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, texto) }
+            val ok = n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            delay(150)
+            val atual = if (n.refresh()) n.text?.toString().orEmpty().trim() else ""
+            if ((!ok || (texto.isNotBlank() && !atual.equals(texto.trim(), ignoreCase = true))) && temAlvoCoord) {
+                val clip = svc.getSystemService(android.content.ClipboardManager::class.java)
+                clip?.setPrimaryClip(android.content.ClipData.newPlainText("texto", texto))
+                n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, atual.length)
+                })
+                n.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            }
+        } else if (temAlvoCoord) {
+            val clip = svc.getSystemService(android.content.ClipboardManager::class.java)
+            clip?.setPrimaryClip(android.content.ClipData.newPlainText("texto", texto))
+            gesto(pacote, alvoX, alvoY, alvoX, alvoY, 85)
+        }
+        val coordFinal = if (temAlvoCoord) alvoX to alvoY else coordConhecida
+        return n to coordFinal
+    }
+
+    private fun fotosReferenciaDe(vars: Map<String, String>): List<File> =
+        (vars["FOTOS_BASE"] ?: vars["fotos_base"]).orEmpty()
+            .split('|')
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .map(::File)
+            .filter(File::isFile)
+
+    /**
+     * Pesquisa o produto na Shopee encurtando progressivamente o nome e validando
+     * os cards encontrados tanto pelo TÍTULO quanto pelas IMAGENS de referência
+     * (comparação visual local + visão de IA + rolagem da lista de resultados).
+     */
+    private suspend fun pesquisarProdutoProgressivamente(
+        pacote: String,
+        seletor: String,
+        p: PassoMacro,
+        buscaInicial: String,
+        temCoord: Boolean,
+        vars: Map<String, String>,
+    ) {
+        cardConfirmadoNaBusca = null
+        val tituloProduto = (vars["PRODUTO"] ?: vars["produto"]).orEmpty().trim()
+        val fotosBase = fotosReferenciaDe(vars)
+        val consultas = BuscaProgressivaProduto.gerarConsultas(tituloProduto, buscaInicial)
+        if (consultas.isEmpty()) {
+            val (campo, _) = preencherCampoTexto(pacote, seletor, p, buscaInicial, temCoord)
+            delay(600)
+            pressionarEnterOuPesquisar(pacote, campo)
+            return
+        }
+
+        var melhorConsultaFallback: String? = null
+        var melhorScoreFallback = -1.0
+        var ultimaAvaliacao: BuscaProgressivaProduto.ResultadoTelaProduto? = null
+        var coordBusca: Pair<Float, Float>? = null
+
+        for ((idx, consulta) in consultas.withIndex()) {
+            coroutineContext.ensureActive()
+            svc.atualizarPopupTrabalho("Buscando produto (${idx + 1}/${consultas.size}): ${consulta.take(26)}")
+            FabricaLog.i("MacroEngine", "Busca progressiva ${idx + 1}/${consultas.size}: '$consulta' (fotosRef=${fotosBase.size})")
+
+            val (campo, coordAtual) = preencherCampoTexto(
+                pacote = pacote,
+                seletor = seletor,
+                p = p,
+                texto = consulta,
+                temCoord = temCoord,
+                reutilizarEditavelAberto = idx > 0,
+                coordConhecida = coordBusca,
+            )
+            if (coordAtual != null) coordBusca = coordAtual
+            delay(450)
+            pressionarEnterOuPesquisar(pacote, campo)
+
+            val avaliacao = aguardarResultadoBusca(
+                pacote = pacote,
+                tituloProduto = tituloProduto,
+                esperaInicialMs = if (idx == 0) 900L else 1_200L,
+                timeoutMs = 3_500L,
+                temFotosBase = fotosBase.isNotEmpty(),
+            )
+            ultimaAvaliacao = avaliacao
+
+            if (avaliacao.botoesAdicionar.isNotEmpty() && fotosBase.isNotEmpty()) {
+                // Analisa visualmente a tela atual e, se não achar, rola até 2 páginas nos resultados.
+                val confirmado = procurarProdutoVisualmenteNaLista(
+                    pacote = pacote,
+                    tituloProduto = tituloProduto,
+                    fotosBase = fotosBase,
+                    maxRolagens = 2,
+                )
+                if (confirmado != null) {
+                    cardConfirmadoNaBusca = confirmado
+                    FabricaLog.i(
+                        "MacroEngine",
+                        "Produto CONFIRMADO (${confirmado.metodo}) na busca ${idx + 1}/${consultas.size} ('$consulta'): '${confirmado.textoCard.take(60)}'"
+                    )
+                    return
+                }
+                if (idx < consultas.lastIndex) {
+                    FabricaLog.i(
+                        "MacroEngine",
+                        "Nenhum card da busca '$consulta' bateu com a foto do produto; encurtando para '${consultas[idx + 1]}'."
+                    )
+                }
+                continue
+            }
+
+            // Sem fotos de referência disponíveis: mantém seleção aprimorada por título (precisão + prefixo).
+            val exato = avaliacao.melhorCorrespondente
+            if (exato != null && exato.scoreTexto >= 0.55) {
+                cardConfirmadoNaBusca = CardConfirmadoBusca(exato.textoCard, exato.botao.caixa.centerY, "TEXTO")
+                FabricaLog.i(
+                    "MacroEngine",
+                    "Produto encontrado na busca ${idx + 1}/${consultas.size} ('$consulta'): " +
+                        "scoreTxt=${"%.2f".format(exato.scoreTexto)} card='${exato.textoCard.take(60)}'"
+                )
+                return
+            }
+
+            if (avaliacao.botoesAdicionar.isNotEmpty()) {
+                if (!avaliacao.temTextosDeCard || tituloProduto.isBlank()) {
+                    FabricaLog.i(
+                        "MacroEngine",
+                        "Resultados encontrados na busca ${idx + 1}/${consultas.size} ('$consulta'): " +
+                            "${avaliacao.botoesAdicionar.size} botão(ões) Adicionar visíveis."
+                    )
+                    return
+                }
+                val parcial = avaliacao.melhorParcial
+                val score = parcial?.scoreTexto ?: 0.0
+                if (score > melhorScoreFallback) {
+                    melhorScoreFallback = score
+                    melhorConsultaFallback = consulta
+                }
+            }
+
+            if (idx < consultas.lastIndex) {
+                FabricaLog.i(
+                    "MacroEngine",
+                    "Busca '$consulta' sem correspondência (botões=${avaliacao.botoesAdicionar.size}, " +
+                        "vazio=${avaliacao.semResultadosExplicito}); encurtando para '${consultas[idx + 1]}'."
+                )
+            }
+        }
+
+        // Apenas sem fotosBase: restaura melhor consulta textual caso a última tentativa tenha ficado vazia.
+        if (fotosBase.isEmpty() &&
+            ultimaAvaliacao?.botoesAdicionar.isNullOrEmpty() &&
+            melhorConsultaFallback != null &&
+            melhorConsultaFallback != consultas.last()
+        ) {
+            FabricaLog.i("MacroEngine", "Restaurando melhor consulta com resultados: '$melhorConsultaFallback'")
+            val (campo, _) = preencherCampoTexto(
+                pacote = pacote,
+                seletor = seletor,
+                p = p,
+                texto = melhorConsultaFallback,
+                temCoord = temCoord,
+                reutilizarEditavelAberto = true,
+                coordConhecida = coordBusca,
+            )
+            delay(450)
+            pressionarEnterOuPesquisar(pacote, campo)
+            aguardarResultadoBusca(pacote, tituloProduto, esperaInicialMs = 1_200L, timeoutMs = 3_000L, temFotosBase = false)
+        }
+    }
+
+    private suspend fun procurarProdutoVisualmenteNaLista(
+        pacote: String,
+        tituloProduto: String,
+        fotosBase: List<File>,
+        maxRolagens: Int,
+    ): CardConfirmadoBusca? {
+        val tela = svc.tamanhoTela()
+        var assinaturaAnterior: List<String>? = null
+        for (pagina in 0..maxRolagens) {
+            coroutineContext.ensureActive()
+            if (pagina > 0) {
+                svc.atualizarPopupTrabalho("Comparando fotos (página ${pagina + 1})…")
+                rolarListaResultados(pacote)
+                delay(850)
+            } else {
+                svc.atualizarPopupTrabalho("Comparando imagens dos produtos…")
+                // Breve pausa para as miniaturas terminarem de carregar na tela.
+                delay(450)
+            }
+            val (candidatos, _) = svc.coletarCandidatosComMapa(pacote)
+            val avaliacao = BuscaProgressivaProduto.avaliarTela(candidatos, tituloProduto, tela.x, tela.y)
+            if (avaliacao.botoesAdicionar.isEmpty()) break
+
+            val assinatura = avaliacao.botoesAdicionar.map { it.textoCard.take(40) }
+            if (pagina > 0 && assinatura == assinaturaAnterior) {
+                FabricaLog.i("MacroEngine", "Lista de produtos chegou ao fim na rolagem $pagina.")
+                break
+            }
+            assinaturaAnterior = assinatura
+
+            val decisao = svc.identificarProdutoVisualmente(
+                tituloProduto = tituloProduto,
+                cards = avaliacao.botoesAdicionar,
+                candidatos = candidatos,
+                fotosBase = fotosBase,
+            )
+            if (decisao.confirmado && decisao.escolhido != null) {
+                return CardConfirmadoBusca(
+                    textoCard = decisao.escolhido.card.textoCard,
+                    centerY = decisao.escolhido.card.botao.caixa.centerY,
+                    metodo = decisao.metodo,
+                )
+            }
+        }
+        return null
+    }
+
+    private suspend fun rolarListaResultados(pacote: String) {
+        val tela = svc.tamanhoTela()
+        val (candidatos, mapa) = svc.coletarCandidatosComMapa(pacote)
+        val rolavel = candidatos.filter { c ->
+            val no = mapa[c.indice] ?: return@filter false
+            c.visible && no.isScrollable && c.caixa.height >= tela.y / 3 && c.caixa.bottom > tela.y / 2
+        }.maxByOrNull { it.caixa.area }
+        if (rolavel != null && mapa[rolavel.indice]?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true) {
+            return
+        }
+        gesto(pacote, 0.50f, 0.78f, 0.50f, 0.30f, 450)
+    }
+
+    private suspend fun aguardarResultadoBusca(
+        pacote: String,
+        tituloProduto: String,
+        esperaInicialMs: Long,
+        timeoutMs: Long,
+        temFotosBase: Boolean,
+    ): BuscaProgressivaProduto.ResultadoTelaProduto {
+        delay(esperaInicialMs)
+        val tela = svc.tamanhoTela()
+        val fim = SystemClock.elapsedRealtime() + timeoutMs
+        var ultima = BuscaProgressivaProduto.ResultadoTelaProduto(emptyList(), false, false)
+        while (true) {
+            coroutineContext.ensureActive()
+            val (candidatos, _) = svc.coletarCandidatosComMapa(pacote)
+            ultima = BuscaProgressivaProduto.avaliarTela(candidatos, tituloProduto, tela.x, tela.y)
+            if (temFotosBase) {
+                // Com fotos de referência, assim que os cards aparecerem já passamos à comparação visual.
+                if (ultima.botoesAdicionar.isNotEmpty()) return ultima
+            } else {
+                if (ultima.melhorCorrespondente != null && ultima.melhorCorrespondente!!.scoreTexto >= 0.55) return ultima
+                if (ultima.botoesAdicionar.isNotEmpty() && (!ultima.temTextosDeCard || tituloProduto.isBlank())) return ultima
+            }
+            if (ultima.semResultadosExplicito && ultima.botoesAdicionar.isEmpty()) return ultima
+            if (SystemClock.elapsedRealtime() >= fim) return ultima
+            delay(300)
+        }
+    }
+
+    /**
+     * Seleciona o botão "Adicionar" do card confirmado visualmente (ou por título).
+     * Nunca clica em produto errado quando há fotos de referência e nenhum card foi confirmado.
+     */
+    private suspend fun selecionarProdutoNosResultados(
+        pacote: String,
+        p: PassoMacro,
+        vars: Map<String, String>,
+    ) {
+        val tituloProduto = (vars["PRODUTO"] ?: vars["produto"]).orEmpty().trim()
+        val fotosBase = fotosReferenciaDe(vars)
+        val confirmadoAntes = cardConfirmadoNaBusca
+        cardConfirmadoNaBusca = null
+        val tela = svc.tamanhoTela()
+
+        val fim = SystemClock.elapsedRealtime() + 4_000L
+        var avaliacao = BuscaProgressivaProduto.ResultadoTelaProduto(emptyList(), false, false)
+        var candidatosAtuais: List<CandidatoNo> = emptyList()
+        var mapaAtual: Map<Int, AccessibilityNodeInfo> = emptyMap()
+
+        while (true) {
+            coroutineContext.ensureActive()
+            val (candidatos, mapa) = svc.coletarCandidatosComMapa(pacote)
+            candidatosAtuais = candidatos
+            mapaAtual = mapa
+            avaliacao = BuscaProgressivaProduto.avaliarTela(candidatos, tituloProduto, tela.x, tela.y)
+            if (avaliacao.botoesAdicionar.isNotEmpty()) break
+            if (SystemClock.elapsedRealtime() >= fim) break
+            delay(250)
+        }
+
+        val alvo: BuscaProgressivaProduto.CardProdutoResultado? = when {
+            usandoCurtidos -> {
+                check(abaCurtidosConfirmada(pacote)) { "A aba Curtidos deixou de estar selecionada." }
+                avaliacao.primeiroBotao ?: error("Nenhum produto apareceu na aba Curtidos.")
+            }
+            confirmadoAntes != null && avaliacao.botoesAdicionar.isNotEmpty() -> {
+                avaliacao.botoesAdicionar.firstOrNull {
+                    confirmadoAntes.textoCard.isNotBlank() && it.textoCard == confirmadoAntes.textoCard
+                } ?: avaliacao.botoesAdicionar.minByOrNull { abs(it.botao.caixa.centerY - confirmadoAntes.centerY) }
+            }
+            fotosBase.isNotEmpty() && avaliacao.botoesAdicionar.isNotEmpty() -> {
+                val decisao = svc.identificarProdutoVisualmente(
+                    tituloProduto = tituloProduto,
+                    cards = avaliacao.botoesAdicionar,
+                    candidatos = candidatosAtuais,
+                    fotosBase = fotosBase,
+                )
+                if (!decisao.confirmado || decisao.escolhido == null) {
+                    svc.salvarScreenshotFalha("produto_nao_confirmado")
+                    error("Produto exato não confirmado pelas imagens na busca da Shopee (${decisao.motivo}). Publicação interrompida para não vincular produto errado.")
+                }
+                decisao.escolhido.card
+            }
+            else -> {
+                avaliacao.melhorCorrespondente
+                    ?: avaliacao.melhorParcial
+                    ?: avaliacao.primeiroBotao
+            }
+        }
+
+        if (alvo != null) {
+            FabricaLog.sessaoAtual.registrarDeteccaoBox("adicionar_produto", true, MetodoDeteccao.ACCESSIBILITY_TEXT.name)
+            if (alvo.jaAdicionado) {
+                FabricaLog.i("MacroEngine", "Produto já estava marcado como Adicionado: '${alvo.textoCard.take(60)}'")
+                return
+            }
+            FabricaLog.i(
+                "MacroEngine",
+                "Selecionando produto confirmado (${confirmadoAntes?.metodo ?: "DIRETO"}, scoreTxt=${"%.2f".format(alvo.scoreTexto)}): " +
+                    "'${alvo.textoCard.take(60)}' bounds=${alvo.botao.caixa}"
+            )
+            val no = mapaAtual[alvo.botao.indice]
+            val cx = alvo.botao.caixa.centerX.toFloat() / tela.x
+            val cy = alvo.botao.caixa.centerY.toFloat() / tela.y
+            val tocou = if (no != null) {
+                tocarNo(pacote, no) || gesto(pacote, cx, cy, cx, cy, p.duracaoMs.coerceIn(35, 900))
+            } else {
+                gesto(pacote, cx, cy, cx, cy, p.duracaoMs.coerceIn(35, 900))
+            }
+            check(tocou) { "Não foi possível tocar em Adicionar no produto encontrado." }
+            return
+        }
+
+        if (fotosBase.isNotEmpty()) {
+            svc.salvarScreenshotFalha("produto_nao_encontrado")
+            error("Produto exato não encontrado na busca da Shopee mesmo encurtando o nome e comparando imagens.")
+        }
+
+        // Fallback apenas quando não há fotos de referência (nunca coordenada cega).
+        val box = svc.detectarBox(
+            nomeBox = "adicionar_produto",
+            pacote = pacote,
+            timeoutMs = 2_000L,
+            fallbackX = p.x,
+            fallbackY = p.y,
+        )
+        if (box != null && box.metodo != MetodoDeteccao.COORDENADA_RELATIVA) {
+            val tocou = if (box.usarGestoDireto || box.no == null) {
+                esperarTelaEstavel(450)
+                gesto(pacote, box.centroX, box.centroY, box.centroX, box.centroY, p.duracaoMs.coerceIn(35, 900))
+            } else {
+                tocarNo(pacote, box.no) || gesto(pacote, box.centroX, box.centroY, box.centroX, box.centroY, p.duracaoMs.coerceIn(35, 900))
+            }
+            check(tocou) { "Não foi possível clicar em 'adicionar_produto'." }
+            return
+        }
+
+        error("Nenhum produto encontrado na busca da Shopee mesmo após encurtar o nome.")
     }
 
     private suspend fun pressionarEnterOuPesquisar(pacote: String, no: AccessibilityNodeInfo?) {

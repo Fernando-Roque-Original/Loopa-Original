@@ -55,7 +55,7 @@ internal object RegrasUgc {
         require(!saudacao.containsMatchIn(c.roteiro)) { "O roteiro precisa começar pelo gancho." }
         val final = c.roteiro.trim().trimEnd('.', '!', '?')
         require(ctas.any { final.endsWith(it, ignoreCase = true) }) { "CTA do carrinho ausente." }
-        require(palavras.findAll(c.roteiro).count() in 18..34) { "Roteiro longo ou curto para a narração prevista." }
+        require(c.roteiro.isNotBlank()) { "Roteiro ausente." }
         require(c.legenda.length in 1..149 && formatoLegenda.matches(c.legenda.trim())) {
             "A legenda deve ter até 149 caracteres, uma frase e duas ou três hashtags."
         }
@@ -65,6 +65,23 @@ internal object RegrasUgc {
                 cp in setOf(0x2B50, 0x2B55, 0x2B1B, 0x2B1C, 0x2934, 0x2935, 0xFE0F, 0x200D, 0x20E3)
         }) { "A legenda contém emoji." }
         require(c.promptVisual.isNotBlank()) { "Prompt visual ausente." }
+    }
+
+    /** Corrige a apresentação sem depender de a IA acertar o limite em outra chamada. */
+    fun normalizarLegenda(legenda: String, titulo: String?): String {
+        val hash = Regex("#[\\p{L}\\p{N}_]+")
+        val tags = hash.findAll(legenda).map { it.value }.filter { it.length <= 24 }.distinct().take(3).toMutableList()
+        for (padrao in listOf("#achadinhos", "#shopee")) if (tags.size < 2 && padrao !in tags) tags += padrao
+        val sufixo = " " + tags.joinToString(" ")
+        val limite = 149 - sufixo.length
+        fun montar(texto: String): String {
+            val limpo = hash.replace(texto, " ").replace(Regex("\\s+"), " ").trim().trim('"', '\'')
+            val prefixo = if (limpo.length <= limite) limpo else limpo.take(limite + 1).substringBeforeLast(' ', limpo.take(limite)).trimEnd()
+            return prefixo.trimEnd(',', ';', ':', '-') + sufixo
+        }
+        val candidata = montar(legenda)
+        return if (hash.replace(candidata, "").isBlank() ||
+            runCatching { exigirNomeDoProduto(candidata, titulo) }.isFailure) montar(titulo.orEmpty()) else candidata
     }
 
     /**
@@ -136,6 +153,7 @@ internal object RegrasUgc {
             .map { it.value }
             .filter { it.length >= 4 && it !in conectivos }
             .distinct()
+            .take(6)
             .toList()
         if (distintivas.size < 2) return
         val casaram = distintivas.count { it in daLegenda }
@@ -159,7 +177,7 @@ internal object RegrasUgc {
         Não coloque o cabeçalho de voz, instruções de cena ou marcações de tempo dentro do roteiro.
         Comece a narração no milissegundo zero com um gancho direto de utilidade, sem saudações, introduções ou pausas iniciais.
         Faça frases curtas e comerciais. Não afirme cor, material, elasticidade, resistência, compatibilidade ou funcionamento que não estejam comprovados. O título sozinho não comprova características visuais.
-        Use 18 a 34 palavras para 9 a 10 segundos. Termine exatamente com uma destas frases:
+        Prefira um roteiro objetivo com 20 a 45 palavras. A duração acompanha a locução, com vídeo de pelo menos 10 segundos. Termine exatamente com uma destas frases:
         ${ctas.joinToString(" ou ")}.
         Em nenhuma parte mencione preço, moeda, centavos, parcelas, custo, barato ou desconto.
         A legenda tem de citar o nome do produto como ele aparece no anúncio: use as

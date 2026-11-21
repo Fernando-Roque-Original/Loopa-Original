@@ -1,11 +1,14 @@
 package br.fabricaafiliados.autonomo
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import android.graphics.Bitmap
+import android.graphics.Path
 import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
@@ -296,13 +299,181 @@ class ShopeeAutoPosterService : AccessibilityService() {
         }
     }
 
+    internal suspend fun despacharGesto(
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+        duracaoMs: Long,
+    ): Boolean {
+        if (listOf(x1, y1, x2, y2).any { it !in 0f..1f }) return false
+        val tela = tamanhoTela()
+        fun escalar(v: Float, limite: Int) = (v * (limite - 1)).roundToInt().toFloat()
+        val path = Path().apply {
+            moveTo(escalar(x1, tela.x), escalar(y1, tela.y))
+            if (x1 != x2 || y1 != y2) lineTo(escalar(x2, tela.x), escalar(y2, tela.y))
+        }
+        val dur = duracaoMs.coerceIn(50L, 2_000L)
+        val gesto = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, dur))
+            .build()
+        return withTimeoutOrNull(dur + 4_000L) {
+            suspendCancellableCoroutine { c ->
+                val callback = object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        if (c.isActive) c.resume(true)
+                    }
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        if (c.isActive) c.resume(false)
+                    }
+                }
+                val despachado = dispatchGesture(gesto, callback, null)
+                if (!despachado && c.isActive) c.resume(false)
+            }
+        } ?: true
+    }
+
+    private fun coletarCandidatosRecentes(): Pair<List<CandidatoNo>, Map<Int, AccessibilityNodeInfo>> {
+        val raizes = buildList {
+            rootInActiveWindow?.takeIf {
+                it.packageName?.toString() != packageName && it.refresh()
+            }?.let { add(it) }
+            for (win in windows) {
+                val r = win.root ?: continue
+                val pkg = r.packageName?.toString()
+                if (pkg != null && pkg != packageName && !contains(r) && r.refresh()) {
+                    add(r)
+                }
+            }
+        }
+        if (raizes.isEmpty()) return emptyList<CandidatoNo>() to emptyMap()
+
+        val fila = ArrayDeque<AccessibilityNodeInfo>().apply { raizes.forEach(::add) }
+        val candidatos = ArrayList<CandidatoNo>(64)
+        val mapa = HashMap<Int, AccessibilityNodeInfo>(64)
+        var idx = 0
+        while (fila.isNotEmpty() && idx < 1200) {
+            val n = fila.removeFirst()
+            val r = Rect().apply(n::getBoundsInScreen)
+            candidatos += CandidatoNo(
+                indice = idx,
+                resourceId = n.viewIdResourceName.orEmpty(),
+                texto = n.text?.toString().orEmpty(),
+                contentDesc = n.contentDescription?.toString().orEmpty(),
+                hintText = n.hintText?.toString().orEmpty(),
+                className = n.className?.toString().orEmpty(),
+                caixa = CaixaPx.deRect(r),
+                clickable = n.isClickable,
+                editable = n.isEditable,
+                visible = n.isVisibleToUser,
+                enabled = n.isEnabled,
+            )
+            mapa[idx] = n
+            idx++
+            for (i in 0 until n.childCount) n.getChild(i)?.let(fila::add)
+        }
+        return candidatos to mapa
+    }
+
+    private fun dispensarNoRecentes(no: AccessibilityNodeInfo?): Boolean {
+        var atual: AccessibilityNodeInfo? = no
+        repeat(5) {
+            val alvo = atual ?: return false
+            if (!alvo.refresh()) return false
+            val acaoFechar = alvo.actionList.firstOrNull { acao ->
+                acao.id == AccessibilityNodeInfo.ACTION_DISMISS || RecentesShopee.ehAcaoFechar(acao.label)
+            }
+            if (acaoFechar != null && alvo.performAction(acaoFechar.id)) {
+                return true
+            }
+            atual = alvo.parent
+        }
+        return false
+    }
+
+    /**
+     * Fecha a Shopee se ela estiver aberta (primeiro plano ou nos aplicativos recentes)
+     * para garantir abertura limpa antes da macro e saída limpa após a navegação final.
+     */
+    internal suspend fun fecharShopeeSeAberta(pacote: String = MacroPadraoShopee.PACOTE_SHOPEE): Boolean {
+        if (!telaLivre()) return false
+        var fechouCard = false
+        try {
+            if (rootInActiveWindow?.packageName?.toString() == pacote) {
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                delay(650)
+            }
+            if (performGlobalAction(GLOBAL_ACTION_RECENTS)) {
+                delay(900)
+                val tela = tamanhoTela()
+                var assinaturaAnterior: String? = null
+                for (tentativa in 0 until 5) {
+                    if (!telaLivre()) break
+                    val (nos, mapa) = coletarCandidatosRecentes()
+                    var card = RecentesShopee.encontrarCardShopee(nos, tela.x, tela.y)
+                    if (card != null) {
+                        val noCard = mapa[card.indice]
+                        val dispensouPorAcao = dispensarNoRecentes(noCard)
+                        if (dispensouPorAcao) {
+                            delay(550)
+                            val (aposAcao, _) = coletarCandidatosRecentes()
+                            if (RecentesShopee.encontrarCardShopee(aposAcao, tela.x, tela.y) == null) {
+                                fechouCard = true
+                                FabricaLog.i("ReinicioShopee", "Shopee fechada nos recentes via ação de acessibilidade.")
+                                break
+                            }
+                        }
+                        if (RecentesShopee.cardPrecisaCentralizar(card.caixa, tela.x)) {
+                            val centrar = RecentesShopee.gestoCentralizarCard(card.caixa, tela.x)
+                            despacharGesto(centrar.x1, centrar.y1, centrar.x2, centrar.y2, centrar.duracaoMs)
+                            delay(450)
+                            val (centralizados, _) = coletarCandidatosRecentes()
+                            card = RecentesShopee.encontrarCardShopee(centralizados, tela.x, tela.y) ?: card
+                        }
+                        val deslize = RecentesShopee.gestoFecharCard(card.caixa, tela.x, tela.y)
+                        despacharGesto(deslize.x1, deslize.y1, deslize.x2, deslize.y2, deslize.duracaoMs)
+                        delay(600)
+                        fechouCard = true
+                        FabricaLog.i("ReinicioShopee", "Shopee fechada nos recentes por deslize.")
+                        break
+                    }
+                    val assinatura = nos.filter { it.visible && (it.texto.isNotBlank() || it.contentDesc.isNotBlank()) }
+                        .joinToString("|") { "${it.texto}:${it.contentDesc}" }
+                    if (tentativa > 0 && assinatura == assinaturaAnterior) break
+                    assinaturaAnterior = assinatura
+                    // No Pixel Launcher / AOSP os apps mais antigos ficam à esquerda: arrasta para a direita.
+                    despacharGesto(0.20f, 0.48f, 0.84f, 0.48f, 260L)
+                    delay(550)
+                }
+            }
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            delay(450)
+            runCatching {
+                getSystemService(ActivityManager::class.java)?.killBackgroundProcesses(pacote)
+            }
+            delay(350)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FabricaLog.w("ReinicioShopee", "Fechamento prévio da Shopee teve ressalva: ${e.message}")
+            runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }
+            delay(350)
+        }
+        return fechouCard
+    }
+
     internal suspend fun fecharShopeeEVoltar() {
-        performGlobalAction(GLOBAL_ACTION_HOME)
-        delay(600)
+        fecharShopeeSeAberta(MacroPadraoShopee.PACOTE_SHOPEE)
         val intent = Intent(this, PainelActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         startActivity(intent)
+    }
+
+    internal fun desligarTela(): Boolean {
+        val ok = runCatching { performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) }.getOrDefault(false)
+        FabricaLog.i("ShopeeAutoPoster", "Comando de desligar tela ao fim da macro: ok=$ok")
+        return ok
     }
 
     /**
@@ -338,14 +509,20 @@ class ShopeeAutoPosterService : AccessibilityService() {
         require(pacote == MacroPadraoShopee.PACOTE_SHOPEE) { "Home ainda não homologada para $pacote." }
         require(timeoutMs > 0)
         check(telaLivre()) { "Desbloqueie o aparelho para preparar a Shopee." }
-        atualizarPopupTrabalho("Conferindo tela inicial da Shopee…")
+        atualizarPopupTrabalho("Fechando a Shopee (se aberta)…")
+        val fechou = fecharShopeeSeAberta(pacote)
+        FabricaLog.i("ReinicioShopee", "Preparação pré-macro: fechouNosRecentes=$fechou; abrindo Shopee do zero.")
+        atualizarPopupTrabalho("Abrindo a Shopee do zero…")
+        val intentInicial = packageManager.getLaunchIntentForPackage(pacote)
+            ?: error("O aplicativo alvo não tem uma tela inicial disponível.")
+        intentInicial.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        startActivity(intentInicial)
         val inicio = SystemClock.elapsedRealtime()
         var voltas = 0
         var relancou = false
         var voltouAoLauncher = false
         var assinaturaAnterior: List<String>? = null
         var desdeRelancamento = inicio
-        if (rootInActiveWindow?.packageName?.toString() != pacote) abrirAplicativo(pacote)
         try {
             while (SystemClock.elapsedRealtime() - inicio < timeoutMs) {
                 check(telaLivre()) { "A tela foi bloqueada; preparação da Shopee interrompida." }
@@ -389,7 +566,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
                         delay(1_000)
                     }
                     ReinicioShopee.Acao.AGUARDAR -> {
-                        if (!voltouAoLauncher && voltas > 0 && ativo != pacote &&
+                        if (!voltouAoLauncher && ativo != pacote &&
                             SystemClock.elapsedRealtime() - desdeRelancamento > 7_000) {
                             check(performGlobalAction(GLOBAL_ACTION_HOME)) { "Não foi possível abrir a tela inicial do Android." }
                             abrirAplicativo(pacote)
@@ -1094,6 +1271,166 @@ class ShopeeAutoPosterService : AccessibilityService() {
         }
     }
 
+    /**
+     * Compara os cards visíveis na busca da Shopee com as fotos de referência do anúncio:
+     * 1. Comparação local rápida (NCC + histograma ponderado, <30ms).
+     * 2. Se houver dúvida entre produtos similares, envia colagem numerada (foto alvo × miniaturas)
+     *    para a visão da IA confirmar exatamente qual card corresponde ao anúncio.
+     */
+    internal suspend fun identificarProdutoVisualmente(
+        tituloProduto: String,
+        cards: List<BuscaProgressivaProduto.CardProdutoResultado>,
+        candidatos: List<CandidatoNo>,
+        fotosBase: List<File>,
+    ): DecisaoVisualProduto {
+        if (cards.isEmpty()) {
+            return DecisaoVisualProduto(false, null, emptyList(), "VAZIO", "Nenhum card visível.")
+        }
+        val refsValidas = fotosBase.filter(File::isFile)
+        if (refsValidas.isEmpty()) {
+            val melhorTexto = cards.maxByOrNull { it.scoreTexto }
+            val ok = melhorTexto != null && (melhorTexto.corresponde && melhorTexto.scoreTexto >= 0.55)
+            val avaliados = cards.map { CardAvaliadoVisual(it, it.botao.caixa, 0.0, it.scoreTexto) }
+            return DecisaoVisualProduto(
+                confirmado = ok,
+                escolhido = if (ok) avaliados.firstOrNull { it.card == melhorTexto } else null,
+                avaliados = avaliados,
+                metodo = "SOMENTE_TEXTO",
+                motivo = if (ok) "Sem foto de referência; confirmado por título." else "Sem foto de referência e título insuficiente.",
+            )
+        }
+
+        val tela = tamanhoTela()
+        val bmp = capturarTelaBitmap() ?: run {
+            val melhorTexto = cards.maxByOrNull { it.scoreTexto }
+            val ok = melhorTexto != null && melhorTexto.corresponde && melhorTexto.scoreTexto >= 0.65
+            val avaliados = cards.map { CardAvaliadoVisual(it, it.botao.caixa, 0.0, it.scoreTexto) }
+            return DecisaoVisualProduto(
+                confirmado = ok,
+                escolhido = if (ok) avaliados.firstOrNull { it.card == melhorTexto } else null,
+                avaliados = avaliados,
+                metodo = "SEM_SCREENSHOT",
+                motivo = "Captura indisponível; fallback por título.",
+            )
+        }
+
+        return try {
+            val avaliados = withContext(Dispatchers.Default) {
+                ComparadorVisualProduto.avaliarCardsComScreenshot(
+                    screenshot = bmp,
+                    cards = cards,
+                    candidatos = candidatos,
+                    fotosReferencia = refsValidas,
+                    larguraTela = tela.x,
+                    alturaTela = tela.y,
+                )
+            }
+            val resumoLog = avaliados.mapIndexed { i, av ->
+                "#${i + 1}(vis=${"%.2f".format(Locale.ROOT, av.similaridadeVisual)},txt=${"%.2f".format(Locale.ROOT, av.card.scoreTexto)},'${av.card.textoCard.take(28)}')"
+            }.joinToString(" ")
+            FabricaLog.i("MacroEngine", "Comparação visual de ${avaliados.size} card(s): $resumoLog")
+
+            val ordenados = avaliados.sortedByDescending { it.scoreCombinado }
+            val melhor = ordenados.first()
+            val segundo = ordenados.getOrNull(1)
+            val margemVisual = melhor.similaridadeVisual - (segundo?.similaridadeVisual ?: 0.0)
+
+            // Caminho rápido 1: foto praticamente idêntica (sem gastar chamada de IA)
+            if (melhor.similaridadeVisual >= ComparadorVisualProduto.LIMIAR_VISUAL_EXATO) {
+                return DecisaoVisualProduto(
+                    confirmado = true,
+                    escolhido = melhor,
+                    avaliados = avaliados,
+                    metodo = "VISUAL_EXATO",
+                    motivo = "Foto praticamente idêntica (vis=${"%.2f".format(Locale.ROOT, melhor.similaridadeVisual)}).",
+                )
+            }
+
+            // Caminho rápido 2: visual forte + texto compatível + vantagem clara sobre o 2º lugar
+            if (melhor.similaridadeVisual >= ComparadorVisualProduto.LIMIAR_VISUAL_FORTE &&
+                melhor.card.scoreTexto >= 0.35 &&
+                (segundo == null || margemVisual >= 0.12)
+            ) {
+                return DecisaoVisualProduto(
+                    confirmado = true,
+                    escolhido = melhor,
+                    avaliados = avaliados,
+                    metodo = "VISUAL_E_TEXTO",
+                    motivo = "Visual forte (vis=${"%.2f".format(Locale.ROOT, melhor.similaridadeVisual)}, txt=${"%.2f".format(Locale.ROOT, melhor.card.scoreTexto)}).",
+                )
+            }
+
+            // Desempate / confirmação por Visão de IA com colagem (foto alvo à esquerda × miniaturas numeradas à direita)
+            val respostaIa = withContext(Dispatchers.IO) {
+                try {
+                    val cfg = FabricaDb.obter(this@ShopeeAutoPosterService).dao().config() ?: return@withContext null
+                    if (cfg.credencialAlias.isBlank() || cfg.modelo.isBlank()) return@withContext null
+                    val colagem = ComparadorVisualProduto.montarColagemComparacao(
+                        screenshot = bmp,
+                        avaliados = avaliados,
+                        fotoReferencia = refsValidas.first(),
+                        larguraTela = tela.x,
+                        alturaTela = tela.y,
+                    ) ?: return@withContext null
+                    val chave = Segredos(this@ShopeeAutoPosterService).ler(cfg.credencialAlias)
+                    ClienteIa(Provedor.valueOf(cfg.provedor), cfg.modelo, cfg.endpoint, chave)
+                        .identificarCardProduto(
+                            colagemJpeg = colagem,
+                            tituloProduto = tituloProduto,
+                            cardsTexto = avaliados.take(6).map { it.card.textoCard },
+                        )
+                } catch (e: Exception) {
+                    FabricaLog.w("MacroEngine", "Desempate visual via IA indisponível: ${e.message}")
+                    null
+                }
+            }
+
+            if (respostaIa != null) {
+                FabricaLog.i(
+                    "MacroEngine",
+                    "Visão IA produtos: indice=${respostaIa.indice} conf=${"%.2f".format(Locale.ROOT, respostaIa.confianca)} motivo='${respostaIa.motivo}'"
+                )
+                if (respostaIa.indice in 1..avaliados.size && respostaIa.confianca >= ComparadorVisualProduto.LIMIAR_CONFIANCA_IA) {
+                    return DecisaoVisualProduto(
+                        confirmado = true,
+                        escolhido = avaliados[respostaIa.indice - 1],
+                        avaliados = avaliados,
+                        metodo = "VISAO_IA",
+                        motivo = respostaIa.motivo.ifBlank { "Confirmado visualmente pela IA (#${respostaIa.indice})." },
+                    )
+                }
+                return DecisaoVisualProduto(
+                    confirmado = false,
+                    escolhido = null,
+                    avaliados = avaliados,
+                    metodo = "VISAO_IA_REJEITOU",
+                    motivo = respostaIa.motivo.ifBlank { "Visão IA não confirmou correspondência entre os cards visíveis." },
+                )
+            }
+
+            // Sem IA disponível: aceita apenas se visual + texto concordarem com folga.
+            if (melhor.similaridadeVisual >= 0.66 && melhor.card.scoreTexto >= 0.45) {
+                return DecisaoVisualProduto(
+                    confirmado = true,
+                    escolhido = melhor,
+                    avaliados = avaliados,
+                    metodo = "VISUAL_LOCAL_FALLBACK",
+                    motivo = "Visual local compatível sem IA (vis=${"%.2f".format(Locale.ROOT, melhor.similaridadeVisual)}).",
+                )
+            }
+
+            DecisaoVisualProduto(
+                confirmado = false,
+                escolhido = null,
+                avaliados = avaliados,
+                metodo = "NAO_CONFIRMADO",
+                motivo = "Nenhum card atingiu correspondência visual suficiente (melhor vis=${"%.2f".format(Locale.ROOT, melhor.similaridadeVisual)}).",
+            )
+        } finally {
+            bmp.recycle()
+        }
+    }
+
     @Volatile private var sucessoObservado: Boolean = false
 
     internal fun executarMacro(id: Long, vars: Map<String, String> = emptyMap()): Boolean =
@@ -1127,13 +1464,16 @@ class ShopeeAutoPosterService : AccessibilityService() {
         ultimoResultadoCarrinho = null
         tarefa = escopo.launch {
             val inicioMacro = System.currentTimeMillis()
+            var desligarTelaAoFinal = false
             mostrarPopupTrabalho("NÃO MEXA · Publicando", "Iniciando automação…")
             val desfecho: Result<Boolean> = try {
                 val dao = FabricaDb.obter(this@ShopeeAutoPosterService).dao()
                 val macro = dao.macro(id) ?: error("Macro não encontrada.")
+                val passos = dao.passos(id)
                 FabricaLog.i("ShopeeAutoPoster", "Iniciando macro '${macro.nome}' (id=$id) pacote=${macro.pacote}")
                 atualizarPopupTrabalho("Abrindo ${macro.nome}…", "NÃO MEXA · ${macro.nome.take(18)}")
-                MacroEngine(this@ShopeeAutoPosterService, modoTesteSeguro).reproduzir(macro, dao.passos(id), vars)
+                MacroEngine(this@ShopeeAutoPosterService, modoTesteSeguro).reproduzir(macro, passos, vars)
+                desligarTelaAoFinal = vars["SEM_PUBLICAR"] != "true" && NavegacaoPosPostagem.deveExecutarPosPostagem(macro.pacote, passos, modoTesteSeguro)
                 val duracao = System.currentTimeMillis() - inicioMacro
                 FabricaLog.sessaoAtual.registrarEtapa(
                     "macro_${macro.nome}",
@@ -1163,6 +1503,11 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 if (telaDaMacro === reservaTela) telaDaMacro = null
             }
             if (aoTerminar != null) withContext(Dispatchers.Main.immediate) { aoTerminar(desfecho) }
+            if (desligarTelaAoFinal) {
+                // Aguarda PainelActivity estabilizar no primeiro plano e o WakeLock liberar antes de apagar a tela.
+                delay(1_000L)
+                desligarTela()
+            }
         }
         return true
     }

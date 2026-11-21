@@ -47,4 +47,33 @@ class OrdemGeracaoDeviceTest {
             assertEquals(Estado.AGUARDANDO_FLOW.name, dao.postagem(item.id)!!.estado)
         } finally { db.close(); dir.deleteRecursively(); base.deleteSharedPreferences(pref) }
     }
+
+    @Test fun sincronizarComPreferenciaTrocaItemNaFilaDeGeminiParaFlow() = runBlocking {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(base.cacheDir, "ordem-sync-${System.nanoTime()}").apply { mkdirs() }
+        val pref = "teste-${dir.name}"
+        val c = object : ContextWrapper(base) {
+            override fun getFilesDir() = dir
+            override fun getSharedPreferences(name: String, mode: Int) = base.getSharedPreferences(pref, mode)
+        }
+        val db = Room.inMemoryDatabaseBuilder(base, FabricaDb::class.java).build()
+        try {
+            FlowRepositorio.salvarOrdem(c, listOf("gemini", "flow", "local"))
+            val item = db.receber("https://shopee.com.br/product/77/99", "Produto fila")
+            val dao = db.dao()
+            assertEquals(1, dao.iniciarPreparacao(item.id, 1))
+            assertEquals(1, dao.aguardarFlow(item.id, "roteiro", "legenda", "{}", 2))
+            val inicial = FlowRepositorio.preparar(c, item.id, "Produto fila", ConteudoUgc("roteiro", "legenda", "Hands demonstrating"))
+            FlowAutoStore.iniciar(c, inicial)
+            assertEquals("gemini", inicial.motor)
+
+            // Operador muda a preferência para Flow primeiro
+            FlowRepositorio.salvarOrdem(c, listOf("flow", "local", "gemini"))
+            val sincronizado = OrdemGeracao.sincronizarComPreferencia(c, dao, item.id, forcarMotor = "flow", permitirComErro = true)!!
+            assertEquals("flow", sincronizado.motor)
+            assertEquals(2, sincronizado.prompts.size)
+            assertEquals("flow", FlowRepositorio.carregar(c, item.id)!!.motor)
+            assertEquals(sincronizado.versao, FlowAutoStore.obter(c, item.id)!!.versaoPacote)
+        } finally { db.close(); dir.deleteRecursively(); base.deleteSharedPreferences(pref) }
+    }
 }

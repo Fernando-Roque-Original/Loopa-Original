@@ -33,11 +33,29 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             val item = requireNotNull(dao.postagem(id))
             check(pacote.motor == "local" || FlowRepositorio.completos(c, id)) { "Importe os dois clipes do Flow." }
             val render = VideoRenderEngine(c)
-            val video = if (pacote.motor == "local") render.renderizar(FotosBase.Conjunto.de(item.fotosBase).usadas.map(::File), item.roteiro.orEmpty(), pasta) else render.montarClipesFlow((0 until (FlowRepositorio.carregar(c, id)?.prompts?.size ?: 2)).map { FlowRepositorio.clipe(c, id, it) }, item.roteiro.orEmpty(), pasta)
+            val bruto = if (pacote.motor == "local") {
+                val conj = FotosBase.Conjunto.de(item.fotosBase)
+                val fotos = conj.usadas.map(::File).filter(File::isFile)
+                    .ifEmpty { conj.aprovadas.map(::File).filter(File::isFile).take(3) }
+                check(fotos.isNotEmpty()) { "Fotos de base indisponíveis para montagem local." }
+                render.renderizar(fotos, item.roteiro.orEmpty(), pasta)
+            } else {
+                render.montarClipesFlow((0 until (FlowRepositorio.carregar(c, id)?.prompts?.size ?: 2)).map { FlowRepositorio.clipe(c, id, it) }, item.roteiro.orEmpty(), pasta)
+            }
+            val base = FotosBase.Conjunto.de(item.fotosBase)
+            val foto = (base.usadas + base.aprovadas).map(::File).firstOrNull(File::isFile)
+                ?: error("Foto real do produto indisponível.")
+            val parecer = if (pacote.motor == "local") null else
+                AnaliseVideoProduto.conferir(c, bruto, foto, dao.produto(item.produtoId)?.titulo.orEmpty())
+            val seguro = if (parecer?.aprovado == false) {
+                FabricaLog.w("AnaliseVideo", "Cena substituída por fotos reais: ${parecer.motivo}")
+                render.renderizar((base.usadas + base.aprovadas).distinct().map(::File).filter(File::isFile).take(3), item.roteiro.orEmpty(), pasta)
+            } else bruto
+            val video = render.incorporarProduto(seguro, foto, pasta)
             val sha = render.hash(video)
             check(dao.duplicados(sha, id) == 0) { "Este vídeo já existe na fila." }
             exportado = render.exportar(video, "FAB-$id.mp4")
-            check(dao.salvarMontagemFlow(id, exportado.toString(), sha, System.currentTimeMillis()) == 1) { "A postagem foi removida durante a montagem." }
+            check(dao.salvarMontagemFlow(id, exportado.toString(), sha, System.currentTimeMillis(), parecer?.let { if (it.aprovado) "Análise visual: produto confirmado nas cenas. ${it.motivo}" else "Cenas substituídas por fotos reais do anúncio. ${it.motivo}" }) == 1) { "A postagem foi removida durante a montagem." }
             salvo = true
             ConclusaoVideo.notificar(c, id, pacote.motor)
             withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.mostrarConferenciaPronta(id) }

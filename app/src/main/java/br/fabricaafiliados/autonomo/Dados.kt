@@ -37,7 +37,7 @@ enum class Estado {
 
     /** Reprovado na conferencia. Nao volta para a grade sem uma acao explicita. */
     DESCARTADO,
-    AGUARDANDO_FLOW, MONTANDO_FLOW,
+    AGUARDANDO_FLOW, MONTANDO_FLOW, IMPORTANDO_VIDEO,
 }
 
 @Entity(
@@ -139,6 +139,8 @@ interface FabricaDao {
     @Query("SELECT * FROM PostagemAgendada WHERE estado <> 'CANCELADO' ORDER BY id DESC") fun fila(): Flow<List<PostagemAgendada>>
     @Query("SELECT * FROM PostagemAgendada WHERE estado='AGUARDANDO_FLOW' ORDER BY id")
     suspend fun geracoesFlowPendentes(): List<PostagemAgendada>
+    @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE estado='CONFERIR_PUBLICACAO' AND detalhe LIKE 'Preparado sem clicar em Publicar.%'")
+    suspend fun preparacoesManuaisPendentes(): Int
     @Query("""
         UPDATE PostagemAgendada SET estado='CANCELADO', horario=NULL, aprovadaEm=NULL,
         detalhe='Removido da fila pelo operador.', atualizadoEm=:agora
@@ -229,7 +231,7 @@ interface FabricaDao {
     suspend fun contarAprovadosSemHorario(): Int
     @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE publicadaEm >= :inicio AND publicadaEm < :fim")
     suspend fun totalPublicado(inicio: Long, fim: Long): Int
-    @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE videoSha256 = :sha AND id <> :id AND estado <> 'CANCELADO'")
+    @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE videoSha256 = :sha AND id <> :id AND estado NOT IN ('CANCELADO','DESCARTADO')")
     suspend fun duplicados(sha: String, id: Long): Int
 
     @Query("""
@@ -262,10 +264,18 @@ interface FabricaDao {
 
     @Query("""
         UPDATE PostagemAgendada SET estado='PRONTO', videoUri=:uri, videoSha256=:sha,
-        detalhe=NULL, aprovadaEm=NULL, horario=NULL, atualizadoEm=:agora
+        detalhe=:detalhe, aprovadaEm=NULL, horario=NULL, atualizadoEm=:agora
         WHERE id=:id AND estado='MONTANDO_FLOW'
     """)
-    suspend fun salvarMontagemFlow(id: Long, uri: String, sha: String, agora: Long): Int
+    suspend fun salvarMontagemFlow(id: Long, uri: String, sha: String, agora: Long, detalhe: String? = null): Int
+
+    @Query("""
+        UPDATE PostagemAgendada SET estado='PRONTO', videoUri=:uri, videoSha256=:sha,
+        detalhe='Vídeo importado e finalizado com foto do produto. Confira antes de aprovar.',
+        aprovadaEm=NULL, horario=NULL, publicacaoObservada=NULL, atualizadoEm=:agora
+        WHERE id=:id AND estado='IMPORTANDO_VIDEO'
+    """)
+    suspend fun salvarVideoImportado(id: Long, uri: String, sha: String, agora: Long): Int
 
     @Query("""
         UPDATE PostagemAgendada SET estado = 'AGENDADO', horario = :horario, atualizadoEm = :agora
@@ -302,12 +312,17 @@ interface FabricaDao {
     """)
     suspend fun devolverParaConferencia(id: Long, detalhe: String?, agora: Long): Int
 
-    /** Reprovacao: PRONTO -> DESCARTADO, liberando o produto para nova producao. */
+    /** Reprovacao: libera a postagem (em conferencia ou ja na grade) para descarte ou nova producao. */
     @Query("""
-        UPDATE PostagemAgendada SET estado = 'DESCARTADO', detalhe = :motivo, atualizadoEm = :agora
-        WHERE id = :id AND estado = 'PRONTO'
+        UPDATE PostagemAgendada SET estado = 'DESCARTADO', horario = NULL, aprovadaEm = NULL,
+        detalhe = :motivo, atualizadoEm = :agora
+        WHERE id = :id AND estado IN ('PRONTO','APROVADO','AGENDADO','AGUARDA_DESBLOQUEIO')
     """)
     suspend fun descartar(id: Long, motivo: String?, agora: Long): Int
+
+    /** Libera o par (lojaId, itemId) quando o anuncio foi removido ou descartado, permitindo reenvio por outro link curto. */
+    @Query("UPDATE Produto SET lojaId = NULL, itemId = NULL WHERE id = :produtoId")
+    suspend fun liberarParProduto(produtoId: Long): Int
 
     /** Troca a fotografia de base sem refazer a extracao do anuncio. */
     @Query("UPDATE PostagemAgendada SET fotosBase = :json, atualizadoEm = :agora WHERE id = :id")
@@ -386,16 +401,25 @@ interface FabricaDao {
 abstract class FabricaDb : RoomDatabase() {
     abstract fun dao(): FabricaDao
 
-    /** Registra a extracao ou encerra a copia sem modificar a postagem original. */
+    /** Registra a extracao ou encerra a copia sem modificar a postagem original ativa. */
     internal suspend fun registrarProdutoExtraido(postagemId: Long, extraido: Produto, agora: Long): Boolean = withTransaction {
         val dao = dao()
         val existente = if (!extraido.lojaId.isNullOrBlank() && !extraido.itemId.isNullOrBlank())
             dao.produtoPeloPar(extraido.lojaId, extraido.itemId) else null
         if (existente != null && existente.id != extraido.id) {
             val original = dao.postagemDoProduto(existente.id)
-            val detalhe = "Anúncio já cadastrado${original?.let { " na postagem #${it.id}" } ?: ""}; produção duplicada interrompida."
-            dao.mudarEstado(postagemId, Estado.PREPARANDO.name, Estado.CANCELADO.name, detalhe, agora)
-            false
+            val originalInativo = original == null || original.estado in setOf(Estado.CANCELADO.name, Estado.DESCARTADO.name)
+            if (originalInativo) {
+                // Produto anterior foi removido ou descartado pelo operador: libera o par (lojaId, itemId)
+                // para que o reenvio (mesmo com outro link curto da Shopee) nao seja bloqueado como duplicado.
+                dao.liberarParProduto(existente.id)
+                dao.atualizarProduto(extraido)
+                true
+            } else {
+                val detalhe = "Anúncio já cadastrado na postagem #${original.id}; produção duplicada interrompida."
+                dao.mudarEstado(postagemId, Estado.PREPARANDO.name, Estado.CANCELADO.name, detalhe, agora)
+                false
+            }
         } else {
             dao.atualizarProduto(extraido)
             true

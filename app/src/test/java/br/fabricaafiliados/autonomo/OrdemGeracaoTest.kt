@@ -21,8 +21,15 @@ class OrdemGeracaoTest {
     @Test fun recusaExigeRespostaExplicitaNaoMencaoGenericaALimite() {
         assertTrue(RecusaGeracao.confirmada("Você atingiu o limite de geração de vídeos. Tente amanhã."))
         assertTrue(RecusaGeracao.confirmada("You've reached your video generation limit until Nov 21, 8:21 AM."))
+        assertTrue(RecusaGeracao.confirmada("You\u2019ve reached your video generation limit until Nov 21, 8:21 AM."))
         assertTrue(RecusaGeracao.confirmada("Créditos insuficientes para gerar."))
         assertTrue(RecusaGeracao.confirmada("Você está sem créditos no Google Flow."))
+        assertTrue(RecusaGeracao.confirmada("Não consigo criar esse vídeo no momento."))
+        assertTrue(RecusaGeracao.confirmada("Como modelo de linguagem, nao posso gerar esse video."))
+        assertTrue(RecusaGeracao.confirmada("Faça upgrade para o Google AI Pro para continuar."))
+        assertTrue(RecusaGeracao.ehLimiteCota("Você atingiu o limite de geração de vídeos até 16:30."))
+        assertFalse(RecusaGeracao.ehLimiteCota("Algo deu errado ao processar sua solicitação."))
+        assertTrue(RecusaGeracao.confirmada("Algo deu errado ao processar sua solicitação."))
         assertFalse(RecusaGeracao.confirmada("Seu vídeo está sendo gerado dentro do limite permitido."))
         assertFalse(RecusaGeracao.confirmada("Erro de conexão. Confira o resultado."))
     }

@@ -65,7 +65,7 @@ internal object FlowAutomatico {
                         // Intenção durável ANTES do toque que pode consumir créditos.
                         sessao = FlowAutoStore.alterar(svc, id, pacote.versao) { it.atualizar(it.cenas[cena.indice].armarEnvio(System.currentTimeMillis())) }
                         svc.atualizarPopupTrabalho("$rotuloCena · Iniciando geração…")
-                        ui.gerar()
+                        ui.gerar(pacote.prompts[cena.indice])
                     }
                     AcaoCenaFlow.OBSERVAR_GERACAO -> {
                         // O recibo é observado na interface. Nunca repete Gerar após uma interrupção.

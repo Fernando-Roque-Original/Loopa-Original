@@ -1,3 +1,8 @@
+> Atualização de 21/11/2026: a duração exata do clipe deixou de bloquear a importação.
+> A montagem entrega pelo menos 10 segundos e acompanha a locução. Há suporte a
+> contas Gemini configuradas no painel. Os registros abaixo documentam versões
+> anteriores; veja o [funcionamento atual](ajustes-producao-e-conferencia.md).
+
 # Gemini no celular
 
 O seletor do painel mantém Flow (duas cenas), Gemini (um vídeo de 10 segundos,

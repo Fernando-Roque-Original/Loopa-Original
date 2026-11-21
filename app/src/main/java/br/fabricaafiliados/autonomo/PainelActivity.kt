@@ -56,7 +56,12 @@ class PainelActivity : Tela() {
                     escolhidos += restantes.single()
                     FlowRepositorio.salvarOrdem(this, escolhidos)
                     motor.text = rotuloOrdem()
-                    aviso("Ordem salva para os próximos vídeos.")
+                    tarefas.launch {
+                        withContext(Dispatchers.IO) {
+                            OrdemGeracao.sincronizarPendentesComPreferencia(this@PainelActivity)
+                        }
+                        aviso("Ordem salva e aplicada à fila.")
+                    }
                     return
                 }
                 AlertDialog.Builder(this).setTitle("${escolhidos.size + 1}ª opção de geração")
@@ -67,6 +72,9 @@ class PainelActivity : Tela() {
             }
             escolherProximo()
         }
+        cardHero.botaoSecundario("👤 Configurar contas do Gemini") {
+            EditorContasGemini.abrir(this) { aviso("Contas do Gemini salvas.") }
+        }
         statusGeminiCota = cardHero.badge("", COR_AMBER_TEXTO, COR_AMBER_FUNDO).apply {
             visibility = android.view.View.GONE
             setOnClickListener {
@@ -76,7 +84,7 @@ class PainelActivity : Tela() {
                     .setMessage(
                         (CotaGemini.resumoEspera(this@PainelActivity) ?: "Espera concluída.") +
                             (if (motivo.isNotBlank()) "\n\nAviso observado: ${motivo.take(220)}" else "") +
-                            "\n\nO app pula o Gemini automaticamente até esse horário. Deseja liberar antes?"
+                            "\n\nO app respeita a espera desta conta e pode tentar outra conta cadastrada. Deseja liberar esta antes?"
                     )
                     .setNegativeButton("Manter espera", null)
                     .setPositiveButton("Liberar Gemini agora") { _, _ ->
@@ -93,12 +101,37 @@ class PainelActivity : Tela() {
         statusTeste = cardShopee.textoMuted("Pronto para executar testes ou publicações com detecção por boxes.")
         publicacao = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardShopee::addView)
 
+        val parar = android.widget.Switch(this).apply {
+            text = "Preparar postagens sem clicar em Publicar"
+            isChecked = Configuracoes.pararAntesPublicar(this@PainelActivity)
+            setTextColor(COR_TEXTO_PADRAO)
+            setOnCheckedChangeListener { _, ativo -> Configuracoes.definirPararAntesPublicar(this@PainelActivity, ativo) }
+        }
+        cardShopee.addView(parar)
+        cardShopee.textoMuted("Quando ligado, a Shopee fica aberta para revisar o produto e publicar manualmente.")
+
         // CARD 3: Radar de Achadinhos & Mineração com IA
         val cardRadar = raiz.card()
         cardRadar.tituloSecao("🔥 Descobrir Produtos (Radar de Achadinhos)")
         cardRadar.textoMuted("Encontre produtos virais por nicho ou cole um link da Shopee diretamente sem precisar compartilhar.")
         cardRadar.botaoPrimario("🔍 Minerar Achadinhos em Alta (Radar de IA)") {
             startActivity(Intent(this, RadarActivity::class.java))
+        }
+
+        cardRadar.botaoSecundario("🔗 Colar link de um produto") {
+            val campo = EditText(this).apply { hint = "https://shopee.com.br/product/…"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+            val dialogo = AlertDialog.Builder(this).setTitle("Adicionar produto por link").setView(campo)
+                .setNegativeButton("Cancelar", null).setPositiveButton("Adicionar", null).create()
+            dialogo.setOnShowListener {
+                dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val link = LinkShopee.doTexto(campo.text.toString())
+                    if (link == null) { campo.error = "Cole um link válido de produto da Shopee"; return@setOnClickListener }
+                    FilaCompartilhamento.enfileirar(this, link.toString(), link.toString())
+                    tarefas.launch { processarFilaCompartilhamento() }
+                    dialogo.dismiss()
+                }
+            }
+            dialogo.show()
         }
 
         // CARD 4: Como Usar (Guia Rápido Intuitivo)
@@ -185,9 +218,12 @@ class PainelActivity : Tela() {
                     sub.texto(produto.titulo ?: produto.origem, tamanhoSp = 14f)
                     if (!item.detalhe.isNullOrBlank()) sub.textoMuted(item.detalhe)
                     if (item.estado == Estado.AGUARDANDO_FLOW.name || item.estado == Estado.MONTANDO_FLOW.name) {
+                        val motorAtual = FlowRepositorio.carregar(this@PainelActivity, item.id)?.motor
+                            ?: FlowRepositorio.motor(this@PainelActivity)
+                        val nomeMotor = OrdemGeracao.nome(motorAtual)
                         sub.botaoPrimario(
-                            if (item.estado == Estado.MONTANDO_FLOW.name) "🎬 Montando vídeo do Flow"
-                            else "🎥 Acompanhar geração no Google Flow"
+                            if (item.estado == Estado.MONTANDO_FLOW.name) "🎬 Montando vídeo ($nomeMotor)"
+                            else "🎥 Gerar / acompanhar vídeo ($nomeMotor)"
                         ) {
                             startActivity(Intent(this@PainelActivity, FlowActivity::class.java).putExtra("id", item.id))
                         }
@@ -204,6 +240,15 @@ class PainelActivity : Tela() {
                                 val mudado = db.dao().mudarEstado(item.id, Estado.ERRO.name, Estado.PENDENTE.name, null, System.currentTimeMillis())
                                 if (mudado == 1) FilaLocal.preparar(this@PainelActivity, item.id)
                             }
+                        }
+                    }
+                    // Permite analisar qualquer item da fila (vídeo, fotos, roteiro, legenda, horário e ações).
+                    if (item.estado !in listOf(Estado.PRONTO.name, Estado.CONFERIR_PUBLICACAO.name)) {
+                        sub.botaoSecundario(
+                            if (!item.videoUri.isNullOrBlank()) "👁️ Analisar vídeo e anúncio"
+                            else "👁️ Analisar anúncio"
+                        ) {
+                            startActivity(Intent(this@PainelActivity, ConferenciaActivity::class.java).putExtra("id", item.id))
                         }
                     }
                     // "Abrir vídeo e anúncio" leva o vídeo direto para a Shopee

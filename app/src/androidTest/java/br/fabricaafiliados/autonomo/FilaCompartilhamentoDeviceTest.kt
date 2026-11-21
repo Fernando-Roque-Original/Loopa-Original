@@ -192,4 +192,28 @@ class FilaCompartilhamentoDeviceTest {
             db.close()
         }
     }
+
+    @Test fun produtoRemovidoOuDescartadoPodeSerReenviadoPorNovoLinkCurto() = runBlocking {
+        val db = novoDb()
+        try {
+            val dao = db.dao()
+            val original = db.receber("https://s.shopee.com.br/linkAntigo1")
+            val prodOriginal = dao.produto(original.produtoId)!!
+            dao.atualizarProduto(prodOriginal.copy(lojaId = "1630962576", itemId = "22594932978"))
+            // Operador remove o produto da fila (estado CANCELADO), mas o par loja/item antigo ainda existia no banco.
+            assertEquals(1, dao.removerDaFila(original.id, 10))
+
+            // Operador compartilha o mesmo produto novamente pela Shopee (novo link curto -> nova origem).
+            val reenvio = db.receber("https://s.shopee.com.br/linkNovo2")
+            assertEquals(1, dao.iniciarPreparacao(reenvio.id, 11))
+            val extraido = dao.produto(reenvio.produtoId)!!.copy(lojaId = "1630962576", itemId = "22594932978")
+
+            assertTrue("Produto já apagado do app não pode dar duplicado", db.registrarProdutoExtraido(reenvio.id, extraido, 12))
+            assertEquals(Estado.PREPARANDO.name, dao.postagem(reenvio.id)!!.estado)
+            assertEquals(reenvio.produtoId, dao.produtoPeloPar("1630962576", "22594932978")!!.id)
+            assertNull(dao.produto(original.produtoId)!!.lojaId)
+        } finally {
+            db.close()
+        }
+    }
 }

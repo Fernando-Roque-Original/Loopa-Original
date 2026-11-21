@@ -12,7 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-internal data class PacoteFlow(val id: Long, val versao: Long, val prompts: List<String>, val automatico: Boolean = false, val motor: String = "flow", val ordem: List<String> = emptyList(), val visual: String = "", val indisponiveis: List<String> = emptyList(), val direcaoVoz: String = "")
+internal data class PacoteFlow(val id: Long, val versao: Long, val prompts: List<String>, val automatico: Boolean = false, val motor: String = "flow", val ordem: List<String> = emptyList(), val visual: String = "", val indisponiveis: List<String> = emptyList(), val direcaoVoz: String = "", val contasGeminiTentadas: List<String> = emptyList())
 
 internal object FlowRepositorio {
     const val PACOTE_GOOGLE = "com.google.android.apps.labs.whisk"
@@ -24,7 +24,10 @@ internal object FlowRepositorio {
     }
     fun salvarOrdem(c: Context, ordem: List<String>) {
         require(ordem.size == 3 && ordem.toSet() == OrdemGeracao.motores.toSet())
-        c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).edit().putString("ordem", ordem.joinToString(",")).apply()
+        c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).edit()
+            .putString("ordem", ordem.joinToString(","))
+            .putString("motor", ordem.first())
+            .apply()
     }
     fun motor(c: Context) = ordem(c).first()
     fun escolherMotor(c: Context, motor: String) { require(motor in OrdemGeracao.motores); salvarOrdem(c, OrdemGeracao.normalizar(listOf(motor))) }
@@ -44,16 +47,16 @@ internal object FlowRepositorio {
         runCatching {
             val o = JSONObject(f.readText()); val a = o.getJSONArray("prompts")
             require(a.length() == if (o.optString("motor", "flow") == "gemini") 1 else 2)
-            PacoteFlow(id, o.getLong("versao"), (0 until a.length()).map(a::getString), o.optBoolean("automatico", false), o.optString("motor", "flow"), o.lista("ordem"), o.optString("visual", ""), o.lista("indisponiveis"), o.optString("direcao_voz", ""))
+            PacoteFlow(id, o.getLong("versao"), (0 until a.length()).map(a::getString), o.optBoolean("automatico", false), o.optString("motor", "flow"), o.lista("ordem"), o.optString("visual", ""), o.lista("indisponiveis"), o.optString("direcao_voz", ""), o.lista("contas_gemini_tentadas"))
         }.getOrNull()
     }
     private fun JSONObject.lista(chave: String): List<String> = optJSONArray(chave)?.let { a -> (0 until a.length()).map(a::getString) } ?: emptyList()
-    fun preparar(c: Context, id: Long, produto: String, conteudo: ConteudoUgc, motor: String = motor(c), ordem: List<String> = ordem(c), indisponiveis: List<String> = emptyList()): PacoteFlow = synchronized(trava) {
+    fun preparar(c: Context, id: Long, produto: String, conteudo: ConteudoUgc, motor: String = motor(c), ordem: List<String> = ordem(c), indisponiveis: List<String> = emptyList(), contasGeminiTentadas: List<String> = emptyList()): PacoteFlow = synchronized(trava) {
         val gemini = motor == "gemini"
         val prompts = PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro)
-        val pacote = PacoteFlow(id, maxOf(System.currentTimeMillis(), (carregar(c, id)?.versao ?: 0) + 1), if (gemini) listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro)) else prompts, automatico = true, motor = motor, ordem = ordem, visual = conteudo.promptVisual, indisponiveis = indisponiveis, direcaoVoz = conteudo.direcaoVoz)
+        val pacote = PacoteFlow(id, maxOf(System.currentTimeMillis(), (carregar(c, id)?.versao ?: 0) + 1), if (gemini) listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro)) else prompts, automatico = true, motor = motor, ordem = ordem, visual = conteudo.promptVisual, indisponiveis = indisponiveis, direcaoVoz = conteudo.direcaoVoz, contasGeminiTentadas = contasGeminiTentadas.distinct())
         (0..1).forEach { clipe(c, id, it).delete() }
-        val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts)).put("automatico", pacote.automatico).put("motor", pacote.motor).put("ordem", JSONArray(pacote.ordem)).put("visual", pacote.visual).put("indisponiveis", JSONArray(pacote.indisponiveis)).put("direcao_voz", pacote.direcaoVoz)
+        val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts)).put("automatico", pacote.automatico).put("motor", pacote.motor).put("ordem", JSONArray(pacote.ordem)).put("visual", pacote.visual).put("indisponiveis", JSONArray(pacote.indisponiveis)).put("direcao_voz", pacote.direcaoVoz).put("contas_gemini_tentadas", JSONArray(pacote.contasGeminiTentadas))
         val atomico = AtomicFile(File(pasta(c, id), "pacote.json"))
         val stream = atomico.startWrite()
         try { stream.write(o.toString().toByteArray()); atomico.finishWrite(stream) }
@@ -107,7 +110,7 @@ internal object FlowRepositorio {
     fun montar(c: Context, id: Long) {
         require(carregar(c, id)?.motor == "local" || completos(c, id)) { "Importe as duas cenas antes de montar." }
         val req = OneTimeWorkRequestBuilder<MontagemFlowWorker>().setInputData(workDataOf("id" to id)).build()
-        WorkManager.getInstance(c).enqueueUniqueWork("montagem-flow-$id", ExistingWorkPolicy.KEEP, req)
+        WorkManager.getInstance(c).enqueueUniqueWork("montagem-flow-$id", ExistingWorkPolicy.REPLACE, req)
     }
 
     /** Álbum e nome com hash permitem ao executor escolher a referência exata no seletor nativo. */

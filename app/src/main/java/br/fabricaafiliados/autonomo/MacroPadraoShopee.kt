@@ -5,7 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Macro oficial da Shopee (20 passos) baseada em **Boxes Nomeados**.
+ * Macro oficial da Shopee (19 passos) baseada em **Boxes Nomeados**.
  *
  * Cada passo referencia um box nomeado em [BOXES_PADRAO] (calibrado a partir
  * de `saida/calibracao_shopee.json` para 1080x2340) com metadados de
@@ -17,7 +17,7 @@ object MacroPadraoShopee {
     const val PACOTE_SHOPEE = "com.shopee.br"
 
     /**
-     * Catálogo padrão dos 20 boxes nomeados da Shopee Vídeo + box auxiliar
+     * Catálogo padrão dos boxes nomeados da Shopee Vídeo + box auxiliar
      * do carrinho laranja. Qualquer box calibrado visualmente pelo usuário no
      * [BoxRepositorio] sobrescreve automaticamente o padrão correspondente.
      */
@@ -146,11 +146,12 @@ object MacroPadraoShopee {
             // um "Adicionar Produto" no topo: só ancorar por id/texto evita o engano.
             exigirMetadado = true,
         ),
-        "produtos_todos" to BoxDefinicao.deLimitesNorm(
-            nome = "produtos_todos",
+        "produtos_curtidos" to BoxDefinicao.deLimitesNorm(
+            nome = "produtos_curtidos",
             x1 = 0.5750f, y1 = 0.1679f, x2 = 0.6750f, y2 = 0.1868f,
-            textos = listOf("Todos"),
-            contentDescs = listOf("Todos"),
+            textos = listOf("Minhas Curtidas", "Curtidos", "Curtidas", "Favoritos", "Meus favoritos", "Produtos curtidos"),
+            contentDescs = listOf("Minhas Curtidas", "Curtidos", "Curtidas", "Favoritos", "Meus favoritos", "Produtos curtidos"),
+            exigirTextoExato = true,
             classes = listOf("android.widget.TextView"),
             exigirMetadado = true,
         ),
@@ -257,7 +258,7 @@ object MacroPadraoShopee {
     }
 
     /**
-     * Retorna os 20 passos da macro Shopee usando exclusivamente Boxes Nomeados
+     * Retorna os 19 passos da macro Shopee usando exclusivamente Boxes Nomeados
      * (com coordenadas relativas de fallback embarcadas em cada passo).
      */
     fun obterPassos(): List<PassoMacro> = listOf(
@@ -274,9 +275,8 @@ object MacroPadraoShopee {
         passoBox("legenda_editar", "Abrir edição da legenda", esperaMs = 3000),
         passoBox("legenda_ok", "Confirmar legenda (OK)", esperaMs = 3000),
         passoBox("abrir_produtos", "Abrir seletor de produtos", esperaMs = 6000),
-        passoBox("produtos_todos", "Aba Todos", esperaMs = 3000),
-        passoDigitarBox("pesquisar_produto", "{BUSCA}", esperaMs = 3500),
-        passoBox("adicionar_produto", "Adicionar o produto aprovado", esperaMs = 5000),
+        passoBox("produtos_curtidos", "Aba Curtidos / Favoritos", esperaMs = 3000),
+        passoBox("adicionar_produto", "Adicionar o primeiro produto curtido", esperaMs = 5000),
         passoBox("confirmar_produto", "Confirmar produto (Feito)", esperaMs = 5000),
         passoBox("rotulo_ia", "Rótulo de conteúdo gerado por IA", esperaMs = 2500),
         passoBox("btn_post", "Publicar vídeo (Postar)", esperaMs = 3000),
@@ -284,7 +284,7 @@ object MacroPadraoShopee {
     )
 
     /**
-     * Garante que a Macro Padrão (20 passos com Boxes Nomeados) exista no banco e esteja selecionada.
+     * Garante que a Macro Padrão (19 passos com Boxes Nomeados) exista no banco e esteja selecionada.
      */
     suspend fun garantirMacroPadrao(c: Context, forcarRecriar: Boolean = false): Long = withContext(Dispatchers.IO) {
         val db = FabricaDb.obter(c)
@@ -305,7 +305,8 @@ object MacroPadraoShopee {
             val precisaAtualizar = forcarRecriar ||
                 passosDb.size != passosAtuais.size ||
                 passosDb.firstOrNull()?.tipo != TipoPasso.CLICK_BOX.name ||
-                passosDb.lastOrNull()?.seletor != passosAtuais.last().seletor
+                c.getSharedPreferences("operacao", Context.MODE_PRIVATE).getInt("versaoMacroShopee", 0) < 4 ||
+                passosDb.map { it.tipo to it.seletor } != passosAtuais.map { it.tipo to it.seletor }
             if (precisaAtualizar) {
                 FabricaLog.i("MacroPadrao", "Atualizando macro padrão da Shopee para versão de Boxes Nomeados (${passosAtuais.size} passos).")
                 db.salvarMacro(existente.copy(atualizadoEm = System.currentTimeMillis()), passosAtuais)
@@ -318,6 +319,7 @@ object MacroPadraoShopee {
             Configuracoes.definirMacroDePublicacao(c, id)
         }
 
+        c.getSharedPreferences("operacao", Context.MODE_PRIVATE).edit().putInt("versaoMacroShopee", 4).apply()
         id
     }
 }

@@ -1,6 +1,7 @@
 package br.fabricaafiliados.autonomo
 
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
@@ -19,7 +20,8 @@ internal object GeminiAutomatico {
                 it.resourceId.contains("assistant_robin_") ||
                 it.resourceId.contains("gemini_chat_") ||
                 it.contentDesc.equals("Enviar", true) ||
-                it.contentDesc.equals("Mostrar controles do player", true)
+                it.contentDesc.equals("Mostrar controles do player", true) ||
+                it.contentDesc.equals("Show player controls", true)
         }
 
     private fun temAnexoFoto(nos: List<CandidatoNo>): Boolean =
@@ -30,44 +32,75 @@ internal object GeminiAutomatico {
                 it.resourceId.contains("thumbnail", true) ||
                 it.resourceId.contains("image_preview", true) ||
                 it.contentDesc.contains("imagem", true) ||
-                it.contentDesc.contains("image", true)
+                it.contentDesc.contains("image", true) ||
+                it.contentDesc.contains("picture", true)
         }
 
-    private fun coletarMensagensSistema(nos: List<CandidatoNo>): String =
-        nos.filter { n ->
-            !n.editable &&
-                !n.resourceId.endsWith("/assistant_robin_user_message_text") &&
-                !n.resourceId.contains("user_message")
-        }.flatMap { listOf(it.texto, it.contentDesc) }
-            .filter(String::isNotBlank)
-            .distinct()
-            .joinToString("\n")
-
-    private fun coletarRespostaGemini(nos: List<CandidatoNo>): String {
-        val robin = nos.filter { it.resourceId.endsWith("/assistant_robin_text") }
-            .map { it.texto }
-            .filter(String::isNotBlank)
-        if (robin.isNotEmpty()) return robin.joinToString("\n")
-        return coletarMensagensSistema(nos)
+    suspend fun executar(svc: ShopeeAutoPosterService, id: Long) {
+        while (true) {
+            try { executarConta(svc, id); return }
+            catch (e: CancellationException) { throw e
+            } catch (e: Exception) {
+                val pacote = requireNotNull(FlowRepositorio.carregar(svc, id))
+                val dao = FabricaDb.obter(svc).dao()
+                if (alternarConta(svc, dao, pacote) == null) throw e
+                svc.atualizarPopupTrabalho("Conta indisponível. Tentando outra conta Gemini…")
+            }
+        }
     }
 
-    suspend fun executar(svc: ShopeeAutoPosterService, id: Long) {
+    internal suspend fun alternarConta(c: Context, dao: FabricaDao, pacote: PacoteFlow): PacoteFlow? {
+        val sessao = FlowAutoStore.obter(c, pacote.id) ?: return null
+        if (pacote.motor != "gemini" || sessao.versaoPacote != pacote.versao || sessao.cancelada ||
+            !OrdemGeracao.podeAlternar(sessao.cenas)) return null
+        val conta = ContasGemini.vinculada(c, pacote) ?: return null
+        val tentadas = (pacote.contasGeminiTentadas + conta).distinct()
+        if (ContasGemini.disponivel(c, tentadas = tentadas.toSet()) == null) return null
+        val item = dao.postagem(pacote.id) ?: return null
+        if (item.estado != Estado.AGUARDANDO_FLOW.name) return null
+        FlowRepositorio.arquivarTentativa(c, pacote)
+        val novo = FlowRepositorio.preparar(c, pacote.id, dao.produto(item.produtoId)?.titulo.orEmpty(),
+            ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(), pacote.visual, pacote.direcaoVoz),
+            "gemini", pacote.ordem, pacote.indisponiveis, tentadas)
+        FlowAutoStore.iniciar(c, novo)
+        return novo
+    }
+
+    private suspend fun executarConta(svc: ShopeeAutoPosterService, id: Long) {
         val pacote = requireNotNull(FlowRepositorio.carregar(svc, id))
         require(pacote.motor == "gemini" && pacote.prompts.size == 1)
         val dao = FabricaDb.obter(svc).dao()
         val ui = FlowInterface(svc, PACOTE)
         var sessao = FlowAutoStore.iniciar(svc, pacote)
-        fun salvar(c: CenaFlowAuto) { sessao = FlowAutoStore.alterar(svc, id, pacote.versao) { it.atualizar(c).copy(ultimoErro = null) } }
+        var cena = sessao.cenas.single()
+        fun salvar(c: CenaFlowAuto) {
+            sessao = FlowAutoStore.alterar(svc, id, pacote.versao) { it.atualizar(c).copy(ultimoErro = null) }
+            cena = sessao.cenas.single()
+        }
         suspend fun conferir() {
             check(dao.postagem(id)?.estado == Estado.AGUARDANDO_FLOW.name) { "A postagem saiu da geração." }
             check(!FlowAutoStore.obter(svc, id)!!.cancelada) { "Geração cancelada." }
         }
+        fun falharConfirmadoEParar(motivo: String, registrarCota: Boolean): Nothing {
+            val textoLimpo = motivo.trim().ifBlank { "Gemini não conseguiu criar o vídeo." }
+            val prefixo = if (registrarCota) {
+                CotaGemini.registrarLimite(svc, textoLimpo)
+                CotaGemini.resumoEspera(svc) ?: "Gemini indisponível"
+            } else {
+                "Gemini indisponível"
+            }
+            if (cena.fase in setOf(FaseCenaFlow.ENVIO_ARMADO, FaseCenaFlow.GERANDO)) {
+                salvar(cena.confirmarFalha(textoLimpo, System.currentTimeMillis()))
+            }
+            error("$prefixo · ${textoLimpo.take(220)}")
+        }
+
         try {
             conferir()
-            val projeto = sessao.cenas[0].projeto
+            ContasGemini.preparar(svc, pacote, cena.fase == FaseCenaFlow.PREPARAR)
+            val projeto = cena.projeto
             val marca = "Referência da solicitação: $projeto."
             val prompt = pacote.prompts.single() + "\n" + marca
-            var cena = sessao.cenas.single()
             svc.atualizarPopupTrabalho("Iniciando Gemini…", "NÃO MEXA · Operando Gemini")
 
             if (cena.fase == FaseCenaFlow.PREPARAR) {
@@ -90,11 +123,9 @@ internal object GeminiAutomatico {
                 }
 
                 // Se já houver aviso explícito de limite na tela antes de enviar, salva o tempo e alterna já.
-                val avisoInicial = coletarMensagensSistema(ui.todosNos())
+                val avisoInicial = MonitorGemini.coletarMensagensSistema(ui.todosNos())
                 if (RecusaGeracao.confirmada(avisoInicial)) {
-                    CotaGemini.registrarLimite(svc, avisoInicial)
-                    val resumo = CotaGemini.resumoEspera(svc) ?: "Gemini indisponível"
-                    error("$resumo: ${avisoInicial.take(220)}")
+                    falharConfirmadoEParar(avisoInicial, RecusaGeracao.ehLimiteCota(avisoInicial))
                 }
 
                 fun enviarIntentFoto() {
@@ -109,11 +140,37 @@ internal object GeminiAutomatico {
                 var anexoConfirmado = false
                 for (tentativaShare in 1..2) {
                     enviarIntentFoto()
-                    ui.esperar("O Gemini não abriu o campo da solicitação.", 35_000) { it.editable }
+                    // Aguarda o campo editável OU o diálogo "This content was automatically added from another app / Share"
+                    val prazoCampo = SystemClock.elapsedRealtime() + 35_000L
+                    var abriuCampo = false
+                    while (SystemClock.elapsedRealtime() < prazoCampo) {
+                        conferir()
+                        val atuais = ui.todosNos()
+                        val confirmarShare = MonitorGemini.botaoConfirmarShare(atuais)
+                        if (confirmarShare != null) {
+                            FabricaLog.i("GeminiAuto", "Confirmando diálogo de compartilhamento no Gemini.")
+                            ui.tocar(confirmarShare)
+                            delay(800)
+                            continue
+                        }
+                        if (atuais.any { it.editable && it.enabled }) {
+                            abriuCampo = true
+                            break
+                        }
+                        delay(350)
+                    }
+                    check(abriuCampo) { "O Gemini não abriu o campo da solicitação." }
+
                     // Aguarda a miniatura/anexo aparecer (em abertura a frio leva alguns segundos após o campo)
                     val prazoAnexo = SystemClock.elapsedRealtime() + 14_000L
                     while (SystemClock.elapsedRealtime() < prazoAnexo) {
-                        if (temAnexoFoto(ui.todosNos())) {
+                        conferir()
+                        val atuais = ui.todosNos()
+                        MonitorGemini.botaoConfirmarShare(atuais)?.let {
+                            ui.tocar(it)
+                            delay(600)
+                        }
+                        if (temAnexoFoto(atuais)) {
                             anexoConfirmado = true
                             break
                         }
@@ -130,11 +187,9 @@ internal object GeminiAutomatico {
                 ui.preencher(campo, prompt)
                 check(temAnexoFoto(ui.todosNos())) { "A foto anexada sumiu antes do envio. Nenhum pedido foi enviado." }
 
-                val avisoAntesEnvio = coletarMensagensSistema(ui.todosNos())
+                val avisoAntesEnvio = MonitorGemini.coletarMensagensSistema(ui.todosNos())
                 if (RecusaGeracao.confirmada(avisoAntesEnvio)) {
-                    CotaGemini.registrarLimite(svc, avisoAntesEnvio)
-                    val resumo = CotaGemini.resumoEspera(svc) ?: "Gemini indisponível"
-                    error("$resumo: ${avisoAntesEnvio.take(220)}")
+                    falharConfirmadoEParar(avisoAntesEnvio, RecusaGeracao.ehLimiteCota(avisoAntesEnvio))
                 }
 
                 val botaoEnviar = run {
@@ -150,7 +205,6 @@ internal object GeminiAutomatico {
                 salvar(cena.armarEnvio(System.currentTimeMillis()))
                 svc.atualizarPopupTrabalho("Enviando pedido ao Gemini…")
                 ui.tocar(botaoEnviar)
-                cena = sessao.cenas.single()
             }
 
             if (cena.fase in setOf(FaseCenaFlow.ENVIO_ARMADO, FaseCenaFlow.GERANDO)) {
@@ -159,38 +213,128 @@ internal object GeminiAutomatico {
                     ui.garantirAppAberto(PACOTE, PACOTE_ATALHO, 30_000L, "Não foi possível reabrir o Gemini.") { geminiCarregado(it) }
                 }
                 svc.atualizarPopupTrabalho("Confirmando envio no Gemini…")
-                ui.esperar("Abra a conversa desta solicitação no Gemini para retomar; nenhum novo envio foi feito.", 35_000) {
-                    it.texto.contains(marca) || it.texto.contains(projeto)
+
+                // Confirma envio sem confundir com o próprio campo editável e já detectando recusa/cota imediata.
+                val inicioConfirmacao = SystemClock.elapsedRealtime()
+                val prazoConfirmacao = inicioConfirmacao + 25_000L
+                var envioConfirmado = false
+                var reenviouPorCampoPreso = false
+                while (SystemClock.elapsedRealtime() < prazoConfirmacao) {
+                    conferir()
+                    val nos = ui.todosNos()
+                    when (val estado = MonitorGemini.avaliar(nos)) {
+                        is EstadoMonitorGemini.Recusa -> falharConfirmadoEParar(estado.motivo, estado.ehLimiteCota)
+                        is EstadoMonitorGemini.VideoPronto,
+                        is EstadoMonitorGemini.Gerando,
+                        is EstadoMonitorGemini.RespostaSemVideo -> {
+                            envioConfirmado = true
+                            break
+                        }
+                        EstadoMonitorGemini.Aguardando -> {
+                            if (MonitorGemini.mensagemUsuarioVisivel(nos, marca, projeto)) {
+                                envioConfirmado = true
+                                break
+                            }
+                            if (!reenviouPorCampoPreso &&
+                                SystemClock.elapsedRealtime() - inicioConfirmacao >= 8_000L &&
+                                MonitorGemini.promptAindaNoCampo(nos, projeto)
+                            ) {
+                                EnvioGemini.localizar(ui.nos())?.let { btn ->
+                                    FabricaLog.w("GeminiAuto", "Prompt permaneceu no campo após o primeiro toque em Enviar; tentando tocar Enviar novamente.")
+                                    reenviouPorCampoPreso = true
+                                    ui.tocar(btn)
+                                }
+                            }
+                        }
+                    }
+                    delay(500)
                 }
+                if (!envioConfirmado) {
+                    val nosFinais = ui.todosNos()
+                    if (MonitorGemini.promptAindaNoCampo(nosFinais, projeto)) {
+                        falharConfirmadoEParar("O Gemini não aceitou o envio do pedido (prompt permaneceu no campo).", registrarCota = false)
+                    }
+                    error("Abra a conversa desta solicitação no Gemini para retomar; nenhum novo envio foi feito.")
+                }
+
                 var pronto = false
-                for (tentativa in 0 until 200) {
+                var viuGerando = cena.fase == FaseCenaFlow.GERANDO
+                var ultimaRespostaSemVideo: String? = null
+                var ciclosRespostaEstavel = 0
+                var ciclosAguardando = 0
+                var ciclosAposGerandoSumir = 0
+
+                for (tentativa in 0 until 140) {
                     conferir()
                     if (tentativa % 5 == 0) {
                         svc.atualizarPopupTrabalho("Gerando vídeo no Gemini (${tentativa * 3}s)…")
                     }
                     val nos = ui.todosNos()
-                    if (nos.any { it.resourceId.endsWith("/assistant_robin_toucan_video_gen_player") }) {
-                        pronto = true
-                        break
-                    }
-                    val resposta = coletarRespostaGemini(nos)
-                    val todasMensagens = coletarMensagensSistema(nos)
-                    val textoRecusa = when {
-                        RecusaGeracao.confirmada(resposta) -> resposta
-                        RecusaGeracao.confirmada(todasMensagens) -> todasMensagens
-                        else -> null
-                    }
-                    if (textoRecusa != null) {
-                        CotaGemini.registrarLimite(svc, textoRecusa)
-                        val resumo = CotaGemini.resumoEspera(svc) ?: "Gemini indisponível"
-                        salvar(cena.confirmarFalha(textoRecusa, System.currentTimeMillis()))
-                        error("$resumo · ${textoRecusa.take(220)}")
+                    when (val estado = MonitorGemini.avaliar(nos)) {
+                        is EstadoMonitorGemini.VideoPronto -> {
+                            pronto = true
+                            break
+                        }
+                        is EstadoMonitorGemini.Recusa -> {
+                            falharConfirmadoEParar(estado.motivo, estado.ehLimiteCota)
+                        }
+                        is EstadoMonitorGemini.Gerando -> {
+                            viuGerando = true
+                            ciclosAguardando = 0
+                            ciclosAposGerandoSumir = 0
+                            ultimaRespostaSemVideo = null
+                            ciclosRespostaEstavel = 0
+                            if (cena.fase != FaseCenaFlow.GERANDO) {
+                                salvar(cena.observarEnvio(System.currentTimeMillis()))
+                            }
+                        }
+                        is EstadoMonitorGemini.RespostaSemVideo -> {
+                            ciclosAguardando = 0
+                            if (estado.texto == ultimaRespostaSemVideo) {
+                                ciclosRespostaEstavel++
+                            } else {
+                                ultimaRespostaSemVideo = estado.texto
+                                ciclosRespostaEstavel = 1
+                            }
+                            // 5 ciclos (~15s) com a mesma resposta de texto, sem indicador de geração e sem player:
+                            // O Gemini respondeu sem criar vídeo; tenta a próxima conta antes de trocar de motor.
+                            if (ciclosRespostaEstavel >= 5) {
+                                FabricaLog.w("GeminiAuto", "Gemini finalizou com resposta textual sem vídeo: ${estado.texto.take(220)}")
+                                falharConfirmadoEParar(
+                                    "Gemini respondeu sem gerar vídeo: ${estado.texto.take(220)}",
+                                    registrarCota = RecusaGeracao.ehLimiteCota(estado.texto),
+                                )
+                            }
+                        }
+                        is EstadoMonitorGemini.Aguardando -> {
+                            ciclosAguardando++
+                            if (viuGerando) {
+                                ciclosAposGerandoSumir++
+                                // Estava gerando, o indicador sumiu e o player não apareceu por ~30s -> falhou sem vídeo.
+                                if (ciclosAposGerandoSumir >= 10) {
+                                    falharConfirmadoEParar(
+                                        "A geração no Gemini encerrou sem produzir vídeo.",
+                                        registrarCota = false,
+                                    )
+                                }
+                            } else if (ciclosAguardando >= 25) {
+                                // ~75s sem iniciar geração nem exibir resposta -> Gemini travado/sem suporte de vídeo.
+                                falharConfirmadoEParar(
+                                    "O Gemini não iniciou a geração de vídeo após 75s.",
+                                    registrarCota = false,
+                                )
+                            }
+                        }
                     }
                     delay(3_000)
                 }
-                check(pronto) { "O Gemini não confirmou o vídeo. Retome a mesma conversa, sem reenviar." }
+                if (!pronto) {
+                    falharConfirmadoEParar(
+                        "O Gemini excedeu o tempo máximo sem entregar o vídeo.",
+                        registrarCota = false,
+                    )
+                }
                 salvar(cena.observarResultado(marca))
-                cena = sessao.cenas.single()
             }
 
             if (cena.fase == FaseCenaFlow.RESULTADO) {
@@ -199,7 +343,9 @@ internal object GeminiAutomatico {
                 }
                 svc.atualizarPopupTrabalho("Baixando vídeo do Gemini…")
                 ui.esperar("Abra a conversa desta solicitação no Gemini antes de baixar.", 25_000) {
-                    it.texto.contains(marca) || it.texto.contains(projeto)
+                    it.texto.contains(marca) || it.texto.contains(projeto) ||
+                        it.resourceId.endsWith("/assistant_robin_toucan_video_gen_player") ||
+                        it.contentDesc in setOf("Mostrar controles do player", "Show player controls")
                 }
                 ui.tocar(ui.esperar("Player do Gemini indisponível.", 20_000) {
                     it.contentDesc in setOf("Mostrar controles do player", "Show player controls")
@@ -210,7 +356,6 @@ internal object GeminiAutomatico {
                 val antes = FlowDownloads.listar(svc).map { it.id }.toSet()
                 salvar(cena.armarDownload(System.currentTimeMillis(), antes))
                 ui.tocar(baixar)
-                cena = sessao.cenas.single()
             }
 
             if (cena.fase == FaseCenaFlow.BAIXANDO) {
@@ -228,14 +373,13 @@ internal object GeminiAutomatico {
                     delay(2_000)
                 }
                 check(uri != null) { "Download do Gemini não confirmado. Não será repetido automaticamente." }
-                cena = sessao.cenas.single()
             }
 
             if (cena.fase == FaseCenaFlow.IMPORTANDO) {
                 svc.atualizarPopupTrabalho("Validando clipe do Gemini…")
                 FlowRepositorio.importar(svc, pacote, 0, Uri.parse(cena.videoUri))
                 val arquivo = FlowRepositorio.clipe(svc, id, 0)
-                VideoRenderEngine.validarClipeFlow(arquivo, duracaoEsperadaUs = 10_000_000L, proporcaoEsperada = 9.0 / 16.0)
+                VideoRenderEngine.validarClipeFlow(arquivo, proporcaoEsperada = 9.0 / 16.0)
                 salvar(cena.concluir(VideoRenderEngine(svc).hash(arquivo)))
             }
             check(sessao.concluida) { "A sessão do Gemini não foi concluída corretamente." }

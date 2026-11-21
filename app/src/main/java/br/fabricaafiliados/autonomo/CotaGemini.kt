@@ -254,7 +254,7 @@ internal object CotaGemini {
     /** Pequena margem para evitar tentar segundos antes de o Google renovar a cota. */
     private const val MARGEM_SEGURANCA_MS = 2L * 60 * 1000L
 
-    private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(c: Context) = c.getSharedPreferences(ContasGemini.chaveCota(c), Context.MODE_PRIVATE)
 
     fun registrarLimite(
         c: Context,

@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -175,8 +176,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             while (SystemClock.elapsedRealtime() < prazo) {
                 val campos = nos(pkg).filter { it.editable }
                 val confirmou = campos.any {
-                    it.texto == texto || it.texto.trim() == esperadoTrim ||
-                        (esperadoTrim.length > 60 && it.texto.trim().startsWith(esperadoTrim.take(60)))
+                    it.texto == texto || it.texto.trim() == esperadoTrim
                 }
                 if (confirmou) {
                     delay(350)
@@ -220,6 +220,48 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
     suspend fun voltar() {
         check(svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)) { "Não foi possível voltar na tela." }
         delay(800)
+    }
+
+    internal fun tecladoAberto(): Boolean =
+        svc.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+
+    /** Fecha somente o teclado virtual (IME) quando estiver cobrindo a barra inferior do Flow. */
+    suspend fun fecharTecladoSeAberto() {
+        if (!tecladoAberto()) return
+        FabricaLog.i("FlowAuto", "Fechando teclado virtual para expor os controles do Flow.")
+        svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        val fim = SystemClock.elapsedRealtime() + 1_500L
+        while (SystemClock.elapsedRealtime() < fim && tecladoAberto()) {
+            delay(200)
+        }
+        delay(350)
+    }
+
+    /** Aceita o diálogo de política ("Aviso" -> "Concordo") caso apareça no Google Flow. */
+    suspend fun aceitarAvisoSePresente(): Boolean {
+        val lista = nos()
+        val temAviso = lista.any { n ->
+            n.contentDesc.equals("Aviso", true) ||
+                n.texto.equals("Aviso", true) ||
+                n.contentDesc.contains("Política de Uso Proibido", true) ||
+                n.contentDesc.contains("direitos necessários", true) ||
+                n.contentDesc.contains("Prohibited Use Policy", true)
+        }
+        if (!temAviso) return false
+        val concordo = lista.firstOrNull { n ->
+            n.clickable && (
+                n.contentDesc.equals("Concordo", true) ||
+                    n.texto.equals("Concordo", true) ||
+                    n.contentDesc.equals("I agree", true) ||
+                    n.texto.equals("I agree", true) ||
+                    n.contentDesc.equals("Agree", true) ||
+                    n.texto.equals("Agree", true)
+                )
+        } ?: return false
+        FabricaLog.i("FlowAuto", "Aceitando diálogo de aviso do Google Flow (${concordo.contentDesc.ifBlank { concordo.texto }}).")
+        tocar(concordo)
+        delay(600)
+        return true
     }
 
     private suspend fun gesto(x: Float, y: Float, pkg: String) {
@@ -278,6 +320,8 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
                 it.contentDesc == "Editar" ||
                 it.contentDesc == "Fechar" ||
                 it.contentDesc == "Mais opções" ||
+                it.contentDesc == "Concordo" ||
+                it.contentDesc == "Aviso" ||
                 it.contentDesc == nome ||
                 it.contentDesc.startsWith("O título do projeto é ") ||
                 it.editable
@@ -296,6 +340,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             if (svc.raizAlvo(google) == null) {
                 garantirAppAberto(google, google, 25_000L) { interfaceFlowCarregada(it, nome) }
             }
+            if (aceitarAvisoSePresente()) return@repeat
             val lista = nos()
             if (lista.any { it.editable && it.texto == nome }) {
                 confirmarNome(nome)
@@ -539,11 +584,21 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             if (!nativo) gesto(caixa.left + caixa.width / 3f, caixa.centerY.toFloat(), pkgPicker)
             delay(1_500)
             if (svc.raizAlvo(google) != null) {
-                esperar("O Flow não confirmou o envio da referência.", 90_000) { n -> n.clickable && n.contentDesc.endsWith(", 1 item") }
+                aguardarReferenciaNoProjeto()
                 return
             }
         }
-        esperar("O Flow não confirmou o envio da referência.", 90_000) { it.clickable && it.contentDesc.endsWith(", 1 item") }
+        aguardarReferenciaNoProjeto()
+    }
+
+    private suspend fun aguardarReferenciaNoProjeto() {
+        val fim = SystemClock.elapsedRealtime() + 90_000L
+        while (SystemClock.elapsedRealtime() < fim) {
+            if (aceitarAvisoSePresente()) continue
+            if (nos().any { n -> n.clickable && n.contentDesc.endsWith(", 1 item") }) return
+            delay(400)
+        }
+        error("O Flow não confirmou o envio da referência.")
     }
 
     private suspend fun abrirPesquisaNoPicker(pkgPicker: String) {
@@ -596,17 +651,42 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         error("Pesquisa de arquivos indisponível.")
     }
 
+    private fun ehSeletorModeloFlow(n: CandidatoNo): Boolean = ControlesFlow.seletorModelo(n)
+
+    private suspend fun esperarSeletorModelo(mensagem: String, tempoMs: Long): CandidatoNo {
+        val fim = SystemClock.elapsedRealtime() + tempoMs
+        var tentouFecharTeclado = false
+        while (SystemClock.elapsedRealtime() < fim) {
+            if (aceitarAvisoSePresente()) continue
+            nos().firstOrNull(::ehSeletorModeloFlow)?.let { return it }
+            if (tecladoAberto() && !tentouFecharTeclado) {
+                tentouFecharTeclado = true
+                fecharTecladoSeAberto()
+                continue
+            }
+            delay(350)
+        }
+        val resumo = todosNos().mapNotNull { n ->
+            val lbl = n.contentDesc.ifBlank { n.texto }.replace('\n', ' ').take(40)
+            if (lbl.isBlank()) null else "$lbl(en=${n.enabled},clk=${n.clickable})"
+        }.take(14).joinToString("; ")
+        FabricaLog.w("FlowAuto", "$mensagem Nós visíveis: [$resumo]")
+        error(mensagem)
+    }
+
     suspend fun prepararGeracao(prompt: String) {
         svc.atualizarPopupTrabalho("Configurando cena no Flow…")
+        aceitarAvisoSePresente()
         val imagem = esperar("A referência não apareceu no projeto.", 25_000) { it.clickable && it.contentDesc.endsWith(", 1 item") }
         tocar(imagem)
+        aceitarAvisoSePresente()
         botao("Animar", 20_000)
         val campo = esperar("O Flow não abriu a animação da referência.", 20_000) { it.editable }
         preencher(campo, prompt)
+        // Fecha o teclado virtual após colar o prompt para que a barra inferior (Veo / Gerar) fique visível.
+        fecharTecladoSeAberto()
 
-        val seletorModelo = esperar("Configurações de vídeo indisponíveis.", 20_000) {
-            it.clickable && (it.contentDesc.startsWith("Veo 3.1 - Lite\n") || (it.contentDesc.startsWith("Veo ") && it.contentDesc.contains("\n")))
-        }
+        val seletorModelo = esperarSeletorModelo("Configurações de vídeo indisponíveis.", 20_000)
         tocar(seletorModelo)
 
         val opcoes = listOf(
@@ -618,14 +698,12 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             if (!n.selected) tocar(n)
             esperar("O Flow não confirmou $rotulo.", 15_000) { predicado(it) && it.selected }
         }
-        val fecharCfg = esperar("Controle para fechar configurações indisponível.", 15_000) {
-            it.clickable && (it.contentDesc.startsWith("Veo 3.1 - Lite\n") || (it.contentDesc.startsWith("Veo ") && it.contentDesc.contains("\n")))
-        }
+        val fecharCfg = esperarSeletorModelo("Controle para fechar configurações indisponível.", 15_000)
         tocar(fecharCfg)
         delay(700)
         if (nos().any { it.contentDesc.startsWith("9:16\nGuia") }) {
             // Tenta fechar novamente se o toque anterior apenas absorveu o foco
-            nos().firstOrNull { it.clickable && it.contentDesc.startsWith("Veo ") && it.contentDesc.contains("\n") }?.let { tocar(it) }
+            nos().firstOrNull(::ehSeletorModeloFlow)?.let { tocar(it) }
             delay(700)
         }
         check(nos().none { it.contentDesc.startsWith("9:16\nGuia") }) { "As configurações do Flow continuam abertas." }
@@ -639,12 +717,13 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         val habilitou = aguardarBotaoGerar(12_000L)
         if (!habilitou) {
             // Recuperação segura: se o EditText perdeu foco ou o Flutter não disparou onChanged,
-            // reaplica o prompt com foco ativo uma única vez e confere de novo (sem clicar Gerar).
+            // reaplica o prompt com foco ativo uma única vez, fecha o teclado e confere de novo (sem clicar Gerar).
             val campoAtual = nos().firstOrNull { it.editable }
             if (campoAtual != null) {
                 FabricaLog.w("FlowAuto", "Botão Gerar ainda desabilitado; reforçando preenchimento do prompt.")
                 preencher(campoAtual, prompt)
-                delay(800)
+                fecharTecladoSeAberto()
+                delay(600)
             }
             if (!aguardarBotaoGerar(10_000L)) {
                 val resumo = todosNos().mapNotNull { n ->
@@ -664,13 +743,28 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
     private suspend fun aguardarBotaoGerar(tempoMs: Long): Boolean {
         val fim = SystemClock.elapsedRealtime() + tempoMs
         while (SystemClock.elapsedRealtime() < fim) {
-            if (nos().any { it.contentDesc == "Gerar" && it.clickable }) return true
+            if (aceitarAvisoSePresente()) continue
+            if (ControlesFlow.botaoGerar(nos()) != null) return true
+            if (tecladoAberto()) fecharTecladoSeAberto()
             delay(350)
         }
         return false
     }
 
-    suspend fun gerar() = botao("Gerar")
+    suspend fun gerar(prompt: String) {
+        val alvo = ControlesFlow.botaoGerar(nos()) ?: error("Botão Gerar indisponível. Nenhum pedido foi enviado.")
+        tocar(alvo)
+        val fim = SystemClock.elapsedRealtime() + 20_000
+        while (SystemClock.elapsedRealtime() < fim) {
+            val atuais = todosNos()
+            val texto = atuais.filterNot { it.editable }.flatMap { listOf(it.texto, it.contentDesc) }.joinToString("\n")
+            check(!RecusaGeracao.confirmada(texto)) { "O Flow recusou a geração: ${texto.take(240)}" }
+            if (atuais.any { it.contentDesc.contains("Gerando", true) || it.contentDesc.contains("Generating", true) } ||
+                atuais.none { it.editable && it.texto.trim() == prompt.trim() }) return
+            delay(400)
+        }
+        error("O Flow manteve o prompt no campo após Gerar. A sessão foi preservada; confira a tela antes de retomar.")
+    }
 
     suspend fun menuDownload(cena: CenaFlowAuto) {
         projeto(cena.projeto, criarSeAusente = false)

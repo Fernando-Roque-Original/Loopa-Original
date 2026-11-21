@@ -44,11 +44,12 @@ internal object Publicacao {
      * os chamados da agenda continuam exigindo o estado previamente aprovado.
      */
     suspend fun executar(c: Context, postagemId: Long, agora: Long, aprovarNaConferencia: Boolean = false,
-                         banco: FabricaDb = FabricaDb.obter(c)): Resultado {
+                         banco: FabricaDb = FabricaDb.obter(c), semPublicar: Boolean = false): Resultado {
         val db = banco
         val dao = db.dao()
         val item = dao.postagem(postagemId) ?: return Resultado.FALHOU
         val cfg = dao.config() ?: return Resultado.FALHOU
+        if (!aprovarNaConferencia && dao.preparacoesManuaisPendentes() > 0) return Resultado.FALHOU
         val fuso = java.time.ZoneId.of(cfg.fuso)
         val dia = java.time.Instant.ofEpochMilli(agora).atZone(fuso).toLocalDate()
         val inicio = dia.atStartOfDay(fuso).toInstant().toEpochMilli()
@@ -89,7 +90,8 @@ internal object Publicacao {
                 dao.limparHorario(postagemId, agora)
             }
 
-            val manual = item.confirmacaoManual
+            val prepararSomente = semPublicar || Configuracoes.pararAntesPublicar(c)
+            val manual = item.confirmacaoManual || prepararSomente
             try {
                 GaleriaHelper.isolarParaPostagem(c, item.videoUri)
             } catch (e: IllegalStateException) {
@@ -100,11 +102,11 @@ internal object Publicacao {
                 return Resultado.FALHOU
             }
             val aceitou = withContext(Dispatchers.Main.immediate) {
-                servico.executarMacro(macroId, variaveisDe(item, produto), reservaTela = reservaTela) { desfecho ->
+                servico.executarMacro(macroId, variaveisDe(item, produto) + ("SEM_PUBLICAR" to prepararSomente.toString()), reservaTela = reservaTela) { desfecho ->
                     // O callback chega na thread principal; o banco roda em IO.
                     CoroutineScope(Dispatchers.IO).launch {
                         resolver(c, postagemId, desfecho.isSuccess, desfecho.getOrDefault(false), manual,
-                            motivoFalha = desfecho.exceptionOrNull()?.message, banco = db)
+                            motivoFalha = desfecho.exceptionOrNull()?.message, banco = db, semPublicar = prepararSomente)
                     }
                 }
             }
@@ -146,19 +148,21 @@ internal object Publicacao {
      * execucao bem-sucedida e tratada como publicada.
      */
     internal suspend fun resolver(c: Context, postagemId: Long, sucesso: Boolean, observado: Boolean, manual: Boolean,
-                                  motivoFalha: String? = null, banco: FabricaDb = FabricaDb.obter(c)) {
+                                  motivoFalha: String? = null, banco: FabricaDb = FabricaDb.obter(c), semPublicar: Boolean = false) {
         GaleriaHelper.restaurarTodos(c)
         val dao = banco.dao()
         val agora = System.currentTimeMillis()
         if (!sucesso) {
-            dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name,
-                motivoFalha?.let { "A macro falhou: $it" } ?: "A macro falhou. A postagem continua pendente.", agora)
+            val motivo = motivoFalha?.let { "A macro falhou: $it" } ?: "A macro falhou. A postagem continua pendente."
+            if (semPublicar) dao.devolverParaConferencia(postagemId, motivo, agora)
+            else dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name, motivo, agora)
             ResumoAgenda.atualizar(c)
             return
         }
-        if (manual) {
+        if (manual || semPublicar) {
             dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.CONFERIR_PUBLICACAO.name,
-                if (observado) "Rascunho confirmado pela Shopee."
+                if (semPublicar) "Preparado sem clicar em Publicar. Revise ou escolha o produto na Shopee e publique manualmente."
+                else if (observado) "Rascunho confirmado pela Shopee."
                 else "Macro executada. Confirme se o vídeo foi publicado.", agora)
         } else {
             val fechou = dao.registrarPublicacao(postagemId, observado,
@@ -187,12 +191,17 @@ internal object Publicacao {
         val leg = item.legenda.orEmpty()
         val rot = item.roteiro.orEmpty()
         val vid = item.videoUri.orEmpty()
+        val fotos = FotosBase.Conjunto.de(item.fotosBase).let { c ->
+            (c.usadas + c.aprovadas).filter(FotosBase::existe).distinct()
+        }.joinToString("|")
         return mapOf(
             "LEGENDA" to leg, "legenda" to leg,
             "PRODUTO" to titulo, "produto" to titulo,
+            "LINK_PRODUTO" to (produto?.urlCanonica ?: produto?.origem).orEmpty(),
             "BUSCA" to busca, "busca" to busca,
             "ROTEIRO" to rot, "roteiro" to rot,
             "VIDEO" to vid, "video" to vid,
+            "FOTOS_BASE" to fotos, "fotos_base" to fotos,
         )
     }
 }

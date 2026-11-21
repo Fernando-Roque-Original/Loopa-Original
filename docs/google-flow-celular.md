@@ -49,8 +49,8 @@ vídeo. A configuração homologada é **Veo 3.1 - Lite**, **9:16**, **x1**. O p
 pede 6 segundos por cena; o arquivo automático aceita 5,5–8,5 s, pois a
 interface pode entregar 8s mesmo com pedido de 6s. Não há seletor
 separado de duração nessa tela da versão homologada. O download usa 720p original;
-a montagem normaliza as duas cenas para 6s cada e exporta 12s em
-1080×1920 com narração portuguesa e legendas acima do centro.
+a montagem conserva duração suficiente para a narração completa e exporta pelo menos 10s em
+1080×1920 com narração portuguesa, legendas acima do centro e foto real do anúncio.
 
 Uma falha explicitamente reembolsada permite uma tentativa extra, em projeto
 `-T2`, mantendo o recibo anterior. Duas falhas param a sessão. Mensagens incertas,
@@ -61,7 +61,7 @@ pedido existente; não apaga seu recibo nem repete Gerar automaticamente.
 No caso #105, o Google informou falha ao gerar áudio. Isso é erro da geração
 remota; o app detectou a falha e encerrou após o limite. Para solicitar outro
 pacote após conferir o problema, remova o item e compartilhe o anúncio novamente.
-Não há compra automática de créditos, assinatura ou troca de conta.
+Não há compra automática de créditos ou assinatura. O Gemini pode alternar entre contas previamente configuradas; veja os [ajustes de 21/11/2026](ajustes-producao-e-conferencia.md).
 
 Pacotes do modo guiado anterior não são iniciados em massa pela atualização.
 Use **Iniciar ou retomar geração automática** para ativar um deles. Clipes antigos

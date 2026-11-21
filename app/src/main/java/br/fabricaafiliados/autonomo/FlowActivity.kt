@@ -110,22 +110,107 @@ class FlowActivity : Tela() {
                     }
                 }.show()
         }
-        if (!executando && !esgotouTentativas) raiz.botaoPrimario("Iniciar ou retomar geração automática") {
-            tarefas.launch {
-                try {
-                    val svc = ShopeeAutoPosterService.instancia ?: error("Ative a acessibilidade da Fábrica nas configurações do Android.")
-                    check(!svc.estaOcupado()) { "O celular está executando outra tarefa. Aguarde." }
-                    withContext(Dispatchers.IO) {
-                        val pacote = FlowRepositorio.carregar(this@FlowActivity, id) ?: error("Pacote indisponível.")
-                        val s = FlowAutoStore.obter(this@FlowActivity, id)
-                        if (s != null) FlowAutoStore.alterar(this@FlowActivity, id, pacote.versao) { atual ->
-                            atual.proximaCena?.let { atual.atualizar(it.copy(ultimoErro = null)) } ?: atual
+        if (!executando) {
+            raiz.botaoPrimario(
+                if (local) "🎬 Iniciar montagem local agora"
+                else "▶ Iniciar ou retomar geração automática"
+            ) {
+                tarefas.launch {
+                    try {
+                        val pacoteAtualizado = withContext(Dispatchers.IO) {
+                            val sincronizado = OrdemGeracao.sincronizarComPreferencia(
+                                this@FlowActivity,
+                                db.dao(),
+                                id,
+                                permitirComErro = true,
+                            ) ?: FlowRepositorio.carregar(this@FlowActivity, id)
+                                ?: error("Pacote indisponível.")
+                            val s = FlowAutoStore.obter(this@FlowActivity, id)
+                            if (s != null && s.versaoPacote == sincronizado.versao && !s.cancelada) {
+                                FlowAutoStore.alterar(this@FlowActivity, id, sincronizado.versao) { atual ->
+                                    val semErroCena = atual.proximaCena?.let { atual.atualizar(it.copy(ultimoErro = null)) } ?: atual
+                                    semErroCena.copy(ultimoErro = null)
+                                }
+                            }
+                            sincronizado
+                        }
+                        if (pacoteAtualizado.motor == "local") {
+                            FlowRepositorio.montar(this@FlowActivity, id)
+                            aviso("Montagem local iniciada.")
+                            return@launch
+                        }
+                        val svc = ShopeeAutoPosterService.instancia ?: error("Ative a acessibilidade da Fábrica nas configurações do Android.")
+                        check(!svc.estaOcupado()) { "O celular está executando outra tarefa. Aguarde." }
+                        check(svc.iniciarFlow(id)) { "Desbloqueie o celular e aguarde a tarefa atual." }
+                        aviso("Geração iniciada no ${OrdemGeracao.nome(pacoteAtualizado.motor)}.")
+                    } catch (e: Exception) { aviso(e.message.orEmpty()) }
+                }
+            }
+
+            raiz.botaoSecundario("🔄 Trocar gerador deste vídeo") {
+                val opcoes = OrdemGeracao.motores
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Escolher gerador para este vídeo")
+                    .setItems(opcoes.map(OrdemGeracao::nome).toTypedArray()) { _, idx ->
+                        val escolhido = opcoes[idx]
+                        fun aplicarTroca() {
+                            tarefas.launch {
+                                try {
+                                    val novo = withContext(Dispatchers.IO) {
+                                        OrdemGeracao.sincronizarComPreferencia(
+                                            this@FlowActivity,
+                                            db.dao(),
+                                            id,
+                                            forcarMotor = escolhido,
+                                            permitirComErro = true,
+                                        ) ?: run {
+                                            // Troca explícita autorizada pelo operador mesmo se havia envio anterior preso.
+                                            val dao = db.dao()
+                                            val atual = dao.postagem(id) ?: error("Postagem indisponível.")
+                                            val prod = dao.produto(atual.produtoId)
+                                            val pac = FlowRepositorio.carregar(this@FlowActivity, id) ?: error("Pacote indisponível.")
+                                            val ordem = OrdemGeracao.normalizar(listOf(escolhido) + FlowRepositorio.ordem(this@FlowActivity))
+                                            FlowRepositorio.arquivarTentativa(this@FlowActivity, pac)
+                                            FlowRepositorio.preparar(
+                                                this@FlowActivity,
+                                                id,
+                                                prod?.titulo.orEmpty(),
+                                                ConteudoUgc(
+                                                    atual.roteiro.orEmpty(),
+                                                    atual.legenda.orEmpty(),
+                                                    pac.visual.ifBlank { "Hands demonstrating the referenced product." },
+                                                    pac.direcaoVoz.ifBlank { "Voz PT-BR, tom ágil, comercial e persuasivo" },
+                                                ),
+                                                escolhido,
+                                                ordem,
+                                                emptyList(),
+                                            ).also { FlowAutoStore.iniciar(this@FlowActivity, it) }
+                                        }
+                                    }
+                                    assinatura = ""
+                                    desenhar()
+                                    aviso("Gerador trocado para ${OrdemGeracao.nome(novo.motor)}.")
+                                } catch (e: Exception) { aviso(e.message.orEmpty()) }
+                            }
+                        }
+                        val precisaConfirmar = sessao != null && !OrdemGeracao.podeAlternar(sessao.cenas)
+                        if (precisaConfirmar) {
+                            android.app.AlertDialog.Builder(this)
+                                .setTitle("Trocar para ${OrdemGeracao.nome(escolhido)}?")
+                                .setMessage("Havia uma tentativa anterior em andamento no ${OrdemGeracao.nome(pacoteAtual?.motor ?: "flow")}. Confirmar troca para ${OrdemGeracao.nome(escolhido)}?")
+                                .setNegativeButton("Cancelar", null)
+                                .setPositiveButton("Trocar") { _, _ -> aplicarTroca() }
+                                .show()
+                        } else {
+                            aplicarTroca()
                         }
                     }
-                    check(svc.iniciarFlow(id)) { "Desbloqueie o celular e aguarde a tarefa atual." }
-                    aviso("Geração automática retomada.")
-                } catch (e: Exception) { aviso(e.message.orEmpty()) }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
             }
+        }
+        raiz.botaoSecundario("👁️ Analisar anúncio e roteiro") {
+            startActivity(Intent(this, ConferenciaActivity::class.java).putExtra("id", id))
         }
         if (sessao == null && FlowRepositorio.completos(this, id)) raiz.botaoSecundario("Montar clipes já importados") {
             FlowRepositorio.montar(this, id); aviso("Montagem iniciada.")

@@ -13,6 +13,11 @@ class RegrasTest {
         "First-person kinetic demonstration showing only hands holding the product."
     )
 
+    @Test fun naoRejeitaRoteiroPelaContagemDePalavras() {
+        RegrasUgc.validar(base.copy(roteiro = "Veja. Clica no carrinho laranja aqui embaixo"))
+        RegrasUgc.validar(base.copy(roteiro = "Veja os detalhes deste suporte. ".repeat(20) + "Clica no carrinho laranja aqui embaixo"))
+    }
+
     @Test fun aceitaConteudoValido() = RegrasUgc.validar(base)
 
     @Test fun aceitaConteudoValidoComTitulo() =

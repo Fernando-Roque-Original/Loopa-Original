@@ -43,11 +43,14 @@ internal object FilaLocal {
 
     suspend fun remover(c: Context, id: Long): Boolean = withContext(Dispatchers.IO) {
         // Marque primeiro: um worker atrasado não pode salvar nem reagendar um item removido.
-        if (FabricaDb.obter(c).dao().removerDaFila(id, System.currentTimeMillis()) != 1) return@withContext false
+        val dao = FabricaDb.obter(c).dao()
+        if (dao.removerDaFila(id, System.currentTimeMillis()) != 1) return@withContext false
+        dao.postagem(id)?.produtoId?.let { dao.liberarParProduto(it) }
         runCatching { FlowAutoStore.cancelar(c, id) }.onFailure { FabricaLog.w("FlowAuto", "Cancelamento da sessão $id: ${it.message}") }
         withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.cancelarFlow(id) }
         WorkManager.getInstance(c).cancelUniqueWork("producao-$id").result.get()
         WorkManager.getInstance(c).cancelUniqueWork("montagem-flow-$id").result.get()
+        WorkManager.getInstance(c).cancelUniqueWork("importar-video-$id").result.get()
         // As fotos de base vivem em filesDir/videos/<id> e so o operador apaga;
         // sem isso a lixeira deixava as imagens do anuncio ocupando espaco
         // indefinidamente (o descarte na conferencia ja limpava, a lixeira nao).
@@ -366,7 +369,7 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
                 return@withContext Result.success()
             }
             val render = VideoRenderEngine(c)
-            val video = render.renderizar(fotos, conteudo.roteiro, pasta)
+            val video = render.incorporarProduto(render.renderizar(fotos, conteudo.roteiro, pasta), fotos.first(), pasta)
             val sha = render.hash(video)
             val fotosJson = FotosBase.Conjunto(aprovadas = caminhos, usadas = usadas).toJson()
             db.withTransaction {
@@ -378,6 +381,8 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             }
             salvo = true
             FabricaLog.sessaoAtual.registrarEtapa("producao_video", System.currentTimeMillis() - inicioVideo, true, "uri=$uri")
+            ConclusaoVideo.notificar(c, id, "local")
+            withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.mostrarConferenciaPronta(id) }
             FilaLocal.distribuir(c)
             Result.success()
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {

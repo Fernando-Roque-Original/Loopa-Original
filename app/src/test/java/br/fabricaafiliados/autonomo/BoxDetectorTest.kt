@@ -12,9 +12,9 @@ class BoxDetectorTest {
     private val telaH = 2340
 
     @Test
-    fun macroPadraoTemVintePassosComBoxesNomeadosValidos() {
+    fun macroPadraoTemDezenovePassosComBoxesNomeadosValidos() {
         val passos = MacroPadraoShopee.obterPassos()
-        assertEquals("A macro padrão deve conter exatamente 20 passos", 20, passos.size)
+        assertEquals("A macro padrão deve conter exatamente 19 passos", 19, passos.size)
 
         for ((i, passo) in passos.withIndex()) {
             val tipo = TipoPasso.valueOf(passo.tipo)
@@ -270,7 +270,7 @@ class BoxDetectorTest {
     }
 
     @Test
-    fun taxaDeteccaoDos20BoxesSuperaNoventaPorCento() {
+    fun taxaDeteccaoDosBoxesSuperaNoventaPorCento() {
         val passos = MacroPadraoShopee.obterPassos()
         var encontrados = 0
         for ((idx, p) in passos.withIndex()) {
@@ -345,8 +345,8 @@ class BoxDetectorTest {
         assertTrue("confirmar_produto precisa exigir metadado",
             MacroPadraoShopee.BOXES_PADRAO["confirmar_produto"]!!.exigirMetadado)
         // "Todos" é aba em várias telas.
-        assertTrue("produtos_todos precisa exigir metadado",
-            MacroPadraoShopee.BOXES_PADRAO["produtos_todos"]!!.exigirMetadado)
+        assertTrue("produtos_curtidos precisa exigir metadado",
+            MacroPadraoShopee.BOXES_PADRAO["produtos_curtidos"]!!.exigirMetadado)
         // O rótulo curto "Live e Vídeo" também aparece no rodapé da galeria.
         assertTrue("live_video precisa exigir metadado",
             MacroPadraoShopee.BOXES_PADRAO["live_video"]!!.exigirMetadado)

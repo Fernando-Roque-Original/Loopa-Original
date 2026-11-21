@@ -47,5 +47,23 @@ class MotionDesignELegendasTest {
         assertTrue(g3.contains("split=3[sh0][sh1][sh2]"))
         assertTrue(g3.contains("xfade=transition=smoothleft"))
         assertTrue(g3.contains("xfade=transition=smoothup"))
+        assertTrue(g3.contains("apad,atrim=duration=10.10000"))
+
+        val gLongo = MotionDesignLocal.montarFiltroGrafico(3, 4.7, 0.42, "/tmp/l.ass", 1.12, duracaoTotalSeg = 13.0)
+        assertTrue(gLongo.contains("fade=t=out:st=12.78000:d=0.22"))
+        assertTrue(gLongo.contains("apad,atrim=duration=13.00000"))
+    }
+
+    @Test fun planejamentoAudioPreservaVozCompletaEMinimoDeDezSegundos() {
+        for (segundos in listOf(.2, 6.5, 10.0, 14.5, 22.0, 65.0, 180.0)) {
+            val plano = PlanejamentoAudioLocal.calcular(segundos)
+            assertTrue(plano.duracaoTotalSeg >= 10.0)
+            assertTrue(plano.duracaoTotalSeg > segundos)
+            assertEquals(1.0, plano.tempoAudio, .0001)
+            assertEquals(segundos, plano.duracaoFalaFinalSeg, .0001)
+        }
+        for (invalido in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            assertThrows(IllegalArgumentException::class.java) { PlanejamentoAudioLocal.calcular(invalido) }
+        }
     }
 }

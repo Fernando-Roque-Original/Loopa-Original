@@ -65,7 +65,7 @@ internal class ClienteIa(
             val r = perguntar(instrucaoAtual, dados.toString(), maxTokens = 1024)
             val conteudo = ConteudoUgc(
                 r.optString("roteiro").trim(),
-                r.optString("legenda").trim(),
+                RegrasUgc.normalizarLegenda(r.optString("legenda"), produto.titulo),
                 r.optString("prompt_visual").trim(),
                 r.optString("direcao_voz").trim().ifBlank { "Voz PT-BR, tom ágil, comercial e persuasivo" }
             )
@@ -100,6 +100,62 @@ internal class ClienteIa(
     } catch (e: Exception) {
         FabricaLog.w("ClienteIa", "OCR via visão indisponível neste modelo: ${e.message}")
         ""
+    }
+
+    /**
+     * Compara visualmente (foto + título) o produto alvo à esquerda da colagem com os
+     * candidatos numerados (#1..#N) da tela de busca da Shopee à direita.
+     * Retorna indice=0 se nenhum candidato for o mesmo produto.
+     */
+    fun identificarCardProduto(
+        colagemJpeg: ByteArray,
+        tituloProduto: String,
+        cardsTexto: List<String>,
+    ): ResultadoSelecaoVisualIa? = try {
+        val listaNumerada = cardsTexto.mapIndexed { i, t -> "#${i + 1}: ${t.take(120)}" }.joinToString("\n")
+        val entrada = JSONObject()
+            .put("produto_alvo", tituloProduto)
+            .put("candidatos_shopee", listaNumerada)
+            .toString()
+        val resposta = perguntar(
+            """
+            Você compara produtos da Shopee por IMAGEM e TÍTULO para evitar vincular o produto errado.
+            Na imagem enviada:
+            - À esquerda ("PRODUTO ALVO") está a foto real do produto que estamos anunciando.
+            - À direita ("CANDIDATOS NA SHOPEE") estão miniaturas numeradas (#1, #2, ...) da tela de busca.
+            Ignore selos promocionais, etiquetas de frete ou faixas de preço nas bordas das miniaturas.
+            Compare o objeto em si (modelo, formato, cor, número de prateleiras/peças, estampa, design) e o título.
+            Escolha o número (1 a ${cardsTexto.size}) APENAS se for claramente o MESMO produto.
+            Se NENHUM candidato for o mesmo produto (apenas similares ou modelos diferentes), responda indice 0.
+            Responda exclusivamente em JSON: {"indice": 0, "confianca": 0.0, "motivo": "frase curta"}.
+            """.trimIndent(),
+            entrada,
+            colagemJpeg,
+            "image/jpeg",
+            maxTokens = 256,
+        )
+        val idx = resposta.optInt("indice", 0).coerceIn(0, cardsTexto.size)
+        val conf = resposta.optDouble("confianca", if (idx > 0) 0.7 else 0.0).coerceIn(0.0, 1.0)
+        val motivo = resposta.optString("motivo", "").trim()
+        ResultadoSelecaoVisualIa(idx, conf, motivo)
+    } catch (e: Exception) {
+        FabricaLog.w("ClienteIa", "Comparação visual de produto indisponível: ${e.message}")
+        null
+    }
+
+    internal fun conferirVideoProduto(colagem: ByteArray, titulo: String): ParecerVideoProduto {
+        val r = perguntar(
+            """
+            Compare a FOTO REAL DO ANÚNCIO com os três QUADROS DO VÍDEO na colagem.
+            Aprove somente se o MESMO produto aparecer nos três quadros, preservando formato,
+            modelo, peças, estampa e cor, sem transformações em objetos diferentes.
+            Não basta ser da mesma categoria. Produto ausente, parecido ou dúvida devem reprovar.
+            Ignore o fundo, as mãos e textos. Responda JSON:
+            {"aprovado":false,"confianca":0.0,"motivo":"explicação curta em português"}.
+            """.trimIndent(), JSONObject().put("produto", titulo).toString(), colagem, "image/jpeg", maxTokens = 300)
+        val confianca = r.optDouble("confianca", 0.0)
+        return ParecerVideoProduto(r.optBoolean("aprovado", false) && confianca.isFinite() && confianca >= .85,
+            r.optString("motivo", "Correspondência não confirmada.").take(220))
     }
 
     fun aprovarImagem(imagem: ByteArray, mime: String, titulo: String): Boolean = try {

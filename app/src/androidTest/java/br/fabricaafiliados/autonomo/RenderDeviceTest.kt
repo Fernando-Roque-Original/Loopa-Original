@@ -54,7 +54,7 @@ class RenderDeviceTest {
                 assertEquals("video/avc", video.getString(MediaFormat.KEY_MIME))
                 assertEquals(1080, video.getInteger(MediaFormat.KEY_WIDTH))
                 assertEquals(1920, video.getInteger(MediaFormat.KEY_HEIGHT))
-                assertTrue(video.getLong(MediaFormat.KEY_DURATION) in 9_500_000L..10_000_000L)
+                assertTrue(video.getLong(MediaFormat.KEY_DURATION) in 10_000_000L..10_500_000L)
                 assertTrue(formatos.any { it.getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm" })
             } finally { extrator.release() }
             val leitor = MediaMetadataRetriever()
@@ -96,9 +96,38 @@ class RenderDeviceTest {
     private fun luminancia(p: Int): Double =
         .2126 * (p shr 16 and 255) + .7152 * (p shr 8 and 255) + .0722 * (p and 255)
 
-    private fun wav(): ByteArray {
+    @Test fun roteiroLongoDe14SegundosRenderizaNaMontagemLocal() = runBlocking {
+        val c = InstrumentationRegistry.getInstrumentation().targetContext
+        val pasta = requireNotNull(c.cacheDir).resolve("teste-render-longo-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val quadro = File(pasta, "imagem.jpg")
+            val bmp = Bitmap.createBitmap(540, 960, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val tinta = Paint().apply { color = 0xFF274E69.toInt() }
+            canvas.drawRect(0f, 0f, 540f, 960f, tinta)
+            quadro.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            bmp.recycle()
+            val audio = File(pasta, "longo.wav")
+            audio.writeBytes(wav(segundos = 14))
+            val roteiro = "Quer um chinelo que aguenta a correria? Palmilha cem por cento EVA extramacia, solado tratorado e muito conforto no seu dia a dia. Clica no carrinho laranja aqui embaixo."
+            val saida = VideoRenderEngine(c).renderizarComAudio(listOf(quadro, quadro), roteiro, audio, pasta)
+            assertTrue(saida.length() > 10_000)
+            val extrator = MediaExtractor()
+            try {
+                extrator.setDataSource(saida.path)
+                val formatos = (0 until extrator.trackCount).map(extrator::getTrackFormat)
+                val video = formatos.single { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
+                assertEquals(1080, video.getInteger(MediaFormat.KEY_WIDTH))
+                assertEquals(1920, video.getInteger(MediaFormat.KEY_HEIGHT))
+                assertTrue("Duração esperada ~12.5s: ${video.getLong(MediaFormat.KEY_DURATION)}",
+                    video.getLong(MediaFormat.KEY_DURATION) in 11_500_000L..15_500_000L)
+            } finally { extrator.release() }
+        } finally { pasta.deleteRecursively() }
+    }
+
+    private fun wav(segundos: Int = 10): ByteArray {
         val taxa = 16_000
-        val n = taxa * 10
+        val n = taxa * segundos
         return ByteBuffer.allocate(44 + n * 2).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("RIFF".toByteArray()); putInt(36 + n * 2)
             put("WAVEfmt ".toByteArray()); putInt(16); putShort(1); putShort(1)

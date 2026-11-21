@@ -2,6 +2,11 @@
 
 App Android nativo em Kotlin para preparar, conferir e publicar vídeos UGC de produtos da Shopee **sem PC**.
 
+**Atualização de 21/11/2026:** vídeos com mínimo de 10 segundos e locução completa,
+foto real do produto incorporada, análise das cenas, seleção por curtidos, modo
+sem clicar em Publicar, entrada por link, importação de vídeo e múltiplas contas
+Gemini. Veja o [guia dos novos controles](docs/ajustes-producao-e-conferencia.md).
+
 **Google Flow automático no celular, homologado em 20/11/2026.** O app anexa a
 foto, configura, gera, acompanha e baixa duas cenas e monta o vídeo. A aprovação
 humana final permanece obrigatória. Veja [uso e recuperação](docs/google-flow-celular.md)
@@ -238,7 +243,7 @@ Nove etapas verificadas:
 2. Compartilhar link → fila
 3. Processar fila → criar postagem
 4. Gerar conteúdo com IA e validar (`ConteudoUgc.validar`)
-5. Produzir vídeo (9–16 s, 1080×1920, com áudio)
+5. Produzir vídeo (pelo menos 10 s, 1080×1920, com áudio)
 6. Executar macro até o ponto anterior à publicação
 7. Validar o carrinho laranja (OCR + cor)
 8. Encerrar **antes** de publicar (modo seguro)

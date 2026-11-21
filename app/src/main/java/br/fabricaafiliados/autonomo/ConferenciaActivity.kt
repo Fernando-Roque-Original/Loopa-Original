@@ -3,6 +3,7 @@ package br.fabricaafiliados.autonomo
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -17,13 +18,16 @@ import android.widget.MediaController
 import android.widget.VideoView
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
- * Conferencia antes da automacao com UI moderna alinhada ao Taste-Skill.
+ * Conferencia e analise completa de qualquer item da fila.
  *
- * O operador compara o video com as fotografias que o originaram e decide:
- * aprovar (entra na grade de horarios), reprovar (descartar, regenerar ou trocar
- * a base) ou publicar agora, fora da grade.
+ * O operador compara o video com as fotografias que o originaram, revisa roteiro,
+ * legenda e horario agendado, e decide: aprovar (entra na grade de horarios),
+ * reprovar (descartar, regenerar ou trocar a base) ou publicar agora, fora da grade.
  */
 class ConferenciaActivity : Tela() {
     private lateinit var cardProduto: LinearLayout
@@ -41,7 +45,7 @@ class ConferenciaActivity : Tela() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         id = intent.getLongExtra("id", 0L)
-        val raiz = layout("Conferência de Vídeo", "Valide o vídeo UGC e as imagens antes da publicação automatizada.")
+        val raiz = layout("Análise e Conferência", "Revise o vídeo UGC, fotos, roteiro e status do anúncio na fila.")
 
         cardProduto = raiz.card()
         cardVideo = raiz.card()
@@ -58,19 +62,33 @@ class ConferenciaActivity : Tela() {
             if (atual == null) { aviso("Postagem não encontrada."); finish(); return@launch }
             item = atual
             produto = dao.produto(atual.produtoId)
-            desenhar(atual)
+            val fuso = ZoneId.of(dao.config()?.fuso ?: "America/Bahia")
+            desenhar(atual, fuso)
         }
     }
 
-    private fun desenhar(atual: PostagemAgendada) {
+    private fun desenhar(atual: PostagemAgendada, fuso: ZoneId) {
         val p = produto
+        val pacote = FlowRepositorio.carregar(this, id)
 
         // --- Card 1: Produto & Status ---
         cardProduto.removeAllViews()
         cardProduto.tituloSecao("1. Anúncio na Shopee")
-        cardProduto.texto(p?.titulo ?: "Anúncio sem título", cor = COR_TEXTO_TITULO, tamanhoSp = 16f)
+        cardProduto.texto(p?.titulo ?: "Anúncio sem título", cor = COR_TEXTO_TITULO, tamanhoSp = 16f).setTextIsSelectable(true)
+        p?.let { prod ->
+            cardProduto.botaoSecundario("Copiar título") { copiar("Título", prod.titulo.orEmpty()) }
+            val link = prod.urlCanonica?.takeIf { LinkShopee.doTexto(it) != null } ?: prod.origem
+            cardProduto.botaoSecundario("Copiar link do produto") { copiar("Link do produto", link) }
+            cardProduto.botaoSecundario("Abrir produto na Shopee") {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
+                    .onFailure { aviso("Não foi possível abrir o produto.") }
+            }
+            cardProduto.botaoSecundario("Copiar todos os dados") {
+                copiar("Dados do produto", listOf(prod.titulo.orEmpty(), link, atual.roteiro.orEmpty(), atual.legenda.orEmpty(), pacote?.direcaoVoz.orEmpty(), pacote?.prompts?.joinToString("\n\n").orEmpty()).filter(String::isNotBlank).joinToString("\n\n"))
+            }
+        }
         if (!p?.origem.isNullOrBlank()) {
-            cardProduto.textoMuted(p.origem)
+            cardProduto.textoMuted(p.origem).setTextIsSelectable(true)
         }
 
         val (badgeTxt, badgeCor, badgeBg) = when (atual.estado) {
@@ -78,11 +96,26 @@ class ConferenciaActivity : Tela() {
             Estado.AGENDADO.name -> Triple("AGENDADO NA GRADE", COR_AZUL_TEXTO, COR_AZUL_FUNDO)
             Estado.APROVADO.name -> Triple("APROVADO", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
             Estado.CONFERIR_PUBLICACAO.name -> Triple("CONFERIR NA SHOPEE", COR_AMBER_TEXTO, COR_AMBER_FUNDO)
+            Estado.AGUARDANDO_FLOW.name -> Triple("AGUARDANDO GERAÇÃO", COR_AMBER_TEXTO, COR_AMBER_FUNDO)
+            Estado.MONTANDO_FLOW.name, Estado.IMPORTANDO_VIDEO.name -> Triple("MONTANDO VÍDEO", COR_AZUL_TEXTO, COR_AZUL_FUNDO)
             Estado.PUBLICADO.name -> Triple("PUBLICADO", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
             Estado.ERRO.name -> Triple("ERRO NA PRODUÇÃO", Color.parseColor("#FCA5A5"), Color.parseColor("#7F1D1D"))
             else -> Triple(atual.estado, COR_TEXTO_PADRAO, COR_SUBCARD)
         }
         cardProduto.badge(badgeTxt, corTexto = badgeCor, corFundo = badgeBg)
+        atual.horario?.let { h ->
+            val fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+            cardProduto.texto("Horário agendado: ${fmt.format(Instant.ofEpochMilli(h).atZone(fuso))}", tamanhoSp = 14f)
+        }
+        pacote?.let { pac ->
+            val ordemTxt = pac.ordem.takeIf { it.isNotEmpty() }?.joinToString(" → ", transform = OrdemGeracao::nome)
+            cardProduto.textoMuted(
+                "Gerador: ${OrdemGeracao.nome(pac.motor)}" + (ordemTxt?.let { " · Ordem: $it" } ?: "")
+            )
+        }
+        if (!atual.detalhe.isNullOrBlank()) {
+            cardProduto.textoMuted("Detalhe: ${atual.detalhe}").setTextIsSelectable(true)
+        }
 
         // --- Card 2: Vídeo Player ---
         //
@@ -101,7 +134,7 @@ class ConferenciaActivity : Tela() {
         val metadados = uriVideo?.let(::medirVideo)
         val existeVideo = metadados != null
 
-        if (existeVideo && uriVideo != null && metadados != null) {
+        if (metadados != null) {
             val proporcao = proporcaoVideo(metadados)
             cardVideo.textoMuted(
                 "${metadados.largura}x${metadados.altura} · " +
@@ -171,7 +204,29 @@ class ConferenciaActivity : Tela() {
             }
             cardVideo.textoMuted("Gancho nos 2 primeiros segundos, zoom cinético e locução em PT-BR.")
         } else {
-            cardVideo.texto("O arquivo de vídeo não está disponível neste dispositivo.", cor = COR_AMBER_TEXTO)
+            val aguardandoVideo = atual.estado in listOf(
+                Estado.PENDENTE.name, Estado.PREPARANDO.name, Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name, Estado.ERRO.name
+            )
+            cardVideo.texto(
+                if (aguardandoVideo) "O vídeo ainda não foi concluído (estado: ${atual.estado})."
+                else "O arquivo de vídeo não está disponível neste dispositivo.",
+                cor = COR_AMBER_TEXTO,
+            )
+            if (atual.estado in listOf(Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name)) {
+                cardVideo.botaoPrimario("🎥 Abrir geração do vídeo") {
+                    startActivity(Intent(this, FlowActivity::class.java).putExtra("id", id))
+                }
+            }
+        }
+
+        if (atual.estado in ImportacaoVideo.estadosPermitidos && !atual.roteiro.isNullOrBlank()) {
+            cardVideo.botaoSecundario("📁 Usar um vídeo do celular no lugar") {
+                if (ShopeeAutoPosterService.instancia?.estaOcupado() == true) {
+                    aviso("Pare a macro em andamento antes de importar o vídeo.")
+                } else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*")
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 71)
+            }
         }
 
         // --- Card 3: Fotos de Base ---
@@ -179,7 +234,7 @@ class ConferenciaActivity : Tela() {
         cardFotos.tituloSecao("3. Fotos de Base Utilizadas")
         val base = FotosBase.Conjunto.de(atual.fotosBase)
         if (base.usadas.isEmpty()) {
-            cardFotos.textoMuted("As fotos desta produção foram extraídas em versão anterior.")
+            cardFotos.textoMuted("As fotos desta produção ainda não foram extraídas ou são de versão anterior.")
         } else {
             val scrollFotos = HorizontalScrollView(this).apply {
                 isFillViewport = false
@@ -213,20 +268,28 @@ class ConferenciaActivity : Tela() {
         // --- Card 4: Roteiro & Legenda ---
         cardRoteiro.removeAllViews()
         cardRoteiro.tituloSecao("4. Roteiro & Legenda")
-        FlowRepositorio.carregar(this, id)?.direcaoVoz?.takeIf { it.isNotBlank() }?.let {
-            cardRoteiro.textoMuted("Direção de voz: $it")
+        pacote?.direcaoVoz?.takeIf { it.isNotBlank() }?.let {
+            cardRoteiro.textoMuted("Direção de voz: $it").setTextIsSelectable(true)
         }
 
+        pacote?.prompts?.forEachIndexed { i, prompt ->
+            cardRoteiro.botaoSecundario("Copiar prompt da cena ${i+1}") { copiar("Prompt", prompt) }
+        }
         if (!atual.roteiro.isNullOrBlank()) {
             val scRoteiro = cardRoteiro.subcard()
             scRoteiro.texto("Locução do Vídeo:", cor = COR_TEXTO_MUTED, tamanhoSp = 12f)
-            scRoteiro.texto("\"${atual.roteiro}\"", cor = COR_TEXTO_PADRAO, tamanhoSp = 14f)
+            scRoteiro.texto("\"${atual.roteiro}\"", cor = COR_TEXTO_PADRAO, tamanhoSp = 14f).setTextIsSelectable(true)
+            cardRoteiro.botaoSecundario("Copiar Roteiro") {
+                getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("Roteiro Shopee", atual.roteiro))
+                aviso("Roteiro copiado.")
+            }
         }
 
         val scLegenda = cardRoteiro.subcard()
         val tamLegenda = atual.legenda?.length ?: 0
         scLegenda.texto("Legenda SEO ($tamLegenda / 149 caracteres - 0 emojis):", cor = COR_TEXTO_MUTED, tamanhoSp = 12f)
-        scLegenda.texto(atual.legenda.orEmpty(), cor = COR_TEXTO_TITULO, tamanhoSp = 14f)
+        scLegenda.texto(atual.legenda.orEmpty(), cor = COR_TEXTO_TITULO, tamanhoSp = 14f).setTextIsSelectable(true)
 
         cardRoteiro.botaoSecundario("Copiar Legenda") {
             getSystemService(ClipboardManager::class.java)
@@ -238,19 +301,55 @@ class ConferenciaActivity : Tela() {
         cardAcoes.removeAllViews()
         cardAcoes.tituloSecao("5. Ações do Operador")
         val aprovavel = atual.estado == Estado.PRONTO.name
+        val reprovavel = atual.estado in listOf(
+            Estado.PRONTO.name, Estado.APROVADO.name, Estado.AGENDADO.name, Estado.AGUARDA_DESBLOQUEIO.name
+        )
         if (aprovavel) {
             cardAcoes.botaoPrimario("Aprovar Vídeo (Agendar na Grade)") { aprovar() }
-            cardAcoes.botaoSecundario("Reprovar (Regenerar ou Trocar Foto)") { reprovar(base) }
         } else {
-            cardAcoes.textoMuted("Esta postagem já foi processada. Estado: ${atual.estado}.")
+            cardAcoes.textoMuted("Estado atual na fila: ${atual.estado}.")
+        }
+        if (reprovavel) {
+            cardAcoes.botaoSecundario("Reprovar (Regenerar ou Trocar Foto)") { reprovar(base) }
         }
 
-        if (atual.estado in listOf(Estado.PRONTO.name, Estado.APROVADO.name, Estado.AGENDADO.name, Estado.CONFERIR_PUBLICACAO.name)) {
+        if (atual.estado in listOf(Estado.PRONTO.name, Estado.APROVADO.name, Estado.AGENDADO.name, Estado.CONFERIR_PUBLICACAO.name) && existeVideo) {
             cardAcoes.botaoSecundario("Publicar Imediatamente (Executar Macro Agora)") { publicarAgora() }
+            cardAcoes.botaoSecundario("Preparar na Shopee sem clicar em Publicar") { publicarAgora(semPublicar = true) }
+        }
+
+        if (atual.estado == Estado.ERRO.name) {
+            cardAcoes.botaoPrimario("Tentar preparar novamente") {
+                tarefas.launch {
+                    val mudado = db.dao().mudarEstado(id, Estado.ERRO.name, Estado.PENDENTE.name, null, System.currentTimeMillis())
+                    if (mudado == 1) {
+                        FilaLocal.preparar(this@ConferenciaActivity, id)
+                        aviso("Preparação reiniciada.")
+                        finish()
+                    } else aviso("A postagem mudou de estado.")
+                }
+            }
         }
 
         if (atual.estado == Estado.CONFERIR_PUBLICACAO.name) {
             cardAcoes.botaoPrimario("Confirmar Publicação Concluída") { confirmarPublicacao(atual) }
+        }
+
+        if (atual.estado !in listOf(Estado.EXECUTANDO.name, Estado.CANCELADO.name)) {
+            cardAcoes.botaoSecundario("🗑️ Remover da fila") {
+                AlertDialog.Builder(this)
+                    .setTitle("Remover da fila")
+                    .setMessage("Remover este anúncio da fila de postagens? Você poderá compartilhá-lo novamente depois.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Remover") { _, _ ->
+                        tarefas.launch {
+                            if (FilaLocal.remover(this@ConferenciaActivity, id)) {
+                                aviso("Removido da fila.")
+                                finish()
+                            } else aviso("Não foi possível remover no estado atual.")
+                        }
+                    }.show()
+            }
         }
     }
 
@@ -286,6 +385,31 @@ class ConferenciaActivity : Tela() {
     } catch (e: Exception) {
         FabricaLog.w("Conferencia", "Não foi possível medir o vídeo $uri: ${e.message}")
         null
+    }
+
+    private fun copiar(rotulo: String, texto: String) {
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(rotulo, texto))
+        aviso("$rotulo copiado.")
+    }
+
+    @Deprecated("Compatibilidade com o seletor de documentos")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 71 || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            .onFailure { aviso("O seletor não concedeu acesso persistente ao vídeo."); return }
+        val opcoes = booleanArrayOf(false, false)
+        AlertDialog.Builder(this).setTitle("O que já está pronto neste vídeo?")
+            .setMultiChoiceItems(arrayOf("Já tem locução (manter áudio)", "Já tem legendas (não adicionar outras)"), opcoes) { _, i, marcado -> opcoes[i] = marcado }
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Usar este vídeo") { _, _ ->
+                tarefas.launch {
+                    runCatching { ImportacaoVideo.iniciar(this@ConferenciaActivity, id, uri, opcoes[0], opcoes[1]) }
+                        .onSuccess { aviso("Vídeo recebido. A montagem aparecerá aqui para nova conferência."); finish() }
+                        .onFailure { aviso(it.message ?: "Não foi possível importar o vídeo.") }
+                }
+            }.show()
     }
 
     private fun ampliar(caminho: String) {        val img = ImageView(this).apply {
@@ -346,6 +470,8 @@ class ConferenciaActivity : Tela() {
             }
             val recebida = db.receber(requireNotNull(produto).origem)
             FilaLocal.preparar(this@ConferenciaActivity, recebida.id)
+            FilaLocal.atualizarAlarme(this@ConferenciaActivity)
+            ResumoAgenda.atualizar(this@ConferenciaActivity)
             aviso("Gerando novo vídeo para o anúncio...")
             finish()
         }
@@ -359,7 +485,9 @@ class ConferenciaActivity : Tela() {
                 tarefas.launch {
                     val dao = db.dao()
                     if (dao.descartar(id, "Descartado na conferência.", System.currentTimeMillis()) == 1) {
+                        produto?.id?.let { dao.liberarParProduto(it) }
                         FotosBase.limpar(this@ConferenciaActivity, id)
+                        FilaLocal.atualizarAlarme(this@ConferenciaActivity)
                         ResumoAgenda.atualizar(this@ConferenciaActivity)
                         aviso("Postagem descartada.")
                         finish()
@@ -368,7 +496,7 @@ class ConferenciaActivity : Tela() {
             }.show()
     }
 
-    private fun publicarAgora() {
+    private fun publicarAgora(semPublicar: Boolean = false) {
         val servico = ShopeeAutoPosterService.instancia
         val macro = Configuracoes.macroDePublicacao(this)
         if (servico == null || macro == null) {
@@ -381,11 +509,11 @@ class ConferenciaActivity : Tela() {
         }
         if (servico.estaOcupado()) { aviso("O celular está executando outra tarefa. Aguarde terminar."); return }
         AlertDialog.Builder(this).setTitle("Executar Publicação Agora")
-            .setMessage("Ao confirmar, você aprova este vídeo para execução imediata, fora da grade. A macro da Shopee vai abrir o app, isolar este vídeo na galeria e executar os passos automaticamente.")
+            .setMessage(if (semPublicar) "A macro prepara o vídeo e a legenda e tenta vincular o produto. Para antes de Publicar, com a tela disponível para você revisar ou escolher outro produto manualmente." else "Ao confirmar, você aprova este vídeo para execução imediata, fora da grade. A macro da Shopee vai abrir o app, isolar este vídeo na galeria e executar os passos automaticamente.")
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Aprovar e Iniciar Agora") { _, _ ->
                 tarefas.launch {
-                    when (Publicacao.executar(this@ConferenciaActivity, id, System.currentTimeMillis(), aprovarNaConferencia = true)) {
+                    when (Publicacao.executar(this@ConferenciaActivity, id, System.currentTimeMillis(), aprovarNaConferencia = true, semPublicar = semPublicar)) {
                         Publicacao.Resultado.EXECUTADA -> { aviso("Automação da Shopee iniciada!"); finish() }
                         Publicacao.Resultado.SEM_MACRO -> aviso("Macro ou acessibilidade indisponível.")
                         Publicacao.Resultado.FALHOU -> {

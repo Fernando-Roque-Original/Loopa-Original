@@ -29,6 +29,11 @@ internal object Configuracoes {
      */
     fun confirmacaoManual(c: Context): Boolean = prefs(c).getBoolean(CHAVE_CONFIRMAR, false)
 
+    fun pararAntesPublicar(c: Context): Boolean = prefs(c).getBoolean("pararAntesPublicar", false)
+    fun definirPararAntesPublicar(c: Context, ativa: Boolean) {
+        check(prefs(c).edit().putBoolean("pararAntesPublicar", ativa).commit())
+    }
+
     fun definirConfirmacaoManual(c: Context, ativa: Boolean) {
         check(prefs(c).edit().putBoolean(CHAVE_CONFIRMAR, ativa).commit())
     }
