@@ -13,8 +13,10 @@ aproveitado: o editor completa a duração final.
 As novas montagens incluem uma foto real do anúncio, fixa no canto superior
 esquerdo, incorporada ao MP4. As cenas geradas também passam por análise visual
 antes dessa sobreposição: a IA compara a referência com quadros de início,
-meio e fim. Se não confirmar o mesmo produto, ou a análise estiver indisponível,
-a montagem usa as fotografias reais do anúncio. O motivo aparece na conferência.
+meio e fim. A primeira reprovação corrige o prompt e pede uma segunda geração
+no mesmo motor; a segunda falha segue para montagem local. Análise indisponível
+pausa sem substituir o vídeo. O Gemini usa até três fotos como referência.
+Veja [fila manual e revisão visual](fila-manual-e-revisao-visual.md).
 
 No início da postagem, a macro abre o link do anúncio, confere o título da
 página e renova a curtida: se já estiver curtido, descurte, confirma e curte
@@ -39,7 +41,9 @@ Esse modo exige a macro padrão atual, com o ponto de parada explícito.
 ## Links, cópia e reaproveitamento
 
 O painel recebe URLs pelo botão **Colar link de um produto**, usando a mesma fila
-do compartilhamento. Na conferência há botões para abrir o anúncio, copiar título,
+do compartilhamento. Links ficam **EM ESPERA** até **Começar** no item ou
+**Começar todos em espera**, que produz o lote em sequência até cada MP4 final.
+Na conferência há botões para abrir o anúncio, copiar título,
 link, roteiro, legenda e todos os dados; os textos principais também são selecionáveis.
 
 **Usar um vídeo do celular no lugar** permite recuperar uma geração feita antes

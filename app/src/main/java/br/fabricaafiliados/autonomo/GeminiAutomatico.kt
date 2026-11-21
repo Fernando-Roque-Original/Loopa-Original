@@ -1,13 +1,10 @@
 package br.fabricaafiliados.autonomo
 
-import android.content.ClipData
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import java.io.File
 
 /** Uma intenção de envio persistida impede gerar novamente após interrupção. */
 internal object GeminiAutomatico {
@@ -22,18 +19,6 @@ internal object GeminiAutomatico {
                 it.contentDesc.equals("Enviar", true) ||
                 it.contentDesc.equals("Mostrar controles do player", true) ||
                 it.contentDesc.equals("Show player controls", true)
-        }
-
-    private fun temAnexoFoto(nos: List<CandidatoNo>): Boolean =
-        nos.any {
-            it.contentDesc.contains("Remover", true) ||
-                it.contentDesc.contains("Remove", true) ||
-                it.resourceId.contains("attachment", true) ||
-                it.resourceId.contains("thumbnail", true) ||
-                it.resourceId.contains("image_preview", true) ||
-                it.contentDesc.contains("imagem", true) ||
-                it.contentDesc.contains("image", true) ||
-                it.contentDesc.contains("picture", true)
         }
 
     suspend fun executar(svc: ShopeeAutoPosterService, id: Long) {
@@ -61,7 +46,7 @@ internal object GeminiAutomatico {
         FlowRepositorio.arquivarTentativa(c, pacote)
         val novo = FlowRepositorio.preparar(c, pacote.id, dao.produto(item.produtoId)?.titulo.orEmpty(),
             ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(), pacote.visual, pacote.direcaoVoz),
-            "gemini", pacote.ordem, pacote.indisponiveis, tentadas)
+            "gemini", pacote.ordem, pacote.indisponiveis, tentadas, pacote.correcoesVisuais)
         FlowAutoStore.iniciar(c, novo)
         return novo
     }
@@ -105,8 +90,11 @@ internal object GeminiAutomatico {
 
             if (cena.fase == FaseCenaFlow.PREPARAR) {
                 val item = requireNotNull(dao.postagem(id))
-                val foto = File(requireNotNull(FotosBase.Conjunto.de(item.fotosBase).usadas.firstOrNull()))
-                val uri = FlowRepositorio.exportarFoto(svc, id, foto)
+                val fotos = ReferenciasGemini.selecionar(FotosBase.Conjunto.de(item.fotosBase))
+                check(fotos.isNotEmpty()) { "Fotos de referência indisponíveis." }
+                val uris = fotos.map { FlowRepositorio.exportarFoto(svc, id, it, preservarOutras = true) }
+                var anexos = uris
+                var usandoPrancha = false
 
                 // Abertura a frio: se o Gemini não estiver aberto em primeiro plano com a interface
                 // carregada, aquecemos o processo antes de disparar o ACTION_SEND. Quando o app
@@ -129,17 +117,22 @@ internal object GeminiAutomatico {
                 }
 
                 fun enviarIntentFoto() {
-                    val enviar = Intent(Intent.ACTION_SEND).setType("image/*").setPackage(PACOTE_ATALHO)
-                        .putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_TEXT, prompt)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    enviar.clipData = ClipData.newRawUri("Produto", uri)
+                    val enviar = ReferenciasGemini.intent(anexos, prompt)
                     svc.startActivity(enviar)
                 }
 
-                svc.atualizarPopupTrabalho("Enviando foto para o Gemini…")
+                svc.atualizarPopupTrabalho("Enviando ${fotos.size} foto(s) de referência ao Gemini…")
                 var anexoConfirmado = false
                 for (tentativaShare in 1..2) {
-                    enviarIntentFoto()
+                    if (tentativaShare == 2 && fotos.size > 1) {
+                        val prancha = ReferenciasGemini.prancha(svc, id, fotos)
+                        anexos = listOf(FlowRepositorio.exportarFoto(svc, id, prancha, preservarOutras = true))
+                        usandoPrancha = true
+                        FabricaLog.i("GeminiAuto", "Usando prancha com ${fotos.size} fotos após anexos múltiplos não confirmados.")
+                    }
+                    try { enviarIntentFoto() } catch (e: android.content.ActivityNotFoundException) {
+                        if (tentativaShare == 1 && fotos.size > 1) continue else throw e
+                    }
                     // Aguarda o campo editável OU o diálogo "This content was automatically added from another app / Share"
                     val prazoCampo = SystemClock.elapsedRealtime() + 35_000L
                     var abriuCampo = false
@@ -159,6 +152,7 @@ internal object GeminiAutomatico {
                         }
                         delay(350)
                     }
+                    if (!abriuCampo && tentativaShare == 1 && fotos.size > 1) continue
                     check(abriuCampo) { "O Gemini não abriu o campo da solicitação." }
 
                     // Aguarda a miniatura/anexo aparecer (em abertura a frio leva alguns segundos após o campo)
@@ -170,7 +164,7 @@ internal object GeminiAutomatico {
                             ui.tocar(it)
                             delay(600)
                         }
-                        if (temAnexoFoto(atuais)) {
+                        if (ReferenciasGemini.anexosConfirmados(atuais, anexos.size)) {
                             anexoConfirmado = true
                             break
                         }
@@ -182,10 +176,11 @@ internal object GeminiAutomatico {
                 }
                 check(anexoConfirmado) { "O Gemini não confirmou a foto anexada. Nenhum pedido foi enviado." }
 
+                FabricaLog.i("GeminiAuto", "Referências confirmadas: ${fotos.size} foto(s), ${anexos.size} anexo(s), prancha=$usandoPrancha.")
                 svc.atualizarPopupTrabalho("Preenchendo prompt no Gemini…")
                 val campo = ui.esperar("Campo do prompt no Gemini indisponível.", 15_000) { it.editable }
                 ui.preencher(campo, prompt)
-                check(temAnexoFoto(ui.todosNos())) { "A foto anexada sumiu antes do envio. Nenhum pedido foi enviado." }
+                check(ReferenciasGemini.anexosConfirmados(ui.todosNos(), anexos.size)) { "A foto anexada sumiu antes do envio. Nenhum pedido foi enviado." }
 
                 val avisoAntesEnvio = MonitorGemini.coletarMensagensSistema(ui.todosNos())
                 if (RecusaGeracao.confirmada(avisoAntesEnvio)) {

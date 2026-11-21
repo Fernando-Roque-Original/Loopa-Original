@@ -205,7 +205,7 @@ class ConferenciaActivity : Tela() {
             cardVideo.textoMuted("Gancho nos 2 primeiros segundos, zoom cinético e locução em PT-BR.")
         } else {
             val aguardandoVideo = atual.estado in listOf(
-                Estado.PENDENTE.name, Estado.PREPARANDO.name, Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name, Estado.ERRO.name
+                Estado.AGUARDANDO_INICIO.name, Estado.PENDENTE.name, Estado.PREPARANDO.name, Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name, Estado.ERRO.name
             )
             cardVideo.texto(
                 if (aguardandoVideo) "O vídeo ainda não foi concluído (estado: ${atual.estado})."
@@ -318,6 +318,11 @@ class ConferenciaActivity : Tela() {
             cardAcoes.botaoSecundario("Preparar na Shopee sem clicar em Publicar") { publicarAgora(semPublicar = true) }
         }
 
+        if (atual.estado == Estado.AGUARDANDO_INICIO.name) {
+            cardAcoes.botaoPrimario("▶ Começar") {
+                tarefas.launch { FilaLocal.preparar(this@ConferenciaActivity, id); aviso("Anúncio na fila para produção."); finish() }
+            }
+        }
         if (atual.estado == Estado.ERRO.name) {
             cardAcoes.botaoPrimario("Tentar preparar novamente") {
                 tarefas.launch {

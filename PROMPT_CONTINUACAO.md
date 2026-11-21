@@ -19,15 +19,18 @@ As instruções atuais do usuário determinam o trabalho a executar.
 
 ## Comportamento atual
 
-1. Compartilhar ou colar um link grava a fila; extração e roteiro usam rede e
-   o provedor de IA configurado. Não substituir credenciais do usuário.
+1. Compartilhar/colar links no painel ou Radar grava `AGUARDANDO_INICIO`. Só
+   **Começar** ou **Começar todos em espera** autoriza produção; o lote é FIFO e
+   espera o MP4 final de cada item. Novos links ficam fora do lote em andamento.
 2. A ordem do painel oferece Gemini, Flow e montagem local. A mudança de ordem
    também sincroniza itens pendentes elegíveis. Veja [as regras de troca](docs/ordem-geracao.md).
 3. Gemini pede um clipe de 10s/9:16; Flow pede duas cenas de 6s. A montagem final
    tem pelo menos 10s e cresce para preservar a locução. O pedido ao gerador
    não é uma garantia da duração exata do resultado.
 4. A montagem incorpora foto real do produto. Cenas geradas passam por análise
-   visual; reprovação ou análise indisponível levam à montagem com fotos reais.
+   visual: primeira reprovação corrige o prompt e gera uma segunda vez no mesmo
+   motor; a segunda falha vai para montagem local. Análise indisponível pausa.
+   Só Gemini usa até três fotos, por anexos múltiplos ou prancha de referência.
 5. A produção termina em `PRONTO`, sem aprovação/horário. A conferência humana
    libera a agenda ou a ação imediata. Aprovação não é conclusão de publicação.
 6. A macro padrão tem **19 passos**. Antes deles, abre o produto e renova a
@@ -55,7 +58,10 @@ recriar pacotes com erro; confira o resultado remoto antes de usá-las para recu
 
 ## Validação registrada em 21/11/2026
 
-- 155 testes JVM aprovados, APK debug compilado e instalado.
+- 159 testes JVM aprovados, APK debug compilado e instalado.
+- 25 testes instrumentados isolados aprovados para fila/revisão/referências e
+  regressões de compartilhamento, rotação e ordem; sem gerar nem publicar.
+- Teste de interface confirmou três anexos individuais no Gemini; sem enviar geração.
 - Testes isolados de contas e rotação confirmaram três contas antes do fallback
   para Flow, persistência e bloqueio de troca em envio incerto; sem geração real.
 - Macro testada a partir de Todos: Minhas Curtidas confirmada, primeiro item
@@ -67,6 +73,8 @@ recriar pacotes com erro; confira o resultado remoto antes de usá-las para recu
   abrir teclado e recuperação de busca/teclado aberto (`POS_POSTAGEM_FEED_OK`), sem publicar.
 - Evidências locais: `saida/correcoes-gemini-curtidos/`, ignoradas pelo Git.
   Logs, bancos, contas, chaves e mídia pessoal não fazem parte da entrega Git.
+
+Detalhes da mudança atual: [fila manual e revisão visual](docs/fila-manual-e-revisao-visual.md).
 
 ## Desenvolvimento e testes
 

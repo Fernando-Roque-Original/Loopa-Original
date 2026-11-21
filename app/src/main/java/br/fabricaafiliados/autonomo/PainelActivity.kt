@@ -29,6 +29,7 @@ class PainelActivity : Tela() {
     private lateinit var statusTeste: TextView
     private lateinit var publicacao: LinearLayout
     private lateinit var conferir: LinearLayout
+    private lateinit var comecarTodos: android.widget.Button
     private lateinit var fila: LinearLayout
     private lateinit var macros: LinearLayout
 
@@ -140,7 +141,7 @@ class PainelActivity : Tela() {
         cardGuia.texto("1. Abra a Shopee e escolha qualquer produto.")
         cardGuia.texto("2. Toque no ícone de Compartilhar do anúncio.")
         cardGuia.texto("3. Escolha 'Fábrica Shopee Autônoma'.")
-        cardGuia.textoMuted("Compartilhe o anúncio. O app prepara o roteiro, gera as cenas no Flow e monta o vídeo. Deixe o celular desbloqueado. Confira e aprove o resultado antes do agendamento.")
+        cardGuia.textoMuted("Compartilhe ou cole o anúncio. Ele aguardará você tocar em Começar. Use Começar todos em espera para produzir um vídeo por vez. Deixe o celular desbloqueado. Confira e aprove o resultado antes do agendamento.")
 
         // CARD 5: Conferência (Vídeos Aguardando Aprovação)
         val cardConferir = raiz.card()
@@ -150,6 +151,14 @@ class PainelActivity : Tela() {
         // CARD 6: Fila de Postagens do Dia
         val cardFila = raiz.card()
         cardFila.tituloSecao("📦 Fila de Postagens de Hoje")
+        comecarTodos = cardFila.botaoPrimario("▶ Começar todos em espera") {
+            tarefas.launch {
+                processarCompartilhamentosPendentes()
+                val total = FilaLocal.comecarTodos(this@PainelActivity)
+                aviso(if (total > 0) "$total anúncio(s) na fila. Serão produzidos um por vez." else "Nenhum anúncio aguardando início.")
+            }
+        }
+        cardFila.textoMuted("Links recebidos ficam em espera. O lote inclui os itens em espera neste momento e segue do mais antigo ao mais novo.")
         fila = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardFila::addView)
 
         // CARD 7: Automações Extras (Discreto no rodapé)
@@ -168,6 +177,8 @@ class PainelActivity : Tela() {
         // Observa a fila de vídeos
         tarefas.launch {
             db.dao().fila().collectLatest { itens ->
+                comecarTodos.isEnabled = itens.any { it.estado == Estado.AGUARDANDO_INICIO.name }
+                comecarTodos.text = "▶ Começar todos em espera (${itens.count { it.estado == Estado.AGUARDANDO_INICIO.name }})"
                 fila.removeAllViews()
                 val fuso = ZoneId.of(db.dao().config()?.fuso ?: "America/Bahia")
                 if (itens.isEmpty()) {
@@ -193,7 +204,7 @@ class PainelActivity : Tela() {
                         orientation = LinearLayout.VERTICAL
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     }
-                    estado.badge("${item.estado} $horario".trim(), corT, corF)
+                    estado.badge("${if (item.estado == Estado.AGUARDANDO_INICIO.name) "EM ESPERA" else if (item.estado == Estado.PENDENTE.name) "NA FILA" else item.estado} $horario".trim(), corT, corF)
                     linha.addView(estado)
                     linha.addView(ImageButton(this@PainelActivity).apply {
                         setImageResource(android.R.drawable.ic_menu_delete)
@@ -217,6 +228,14 @@ class PainelActivity : Tela() {
                     sub.addView(linha)
                     sub.texto(produto.titulo ?: produto.origem, tamanhoSp = 14f)
                     if (!item.detalhe.isNullOrBlank()) sub.textoMuted(item.detalhe)
+                    if (item.estado == Estado.AGUARDANDO_INICIO.name) {
+                        sub.botaoPrimario("▶ Começar") {
+                            tarefas.launch {
+                                FilaLocal.preparar(this@PainelActivity, item.id)
+                                aviso("Anúncio autorizado. A produção seguirá a sequência da fila.")
+                            }
+                        }
+                    }
                     if (item.estado == Estado.AGUARDANDO_FLOW.name || item.estado == Estado.MONTANDO_FLOW.name) {
                         val motorAtual = FlowRepositorio.carregar(this@PainelActivity, item.id)?.motor
                             ?: FlowRepositorio.motor(this@PainelActivity)
@@ -330,6 +349,7 @@ class PainelActivity : Tela() {
                 processarFilaCompartilhamento()
             }
 
+            FilaLocal.avancar(this@PainelActivity)
             MacroPadraoShopee.garantirMacroPadrao(this@PainelActivity)
             val cfg = db.dao().config()
             if (cfg?.setupCompleto == true) {
@@ -389,15 +409,19 @@ class PainelActivity : Tela() {
      * Verifica se há URL pendente na SharedPreferences e a adiciona à fila.
      */
     private fun processarFilaCompartilhamento() {
-        tarefas.launch {
-            try {
-                val item = processarFilaCompartilhamentoSincrono(this@PainelActivity)
-                if (item != null) {
-                    aviso("Produto da Shopee adicionado à fila de produção!")
-                }
-            } catch (e: Exception) {
-                FabricaLog.e("ShopeeShare", "ERRO ao processar fila de compartilhamento: ${e.message}", e)
+        tarefas.launch { processarCompartilhamentosPendentes() }
+    }
+
+    private suspend fun processarCompartilhamentosPendentes() {
+        try {
+            var adicionados = 0
+            while (FilaCompartilhamento.tamanho(this) > 0) {
+                if (processarFilaCompartilhamentoSincrono(this) != null) adicionados++
             }
+            if (adicionados > 0) aviso("$adicionados anúncio(s) em espera. Toque em Começar para produzir.")
+        } catch (e: Exception) {
+            FabricaLog.e("ShopeeShare", "Erro ao registrar compartilhamento: ${e.message}", e)
+            aviso("Não foi possível adicionar o link: ${e.message}")
         }
     }
 
@@ -596,7 +620,7 @@ class PainelActivity : Tela() {
 
         /**
          * Consome um item pendente da `share_queue`, valida a URL Shopee,
-         * persiste em Room (`Produto` + `PostagemAgendada`) e dispara `FilaLocal.preparar()`.
+         * persiste em Room em AGUARDANDO_INICIO. Produção só após autorização explícita.
          *
          * A fila e FIFO ([FilaCompartilhamento]): consome o mais antigo. Item com
          * URL invalida e descartado, mas devolvido no log, para nao travar a fila
@@ -619,20 +643,25 @@ class PainelActivity : Tela() {
                 return@withContext null
             }
 
-            val db = FabricaDb.obter(context)
-            val item = db.receber(origem.toString(), titulo)
-            if (!imagensPreExtraidas.isNullOrBlank() && imagensPreExtraidas != "[]") {
-                db.dao().produto(item.produtoId)?.let { prodAtual ->
-                    if (prodAtual.imagens.isBlank() || prodAtual.imagens == "[]") {
-                        db.dao().atualizarProduto(prodAtual.copy(imagens = imagensPreExtraidas))
+            try {
+                val db = FabricaDb.obter(context)
+                val item = db.receber(origem.toString(), titulo, aguardarInicio = !reiniciarSeExistir)
+                if (!imagensPreExtraidas.isNullOrBlank() && imagensPreExtraidas != "[]") {
+                    db.dao().produto(item.produtoId)?.let { prodAtual ->
+                        if (prodAtual.imagens.isBlank() || prodAtual.imagens == "[]") {
+                            db.dao().atualizarProduto(prodAtual.copy(imagens = imagensPreExtraidas))
+                        }
                     }
                 }
+                if (reiniciarSeExistir && item.estado != Estado.PENDENTE.name) {
+                    db.dao().reiniciarParaTeste(item.id, "Reiniciado para Teste Completo.", System.currentTimeMillis())
+                }
+                if (reiniciarSeExistir) FilaLocal.preparar(context, item.id, substituir = true)
+                db.dao().postagem(item.id) ?: item
+            } catch (e: Exception) {
+                FilaCompartilhamento.devolver(context, pendente)
+                throw e
             }
-            if (reiniciarSeExistir && item.estado != Estado.PENDENTE.name) {
-                db.dao().reiniciarParaTeste(item.id, "Reiniciado para Teste Completo.", System.currentTimeMillis())
-            }
-            FilaLocal.preparar(context, item.id, substituir = reiniciarSeExistir)
-            db.dao().postagem(item.id) ?: item
         }
     }
 }

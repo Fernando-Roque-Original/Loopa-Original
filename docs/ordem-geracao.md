@@ -83,9 +83,14 @@ para `AGUARDANDO_FLOW`, sem registrar cota ou falta de créditos.
 
 Nos caminhos Gemini e Flow, a montagem final expande a duração para preservar a
 locução natural completa (mínimo de 10s e alvo mínimo de 10,1s), realiza
-análise visual das cenas (`AnaliseVideoProduto`) substituindo por fotos reais em
-caso de reprovação ou indisponibilidade, e incorpora a foto real no MP4 antes de
+análise visual das cenas (`AnaliseVideoProduto`). A primeira reprovação corrige
+o prompt e gera novamente no mesmo motor; a segunda reprovação usa montagem
+local. Análise indisponível pausa e preserva o clipe. O app incorpora a foto real no MP4 antes de
 encaminhar para a conferência humana (`PRONTO`).
+
+Pacotes com `correcoes_visuais` preservam a segunda tentativa ao mudar a ordem
+geral. Falha confirmada dessa segunda rodada segue diretamente para local; envio
+incerto permanece protegido. Veja [fila e revisão visual](fila-manual-e-revisao-visual.md).
 
 ## Validação
 

@@ -34,4 +34,14 @@ class PromptFlowTest {
         assertTrue(prompt.contains("7.0-10.0s"))
         assertTrue(prompt.contains("fade to black ending at 10.0s"))
     }
+    @Test fun imagensSaoReferenciaObrigatoriaEGeminiAceitaTresVistasSemMisturarVariantes() {
+        val gemini = PromptFlow.gemini("Vestido", "POV", "roteiro")
+        assertTrue(gemini.contains("Use ALL attached reference photos (up to three)"))
+        assertTrue(gemini.contains("Never combine different variants"))
+        assertTrue(gemini.contains("numbered contact sheet"))
+        assertFalse(PromptFlow.cenas("Vestido", "POV", "roteiro").any { it.contains("up to three") })
+        assertTrue(RegrasUgc.instrucao.contains("referência visual obrigatória"))
+        assertTrue(RegrasUgc.instrucao.contains("TODAS as cenas"))
+    }
+
 }

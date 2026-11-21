@@ -23,7 +23,7 @@ internal object FilaCompartilhamento {
 
     data class Item(val url: String, val titulo: String?)
 
-    fun enfileirar(c: Context, url: String, titulo: String?) {
+    @Synchronized fun enfileirar(c: Context, url: String, titulo: String?) {
         val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val atual = listar(c).toMutableList()
         atual += Item(url, titulo)
@@ -48,7 +48,7 @@ internal object FilaCompartilhamento {
     }
 
     /** Remove e devolve o item mais antigo. */
-    fun retirar(c: Context): Item? {
+    @Synchronized fun retirar(c: Context): Item? {
         val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val atual = listar(c)
         if (atual.isEmpty()) return null
@@ -57,7 +57,7 @@ internal object FilaCompartilhamento {
     }
 
     /** Devolve o item para a frente da fila quando o processamento falhou. */
-    fun devolver(c: Context, item: Item) {
+    @Synchronized fun devolver(c: Context, item: Item) {
         val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         gravar(prefs, (listOf(item) + listar(c)).take(MAXIMO))
     }

@@ -188,8 +188,12 @@ internal object RegrasUgc {
         Legenda com até 149 caracteres, zero emojis, frase curta com busca SEO e 2 ou 3 hashtags do nicho.
         Prompt visual em inglês para demonstração POV cinética, vertical 9:16, só mãos e o produto,
         sem rosto, corpo, marcas, logotipos, interface, marcas d'água ou textos de terceiros.
+        O prompt_visual deve instruir claramente o gerador: use as imagens enviadas como referência visual obrigatória para criar TODAS as cenas; mostre o mesmo produto real das fotos.
+        Preserve rigorosamente modelo, cor visível, proporções, estampa, costuras, alças, amarrações e peças presentes nas referências. Não substitua por produto parecido.
+        No Gemini, use até três fotos anexadas como vistas complementares do MESMO produto; a primeira define a variante. Não misture variantes ou invente lados ausentes.
+        Prefira enquadramentos, movimentos de câmera e ações apoiados nas fotos. Se um detalhe não estiver visível, mantenha um ângulo comprovado em vez de completar por imaginação.
         Como você não recebeu a fotografia nesta etapa, não descreva cor, botões, detalhes, estampas ou mecanismos específicos no prompt_visual.
-        Oriente genericamente o gerador a usar exclusivamente a imagem anexada, priorizando sua cor sobre o título.
+        Oriente genericamente o gerador a usar exclusivamente as imagens anexadas, priorizando a cor da referência principal sobre o título.
         Não inclua nomes de marcas, franquias ou personagens no prompt_visual nem no roteiro; use descrições genéricas.
         Não invente características e não altere forma, cor ou textura do produto.
     """.trimIndent()

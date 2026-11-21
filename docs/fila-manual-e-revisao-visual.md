@@ -1,0 +1,104 @@
+# Início manual, lote sequencial e revisão visual
+
+Atualizado em **21/11/2026**.
+
+## Receber e começar
+
+Compartilhar, colar no painel ou adicionar um link no Radar apenas cadastra o
+anúncio em `AGUARDANDO_INICIO` (**EM ESPERA**). Não extrai fotos, consulta IA,
+abre Gemini/Flow nem monta vídeo até uma ação de início.
+
+- **Começar**, no anúncio: autoriza somente aquele item.
+- **Começar todos em espera**, no painel: autoriza os itens que estão em espera
+  naquele momento. Links recebidos depois continuam esperando outro clique.
+- Itens autorizados ficam em `PENDENTE` (**NA FILA**) e seguem do menor ID para
+  o maior. A reserva é atômica no Room para impedir início duplicado.
+- O próximo começa quando o anterior termina a geração, análise e montagem em
+  `PRONTO`, é removido ou falha na preparação em `ERRO`. Não é necessário aprovar
+  cada vídeo para continuar produzindo; aprovação e publicação continuam separadas.
+- Uma sessão remota com envio incerto, download pendente ou erro que exige
+  intervenção conserva sua posição e segura os seguintes. Retome ou remova esse
+  item para continuar. O lote não dispara uma nova geração sobre um pedido incerto.
+- Reinício/reabertura recupera trabalhos já autorizados. Itens **EM ESPERA** não
+  são autorizados por reinício, agenda ou conexão da acessibilidade.
+- Recompartilhar um item em produção não reinicia seu trabalho. Um item terminal
+  reenviado volta a **EM ESPERA**. Regenerar pela conferência continua sendo uma
+  autorização explícita de produção.
+
+`FilaLocal.reservarProxima` coordena o pipeline inteiro, incluindo a espera pelo
+Google. O mutex de `ProducaoWorker`, sozinho, só serializava extração e roteiro;
+ele não garantia uma sequência até o MP4 final.
+
+## Inconsistência: primeira e segunda tentativas
+
+A tentativa #157 que motivou a correção tinha motor **Gemini**, clipe recebido
+e rejeição visual: o vestido das cenas não preservava a amarração nas costas e
+o modelo da referência. O código antigo substituía o material por fotos reais
+imediatamente dentro de `MontagemFlowWorker`; não foi uma falha de download ou
+uma troca de motor por cota. O log local registrou `Cena substituída por fotos reais`.
+
+Agora `RevisaoVisual` aplica a seguinte regra tanto para Gemini quanto Flow:
+
+1. A primeira geração passa pela análise dos quadros em 15%, 50% e 85%.
+2. Se houver inconsistência, arquiva pacote, clipes e sessão anteriores. Acrescenta
+   ao novo prompt o motivo concreto da rejeição, exige corrigir pelas referências
+   e inicia **uma segunda geração no mesmo motor**.
+3. Se a segunda também for reprovada, passa para **Montagem local**, usando as
+   fotos reais. Não pede uma terceira geração para corrigir a identidade visual.
+4. O MP4 aprovado na análise, ou a montagem local após as duas tentativas, termina
+   em `PRONTO`, sem aprovação ou publicação automática. Os motivos ficam no pacote
+   e, no fallback, no detalhe exibido na conferência.
+
+O histórico `correcoes_visuais` em `pacote.json` persiste a contagem. Mudar a ordem
+no painel não apaga essa correção nem redireciona a segunda tentativa. A troca
+individual explícita de motor continua disponível.
+
+Indisponibilidade da análise é diferente de reprovação: preserva o clipe e pausa
+para retomar a análise, sem consumir uma nova geração e sem trocar por fotos.
+Se a segunda geração ficar indisponível/falhar de maneira confirmada, a saída é
+local; envio incerto continua protegido. As regras de contas/cotas e de falhas
+confirmadas sem vídeo continuam em [ordem dos geradores](ordem-geracao.md).
+
+## Fotos e prompts
+
+`RegrasUgc.instrucao` (instrução que produz `prompt_visual`) e `PromptFlow` agora
+exigem que **todas as cenas sejam construídas a partir das imagens enviadas**.
+A imagem prevalece sobre o título. Modelo, cor, estampa, costuras, alças,
+amarrações e peças devem permanecer fiéis; ângulos não comprovados são evitados.
+Uma correção não autoriza inventar um detalhe que não apareça nas fotos.
+
+**Somente Gemini:** seleciona até três fotos existentes e distintas por conteúdo,
+priorizando a base escolhida pelo operador. Se houver só uma ou duas, usa as
+existentes. A primeira define a variante; as demais são vistas complementares,
+sem combinar modelos ou cores diferentes.
+
+O envio tenta `ACTION_SEND_MULTIPLE`, com permissões de leitura para cada URI.
+Exige confirmar a quantidade de anexos antes de enviar. Se anexos múltiplos não
+forem suportados ou confirmados, envia uma prancha com as mesmas fotos em um
+único anexo. O prompt explica que são referências separadas para criar as cenas,
+sem reproduzir a prancha, rótulos ou colagem no vídeo. Se nenhum anexo for
+confirmado, não toca em Enviar. A análise visual também considera até três fotos.
+
+**Flow:** permanece com uma foto de referência por geração; não recebe a prancha.
+A API de texto usada no roteiro não recebe fotografias nesta etapa; por isso a
+instrução proíbe inventar descrições específicas e delega a identidade visual às
+imagens que o executor anexa ao gerador.
+
+A [ajuda oficial do Gemini para Android](https://support.google.com/gemini/answer/16126339?co=GENIE.Platform%3DAndroid&hl=pt-BR)
+descreve geração a partir de imagens. A aceitação de três anexos depende da
+interface instalada; os testes locais de Intent/prancha não comprovam a geração
+remota com três arquivos em todas as versões. No Redmi Note 8 em 21/11/2026,
+`ReferenciasGeminiShareDeviceTest` confirmou **três anexos individuais** na
+interface instalada, sem tocar em Enviar/Gerar.
+
+## Validação e limites
+
+As classes `FilaInicioManualDeviceTest`, `RevisaoVisualDeviceTest` e
+`ReferenciasGeminiDeviceTest` usam Room em memória e arquivos temporários. Cobrem
+início individual, snapshot do lote, FIFO até o fim da montagem, reserva concorrente,
+reenvios, persistência de correções, segunda tentativa, fallback local, permissões
+de três URIs, deduplicação e prancha. Não geram vídeos nem publicam na Shopee.
+
+`RevisaoVisualTest` e `PromptFlowTest` cobrem decisões, indisponibilidade da
+análise e instruções de referência/correção. Consulte os comandos e o resultado
+registrado no [guia de testes](testes.md).

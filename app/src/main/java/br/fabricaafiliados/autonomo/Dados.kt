@@ -29,7 +29,7 @@ data class Produto(
 )
 
 enum class Estado {
-    PENDENTE, PREPARANDO, PRONTO, AGENDADO, EXECUTANDO, AGUARDA_DESBLOQUEIO,
+    AGUARDANDO_INICIO, PENDENTE, PREPARANDO, PRONTO, AGENDADO, EXECUTANDO, AGUARDA_DESBLOQUEIO,
     CONFERIR_PUBLICACAO, PUBLICADO, ERRO, CANCELADO,
 
     /** Conferido e aprovado pelo operador: e o unico estado que entra na grade de horarios. */
@@ -149,14 +149,26 @@ interface FabricaDao {
     suspend fun removerDaFila(id: Long, agora: Long): Int
 
     @Query("""
-        UPDATE PostagemAgendada SET estado='PENDENTE', horario=NULL, videoUri=NULL, videoSha256=NULL,
+        UPDATE PostagemAgendada SET estado=:estadoInicial, horario=NULL, videoUri=NULL, videoSha256=NULL,
         roteiro=NULL, legenda=NULL, fotosBase=NULL, aprovadaEm=NULL, publicacaoObservada=NULL,
         publicadaEm=NULL, detalhe=NULL, atualizadoEm=:agora
         WHERE id=:id AND estado IN ('CANCELADO','DESCARTADO','PUBLICADO','ERRO')
     """)
-    suspend fun receberNovamente(id: Long, agora: Long): Int
+    suspend fun receberNovamente(id: Long, agora: Long, estadoInicial: String = Estado.PENDENTE.name): Int
     @Query("SELECT * FROM PostagemAgendada WHERE estado IN ('PENDENTE','PREPARANDO') ORDER BY id")
     suspend fun paraPreparar(): List<PostagemAgendada>
+    @Query("SELECT * FROM PostagemAgendada WHERE estado='AGUARDANDO_INICIO' ORDER BY id")
+    suspend fun aguardandoInicio(): List<PostagemAgendada>
+    @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE estado IN ('PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW')")
+    suspend fun producoesAtivas(): Int
+    @Query("SELECT * FROM PostagemAgendada WHERE estado IN ('PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW') ORDER BY id LIMIT 1")
+    suspend fun producaoAtual(): PostagemAgendada?
+    @Query("SELECT * FROM PostagemAgendada WHERE estado='PENDENTE' ORDER BY id LIMIT 1")
+    suspend fun proximaProducao(): PostagemAgendada?
+    @Query("UPDATE PostagemAgendada SET estado='PENDENTE', detalhe='Na fila para começar.', atualizadoEm=:agora WHERE id=:id AND estado='AGUARDANDO_INICIO'")
+    suspend fun autorizarInicio(id: Long, agora: Long): Int
+    @Query("UPDATE PostagemAgendada SET estado='PENDENTE', detalhe='Na fila para começar.', atualizadoEm=:agora WHERE estado='AGUARDANDO_INICIO'")
+    suspend fun autorizarTodos(agora: Long): Int
     /** Aguardando conferencia do operador. Nada aqui entra na grade. */
     @Query("SELECT * FROM PostagemAgendada WHERE estado = 'PRONTO' ORDER BY atualizadoEm")
     fun paraConferir(): Flow<List<PostagemAgendada>>
@@ -426,7 +438,7 @@ abstract class FabricaDb : RoomDatabase() {
         }
     }
 
-    suspend fun receber(origem: String, titulo: String? = null): PostagemAgendada = withTransaction {
+    suspend fun receber(origem: String, titulo: String? = null, aguardarInicio: Boolean = false): PostagemAgendada = withTransaction {
         val dao = dao()
         val inserido = dao.inserirProduto(Produto(origem = origem, titulo = titulo))
         val produtoId = if (inserido > 0) inserido else requireNotNull(dao.produtoPelaOrigem(origem)).id
@@ -436,15 +448,16 @@ abstract class FabricaDb : RoomDatabase() {
                 dao.atualizarProduto(p.copy(titulo = titulo))
             }
         }
-        dao.inserirPostagem(PostagemAgendada(produtoId = produtoId))
+        val estadoInicial = if (aguardarInicio) Estado.AGUARDANDO_INICIO.name else Estado.PENDENTE.name
+        dao.inserirPostagem(PostagemAgendada(produtoId = produtoId, estado = estadoInicial))
         val atual = requireNotNull(dao.postagemDoProduto(produtoId))
-        // Todo estado terminal volta a PENDENTE. A versao anterior tratava apenas
+        // Estado terminal volta à espera ou à fila autorizada, conforme a ação de entrada. A versao anterior tratava apenas
         // CANCELADO e ERRO: depois de "Descartar o video e o anuncio", o
         // regenerar chamava db.receber(origem), o indice unico de origem
         // devolvia o MESMO item DESCARTADO e a producao nunca comecava — a tela
         // dizia "Gerando novo video" e nada acontecia. Reprovar e regenerar nao
         // pode deixar o anuncio preso em DESCARTADO.
-        dao.receberNovamente(atual.id, System.currentTimeMillis())
+        dao.receberNovamente(atual.id, System.currentTimeMillis(), estadoInicial)
         requireNotNull(dao.postagemDoProduto(produtoId))
     }
 

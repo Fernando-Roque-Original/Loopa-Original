@@ -88,9 +88,11 @@ class ShopeeAutoPosterService : AccessibilityService() {
         filaFlow = escopo.launch {
             while (true) {
                 delay(3_000)
-                if (estaOcupado() || !telaLivre()) continue
                 try {
-                    val pendentes = FabricaDb.obter(this@ShopeeAutoPosterService).dao().geracoesFlowPendentes()
+                    withContext(Dispatchers.IO) { FilaLocal.avancar(this@ShopeeAutoPosterService) }
+                    if (estaOcupado() || !telaLivre()) continue
+                    val pendentes = listOfNotNull(FabricaDb.obter(this@ShopeeAutoPosterService).dao().producaoAtual()
+                        ?.takeIf { it.estado == Estado.AGUARDANDO_FLOW.name })
                     for (item in pendentes) {
                       try {
                         val pacote = FlowRepositorio.carregar(this@ShopeeAutoPosterService, item.id) ?: continue

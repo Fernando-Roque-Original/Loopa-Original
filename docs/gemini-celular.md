@@ -11,6 +11,9 @@ No painel (`PainelActivity`), o botão **Ordem** define a prioridade entre
 itens pendentes elegíveis em `AGUARDANDO_FLOW`; veja as regras em
 [ordem dos geradores](ordem-geracao.md).
 
+Links recebidos aguardam **Começar** ou **Começar todos em espera**. Consulte
+[fila manual e revisão visual](fila-manual-e-revisao-visual.md).
+
 ### Contas e rotação
 
 - Em **Configurar contas do Gemini** (`EditorContasGemini`), cadastre os e-mails
@@ -40,9 +43,11 @@ itens pendentes elegíveis em `AGUARDANDO_FLOW`; veja as regras em
    de 2 minutos (padrão 5h sem horário explícito; 24h para "amanhã" sem hora;
    intervalo limitado de 5 min a 7 dias antes da margem). O painel exibe a espera
    em âmbar e permite liberação manual.
-2. **Anexo e envio:** compartilha a foto de referência (`ACTION_SEND`), aceita o
+2. **Anexo e envio:** compartilha até três fotos de referência (`ACTION_SEND_MULTIPLE`),
+   ou uma prancha com as mesmas fotos se múltiplos anexos não forem confirmados;
+   com uma foto usa `ACTION_SEND`. Aceita o
    diálogo de confirmação de compartilhamento quando exibido (`Share`/`Compartilhar`),
-   confirma a miniatura anexada, preenche o prompt de 10s/9:16 com a marca da
+   confirma a quantidade de anexos, preenche o prompt de 10s/9:16 com a marca da
    solicitação (`PromptFlow.gemini`), localiza o botão de envio (`EnvioGemini`,
    inclusive no Compose com rótulo não clicável sobre container válido) e
    persiste `ENVIO_ARMADO` **antes** do toque em Enviar.
@@ -53,8 +58,9 @@ itens pendentes elegíveis em `AGUARDANDO_FLOW`; veja as regras em
    válida (`> 0`), sem exigir exatamente 10s — clipes menores (como 8s) podem ser
    aproveitados.
 4. **Montagem final e retorno:** `MontagemFlowWorker` analisa quadros em 15%,
-   50% e 85% via `AnaliseVideoProduto` (substituindo por fotos reais se houver
-   reprovação ou indisponibilidade da análise), mantém locução natural sem corte
+   50% e 85% via `AnaliseVideoProduto`, usando até três referências. A primeira
+   reprovação corrige o prompt e pede uma segunda geração; a segunda falha segue
+   para montagem local. Análise indisponível pausa. Mantém locução natural sem corte
    ou aceleração, garante duração mínima de 10s com alvo mínimo de 10,1s
    (crescendo conforme a fala) e incorpora a foto real no canto superior esquerdo.
    Ao finalizar em `PRONTO`, `ConclusaoVideo` cria notificação direta para a

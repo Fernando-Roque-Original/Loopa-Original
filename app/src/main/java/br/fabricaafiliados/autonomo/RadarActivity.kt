@@ -69,7 +69,7 @@ class RadarActivity : Tela() {
 
         cardColar.addView(linhaBotoes)
 
-        cardColar.botaoPrimario("⚡ Adicionar à Fila e Produzir Vídeo") {
+        cardColar.botaoPrimario("Adicionar à fila em espera") {
             processarLinkManual()
         }
     }
@@ -95,9 +95,8 @@ class RadarActivity : Tela() {
                 return@launch
             }
             try {
-                val item = db.receber(origem.toString(), tituloCompartilhado)
-                FilaLocal.preparar(this@RadarActivity, item.id)
-                aviso("Produto adicionado à fila local! A produção já foi iniciada.")
+                val item = db.receber(origem.toString(), tituloCompartilhado, aguardarInicio = true)
+                aviso("Produto em espera. Toque em Começar no painel para produzir.")
                 campoLink.text.clear()
                 finish()
             } catch (e: Exception) {

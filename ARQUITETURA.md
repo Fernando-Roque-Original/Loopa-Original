@@ -14,9 +14,9 @@ Os arquivos Kotlin abaixo estão em `app/src/main/java/br/fabricaafiliados/auton
 | Receber e deduplicar links | `ShopeeShareReceiverActivity`, `FilaCompartilhamento`, `LinkShopee`, `ExtratorShopee` |
 | Persistir a fila e suas transições | `Dados` / Room (`FabricaDb`, `FabricaDao`), `FilaLocal` |
 | Preparar conteúdo e fotos | `ProducaoWorker` (em `FilaLocal.kt`), `ClienteIa`, `ConteudoUgc` (`RegrasUgc`), `FotosBase` |
-| Configurar prioridade e alternar método | `FlowRepositorio`, `OrdemGeracao` |
+| Configurar prioridade e alternar método | `FlowRepositorio`, `OrdemGeracao`, `RevisaoVisual` |
 | Gerar no Google Flow | `FlowAutomatico`, `FlowInterface`, `ControlesFlow` |
-| Gerar no Gemini e alternar contas | `GeminiAutomatico`, `ContasGemini`, `CotaGemini`, `EnvioGemini` / `MonitorGemini` |
+| Gerar no Gemini e alternar contas | `GeminiAutomatico`, `ContasGemini`, `CotaGemini`, `EnvioGemini` / `MonitorGemini`, `ReferenciasGemini` |
 | Persistir intenção e recibos de geração | `SessaoFlowAuto` (em `SessaoFlow.kt`), `FlowAutoStore`, `FlowDownloads` |
 | Montar/exportar vídeo | `MontagemFlowWorker`, `VideoRenderEngine`, `MotionDesignLocal` (`PlanejamentoAudioLocal`, `LegendasAss`) |
 | Comparar cenas com o produto | `AnaliseVideoProduto`, `ClienteIa` |
@@ -55,14 +55,16 @@ dos geradores e contas Gemini; essas contas guardam e-mails, não senhas.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PENDENTE: link recebido
-    PENDENTE --> PREPARANDO: worker de produção
+    [*] --> AGUARDANDO_INICIO: link recebido
+    AGUARDANDO_INICIO --> PENDENTE: Começar ou Começar todos
+    PENDENTE --> PREPARANDO: reserva exclusiva do pipeline
     PREPARANDO --> PRONTO: montagem local concluída
     PREPARANDO --> AGUARDANDO_FLOW: pacote de geração preparado
     PREPARANDO --> ERRO: extração ou produção falhou
     AGUARDANDO_FLOW --> MONTANDO_FLOW: clipes prontos ou alternativa local
     MONTANDO_FLOW --> PRONTO: MP4 exportado
-    MONTANDO_FLOW --> AGUARDANDO_FLOW: montagem falhou
+    MONTANDO_FLOW --> AGUARDANDO_FLOW: prompt corrigido e segunda tentativa ou fallback local
+    MONTANDO_FLOW --> AGUARDANDO_FLOW: montagem ou análise indisponível
     PRONTO --> IMPORTANDO_VIDEO: usuário escolhe arquivo
     IMPORTANDO_VIDEO --> PRONTO: importação e montagem concluídas
     PRONTO --> APROVADO: aprovação humana
@@ -89,6 +91,10 @@ em `Dados.kt`. Não se deve alterar estado com SQL avulso para contornar aprova�
 `PRONTO → EXECUTANDO`, com `aprovadaEm`, para impedir dois disparos simultâneos.
 O modo sem publicar termina em `CONFERIR_PUBLICACAO` sem marcar data de publicação.
 Pendências desse modo impedem a agenda de abrir outra preparação sobre o formulário.
+
+`FilaLocal` reserva a produção em transação. Só um item passa por preparação,
+geração, análise e montagem por vez; os demais autorizados ficam em `PENDENTE`.
+`AGUARDANDO_INICIO` nunca é consumido pela recuperação do Android.
 
 ## Geração, rotação e recuperação
 
@@ -132,9 +138,11 @@ nítido e banners que sejam somente cupons/frete ou sem produto. No código atua
 indisponibilidade dessa triagem não reprova a foto, e se todas as até quatro fotos
 avaliadas forem reprovadas, `ProducaoWorker` ainda aproveita até três imagens
 baixadas diretamente do anúncio. Já a análise das cenas geradas compara a
-referência com quadros de 15%, 50% e 85% do vídeo; reprovação ou análise
-indisponível levam à montagem com fotos reais. Essa diferença entre os dois
-tratamentos é intencional na descrição do código e não equivale a certificação visual.
+referência (até três fotos no Gemini) com quadros de 15%, 50% e 85% do vídeo.
+A primeira reprovação corrige o prompt e inicia uma segunda geração no mesmo
+motor; a segunda reprovação segue para montagem local. Análise indisponível pausa
+sem gastar geração nem substituir o clipe. `correcoes_visuais` persiste no pacote.
+Veja [fila e revisão visual](docs/fila-manual-e-revisao-visual.md).
 
 A foto real é incorporada ao MP4 no canto superior esquerdo. A conferência deve
 verificar identidade do produto, fala, legenda e resultado visual mesmo assim.
@@ -169,7 +177,8 @@ permanente da agenda informa planos; não comprova publicação.
 
 ## Evidências e limites
 
-Em 21/11/2026 foram registrados 155 testes JVM aprovados, além de testes de
+Em 21/11/2026 foram registrados 159 testes JVM aprovados e 25 instrumentados
+isolados para fila/revisão/referências, além de testes de
 contas, rotação, seleção de curtidos, renovação real da curtida e rolagem
 pós-postagem do feed (`PosPostagemFeedDeviceTest`) no Redmi Note 8.
 Os ciclos reais de Flow/Gemini anteriores e os testes de despertar estão nos

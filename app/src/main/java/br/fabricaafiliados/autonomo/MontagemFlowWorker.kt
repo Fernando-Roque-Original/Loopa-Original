@@ -15,11 +15,15 @@ import java.io.File
 class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val c = applicationContext; val id = inputData.getLong("id", 0)
-        val dao = FabricaDb.obter(c).dao()
+        val db = FabricaDb.obter(c)
+        val dao = db.dao()
         val pacote = requireNotNull(FlowRepositorio.carregar(c, id))
         val motor = OrdemGeracao.nome(pacote.motor)
         // O trabalho único do WorkManager pode retomar após o Android encerrar o processo.
-        val retomando = dao.postagem(id)?.estado == Estado.MONTANDO_FLOW.name
+        val estado = dao.postagem(id)?.estado
+        if (estado !in setOf(Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name)) return@withContext Result.success()
+        if (dao.producaoAtual()?.id != id) return@withContext Result.retry()
+        val retomando = estado == Estado.MONTANDO_FLOW.name
         if (!retomando && dao.mudarEstado(id, Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name,
                 "Montando vídeo do $motor com narração e legendas.", System.currentTimeMillis()) != 1) return@withContext Result.success()
         val pasta = File(c.cacheDir, "montagem-flow-$id").apply { mkdirs() }
@@ -45,17 +49,29 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             val base = FotosBase.Conjunto.de(item.fotosBase)
             val foto = (base.usadas + base.aprovadas).map(::File).firstOrNull(File::isFile)
                 ?: error("Foto real do produto indisponível.")
+            val referencias = if (pacote.motor == "gemini") ReferenciasGemini.selecionar(base) else listOf(foto)
             val parecer = if (pacote.motor == "local") null else
-                AnaliseVideoProduto.conferir(c, bruto, foto, dao.produto(item.produtoId)?.titulo.orEmpty())
-            val seguro = if (parecer?.aprovado == false) {
-                FabricaLog.w("AnaliseVideo", "Cena substituída por fotos reais: ${parecer.motivo}")
-                render.renderizar((base.usadas + base.aprovadas).distinct().map(::File).filter(File::isFile).take(3), item.roteiro.orEmpty(), pasta)
-            } else bruto
-            val video = render.incorporarProduto(seguro, foto, pasta)
+                AnaliseVideoProduto.conferir(c, bruto, referencias, dao.produto(item.produtoId)?.titulo.orEmpty())
+            if (parecer != null) {
+                when (RevisaoVisual.decidir(parecer, pacote.correcoesVisuais)) {
+                    AcaoRevisaoVisual.AGUARDAR_ANALISE -> error(parecer.motivo)
+                    AcaoRevisaoVisual.REPETIR, AcaoRevisaoVisual.LOCAL -> {
+                        RevisaoVisual.encaminhar(c, db, pacote, parecer)
+                        return@withContext Result.success()
+                    }
+                    AcaoRevisaoVisual.APROVAR -> Unit
+                }
+            }
+            val video = render.incorporarProduto(bruto, foto, pasta)
             val sha = render.hash(video)
             check(dao.duplicados(sha, id) == 0) { "Este vídeo já existe na fila." }
             exportado = render.exportar(video, "FAB-$id.mp4")
-            check(dao.salvarMontagemFlow(id, exportado.toString(), sha, System.currentTimeMillis(), parecer?.let { if (it.aprovado) "Análise visual: produto confirmado nas cenas. ${it.motivo}" else "Cenas substituídas por fotos reais do anúncio. ${it.motivo}" }) == 1) { "A postagem foi removida durante a montagem." }
+            val detalhe = parecer?.let { "Análise visual: produto confirmado nas cenas. ${it.motivo}" }
+                ?: pacote.correcoesVisuais.takeIf { it.isNotEmpty() }?.let {
+                    "Montagem local após a segunda tentativa. Motivos: ${it.joinToString("; ")}" }
+            check(dao.salvarMontagemFlow(id, exportado.toString(), sha, System.currentTimeMillis(), detalhe) == 1) {
+                "A postagem foi removida durante a montagem."
+            }
             salvo = true
             ConclusaoVideo.notificar(c, id, pacote.motor)
             withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.mostrarConferenciaPronta(id) }
@@ -64,6 +80,12 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             FabricaLog.w("MontagemFlow", "Falha na postagem $id: ${e.message}", e)
+            if (FlowRepositorio.carregar(c, id)?.versao == pacote.versao) {
+                runCatching {
+                    FlowAutoStore.iniciar(c, pacote)
+                    FlowAutoStore.alterar(c, id, pacote.versao) { it.copy(ultimoErro = e.message ?: "Falha na montagem.") }
+                }
+            }
             dao.mudarEstado(id, Estado.MONTANDO_FLOW.name, Estado.AGUARDANDO_FLOW.name,
                 (e.message ?: "Erro ao montar clipes do Flow.").take(220), System.currentTimeMillis())
             Result.failure()
@@ -71,6 +93,7 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             ShopeeAutoPosterService.instancia?.ocultarMontagemSeLivre()
             if (!salvo) exportado?.let { c.contentResolver.delete(it, null, null) }
             pasta.deleteRecursively()
+            FilaLocal.avancar(c)
         }
     }
 }

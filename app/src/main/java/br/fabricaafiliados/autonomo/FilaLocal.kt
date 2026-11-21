@@ -58,10 +58,39 @@ internal object FilaLocal {
             .onFailure { FabricaLog.w("FilaLocal", "Falha ao limpar as fotos da postagem $id: ${it.message}") }
         atualizarAlarme(c)
         ResumoAgenda.atualizar(c)
+        avancar(c)
         true
     }
 
-    fun preparar(c: Context, id: Long, substituir: Boolean = false) {
+    suspend fun preparar(c: Context, id: Long, substituir: Boolean = false) {
+        FabricaDb.obter(c).dao().autorizarInicio(id, System.currentTimeMillis())
+        avancar(c, substituir)
+    }
+
+    suspend fun comecarTodos(c: Context): Int {
+        val total = FabricaDb.obter(c).dao().autorizarTodos(System.currentTimeMillis())
+        avancar(c)
+        return total
+    }
+
+    /** Reserva em transação: a preparação seguinte espera geração, análise e montagem. */
+    internal suspend fun reservarProxima(db: FabricaDb): Long? = db.withTransaction {
+        val dao = db.dao()
+        if (dao.producoesAtivas() > 0) return@withTransaction null
+        val item = dao.proximaProducao() ?: return@withTransaction null
+        if (dao.mudarEstado(item.id, Estado.PENDENTE.name, Estado.PREPARANDO.name,
+                "Preparação iniciada.", System.currentTimeMillis()) == 1) item.id else null
+    }
+
+    suspend fun avancar(c: Context, substituir: Boolean = false) {
+        val db = FabricaDb.obter(c)
+        val id = reservarProxima(db) ?: db.dao().producaoAtual()
+            ?.takeIf { it.estado == Estado.PREPARANDO.name }?.id ?: return
+        // KEEP também recupera a janela entre a reserva no Room e a gravação no WorkManager.
+        enfileirarPreparacao(c, id, substituir)
+    }
+
+    private fun enfileirarPreparacao(c: Context, id: Long, substituir: Boolean = false) {
         val req = OneTimeWorkRequestBuilder<ProducaoWorker>()
             .setInputData(Data.Builder().putLong("id", id).build())
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
@@ -278,7 +307,7 @@ class AgendaReceiver : BroadcastReceiver() {
                     // Itens presos esperando desbloqueio (o aparelho reiniciou
                     // bloqueado) voltam para a grade antes de reavaliar o alarme.
                     FilaLocal.retomarAguardandoDesbloqueio(c)
-                    dao.paraPreparar().forEach { FilaLocal.preparar(c, it.id) }
+                    FilaLocal.avancar(c)
                     // Um reinicio apaga a notificacao; o resumo precisa voltar.
                     ResumoAgenda.agendarPeriodica(c)
                 }
@@ -305,7 +334,12 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
         if (cfg?.setupCompleto != true || Permissoes.faltam(c, cfg).isNotEmpty()) return@withContext Result.retry()
         if (c.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE)
             return@withContext Result.retry()
-        if (dao.iniciarPreparacao(id, System.currentTimeMillis()) == 0) return@withContext Result.success()
+        val inicio = db.withTransaction {
+            val ativa = dao.producaoAtual()
+            if (ativa != null && ativa.id != id) -1 else dao.iniciarPreparacao(id, System.currentTimeMillis())
+        }
+        if (inicio < 0) return@withContext Result.retry()
+        if (inicio == 0) return@withContext Result.success()
 
         val pasta = File(c.cacheDir, "producao-$id").apply { mkdirs() }
         var uri: Uri? = null
@@ -400,6 +434,7 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
         } finally {
             if (!salvo) uri?.let { c.contentResolver.delete(it, null, null) }
             pasta.deleteRecursively()
+            FilaLocal.avancar(c)
         }
     }
     private companion object { val PRODUCAO = Mutex() }

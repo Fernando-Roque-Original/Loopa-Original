@@ -38,6 +38,7 @@ internal object OrdemGeracao {
         while (true) {
             val pacote = requireNotNull(FlowRepositorio.carregar(svc, id))
             val dao = FabricaDb.obter(svc).dao()
+            check(dao.producaoAtual()?.id == id) { "Outro vídeo está sendo produzido. Aguarde a sequência da fila." }
             check(dao.postagem(id)?.estado == Estado.AGUARDANDO_FLOW.name) { "A postagem saiu da geração." }
             try {
                 val motivo = motivoIndisponivel(svc, pacote.motor)
@@ -67,7 +68,8 @@ internal object OrdemGeracao {
         val id = pacote.id
         val sessao = FlowAutoStore.obter(c, id)
         val ordem = normalizar(pacote.ordem, pacote.motor)
-        val proximo = ordem.dropWhile { it != pacote.motor }.drop(1).firstOrNull()
+        val proximo = if (pacote.correcoesVisuais.isNotEmpty() && pacote.motor != "local") "local"
+            else ordem.dropWhile { it != pacote.motor }.drop(1).firstOrNull()
         if (proximo == null || (sessao != null && sessao.versaoPacote != pacote.versao) || sessao?.cancelada == true || (sessao != null && !podeAlternar(sessao.cenas))) return null
         val item = requireNotNull(dao.postagem(id))
         if (item.estado != Estado.AGUARDANDO_FLOW.name) return null
@@ -76,7 +78,7 @@ internal object OrdemGeracao {
         FlowRepositorio.arquivarTentativa(c, pacote)
         val novo = FlowRepositorio.preparar(c, id, produto?.titulo.orEmpty(),
             ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(), pacote.visual.ifBlank { "Hands demonstrating the referenced product." }, pacote.direcaoVoz.ifBlank { "Voz PT-BR, tom ágil, comercial e persuasivo" }),
-            proximo, ordem, historico)
+            proximo, ordem, historico, correcoesVisuais = pacote.correcoesVisuais)
         FlowAutoStore.iniciar(c, novo)
         dao.mudarEstado(id, Estado.AGUARDANDO_FLOW.name, Estado.AGUARDANDO_FLOW.name,
             "${nome(pacote.motor)} indisponível. Verificando ${nome(proximo)}.", System.currentTimeMillis())
@@ -101,6 +103,7 @@ internal object OrdemGeracao {
         val item = dao.postagem(id) ?: return null
         if (item.estado != Estado.AGUARDANDO_FLOW.name) return null
         val pacote = FlowRepositorio.carregar(c, id) ?: return null
+        if (pacote.correcoesVisuais.isNotEmpty() && forcarMotor == null) return pacote
         val sessao = runCatching { FlowAutoStore.obter(c, id) }.getOrNull()
         if (sessao?.cancelada == true) return null
 

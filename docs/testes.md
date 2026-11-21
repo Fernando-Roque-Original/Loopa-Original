@@ -16,7 +16,7 @@ export ANDROID_HOME="$HOME/Android/Sdk"
 
 Os relatórios JVM ficam em `app/build/reports/tests/testDebugUnitTest/` e os
 XMLs em `app/build/test-results/testDebugUnitTest/`. A última execução registrada
-em 21/11/2026 teve **155 testes, zero falhas e zero erros**. Esse número registra
+em 21/11/2026 teve **159 testes, zero falhas e zero erros**. Esse número registra
 aquela execução; novos testes podem alterá-lo.
 
 ## Escolher um teste de aparelho
@@ -36,6 +36,29 @@ adb -s SERIAL shell am instrument -w -r \
 Essas duas classes usam banco em memória; a rotação também separa arquivos e
 preferências. Não abrem Gemini/Shopee nem enviam pedido de geração/publicação.
 Depois da instrumentação, confira se o serviço de acessibilidade continua vinculado.
+
+## Fila manual, revisão visual e referências Gemini
+
+Em 21/11/2026 passaram **25 testes instrumentados isolados** no Redmi Note 8:
+`FilaInicioManualDeviceTest`, `RevisaoVisualDeviceTest`, `ReferenciasGeminiDeviceTest`,
+`FilaCompartilhamentoDeviceTest`, `FilaPublicacaoDeviceTest`, `OrdemGeracaoDeviceTest`,
+`RotacaoGeminiDeviceTest` e `GeminiPacoteDeviceTest`. Usam banco em memória,
+preferências separadas e/ou arquivos temporários. Não enviam geração nem postagem.
+
+Verificam espera sem produção, início individual e em lote, FIFO durante a geração
+e montagem, reserva concorrente, novo link fora do lote, reenvio sem reiniciar,
+correção do prompt e retorno ao mesmo motor após a primeira reprovação, passagem
+para local após a segunda, persistência e arquivamento, três URIs com permissão,
+deduplicação das fotos e prancha com as mesmas referências.
+
+`ReferenciasGeminiShareDeviceTest` exige `permitirAnexosGemini=true`: abre a
+interface real do Gemini e testa anexar três imagens sintéticas ou uma prancha.
+Em 21/11/2026 passou no Redmi Note 8: **três anexos individuais confirmados**
+(`MULTIPLO=true PRANCHA=false FOTOS=3 SEM_ENVIO=true`). Nunca toca em Enviar/Gerar;
+não é uma homologação de geração remota. Evidência em `saida/fila-revisao/share-device.txt`.
+
+Evidências locais ignoradas pelo Git: `saida/build-fila-revisao.txt` e
+`saida/fila-revisao/device.txt`. Veja [comportamento e limites](fila-manual-e-revisao-visual.md).
 
 ## Navegação e mudanças na curtida
 
@@ -84,7 +107,7 @@ seu sucesso isolado não comprova um vídeo concluído. Consulte o
 
 | Prova | Resultado observado | Limite |
 | --- | --- | --- |
-| JVM em 21/11 | 155 testes aprovados | Regras, sem interface real |
+| JVM em 21/11 | 159 testes aprovados | Regras, sem interface real |
 | Contas/rotação no aparelho | Cotas independentes e três contas antes de Flow | Falhas simuladas, sem consumir geração |
 | Seletor Shopee | Saiu de Todos, confirmou Minhas Curtidas, adicionou o primeiro produto sem busca | Começou no seletor já aberto; não publicou |
 | Renovação de curtida | Produto #151 já curtido, sequência completa e persistência ao reabrir, 36,3s | Não selecionou vídeo nem publicou |

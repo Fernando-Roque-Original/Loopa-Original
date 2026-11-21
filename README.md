@@ -11,14 +11,15 @@ conferência humana antes de entrar na agenda ou iniciar a publicação imediata
 ## Como funciona
 
 ```text
-Compartilhar ou colar link → Fila → Extração e roteiro
+Compartilhar ou colar link → Em espera → Começar / Começar todos → Fila sequencial → Extração e roteiro
   → Gemini / Google Flow / Montagem local → Vídeo pronto
   → Conferência humana → Agenda ou ação imediata
   → Macro de 19 passos ou preparação sem clicar em Publicar
 ```
 
 1. **Receber:** compartilhe um anúncio com Fábrica Shopee Autônoma ou use
-   **Colar link de um produto** no painel. O link fica na fila local.
+   **Colar link de um produto** no painel. O link fica **EM ESPERA** até tocar
+   em **Começar** no item ou **Começar todos em espera** para produzir o lote, um por vez.
 2. **Preparar:** o WorkManager extrai os dados públicos e fotos; o provedor de
    IA configurado escreve roteiro, legenda e direção de voz.
 3. **Produzir:** Gemini gera um clipe, Flow gera duas cenas e a montagem local
@@ -27,7 +28,8 @@ Compartilhar ou colar link → Fila → Extração e roteiro
    aplicativos precisam estar concluídos.
 4. **Montar e conferir:** o app exporta MP4 vertical 1080×1920, com pelo menos
    10s, locução completa, legendas e foto real incorporada. Cenas geradas passam
-   por análise visual; se não forem confirmadas, a montagem usa fotos reais.
+   por análise visual. A primeira reprovação corrige o prompt e pede uma segunda
+   geração no mesmo motor; se a segunda falhar, usa montagem local com fotos reais.
    Assista ao vídeo na conferência antes de aprovar.
 5. **Publicar ou preparar:** o aprovado pode receber horário ou ser iniciado
    imediatamente. A opção **Preparar postagens sem clicar em Publicar** deixa
@@ -61,7 +63,7 @@ armazena a senha dessas contas nem contrata planos de geração.
 
 | Método | Pedido/fonte | Operação |
 | --- | --- | --- |
-| Gemini | Um clipe, pedido de 10s em 9:16 | Anexo, prompt, envio, acompanhamento e download automáticos |
+| Gemini | Um clipe, pedido de 10s em 9:16; até três fotos | Anexos múltiplos ou prancha de referência, prompt, envio e download automáticos |
 | Google Flow | Duas cenas, pedido de 6s cada | Projetos por cena, foto exata, configuração 9:16/x1, geração e download |
 | Montagem local | Uma a três fotos do produto | Fundo com blur, card animado, voz e legendas |
 | Vídeo do celular | Arquivo escolhido na conferência | Permite preservar locução e/ou legendas existentes |
@@ -80,6 +82,8 @@ por cota. Envios incertos e downloads em andamento são preservados para retomad
 Alterar **Ordem** também sincroniza itens pendentes elegíveis; não vale apenas
 para vídeos futuros. Veja [ordem e recuperação](docs/ordem-geracao.md) antes de
 substituir uma sessão com erro.
+
+Veja [início manual, lote e revisão visual](docs/fila-manual-e-revisao-visual.md) para detalhes, recuperação e limites.
 
 ## Macro e confirmação da publicação
 

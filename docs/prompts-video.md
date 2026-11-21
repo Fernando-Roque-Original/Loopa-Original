@@ -69,7 +69,7 @@ caminhos, `VideoRenderEngine.verificarSaida` exige saída `1080×1920` (H.264 vi
   natural (`1.0x`) e estendendo os últimos quadros quando a locução é maior.
 - **Montagem local (`MotionDesignLocal` / `PlanejamentoAudioLocal`):** usada
   diretamente com 1 a 3 fotos do produto (ou como substituição quando a análise
-  visual reprova o vídeo gerado). Usa `DURACAO_PADRAO_SEG = 10.1` e
+  visual reprova também a segunda geração). Usa `DURACAO_PADRAO_SEG = 10.1` e
   `maxOf(10.1, duracaoAudioSeg + 0.15)`, com fundo em blur bokeh + vinheta + luz
   central, card com sombra e borda, paralaxe, brilho diagonal e transições
   `xfade`. (Medições antigas de ~9,67s em documentos datados referem-se a
@@ -77,11 +77,17 @@ caminhos, `VideoRenderEngine.verificarSaida` exige saída `1080×1920` (H.264 vi
 
 Nos vídeos gerados por Gemini ou Flow, `MontagemFlowWorker` executa antes da
 sobreposição final uma análise visual via `AnaliseVideoProduto`, comparando a
-foto real de referência com quadros em 15%, 50% e 85% do vídeo. Se a análise
-reprovar a correspondência ou estiver indisponível, o worker substitui o material
-gerado pela montagem local com fotos reais do anúncio. Por fim,
+referência (até três fotos no Gemini) com quadros em 15%, 50% e 85% do vídeo.
+A primeira reprovação acrescenta as diferenças ao prompt e pede uma segunda
+geração no mesmo motor. Se a segunda falhar, usa montagem local. Indisponibilidade
+da análise pausa para retomada sem substituir o clipe. Por fim,
 `VideoRenderEngine.incorporarProduto` sobrepõe a foto real do produto no canto
 superior esquerdo do MP4 final.
+
+O metaprompt `RegrasUgc.instrucao` e os prompts finais exigem usar as imagens
+enviadas como referência para todas as cenas, sem inventar modelo/cor/detalhes.
+Somente Gemini usa até três fotos, por anexos múltiplos ou uma prancha das mesmas
+referências. [Detalhes e limites](fila-manual-e-revisao-visual.md).
 
 ## Verificação
 

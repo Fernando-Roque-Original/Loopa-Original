@@ -146,7 +146,10 @@ internal class ClienteIa(
     internal fun conferirVideoProduto(colagem: ByteArray, titulo: String): ParecerVideoProduto {
         val r = perguntar(
             """
-            Compare a FOTO REAL DO ANÚNCIO com os três QUADROS DO VÍDEO na colagem.
+            Compare as FOTOS REAIS DO ANÚNCIO na linha superior com os três QUADROS DO VÍDEO na linha inferior.
+            As fotos são vistas complementares; a FOTO REAL 1 define a variante principal. Ignore variantes diferentes nas fotos secundárias.
+            Um detalhe pode aparecer em qualquer foto da mesma variante; não reprove porque ele está oculto na primeira foto.
+            Não exija lados não demonstrados nem invente características pelo título.
             Aprove somente se o MESMO produto aparecer nos três quadros, preservando formato,
             modelo, peças, estampa e cor, sem transformações em objetos diferentes.
             Não basta ser da mesma categoria. Produto ausente, parecido ou dúvida devem reprovar.
