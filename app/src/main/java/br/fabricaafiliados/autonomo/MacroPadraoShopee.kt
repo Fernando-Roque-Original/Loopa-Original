@@ -201,15 +201,15 @@ object MacroPadraoShopee {
             resourceIds = listOf("com.shopee.br:id/btn_post"),
             textos = listOf("Postar", "Publicar"),
             contentDescs = listOf("Postar", "Publicar"),
-            classes = listOf("android.widget.TextView", "android.widget.Button"),
+            classes = emptyList(),
             corAlvoRgb = BoxDetector.COR_LARANJA_SHOPEE,
         ),
         /*
          * A tela final de publicação (PublishVideoActivity) tem o próprio btn_post
          * (HollowOutRobotoTextView) que engole ACTION_CLICK silenciosamente.
-         * Por isso `usarGestoDireto = true`, combinando detecção visual do botão
-         * laranja (#EE4D2D) com toque por dispatchGesture no centro do box
-         * (x 256..700, y 2176..2294 em 1080x2340).
+         * Por isso `usarGestoDireto = true` com `exigirMetadado = true`: só atua
+         * se `btn_post`/"Postar" ainda estiver na tela (se o passo anterior já
+         * publicou e voltou ao feed, jamais clica no campo de comentário do feed).
          */
         "btn_post_final" to BoxDefinicao.deLimitesNorm(
             nome = "btn_post_final",
@@ -217,8 +217,9 @@ object MacroPadraoShopee {
             resourceIds = listOf("com.shopee.br:id/btn_post"),
             textos = listOf("Postar", "Publicar"),
             contentDescs = listOf("Postar", "Publicar"),
-            classes = listOf("HollowOutRobotoTextView", "android.widget.TextView"),
+            classes = listOf("HollowOutRobotoTextView"),
             usarGestoDireto = true,
+            exigirMetadado = true,
             corAlvoRgb = BoxDetector.COR_LARANJA_SHOPEE,
         ),
         // Box auxiliar usado para validar o vínculo do produto (carrinho laranja) antes de postar

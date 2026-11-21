@@ -235,6 +235,7 @@ data class CandidatoNo(
     val stateDescription: String = "",
     /** Mesmo alvo de clique pode expor ícone e texto em nós separados da aba. */
     val indiceAcionavel: Int? = null,
+    val focused: Boolean = false,
 )
 
 /**
@@ -293,7 +294,7 @@ internal object BoxRepositorio {
     fun obter(c: Context, nome: String): BoxDefinicao? =
         (carregarUsuario(c)[nome] ?: MacroPadraoShopee.BOXES_PADRAO[nome])?.let(::aplicarProtecoesGaleria)
 
-    /** Calibrações antigas podem guardar IDs genéricos; mantenha a geometria sem perder a identidade. */
+    /** Calibrações antigas podem guardar IDs/classes genéricos; mantenha a geometria sem perder a identidade. */
     internal fun aplicarProtecoesGaleria(box: BoxDefinicao): BoxDefinicao = when (box.nome) {
         "album_fabrica" -> box.copy(
             textos = listOf("FabricaAfiliados"), contentDescs = listOf("FabricaAfiliados"),
@@ -301,6 +302,20 @@ internal object BoxRepositorio {
         )
         "selecionar_video" -> box.copy(
             resourceIds = listOf("com.shopee.br:id/ll_check"), exigirMetadado = true,
+        )
+        "btn_post" -> box.copy(
+            resourceIds = listOf("com.shopee.br:id/btn_post"),
+            textos = listOf("Postar", "Publicar"),
+            contentDescs = listOf("Postar", "Publicar"),
+            classes = emptyList(),
+        )
+        "btn_post_final" -> box.copy(
+            resourceIds = listOf("com.shopee.br:id/btn_post"),
+            textos = listOf("Postar", "Publicar"),
+            contentDescs = listOf("Postar", "Publicar"),
+            classes = listOf("HollowOutRobotoTextView"),
+            usarGestoDireto = true,
+            exigirMetadado = true,
         )
         else -> box
     }
@@ -430,7 +445,7 @@ internal object BoxDetector {
         }
 
         // 2. Detecção visual por Template Matching (PNG calibrado) ou Região de Cor (ex: laranja Shopee)
-        if (screenshotBitmap != null) {
+        if (!definicao.exigirMetadado && screenshotBitmap != null) {
             if (templateBitmap != null) {
                 val porTemplate = detectarPorTemplateBitmap(definicao, screenshotBitmap, templateBitmap, larguraTela, alturaTela, inicio)
                 if (porTemplate != null) {
@@ -465,8 +480,16 @@ internal object BoxDetector {
             return res
         }
 
-        // 4. Fallback: OCR / busca difusa de texto na tela
-        val porOcr = detectarPorOcrFallback(definicao, candidatos, ocrTextoExtra, larguraTela, alturaTela, nosOriginais, inicio)
+        // 4. Fallback: OCR / busca difusa de texto nos nós (e OCR visual se metadado não for obrigatório)
+        val porOcr = detectarPorOcrFallback(
+            definicao = definicao,
+            candidatos = candidatos,
+            ocrTextoExtra = if (definicao.exigirMetadado) null else ocrTextoExtra,
+            larguraTela = larguraTela,
+            alturaTela = alturaTela,
+            nosOriginais = nosOriginais,
+            inicioMs = inicio,
+        )
         if (porOcr != null) {
             FabricaLog.i("BoxDetector", "${porOcr.descricaoLog()} (fallback OCR)")
             return porOcr

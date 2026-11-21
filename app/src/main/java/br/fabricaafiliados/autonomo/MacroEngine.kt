@@ -72,6 +72,13 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                 svc.atualizarPopupTrabalho("Pronto para revisão manual na Shopee")
                 return
             }
+            if (macro.pacote == MacroPadraoShopee.PACOTE_SHOPEE && nomeBox.equals("btn_post_final", ignoreCase = true)) {
+                val (nosAtuais, _) = svc.coletarCandidatosComMapa(macro.pacote, apenasJanelaAtiva = true)
+                if (NavegacaoPosPostagem.publicacaoJaConcluidaNaTela(nosAtuais)) {
+                    FabricaLog.i("MacroEngine", "Passo ${i + 1}: publicação já concluída no passo anterior; pulando '$nomeBox'.")
+                    continue
+                }
+            }
 
             // Antes de clicar em Publicar (btn_post), valida o carrinho laranja via OCR/acessibilidade + cor
             if (!carrinhoValidado &&
@@ -222,34 +229,136 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         esperarJanela(MacroPadraoShopee.PACOTE_SHOPEE)
     }
 
+    private suspend fun tentarFecharTecladoOuSobreposicao(): Boolean {
+        val tinhaTeclado = svc.tecladoAberto()
+        val acao = if (tinhaTeclado) "Fechando teclado virtual (IME)" else "Saindo de sobreposição editável"
+        FabricaLog.i("MacroEngine", "$acao durante preparação/navegação pós-postagem…")
+        val ok = runCatching {
+            svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        }.getOrDefault(false)
+        delay(650L)
+        return ok
+    }
+
+    /**
+     * Garante que a Shopee esteja claramente no feed `Live e Vídeo`, sem teclado (IME)
+     * aberto nem campo editável cobrindo a tela, antes de disparar qualquer deslize.
+     */
+    internal suspend fun prepararFeedLimpoPosPostagem(pacote: String): Boolean {
+        val prazo = SystemClock.elapsedRealtime() + 15_000L
+        var tentativasBack = 0
+        var tocouAbaLive = false
+
+        while (SystemClock.elapsedRealtime() < prazo) {
+            coroutineContext.ensureActive()
+            if (!svc.telaLivre()) return false
+
+            val teclado = svc.tecladoAberto()
+            val ativo = svc.rootInActiveWindow?.packageName?.toString()
+            if (!teclado && ativo != null && ativo != pacote) {
+                FabricaLog.w("MacroEngine", "Pós-postagem interrompida: janela ativa pertence a '$ativo'.")
+                return false
+            }
+
+            val (nos, mapa) = svc.coletarCandidatosComMapa(pacote, apenasJanelaAtiva = true)
+            val tela = svc.tamanhoTela()
+            when (val estado = NavegacaoPosPostagem.diagnosticarTela(nos, teclado, tela.y)) {
+                NavegacaoPosPostagem.EstadoTelaPosPostagem.FEED_CONFIRMADO -> {
+                    FabricaLog.i("MacroEngine", "Feed Live e Vídeo confirmado sem teclado nem campo editável.")
+                    return true
+                }
+                NavegacaoPosPostagem.EstadoTelaPosPostagem.TECLADO_ABERTO,
+                NavegacaoPosPostagem.EstadoTelaPosPostagem.SOBREPOSICAO_EDITAVEL -> {
+                    if (tentativasBack >= 2) {
+                        FabricaLog.w("MacroEngine", "Feed bloqueado após $tentativasBack tentativas de fechar ${estado.name}; abortando deslizes.")
+                        return false
+                    }
+                    tentativasBack++
+                    tentarFecharTecladoOuSobreposicao()
+                }
+                NavegacaoPosPostagem.EstadoTelaPosPostagem.PUBLICANDO_OU_EDITOR -> {
+                    delay(800L)
+                }
+                NavegacaoPosPostagem.EstadoTelaPosPostagem.HOME_SHOPEE -> {
+                    if (!tocouAbaLive) {
+                        val abaLive = nos.filter(ReinicioShopee::ancora).minByOrNull { it.caixa.area }
+                        val noAba = abaLive?.let { mapa[it.indice] }
+                        val tocou = when {
+                            noAba != null -> tocarNo(pacote, noAba)
+                            abaLive != null -> svc.despacharGesto(
+                                abaLive.caixa.centerX.toFloat() / tela.x,
+                                abaLive.caixa.centerY.toFloat() / tela.y,
+                                abaLive.caixa.centerX.toFloat() / tela.x,
+                                abaLive.caixa.centerY.toFloat() / tela.y,
+                                85L,
+                            )
+                            else -> false
+                        }
+                        if (tocou) {
+                            tocouAbaLive = true
+                            FabricaLog.i("MacroEngine", "Aba Live e Vídeo acionada; aguardando confirmação real do feed…")
+                            delay(2_000L)
+                            continue
+                        }
+                    }
+                    delay(600L)
+                }
+                NavegacaoPosPostagem.EstadoTelaPosPostagem.OUTRA_TELA -> {
+                    delay(600L)
+                }
+            }
+        }
+        FabricaLog.w("MacroEngine", "Feed Live e Vídeo não confirmado dentro do prazo; nenhum deslize será executado.")
+        return false
+    }
+
+    internal suspend fun confirmarFeedParaDeslize(pacote: String, alturaTela: Int): Boolean {
+        repeat(2) { tentativa ->
+            if (!svc.telaLivre()) return false
+            val teclado = svc.tecladoAberto()
+            val ativo = svc.rootInActiveWindow?.packageName?.toString()
+            if (!teclado && ativo != pacote) return false
+            val (nos, _) = svc.coletarCandidatosComMapa(pacote, apenasJanelaAtiva = true)
+            val estado = NavegacaoPosPostagem.diagnosticarTela(nos, teclado, alturaTela)
+            if (estado == NavegacaoPosPostagem.EstadoTelaPosPostagem.FEED_CONFIRMADO) return true
+            if (tentativa == 0 && (estado == NavegacaoPosPostagem.EstadoTelaPosPostagem.TECLADO_ABERTO ||
+                    estado == NavegacaoPosPostagem.EstadoTelaPosPostagem.SOBREPOSICAO_EDITAVEL)) {
+                tentarFecharTecladoOuSobreposicao()
+            } else {
+                FabricaLog.w("MacroEngine", "Deslize pós-postagem bloqueado: estado=${estado.name} ativo=$ativo teclado=$teclado.")
+                return false
+            }
+        }
+        return false
+    }
+
     private suspend fun executarPosPostagemShopee(pacote: String) {
         try {
             FabricaLog.i("MacroEngine", "Iniciando navegação humanizada de 60s no Live e Vídeo da Shopee…")
             svc.atualizarPopupTrabalho("Navegando no Live e Vídeo (60s)…", "NÃO MEXA · Pós-postagem")
 
-            // Se após publicar a Shopee voltou à home em vez do feed, entra na aba Live e Vídeo.
-            if (svc.raizAlvo(pacote) != null) {
-                val (nos, mapa) = svc.coletarCandidatosComMapa(pacote, apenasJanelaAtiva = true)
-                if (!NavegacaoPosPostagem.estaNoFeedLiveEVideo(nos)) {
-                    val abaLive = nos.filter(ReinicioShopee::ancora).minByOrNull { it.caixa.area }
-                    val noAba = abaLive?.let { mapa[it.indice] }
-                    if (noAba != null && tocarNo(pacote, noAba)) {
-                        FabricaLog.i("MacroEngine", "Aba Live e Vídeo aberta para navegação pós-postagem.")
-                        delay(2_500L)
-                    }
-                }
+            if (!prepararFeedLimpoPosPostagem(pacote)) {
+                svc.atualizarPopupTrabalho("Saindo da Shopee e voltando ao app…")
+                svc.fecharShopeeEVoltar()
+                return
             }
 
             val acoes = NavegacaoPosPostagem.planejar(NavegacaoPosPostagem.DURACAO_PADRAO_MS)
             val fimAlvo = SystemClock.elapsedRealtime() + NavegacaoPosPostagem.DURACAO_PADRAO_MS
+            val alturaTela = svc.tamanhoTela().y
             var deslizesExecutados = 0
+            var abortadoPorTela = false
 
-            for (acao in acoes) {
+            loop@ for (acao in acoes) {
                 var esperaRestante = acao.pausaAntesMs
                 while (esperaRestante > 0L) {
                     coroutineContext.ensureActive()
                     val faltaTotal = fimAlvo - SystemClock.elapsedRealtime()
-                    if (faltaTotal <= 0L || !svc.telaLivre()) break
+                    if (faltaTotal <= 0L || !svc.telaLivre()) break@loop
+                    if (svc.tecladoAberto() && !confirmarFeedParaDeslize(pacote, alturaTela)) {
+                        abortadoPorTela = true
+                        break@loop
+                    }
                     val segs = ((faltaTotal + 999L) / 1_000L).coerceAtLeast(1L)
                     svc.atualizarPopupTrabalho("Navegando no Live e Vídeo (${segs}s)…")
                     val fatia = minOf(1_000L, esperaRestante, faltaTotal)
@@ -257,16 +366,19 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                     esperaRestante -= fatia
                 }
                 if (SystemClock.elapsedRealtime() >= fimAlvo || !svc.telaLivre()) break
-                val d = acao.deslize
-                if (d != null && svc.raizAlvo(pacote) != null) {
-                    val ok = runCatching {
-                        svc.despacharGesto(d.x1, d.y1, d.x2, d.y2, d.duracaoMs)
-                    }.getOrDefault(false)
-                    if (ok) deslizesExecutados++
+                val d = acao.deslize ?: continue
+                if (!confirmarFeedParaDeslize(pacote, alturaTela)) {
+                    abortadoPorTela = true
+                    break
                 }
+                val ok = runCatching {
+                    svc.despacharGesto(d.x1, d.y1, d.x2, d.y2, d.duracaoMs)
+                }.getOrDefault(false)
+                if (ok) deslizesExecutados++
             }
 
-            FabricaLog.i("MacroEngine", "Navegação pós-postagem concluída ($deslizesExecutados deslizes em 60s). Saindo da Shopee…")
+            val sufixo = if (abortadoPorTela) " (interrompida por tela insegura)" else ""
+            FabricaLog.i("MacroEngine", "Navegação pós-postagem concluída ($deslizesExecutados deslizes em 60s$sufixo). Saindo da Shopee…")
             svc.atualizarPopupTrabalho("Saindo da Shopee e voltando ao app…")
             svc.fecharShopeeEVoltar()
         } catch (e: CancellationException) {

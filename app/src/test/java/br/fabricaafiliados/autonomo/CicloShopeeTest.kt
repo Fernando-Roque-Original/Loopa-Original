@@ -18,18 +18,24 @@ class CicloShopeeTest {
         caixa: CaixaPx = CaixaPx(140, 420, 940, 1820),
         visible: Boolean = true,
         enabled: Boolean = true,
+        clickable: Boolean = true,
+        editable: Boolean = false,
+        focused: Boolean = false,
+        className: String = "android.widget.FrameLayout",
+        hintText: String = "",
     ) = CandidatoNo(
         indice = idx,
         resourceId = id,
         texto = texto,
         contentDesc = desc,
-        hintText = "",
-        className = "android.widget.FrameLayout",
+        hintText = hintText,
+        className = className,
         caixa = caixa,
-        clickable = true,
-        editable = false,
+        clickable = clickable,
+        editable = editable,
         visible = visible,
         enabled = enabled,
+        focused = focused,
     )
 
     @Test
@@ -140,8 +146,95 @@ class CicloShopeeTest {
                 assertTrue("x1 na área central segura: ${d.x1}", d.x1 in 0.38f..0.62f)
                 assertTrue("x2 na área central segura: ${d.x2}", d.x2 in 0.38f..0.62f)
                 assertTrue("Deslize vertical para cima: ${d.y1} -> ${d.y2}", d.y1 > 0.65f && d.y2 < 0.35f)
+                assertTrue("Deslize deve permanecer acima do rodapé de comentário: ${d.y1}", d.y1 <= 0.72f)
                 assertTrue("Duração natural do gesto: ${d.duracaoMs}", d.duracaoMs in 280L..470L)
             }
         }
+    }
+
+    @Test
+    fun publicacaoJaConcluidaNaTelaDistinguiraFeedOuHomeDaTelaDePublicacao() {
+        val naPublicacao = listOf(
+            cand(0, id = "com.shopee.br.dfpluginshopee16:id/btn_post", texto = "Postar"),
+            cand(1, id = "com.shopee.br.dfpluginshopee16:id/et_caption", texto = "legenda", editable = true),
+        )
+        assertTrue(NavegacaoPosPostagem.estaEmTelaDePublicacao(naPublicacao))
+        assertFalse(NavegacaoPosPostagem.publicacaoJaConcluidaNaTela(naPublicacao))
+
+        val deVoltaAoFeed = listOf(
+            cand(0, desc = "click top right create icon"),
+            cand(1, id = "com.shopee.br.dfpluginshopee7:id/tv_send_message", texto = "Diga alguma coisa..."),
+        )
+        assertFalse(NavegacaoPosPostagem.estaEmTelaDePublicacao(deVoltaAoFeed))
+        assertTrue(NavegacaoPosPostagem.publicacaoJaConcluidaNaTela(deVoltaAoFeed))
+
+        val deVoltaAHome = listOf(
+            cand(0, desc = "tab_bar_button_video_and_live", texto = "Live e Vídeo"),
+            cand(1, id = "com.shopee.br:id/homepage_main_recycler"),
+        )
+        assertTrue(NavegacaoPosPostagem.publicacaoJaConcluidaNaTela(deVoltaAHome))
+        assertFalse(NavegacaoPosPostagem.estaNoFeedLiveEVideo(deVoltaAHome))
+    }
+
+    @Test
+    fun diagnosticarTelaBloqueiaTecladoECampoEditavelEPermiteAdesivoPassivoDaLive() {
+        val feedLimpo = listOf(
+            cand(0, desc = "click top right create icon"),
+            cand(1, desc = "click 0 tab", texto = "Vídeos"),
+            cand(2, desc = "click 2 tab", texto = "Para você"),
+        )
+        assertEquals(
+            NavegacaoPosPostagem.EstadoTelaPosPostagem.FEED_CONFIRMADO,
+            NavegacaoPosPostagem.diagnosticarTela(feedLimpo, tecladoAberto = false)
+        )
+        assertTrue(NavegacaoPosPostagem.podeDeslizarNoFeed(feedLimpo, tecladoAberto = false))
+
+        // Adesivo informativo passivo do topo de Live (visto na árvore real) não bloqueia o feed.
+        val adesivoPassivoLive = cand(
+            idx = 37,
+            texto = "Último Cupom 20:00",
+            hintText = "\u00a0",
+            className = "android.widget.EditText",
+            caixa = CaixaPx(286, 385, 873, 735),
+            clickable = false,
+            editable = true,
+            focused = false,
+        )
+        assertTrue(NavegacaoPosPostagem.podeDeslizarNoFeed(feedLimpo + adesivoPassivoLive, tecladoAberto = false))
+
+        // Se o teclado (IME) estiver aberto, é proibido deslizar.
+        assertEquals(
+            NavegacaoPosPostagem.EstadoTelaPosPostagem.TECLADO_ABERTO,
+            NavegacaoPosPostagem.diagnosticarTela(feedLimpo, tecladoAberto = true)
+        )
+        assertFalse(NavegacaoPosPostagem.podeDeslizarNoFeed(feedLimpo, tecladoAberto = true))
+
+        // Caixa de comentário aberta / focada ou na parte inferior bloqueia deslize mesmo antes do IME subir.
+        val caixaComentario = cand(
+            idx = 80,
+            id = "com.shopee.br:id/et_comment",
+            className = "android.widget.EditText",
+            hintText = "Diga alguma coisa...",
+            caixa = CaixaPx(32, 1320, 900, 1430),
+            clickable = true,
+            editable = true,
+            focused = true,
+        )
+        assertEquals(
+            NavegacaoPosPostagem.EstadoTelaPosPostagem.SOBREPOSICAO_EDITAVEL,
+            NavegacaoPosPostagem.diagnosticarTela(feedLimpo + caixaComentario, tecladoAberto = false)
+        )
+        assertFalse(NavegacaoPosPostagem.podeDeslizarNoFeed(feedLimpo + caixaComentario, tecladoAberto = false))
+
+        // Home da Shopee não é feed confirmado para deslize.
+        val home = listOf(
+            cand(0, desc = "tab_bar_button_video_and_live"),
+            cand(1, id = "com.shopee.br:id/homepage_main_recycler"),
+        )
+        assertEquals(
+            NavegacaoPosPostagem.EstadoTelaPosPostagem.HOME_SHOPEE,
+            NavegacaoPosPostagem.diagnosticarTela(home, tecladoAberto = false)
+        )
+        assertFalse(NavegacaoPosPostagem.podeDeslizarNoFeed(home, tecladoAberto = false))
     }
 }

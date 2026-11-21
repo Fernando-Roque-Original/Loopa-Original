@@ -143,9 +143,22 @@ internal object NavegacaoPosPostagem {
     const val PAUSA_MIN_MS = 6_500L
     const val PAUSA_MAX_MS = 12_500L
 
+    enum class EstadoTelaPosPostagem {
+        FEED_CONFIRMADO,
+        TECLADO_ABERTO,
+        SOBREPOSICAO_EDITAVEL,
+        PUBLICANDO_OU_EDITOR,
+        HOME_SHOPEE,
+        OUTRA_TELA,
+    }
+
     data class AcaoFeed(
         val pausaAntesMs: Long,
         val deslize: GestoDeslize?,
+    )
+
+    private val PALAVRAS_INPUT_EDITAVEL = listOf(
+        "comment", "coment", "search", "pesquis", "busca", "mensagem", "diga", "caption", "legenda", "input",
     )
 
     /**
@@ -163,22 +176,98 @@ internal object NavegacaoPosPostagem {
         }
     }
 
-    /** Verifica se a tela atual da Shopee já está dentro do feed Live e Vídeo. */
-    fun estaNoFeedLiveEVideo(nos: List<CandidatoNo>): Boolean = nos.any {
-        it.visible && it.enabled && (
-            it.contentDesc == "click top right create icon" ||
-                it.resourceId in setOf(
-                    "com.shopee.br:id/iv_create",
-                    "com.shopee.br:id/iv_post",
-                    "com.shopee.br:id/btn_create",
-                )
+    /** Verifica se a árvore visível ainda pertence à tela de edição/publicação da Shopee. */
+    fun estaEmTelaDePublicacao(nos: List<CandidatoNo>): Boolean = nos.any { n ->
+        n.visible && (
+            BoxDetector.idBate(n.resourceId, "com.shopee.br:id/btn_post") ||
+                BoxDetector.idBate(n.resourceId, "com.shopee.br:id/et_caption") ||
+                (n.resourceId.contains("publish", ignoreCase = true) && !n.resourceId.contains("tab_bar"))
             )
     }
 
     /**
+     * Indica que o passo anterior (`btn_post`) já concluiu a publicação e devolveu
+     * a Shopee ao feed ou à tela inicial, tornando `btn_post_final` redundante e arriscado.
+     */
+    fun publicacaoJaConcluidaNaTela(nos: List<CandidatoNo>): Boolean =
+        !estaEmTelaDePublicacao(nos) && (estaNoFeedLiveEVideo(nos) || nos.any(ReinicioShopee::ancora))
+
+    /** Verifica se a tela atual da Shopee já está dentro do feed Live e Vídeo. */
+    fun estaNoFeedLiveEVideo(nos: List<CandidatoNo>): Boolean {
+        if (estaEmTelaDePublicacao(nos)) return false
+        val temMarcadorCriar = nos.any {
+            it.visible && it.enabled && (
+                it.contentDesc == "click top right create icon" ||
+                    it.resourceId in setOf(
+                        "com.shopee.br:id/iv_create",
+                        "com.shopee.br:id/iv_post",
+                        "com.shopee.br:id/btn_create",
+                    )
+                )
+        }
+        if (temMarcadorCriar) return true
+        val naHomePrincipal = nos.any { it.visible && it.resourceId.endsWith("homepage_main_recycler") }
+        if (naHomePrincipal) return false
+        val temAbaVideos = nos.any { it.visible && (it.contentDesc == "click 0 tab" || it.texto.equals("Vídeos", true)) }
+        val temAbaParaVoceOuLives = nos.any {
+            it.visible && (
+                it.contentDesc in setOf("click 1 tab", "click 2 tab") ||
+                    it.texto.equals("Para você", true) ||
+                    it.texto.equals("Lives", true)
+                )
+        }
+        return temAbaVideos && temAbaParaVoceOuLives
+    }
+
+    /**
+     * Detecta campo de texto/pesquisa/comentário ativo cobrindo o feed.
+     * Ignora adesivos informativos passivos posicionados no topo da live quando
+     * não são clicáveis, não têm foco nem metadado de entrada.
+     */
+    fun temSobreposicaoEditavel(nos: List<CandidatoNo>, alturaTela: Int = 2340): Boolean = nos.any { n ->
+        if (!n.visible) return@any false
+        val ehEditText = n.editable || n.className.endsWith("EditText", ignoreCase = true)
+        if (!ehEditText) return@any false
+        if (n.focused || n.clickable) return@any true
+        val temPistaEntrada = PALAVRAS_INPUT_EDITAVEL.any { p ->
+            n.resourceId.contains(p, ignoreCase = true) ||
+                n.hintText.contains(p, ignoreCase = true) ||
+                n.contentDesc.contains(p, ignoreCase = true)
+        } || n.resourceId.contains("et_", ignoreCase = true)
+        if (temPistaEntrada) return@any true
+        val naMetadeInferior = n.caixa.top >= (alturaTela * 0.35f).toInt()
+        if (naMetadeInferior) return@any true
+        val adesivoPassivoLive = !n.clickable && !n.focused &&
+            n.resourceId.isBlank() &&
+            n.hintText.trim().isEmpty() &&
+            n.caixa.bottom <= (alturaTela * 0.45f).toInt()
+        !adesivoPassivoLive
+    }
+
+    /** Classifica a tela atual da Shopee para autorizar ou bloquear a navegação no feed. */
+    fun diagnosticarTela(
+        nos: List<CandidatoNo>,
+        tecladoAberto: Boolean,
+        alturaTela: Int = 2340,
+    ): EstadoTelaPosPostagem = when {
+        tecladoAberto -> EstadoTelaPosPostagem.TECLADO_ABERTO
+        estaEmTelaDePublicacao(nos) -> EstadoTelaPosPostagem.PUBLICANDO_OU_EDITOR
+        temSobreposicaoEditavel(nos, alturaTela) -> EstadoTelaPosPostagem.SOBREPOSICAO_EDITAVEL
+        estaNoFeedLiveEVideo(nos) -> EstadoTelaPosPostagem.FEED_CONFIRMADO
+        nos.any(ReinicioShopee::ancora) -> EstadoTelaPosPostagem.HOME_SHOPEE
+        else -> EstadoTelaPosPostagem.OUTRA_TELA
+    }
+
+    fun podeDeslizarNoFeed(
+        nos: List<CandidatoNo>,
+        tecladoAberto: Boolean,
+        alturaTela: Int = 2340,
+    ): Boolean = diagnosticarTela(nos, tecladoAberto, alturaTela) == EstadoTelaPosPostagem.FEED_CONFIRMADO
+
+    /**
      * Gera uma sequência de pausas de visualização e deslizes verticais naturais que
-     * somam exatamente [duracaoTotalMs]. Mantém o gesto na faixa central para não acionar
-     * botões laterais (curtir, seguir, compartilhar, loja).
+     * somam exatamente [duracaoTotalMs]. Mantém o gesto na faixa central segura
+     * (acima da barra de comentários/rodapé e abaixo do topo de abas/stories).
      */
     fun planejar(
         duracaoTotalMs: Long = DURACAO_PADRAO_MS,
@@ -207,8 +296,8 @@ internal object NavegacaoPosPostagem {
             val x1 = 0.43f + random.nextFloat() * 0.14f // 0.43..0.57 (centro seguro)
             val drift = (random.nextFloat() - 0.5f) * 0.08f
             val x2 = (x1 + drift).coerceIn(0.38f, 0.62f)
-            val y1 = 0.70f + random.nextFloat() * 0.08f // 0.70..0.78
-            val y2 = 0.22f + random.nextFloat() * 0.08f // 0.22..0.30
+            val y1 = 0.66f + random.nextFloat() * 0.06f // 0.66..0.72 (acima da área de comentário/rodapé)
+            val y2 = 0.25f + random.nextFloat() * 0.07f // 0.25..0.32 (abaixo do carrossel/topo de abas)
             acoes += AcaoFeed(
                 pausaAntesMs = pausa,
                 deslize = GestoDeslize(x1 = x1, y1 = y1, x2 = x2, y2 = y2, duracaoMs = duracaoGesto),

@@ -222,8 +222,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         delay(800)
     }
 
-    internal fun tecladoAberto(): Boolean =
-        svc.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+    internal fun tecladoAberto(): Boolean = svc.tecladoAberto()
 
     /** Fecha somente o teclado virtual (IME) quando estiver cobrindo a barra inferior do Flow. */
     suspend fun fecharTecladoSeAberto() {

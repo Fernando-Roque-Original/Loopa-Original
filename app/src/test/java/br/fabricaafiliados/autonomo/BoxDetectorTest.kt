@@ -3,6 +3,7 @@ package br.fabricaafiliados.autonomo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -388,5 +389,91 @@ class BoxDetectorTest {
             assertEquals("$nome ($desc) deveria começar em x=$px", px, caixa.left)
             assertEquals("$nome ($desc) deveria começar em y=$py", py, caixa.top)
         }
+    }
+
+    @Test
+    fun btnPostFinalExigeMetadadoENaoClicaEmCampoDeComentarioDoFeed() {
+        val definicaoPadrao = MacroPadraoShopee.BOXES_PADRAO.getValue("btn_post_final")
+        assertTrue(definicaoPadrao.exigirMetadado)
+
+        // Simula calibração antiga gravada em disco antes da correção.
+        val legadaSemProtecao = definicaoPadrao.copy(
+            exigirMetadado = false,
+            classes = listOf("HollowOutRobotoTextView", "android.widget.TextView"),
+        )
+        val protegida = BoxRepositorio.aplicarProtecoesGaleria(legadaSemProtecao)
+        assertTrue(protegida.exigirMetadado)
+        assertTrue(protegida.usarGestoDireto)
+
+        // Nó real medido no rodapé da Live ("Diga alguma coisa..."), onde o bug clicava.
+        val comentarioFeed = CandidatoNo(
+            indice = 63,
+            resourceId = "com.shopee.br.dfpluginshopee7:id/tv_send_message",
+            texto = "Diga alguma coisa...",
+            contentDesc = "",
+            hintText = "",
+            className = "android.widget.TextView",
+            caixa = CaixaPx(182, 2067, 600, 2172),
+            clickable = true,
+            editable = false,
+            visible = true,
+            enabled = true,
+        )
+        val feedLive = listOf(
+            comentarioFeed,
+            CandidatoNo(
+                indice = 11,
+                resourceId = "",
+                texto = "",
+                contentDesc = "click top right create icon",
+                hintText = "",
+                className = "android.view.ViewGroup",
+                caixa = CaixaPx(976, 111, 1042, 177),
+                clickable = true,
+                editable = false,
+                visible = true,
+                enabled = true,
+            ),
+        )
+
+        assertNull(
+            "btn_post_final protegido não pode cair em clique cego no feed da Live",
+            BoxDetector.detectar(
+                definicao = protegida,
+                candidatos = feedLive,
+                larguraTela = telaW,
+                alturaTela = telaH,
+                ocrTextoExtra = "Publicar agora",
+                permitirFallbackCoordenada = true,
+            )
+        )
+
+        val btnPostProtegido = BoxRepositorio.aplicarProtecoesGaleria(
+            MacroPadraoShopee.BOXES_PADRAO.getValue("btn_post").copy(classes = listOf("android.widget.TextView"))
+        )
+        assertTrue(btnPostProtegido.classes.isEmpty())
+        assertNull(
+            "btn_post não pode casar com campo de comentário do feed por classe TextView",
+            BoxDetector.detectarPorAcessibilidade(btnPostProtegido, feedLive, telaW, telaH)
+        )
+
+        // Quando PublishVideoActivity ainda está na tela, btn_post_final continua encontrando btn_post.
+        val noPublish = CandidatoNo(
+            indice = 9,
+            resourceId = "com.shopee.br.dfpluginshopee16:id/btn_post",
+            texto = "Postar",
+            contentDesc = "",
+            hintText = "",
+            className = "HollowOutRobotoTextView",
+            caixa = CaixaPx(256, 2176, 700, 2294),
+            clickable = true,
+            editable = false,
+            visible = true,
+            enabled = true,
+        )
+        val achado = BoxDetector.detectar(protegida, listOf(noPublish), telaW, telaH)
+        assertNotNull(achado)
+        assertEquals(MetodoDeteccao.ACCESSIBILITY_ID, achado!!.metodo)
+        assertTrue(achado.usarGestoDireto)
     }
 }

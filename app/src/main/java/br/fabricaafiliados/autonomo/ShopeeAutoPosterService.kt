@@ -290,6 +290,9 @@ class ShopeeAutoPosterService : AccessibilityService() {
     internal fun telaLivre() = getSystemService(PowerManager::class.java).isInteractive &&
         !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
+    internal fun tecladoAberto(): Boolean =
+        windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+
     internal fun raizAlvo(pacote: String): AccessibilityNodeInfo? {
         if (!telaLivre()) return null
         val root = rootInActiveWindow
@@ -635,6 +638,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 selected = n.isSelected,
                 stateDescription = n.stateDescription?.toString().orEmpty(),
                 indiceAcionavel = acionavel,
+                focused = n.isFocused,
             )
             candidatos.add(cand)
             mapa[idx] = n
@@ -1075,7 +1079,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         }
 
         // Fase 2: screenshot + Template Matching / Cor Visual + Fallback Coordenadas / OCR
-        val precisaImagem = definicao.templateArquivo != null || definicao.corAlvoRgb != null
+        val precisaImagem = !definicao.exigirMetadado && (definicao.templateArquivo != null || definicao.corAlvoRgb != null)
         val screenshot = if (precisaImagem) capturarTelaBitmap() else null
         val template = if (screenshot != null && definicao.templateArquivo != null) {
             BoxRepositorio.carregarTemplateBitmap(this, definicao.templateArquivo)
@@ -1093,10 +1097,15 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 ocrTextoExtra = null,
                 permitirFallbackCoordenada = definicao.temCoordenadaValida,
             ) ?: run {
-                // Último recurso: OCR visual via IA caso screenshot esteja disponível
-                val bmpOcr = screenshot ?: capturarTelaBitmap()
-                val textoOcr = if (bmpOcr != null) executarOcrVisualOpcional(bmpOcr) else ""
-                if (bmpOcr !== screenshot) bmpOcr?.recycle()
+                // Último recurso: OCR visual via IA apenas quando não exige metadado estrito na árvore
+                val textoOcr = if (!definicao.exigirMetadado) {
+                    val bmpOcr = screenshot ?: capturarTelaBitmap()
+                    val txt = if (bmpOcr != null) executarOcrVisualOpcional(bmpOcr) else ""
+                    if (bmpOcr !== screenshot) bmpOcr?.recycle()
+                    txt
+                } else {
+                    null
+                }
                 BoxDetector.detectarPorOcrFallback(
                     definicao = definicao,
                     candidatos = ultimosCandidatos,
