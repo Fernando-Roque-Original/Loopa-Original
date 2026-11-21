@@ -105,5 +105,11 @@ carregadas nesses campos automaticamente.
   texto/sublinhado, ordenou por Mais Recente, repetiu a seleção sem sair da aba,
   adicionou o primeiro produto sem busca e confirmou o modal de informações.
   O produto apareceu vinculado no formulário de legenda. Nenhuma publicação
-  foi executada. A renovação da curtida foi implementada, mas não fez parte
-  desse teste de navegação, que começou no seletor de produtos já aberto.
+  foi executada. Esse teste de navegação começou no seletor de produtos já aberto.
+- Teste adicional de renovação real no Redmi Note 8, usando o produto #151 já
+  curtido: a preparação real de `MacroEngine.reproduzir` confirmou a sequência
+  **curtido → não curtido → curtido**. A curtida permaneceu ao reabrir o anúncio.
+  O teste executou somente um passo DELAY após a preparação, sem selecionar
+  vídeo nem publicar, e confirmou que a postagem no banco permaneceu inalterada.
+  `RenovacaoCurtidaDeviceTest` aprovado em 36,3 segundos. Para repetir, informe
+  `permitirRenovacaoCurtida=true` e o `produtoId` de um produto já curtido.
