@@ -22,6 +22,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -50,6 +52,9 @@ class ShopeeAutoPosterService : AccessibilityService() {
     private var tarefa: Job? = null
     private var recuperandoPublicacoes = true
     private var buscaNoturna = false
+    private val capturaMutex = Mutex()
+    private var ultimaCapturaMs = 0L
+    private data class CapturaTela(val bitmap: Bitmap?, val erro: Int? = null)
     private var flowId: Long? = null
     private var filaFlow: Job? = null
     private var gravando: Gravação? = null
@@ -1189,8 +1194,23 @@ class ShopeeAutoPosterService : AccessibilityService() {
      */
     internal suspend fun capturarTelaBitmap(): Bitmap? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return capturaMutex.withLock {
+            repeat(3) {
+                val espera = (ultimaCapturaMs + 650L - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                if (espera > 0) delay(espera)
+                ultimaCapturaMs = SystemClock.elapsedRealtime()
+                val captura = capturarTelaUmaVez() ?: return@withLock null
+                captura.bitmap?.let { bitmap -> return@withLock bitmap }
+                if (captura.erro != ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) return@withLock null
+                FabricaLog.i("Screenshot", "Android limitou o intervalo; aguardando para repetir a captura.")
+            }
+            null
+        }
+    }
+
+    private suspend fun capturarTelaUmaVez(): CapturaTela? {
         return withTimeoutOrNull(4_000L) {
-            suspendCancellableCoroutine<Bitmap?> { cont ->
+            suspendCancellableCoroutine<CapturaTela?> { cont ->
                 try {
                     takeScreenshot(
                         Display.DEFAULT_DISPLAY,
@@ -1211,12 +1231,12 @@ class ShopeeAutoPosterService : AccessibilityService() {
                                 } finally {
                                     runCatching { screenshot.hardwareBuffer.close() }
                                 }
-                                if (cont.isActive) cont.resume(bmp) else bmp?.recycle()
+                                if (cont.isActive) cont.resume(CapturaTela(bmp)) else bmp?.recycle()
                             }
 
                             override fun onFailure(errorCode: Int) {
                                 FabricaLog.w("Screenshot", "takeScreenshot falhou com código $errorCode")
-                                if (cont.isActive) cont.resume(null)
+                                if (cont.isActive) cont.resume(CapturaTela(null, errorCode))
                             }
                         }
                     )

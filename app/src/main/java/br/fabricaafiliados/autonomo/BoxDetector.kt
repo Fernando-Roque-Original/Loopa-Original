@@ -303,6 +303,11 @@ internal object BoxRepositorio {
         "selecionar_video" -> box.copy(
             resourceIds = listOf("com.shopee.br:id/ll_check"), exigirMetadado = true,
         )
+        "legenda_ok" -> box.copy(
+            resourceIds = emptyList(), textos = listOf("OK", "Concluir", "Salvar", "Pronto"),
+            contentDescs = listOf("OK", "Concluir", "Salvar", "Pronto"), classes = emptyList(),
+            exigirMetadado = true, exigirTextoExato = true,
+        )
         "btn_post" -> box.copy(
             resourceIds = listOf("com.shopee.br:id/btn_post"),
             textos = listOf("Postar", "Publicar"),
@@ -899,6 +904,7 @@ internal object BoxDetector {
         nosOriginais: Map<Int, AccessibilityNodeInfo> = emptyMap(),
         inicioMs: Long = System.currentTimeMillis(),
     ): ResultadoBox? {
+        if (definicao.exigirMetadado) return null
         val termosAlvo = (definicao.textos + definicao.contentDescs)
             .map(::normalizar)
             .filter { it.length >= 2 }
@@ -907,12 +913,13 @@ internal object BoxDetector {
 
         // Busca por tokens parciais nos candidatos visíveis (inclui nós desabilitados/pais com texto)
         for (c in candidatos) {
+            if (!c.visible || c.password) continue
             if (definicao.exigirTextoExato && (!c.visible || !textoExatoBate(definicao, c))) continue
             val textoCand = normalizar("${c.texto} ${c.contentDesc} ${c.hintText}")
             if (textoCand.isBlank()) continue
             val bate = termosAlvo.any { termo ->
                 val tokens = termo.split(' ').filter { it.length >= 3 }
-                if (tokens.isEmpty()) textoCand.contains(termo)
+                if (tokens.isEmpty()) Regex("(?<![\\p{L}\\p{N}])${Regex.escape(termo)}(?![\\p{L}\\p{N}])").containsMatchIn(textoCand)
                 else tokens.all { textoCand.contains(it) }
             }
             if (bate) {

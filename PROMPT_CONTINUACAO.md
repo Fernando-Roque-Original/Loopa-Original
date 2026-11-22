@@ -6,6 +6,16 @@ As instruções atuais do usuário determinam o trabalho a executar.
 
 ## Atualização de 22/11/2026
 
+- Corrigido o travamento da postagem #190 em `rotulo_ia`: o fallback de OK
+  casou com Karaokê na legenda, deixando `rl_overlay` sobre o formulário.
+  `EdicaoLegendaShopee`/`MacroEngine` agora fecham teclado e máscara e conferem
+  texto preservado antes de produto/IA/Postar; OK exige identidade exata mesmo
+  com calibração antiga. Screenshots são serializadas e respeitam o intervalo
+  do Android (erro 3). 180 testes JVM e `RecuperacaoLegendaDeviceTest` passaram
+  no aparelho, incluindo reprodução por toque real, IA idempotente e três
+  capturas concorrentes. Postagem/banco preservados, nenhum Postar executado.
+  APK instalado; formulário permanece aberto com IA ligada.
+  Veja [diagnóstico](docs/legenda-bloqueando-publicacao.md).
 - `PromptFlow` e `RegrasUgc`: somente conteúdo fotografado, enquadramento
   reconhecível e movimento mínimo; sem closes de textura, ações, mãos ou cenário
   inventados. Marcas físicas e estampas preservadas; remover apenas sobreposições.

@@ -131,6 +131,7 @@ object MacroPadraoShopee {
             contentDescs = listOf("OK", "Concluir", "Salvar"),
             // "OK" tem 2 letras: sem ancoragem casaria dentro de qualquer palavra.
             exigirMetadado = true,
+            exigirTextoExato = true,
             classes = listOf("android.widget.TextView", "android.widget.Button"),
         ),
         "abrir_produtos" to BoxDefinicao.deLimitesNorm(

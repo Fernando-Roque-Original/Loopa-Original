@@ -464,6 +464,16 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         when (tipo) {
             TipoPasso.CLICK_BOX -> {
                 val nomeBox = seletor.removePrefix("box:").trim()
+                if (pacote == MacroPadraoShopee.PACOTE_SHOPEE) {
+                    if (nomeBox in setOf("legenda_editar", "legenda_ok")) {
+                        finalizarEdicaoLegenda(pacote)
+                        return
+                    }
+                    if (nomeBox == "abrir_produtos" || nomeBox == "rotulo_ia" || nomeBox.startsWith("btn_post")) {
+                        val nos = svc.coletarCandidatosComMapa(pacote, apenasJanelaAtiva = true).first
+                        if (EdicaoLegendaShopee.campo(nos) != null) finalizarEdicaoLegenda(pacote)
+                    }
+                }
                 if (nomeBox == "live_video" && pacote == MacroPadraoShopee.PACOTE_SHOPEE) {
                     abrirLiveVideo(pacote)
                     return
@@ -1218,6 +1228,40 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         error(motivo)
     }
 
+    internal suspend fun finalizarEdicaoLegenda(pacote: String) {
+        val prazo = SystemClock.elapsedRealtime() + 8_000
+        val inicial = EdicaoLegendaShopee.campo(svc.coletarCandidatosComMapa(pacote, apenasJanelaAtiva = true).first)?.texto
+        do {
+            coroutineContext.ensureActive()
+            val nos = svc.coletarCandidatosComMapa(pacote, apenasJanelaAtiva = true).first
+            val campo = EdicaoLegendaShopee.campo(nos)
+            val mascara = EdicaoLegendaShopee.mascara(nos)
+            when {
+                svc.tecladoAberto() -> {
+                    check(svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)) { "O Android não fechou o teclado da legenda." }
+                    delay(500)
+                }
+                campo != null && mascara != null -> {
+                    val tela = svc.tamanhoTela()
+                    val ponto = EdicaoLegendaShopee.pontoDaMascara(mascara, tela.x, tela.y)
+                        ?: error("A máscara da legenda mudou; confira o formulário.")
+                    gesto(pacote, ponto.first, ponto.second, ponto.first, ponto.second, 85)
+                    delay(500)
+                }
+                campo != null -> {
+                    check(inicial == null || campo.texto == inicial) { "A legenda mudou ao encerrar a edição. Confira o texto." }
+                    FabricaLog.i("LegendaShopee", "Legenda preservada; teclado fechado e máscara de edição ausente.")
+                    return
+                }
+                else -> {
+                    val confirmar = EdicaoLegendaShopee.confirmar(nos)
+                    if (confirmar != null) FlowInterface(svc, pacote).tocar(confirmar) else delay(300)
+                }
+            }
+        } while (SystemClock.elapsedRealtime() < prazo)
+        error("A Shopee não confirmou o fechamento da edição da legenda. O formulário foi preservado sem publicar.")
+    }
+
     private suspend fun lerRotuloIa(pacote: String): RotuloIaDetector.Controle? {
         val (candidatos, _) = svc.coletarCandidatosComMapa(pacote)
         val tela = svc.tamanhoTela()
@@ -1236,7 +1280,14 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
     /** Ativa uma vez e verifica o verde; repetir o passo nunca desliga um rótulo já ativo. */
     private suspend fun garantirRotuloIa(pacote: String) {
         try {
-            val controle = lerRotuloIa(pacote) ?: error("Controle de conteúdo gerado por IA não identificado ao lado do título.")
+            finalizarEdicaoLegenda(pacote)
+            var controle = lerRotuloIa(pacote)
+            val fimLeitura = SystemClock.elapsedRealtime() + 6_000
+            while (controle == null && SystemClock.elapsedRealtime() < fimLeitura) {
+                delay(650)
+                controle = lerRotuloIa(pacote)
+            }
+            checkNotNull(controle) { "Controle de IA indisponível após fechar a legenda e aguardar a tela. O formulário foi preservado." }
             FabricaLog.i("BoxDetector", "Box 'rotulo_ia' identificado por título + COR_REGIAO bounds=${controle.caixa} ativo=${controle.ativo}")
             if (!controle.ativo) {
                 val tela = svc.tamanhoTela()

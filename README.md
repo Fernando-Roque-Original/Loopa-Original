@@ -102,7 +102,8 @@ A versão atual tem **19 passos**, além da preparação inicial do produto:
   descurte, confirma e curte novamente para atualizar sua posição.
 - Abre a criação de vídeo, seleciona o álbum exato `FabricaAfiliados` e exige
   somente o vídeo isolado, com confirmação de uma seleção.
-- Preenche a legenda, abre **Minhas Curtidas**, confirma a aba e a ordenação
+- Preenche a legenda, fecha teclado e camada de edição sem alterar o texto,
+  abre **Minhas Curtidas**, confirma a aba e a ordenação
   **Mais Recente**, e adiciona o primeiro produto sem pesquisar pelo nome.
 - Confirma o produto, ativa/verifica o rótulo de IA e valida o carrinho antes
   de executar os passos de postagem.

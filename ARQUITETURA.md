@@ -163,7 +163,13 @@ Veja [configuração, critérios e limites](docs/modo-noturno.md).
 A macro padrão tem **19 passos**; a renovação da curtida ocorre na preparação,
 antes deles. Usa Minhas Curtidas/Mais Recente e o primeiro produto, sem pesquisa.
 A seleção de mídia exige álbum exato e arquivo isolado; o rótulo de IA precisa
-ser confirmado ativo. `btn_post_final` exige metadado explícito e é pulado se
+ser confirmado ativo. `EdicaoLegendaShopee` identifica campo e `rl_overlay`:
+fecha o teclado e toca a própria máscara antes de acessar produto/IA/Postar,
+confirmando texto preservado e máscara ausente. O OK exige texto exato;
+OCR não substitui identidade exigida por metadado. Capturas de acessibilidade
+são serializadas com intervalo de 650 ms e até três tentativas quando o Android
+responde `ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT`.
+`btn_post_final` exige metadado explícito e é pulado se
 a tela anterior já fechou a publicação e retornou ao feed/home; após postar,
 `NavegacaoPosPostagem` e `MacroEngine` confirmam o feed `Live e Vídeo`, fecham
 teclado virtual (`TYPE_INPUT_METHOD`) ou sobreposição editável e revalidam a tela

@@ -155,6 +155,14 @@ restaurar a curtida inicial quando a página correta ainda está disponível.
 
 ## Geração real e teste completo
 
+`RecuperacaoLegendaDeviceTest` exige `permitirRecuperacaoLegenda=true` e
+`postagemId=ID`, com o formulário da postagem #190 do incidente já aberto
+(legenda contendo Karaokê, produto e vídeo vinculados). Reproduz teclado/máscara
+por toque real, fecha a edição, ativa IA e repete a ativação, testa três capturas
+concorrentes e confere registro inalterado. Nunca executa Postar; deixa IA ligada.
+Em 22/11 passou em 9,125 s, junto de 180 testes JVM. Consulte o
+[diagnóstico do bloqueio](legenda-bloqueando-publicacao.md).
+
 O botão interno **Teste Completo (Produto Aleatório)** pode consultar serviços
 de IA e criar vídeo. No caminho local, usa modo seguro e encerra antes de Postar;
 com geração Google, aguarda a produção e termina na conferência humana. O antigo
