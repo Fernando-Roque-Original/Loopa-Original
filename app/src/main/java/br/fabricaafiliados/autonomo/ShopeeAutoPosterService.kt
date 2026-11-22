@@ -232,6 +232,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
             mostrarPopupTrabalho("NÃO MEXA · Gerando vídeo", "Preparando anúncio #$id…")
             try {
                 energia.acquire(35 * 60_000L)
+                VolumeAutomacao.zerar(this@ShopeeAutoPosterService)
                 if (despertar) {
                     val tela = DespertarAgenda.preparar(this@ShopeeAutoPosterService)
                     if (!tela.pronta) {
@@ -288,6 +289,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 check(passos.map { it.seletor.removePrefix("box:") } ==
                     listOf("live_video", "criar", "biblioteca", "seletor_album", "album_fabrica", "selecionar_video"))
                 val engine = MacroEngine(this@ShopeeAutoPosterService, modoTesteSeguro = true)
+                VolumeAutomacao.zerar(this@ShopeeAutoPosterService)
                 if (!apenasLista) {
                     reiniciarAplicativo(MacroPadraoShopee.PACOTE_SHOPEE)
                 }
@@ -318,6 +320,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
             mostrarPopupTrabalho("Modo noturno", "Selecionando um produto para sua conferência…")
             try {
                 energia.acquire(7 * 60_000L)
+                VolumeAutomacao.zerar(this@ShopeeAutoPosterService)
                 ModoNoturno.executar(this@ShopeeAutoPosterService, slot)
             } finally {
                 buscaNoturna = false
@@ -1578,6 +1581,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         tarefa = escopo.launch {
             mostrarPopupTrabalho("NÃO MEXA · Testando passo", passo.seletor.ifBlank { passo.tipo })
             try {
+                VolumeAutomacao.zerar(this@ShopeeAutoPosterService)
                 abrirAplicativo(pacote)
                 MacroEngine(this@ShopeeAutoPosterService).executar(pacote, passo)
                 FilaLocal.notificar(this@ShopeeAutoPosterService, "Passo executado.")
@@ -1598,6 +1602,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
 
     internal fun iniciarGravacao(pacote: String): Boolean {
         if (estaOcupado() || pacote == packageName || !telaLivre()) return false
+        VolumeAutomacao.zerar(this)
         gravando = Gravação(pacote)
         return true
     }

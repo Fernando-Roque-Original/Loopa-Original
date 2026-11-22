@@ -38,6 +38,12 @@ As instruções atuais do usuário determinam o trabalho a executar.
 
 ## Comportamento atual
 
+Por pedido do usuário em 22/11/2026, `VolumeAutomacao.zerar` confirma o volume
+de mídia do celular em zero ao iniciar qualquer macro/automação. Cobre macros
+externas, testes/passos, gravação, busca noturna, Gemini, Flow e montagem local.
+Não restaura o volume ao concluir. `VolumeAutomacaoDeviceTest` validou o início
+de uma macro em Configurações, com volume 2→0, sem publicar.
+
 O modo noturno (`ModoNoturno`) foi acrescentado em 22/11/2026 e vem desligado.
 Permite janela própria (padrão 01:00–08:00, fim exclusivo), buscas a cada 30 min
 e método específico ou ordem padrão. `GarimpoNoturno` consulta Tendência/Mais

@@ -13,6 +13,7 @@ internal data class ProdutoGarimpado(val produto: Produto, val evidencia: String
 internal object GarimpoNoturno {
     private const val SHOPEE = MacroPadraoShopee.PACOTE_SHOPEE
     suspend fun buscar(svc: ShopeeAutoPosterService, slot: Long, verificar: () -> Unit): ProdutoGarimpado? {
+        VolumeAutomacao.zerar(svc)
         val ui = FlowInterface(svc, SHOPEE)
         val vistos = mutableSetOf<String>()
         val principal = AgendaNoturna.fonte(slot)

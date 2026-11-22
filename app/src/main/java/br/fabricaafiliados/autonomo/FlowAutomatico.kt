@@ -10,6 +10,7 @@ import java.io.File
 /** Orquestra o Flow no mesmo executor que controla a Shopee, sem disputa pela tela. */
 internal object FlowAutomatico {
     suspend fun executar(svc: ShopeeAutoPosterService, id: Long) {
+        VolumeAutomacao.zerar(svc)
         val pacote = FlowRepositorio.carregar(svc, id) ?: error("Pacote Flow indisponível.")
         val dao = FabricaDb.obter(svc).dao()
         suspend fun conferir() {

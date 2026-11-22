@@ -33,6 +33,7 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         cardConfirmadoNaBusca = null
         require(passos.isNotEmpty() && passos.size <= 100)
         require(macro.pacote != svc.packageName) { "Escolha outro aplicativo para a macro." }
+        VolumeAutomacao.zerar(svc)
         val semPublicar = variaveis["SEM_PUBLICAR"] == "true"
         if (semPublicar) {
             require(macro.pacote == MacroPadraoShopee.PACOTE_SHOPEE &&

@@ -119,6 +119,7 @@ object TesteAutomatico {
         c: Context,
         progresso: (String) -> Unit,
     ): RelatorioTeste {
+        VolumeAutomacao.zerar(c)
         val sessao = FabricaLog.iniciarSessao("TesteAutomaticoShopee")
         val inicioTotal = System.currentTimeMillis()
         val etapas = mutableListOf<ResultadoEtapa>()

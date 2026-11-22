@@ -23,6 +23,7 @@ import kotlin.coroutines.resumeWithException
 
 internal class VideoRenderEngine(private val contexto: Context) {
     suspend fun renderizar(imagens: List<File>, roteiro: String, pasta: File): File {
+        VolumeAutomacao.zerar(contexto)
         val wav = File(pasta, "fala.wav")
         narrar(roteiro, wav)
         return renderizarComAudio(imagens, roteiro, wav, pasta)

@@ -22,6 +22,7 @@ internal object GeminiAutomatico {
         }
 
     suspend fun executar(svc: ShopeeAutoPosterService, id: Long) {
+        VolumeAutomacao.zerar(svc)
         while (true) {
             try { executarConta(svc, id); return }
             catch (e: CancellationException) { throw e

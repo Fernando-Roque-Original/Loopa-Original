@@ -1,5 +1,18 @@
 # Testes e validação
 
+## Volume zero ao iniciar automações — 22/11/2026
+
+`VolumeAutomacaoDeviceTest` passou no Redmi: elevou a mídia a 2, iniciou uma
+macro de um único DELAY em `com.android.settings` e confirmou volume 0. A segunda
+aplicação também manteve 0 (`VOLUME_MACRO_OK`). Não depende de a macro ser da
+Shopee e não altera configurações na tela de destino nem publica conteúdo.
+
+`VolumeAutomacao` usa a permissão normal `MODIFY_AUDIO_SETTINGS` e confirma
+`STREAM_MUSIC=0` antes da operação. As entradas de macro, passos avulsos,
+gravação, testes, busca noturna, Gemini, Flow e montagem local chamam essa regra.
+O controle é do volume de reprodução do celular; os arquivos de locução e
+música continuam sendo montados normalmente. Não restaura o volume ao terminar.
+
 ## Modo noturno e método ao refazer — 22/11/2026
 
 - **176 testes JVM** aprovados, sem falhas.

@@ -40,6 +40,7 @@ Compartilhar ou colar link → Em espera → Começar / Começar todos → Fila 
    o formulário da Shopee para revisão e publicação manual.
 
 A aprovação humana é obrigatória, inclusive na confirmação da ação imediata.
+Toda macro/automação começa com o volume de mídia do celular em zero.
 O [modo noturno](docs/modo-noturno.md) pode buscar e preparar produtos de
 01:00 a 08:00, a cada meia hora, deixando os vídeos para sua conferência.
 Possui liga/desliga, horários e método próprios; vem desligado por padrão.
