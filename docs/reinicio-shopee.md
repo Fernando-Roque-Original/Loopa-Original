@@ -1,5 +1,18 @@
 # Macro Shopee: home, curtida e proteção de conteúdo
 
+Atualização de 22/11/2026: a curtida espera a página do produto correto e o
+coração estáveis por 1,2s antes de cada toque. O gesto usa o centro do coração
+medido na árvore atual, sem acionar ancestrais do layout; faz uma rolagem curta
+se o título estiver confirmado e o coração não estiver visível. Cada mudança
+de estado precisa ser confirmada na página do mesmo produto. Isso cobre o
+reposicionamento de preço e outras seções em anúncios internacionais.
+
+Ao reconectar a acessibilidade, execuções interrompidas voltam para
+`CONFERIR_PUBLICACAO`, preservando o vídeo. A reserva da tela espera essa
+recuperação; cancelamento de uma macro também registra a interrupção.
+Confira na Shopee antes de repetir: o app não presume que uma execução
+interrompida publicou ou deixou de publicar.
+
 Documentação revisada em **21/11/2026**. Antes de executar os **19 passos**
 da macro padrão da Shopee (`MacroPadraoShopee`), `MacroEngine.reproduzir` prepara
 o estado inicial do aplicativo na janela ativa:

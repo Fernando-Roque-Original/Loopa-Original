@@ -1,0 +1,57 @@
+{
+  "consulta": "2026-11-22",
+  "repositorio": "https://github.com/farmmer938-lgtm/aeris-cc0-music",
+  "commit": "51ab767ca32558ae5686344fc3b29c7a4498b145",
+  "faixas": [
+    {
+      "id": "evergreen-open-road",
+      "autor": "AERIS MUSIC",
+      "fonte": "https://raw.githubusercontent.com/farmmer938-lgtm/aeris-cc0-music/51ab767ca32558ae5686344fc3b29c7a4498b145/tracks/evergreen-open-road.mp3",
+      "licenca": "CC0-1.0",
+      "instrumental": true,
+      "alteracao": "Trecho a partir de 3s, até 28s; MP3 estéreo 44,1 kHz / 96 kbps",
+      "sha256_original": "a6352e6ef322da2b1ec7ba91dcad1af09f6cec0b7f5d205c039dd5e424de8a76",
+      "sha256_asset": "6db53682284a8f6c3f024c35f9897fd2be91daf80c55790ffd420fcde4c0b565"
+    },
+    {
+      "id": "horizon-monolith",
+      "autor": "AERIS MUSIC",
+      "fonte": "https://raw.githubusercontent.com/farmmer938-lgtm/aeris-cc0-music/51ab767ca32558ae5686344fc3b29c7a4498b145/tracks/horizon-monolith.mp3",
+      "licenca": "CC0-1.0",
+      "instrumental": true,
+      "alteracao": "Trecho a partir de 3s, até 28s; MP3 estéreo 44,1 kHz / 96 kbps",
+      "sha256_original": "569f4d669cb29096f9529b324f01e7ed6724c962a69e2b8931b805b1c944fbcf",
+      "sha256_asset": "01be3134e8fed546352a9031a2f27cbfbb343a99f348fcce3ea29e3e0d933456"
+    },
+    {
+      "id": "afterglow-vast",
+      "autor": "AERIS MUSIC",
+      "fonte": "https://raw.githubusercontent.com/farmmer938-lgtm/aeris-cc0-music/51ab767ca32558ae5686344fc3b29c7a4498b145/tracks/afterglow-vast.mp3",
+      "licenca": "CC0-1.0",
+      "instrumental": true,
+      "alteracao": "Trecho a partir de 3s, até 28s; MP3 estéreo 44,1 kHz / 96 kbps",
+      "sha256_original": "7830116b105bd635faf95a8710229ff44de37c9558529c5dcf8dbda96cf80ab2",
+      "sha256_asset": "c03747a14a36ab8271998b00a0addede526bda338229cfe183bd55598b0cc7f5"
+    },
+    {
+      "id": "quiet-room",
+      "autor": "AERIS MUSIC",
+      "fonte": "https://raw.githubusercontent.com/farmmer938-lgtm/aeris-cc0-music/51ab767ca32558ae5686344fc3b29c7a4498b145/tracks/quiet-room.mp3",
+      "licenca": "CC0-1.0",
+      "instrumental": true,
+      "alteracao": "Trecho a partir de 3s, até 28s; MP3 estéreo 44,1 kHz / 96 kbps",
+      "sha256_original": "dfa5b6c372eeb079b9eb76c30cfb8229fb95c0ba0f4ee8f58636d46344ec971a",
+      "sha256_asset": "e51b6af16a7ef974432842ccc556a92a633bc3f721de13d51066470d96c98ce3"
+    },
+    {
+      "id": "bedroom-window-outlands",
+      "autor": "AERIS MUSIC",
+      "fonte": "https://raw.githubusercontent.com/farmmer938-lgtm/aeris-cc0-music/51ab767ca32558ae5686344fc3b29c7a4498b145/tracks/bedroom-window-outlands.mp3",
+      "licenca": "CC0-1.0",
+      "instrumental": true,
+      "alteracao": "Trecho a partir de 3s, até 28s; MP3 estéreo 44,1 kHz / 96 kbps",
+      "sha256_original": "d9041b1f2605edc9df80b19f7e5e2afdf095dc85560fb3bb9b78e6b37410dafd",
+      "sha256_asset": "6e7842cd51fb98c0620c1a27260855e9d546a09a0f347cc230e331e1d05d0179"
+    }
+  ]
+}

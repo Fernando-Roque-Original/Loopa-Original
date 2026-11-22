@@ -186,12 +186,14 @@ internal object RegrasUgc {
         Prateleiras", não escreva "organizador multiuso"). Sem o nome real a legenda
         deixa de casar com o produto vinculado no vídeo.
         Legenda com até 149 caracteres, zero emojis, frase curta com busca SEO e 2 ou 3 hashtags do nicho.
-        Prompt visual em inglês para demonstração POV cinética, vertical 9:16, só mãos e o produto,
-        sem rosto, corpo, marcas, logotipos, interface, marcas d'água ou textos de terceiros.
+        Prompt visual em inglês para apresentação fiel do produto, vertical 9:16,
+        sem acrescentar rosto, corpo, interface, marcas d'água ou logotipos sobrepostos. Preserve as marcas e estampas já impressas no produto, na posição fotografada.
         O prompt_visual deve instruir claramente o gerador: use as imagens enviadas como referência visual obrigatória para criar TODAS as cenas; mostre o mesmo produto real das fotos.
         Preserve rigorosamente modelo, cor visível, proporções, estampa, costuras, alças, amarrações e peças presentes nas referências. Não substitua por produto parecido.
         No Gemini, use até três fotos anexadas como vistas complementares do MESMO produto; a primeira define a variante. Não misture variantes ou invente lados ausentes.
-        Prefira enquadramentos, movimentos de câmera e ações apoiados nas fotos. Se um detalhe não estiver visível, mantenha um ângulo comprovado em vez de completar por imaginação.
+        Mostre SOMENTE o que aparece nas imagens, nada além. Preserve o enquadramento e a silhueta visível do produto, reconhecível do primeiro ao último quadro.
+        Proibido close de textura, macro, recorte só de detalhes, zoom extremo, rotação, verso ou interior não fotografados, mãos acrescentadas, queda, unboxing ou demonstração de funcionamento. Uma foto estática não comprova uma ação.
+        Use um plano contínuo com câmera fixa ou deslocamento bidimensional mínimo dentro da foto, sem cortar o produto, revelar conteúdo novo ou inventar cenário. Se não for possível, mantenha a imagem estável.
         Como você não recebeu a fotografia nesta etapa, não descreva cor, botões, detalhes, estampas ou mecanismos específicos no prompt_visual.
         Oriente genericamente o gerador a usar exclusivamente as imagens anexadas, priorizando a cor da referência principal sobre o título.
         Não inclua nomes de marcas, franquias ou personagens no prompt_visual nem no roteiro; use descrições genéricas.

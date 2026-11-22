@@ -207,23 +207,63 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         svc.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url.toString()))
             .setPackage(MacroPadraoShopee.PACOTE_SHOPEE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         val ui = FlowInterface(svc, MacroPadraoShopee.PACOTE_SHOPEE)
-        ui.esperar("A Shopee não confirmou a página do produto do anúncio.", 30_000) {
-            it.resourceId == "labelProductPageProductName" && RegrasUgc.validarProdutoNoTexto(it.texto, titulo).valido
+        suspend fun controleEstavel(): CandidatoNo {
+            val fim = SystemClock.elapsedRealtime() + 30_000
+            var anterior: CandidatoNo? = null
+            var estavelDesde = 0L
+            var rolou = false
+            val inicio = SystemClock.elapsedRealtime()
+            do {
+                coroutineContext.ensureActive()
+                val nos = ui.nos()
+                val pagina = CurtidaProduto.paginaConfirmada(nos, titulo)
+                val atual = if (pagina) nos.firstOrNull(CurtidaProduto::ehControle) else null
+                val agora = SystemClock.elapsedRealtime()
+                if (atual != null && anterior?.let { CurtidaProduto.controleEstavel(it, atual) } == true) {
+                    if (agora - estavelDesde >= 1_200) return atual
+                } else estavelDesde = agora
+                anterior = atual
+                // O coração pode ficar abaixo da dobra no anúncio internacional.
+                if (pagina && atual == null && !rolou && agora - inicio >= 5_000) {
+                    gesto(MacroPadraoShopee.PACOTE_SHOPEE, .5f, .70f, .5f, .48f, 380)
+                    rolou = true
+                }
+                delay(300)
+            } while (SystemClock.elapsedRealtime() < fim)
+            svc.despejarArvoreRemota(MacroPadraoShopee.PACOTE_SHOPEE)
+            error("Página e botão Curtir não ficaram estáveis para o produto do anúncio. Confira a Shopee; nenhum vídeo foi publicado.")
         }
-        val alvo = ui.esperar("Não foi possível identificar o botão Curtir do produto. Nenhum vídeo foi publicado.", 30_000) {
-            CurtidaProduto.ehControle(it)
+        suspend fun tocarCoracao(alvo: CandidatoNo) {
+            val nos = ui.nos()
+            check(CurtidaProduto.paginaConfirmada(nos, titulo)) { "A página do produto mudou antes da curtida." }
+            val atual = nos.firstOrNull { CurtidaProduto.ehControle(it) && it.resourceId == alvo.resourceId }
+            check(atual != null && CurtidaProduto.controleEstavel(alvo, atual)) { "O coração mudou de posição; confira a página antes de tentar novamente." }
+            val tela = svc.tamanhoTela()
+            // Toca o coração medido na árvore atual, sem ACTION_CLICK em ancestrais do layout.
+            val x = atual.caixa.centerX.toFloat() / tela.x
+            val y = atual.caixa.centerY.toFloat() / tela.y
+            check(gesto(MacroPadraoShopee.PACOTE_SHOPEE, x, y, x, y, 85)) { "Não foi possível tocar no coração do produto." }
         }
+        suspend fun confirmarCurtida(curtido: Boolean) {
+            val fim = SystemClock.elapsedRealtime() + 12_000
+            do {
+                val nos = ui.nos()
+                if (CurtidaProduto.paginaConfirmada(nos, titulo) && nos.any {
+                        CurtidaProduto.ehControle(it) && CurtidaProduto.jaCurtido(it) == curtido
+                    }) return
+                delay(300)
+            } while (SystemClock.elapsedRealtime() < fim)
+            error("A Shopee não confirmou ${if (curtido) "a nova curtida" else "a remoção da curtida anterior"}. Confira o produto antes de repetir.")
+        }
+        val alvo = controleEstavel()
         if (CurtidaProduto.jaCurtido(alvo)) {
-            ui.tocar(alvo)
-            ui.esperar("A Shopee não confirmou a remoção da curtida anterior.", 12_000) {
-                CurtidaProduto.ehControle(it) && !CurtidaProduto.jaCurtido(it)
-            }
+            tocarCoracao(alvo)
+            confirmarCurtida(false)
         }
-        val descurtido = ui.esperar("Botão Curtir indisponível.", 12_000) {
-            CurtidaProduto.ehControle(it) && !CurtidaProduto.jaCurtido(it)
-        }
-        ui.tocar(descurtido)
-        ui.esperar("A Shopee não confirmou a nova curtida do produto.", 12_000) { CurtidaProduto.ehControle(it) && CurtidaProduto.jaCurtido(it) }
+        val descurtido = controleEstavel()
+        check(!CurtidaProduto.jaCurtido(descurtido)) { "A curtida mudou antes da renovação; confira o produto." }
+        tocarCoracao(descurtido)
+        confirmarCurtida(true)
         // Volta à página inicial para iniciar os passos de publicação já calibrados.
         svc.reiniciarAplicativo(MacroPadraoShopee.PACOTE_SHOPEE)
         esperarJanela(MacroPadraoShopee.PACOTE_SHOPEE)

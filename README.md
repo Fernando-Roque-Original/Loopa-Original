@@ -28,7 +28,11 @@ Compartilhar ou colar link → Em espera → Começar / Começar todos → Fila 
    aplicativos precisam estar concluídos.
 4. **Montar e conferir:** o app exporta MP4 vertical 1080×1920, com pelo menos
    10s, locução completa, legendas e foto real incorporada. Cenas geradas passam
-   por análise visual. A primeira reprovação corrige o prompt e pede uma segunda
+   por análise visual. Os prompts mantêm o enquadramento fotografado, sem closes
+   de textura, demonstrações ou conteúdo inventado. Novas montagens com locução
+   recebem uma de cinco músicas instrumentais CC0, aleatória e baixa sob a voz.
+   [Pesquisa e licenças](docs/pesquisa-videos-e-musica.md).
+   A primeira reprovação corrige o prompt e pede uma segunda
    geração no mesmo motor; se a segunda falhar, usa montagem local com fotos reais.
    Assista ao vídeo na conferência antes de aprovar.
 5. **Publicar ou preparar:** o aprovado pode receber horário ou ser iniciado

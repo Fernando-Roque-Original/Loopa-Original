@@ -14,7 +14,7 @@ import org.junit.Test
 
 /** Executa a preparação real da macro, seguida somente de DELAY; não seleciona vídeo nem publica. */
 class RenovacaoCurtidaDeviceTest {
-    @Test fun produtoJaCurtidoEDescurtidoECurtidoNovamentePelaMacro() = runBlocking {
+    @Test fun produtoRecebeCurtidaNovaOuRenovadaPelaMacro() = runBlocking {
         val inst = InstrumentationRegistry.getInstrumentation()
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("permitirRenovacaoCurtida") == "true")
@@ -40,27 +40,28 @@ class RenovacaoCurtidaDeviceTest {
         }
         withContext(Dispatchers.Main) {
             val svc = withTimeout(15_000) {
-                while (ShopeeAutoPosterService.instancia == null) delay(200)
+                while (ShopeeAutoPosterService.instancia == null || ShopeeAutoPosterService.instancia?.estaOcupado() == true) delay(200)
                 requireNotNull(ShopeeAutoPosterService.instancia)
             }
             check(!svc.estaOcupado()) { "Outra automação está em execução." }
             val pacote = MacroPadraoShopee.PACOTE_SHOPEE
             val ui = FlowInterface(svc, pacote)
             fun paginaCorreta(nos: List<CandidatoNo>) = nos.any {
-                it.resourceId == "labelProductPageProductName" && RegrasUgc.validarProdutoNoTexto(it.texto, titulo).valido
+                it.resourceId.substringAfterLast('/') == "labelProductPageProductName" && RegrasUgc.validarProdutoNoTexto(it.texto, titulo).valido
             }
             suspend fun abrirProduto() {
                 svc.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(pacote)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 ui.esperar("Página do produto não carregou.", 30_000) {
-                    it.resourceId == "labelProductPageProductName" && RegrasUgc.validarProdutoNoTexto(it.texto, titulo).valido
+                    it.resourceId.substringAfterLast('/') == "labelProductPageProductName" && RegrasUgc.validarProdutoNoTexto(it.texto, titulo).valido
                 }
             }
+            svc.reiniciarAplicativo(pacote)
             abrirProduto()
             val inicial = ui.esperar("Botão da curtida indisponível.", 20_000, teste = CurtidaProduto::ehControle)
-            assertTrue("O teste requer um produto que já esteja curtido", CurtidaProduto.jaCurtido(inicial))
+            val jaCurtido = CurtidaProduto.jaCurtido(inicial)
             svc.salvarScreenshotEvidencia("renovacao-curtida-antes")
-            val estados = mutableListOf(true)
+            val estados = mutableListOf(jaCurtido)
             val observador = launch {
                 while (isActive) {
                     val nos = ui.todosNos()
@@ -78,7 +79,7 @@ class RenovacaoCurtidaDeviceTest {
                 val passos = listOf(PassoMacro(tipo = TipoPasso.DELAY.name, duracaoMs = 10, esperaMs = 0))
                 MacroEngine(svc).reproduzir(Macro(nome = "Teste de renovação sem publicar", pacote = pacote),
                     passos, mapOf("LINK_PRODUTO" to link, "PRODUTO" to titulo))
-                assertEquals("A macro deve remover a curtida anterior e criar outra", listOf(true, false, true), estados)
+                assertEquals("A macro deve confirmar a nova curtida", if (jaCurtido) listOf(true, false, true) else listOf(false, true), estados)
                 abrirProduto()
                 val final = ui.esperar("Curtida final não confirmada.", 12_000) {
                     CurtidaProduto.ehControle(it) && CurtidaProduto.jaCurtido(it)

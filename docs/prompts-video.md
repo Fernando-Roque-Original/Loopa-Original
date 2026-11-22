@@ -1,9 +1,9 @@
 # Direção visual, prompts e duração
 
-Documentação revisada em **21/11/2026**. Os pedidos de vídeo enviados aos apps
+Documentação revisada em **22/11/2026**. Os pedidos de vídeo enviados aos apps
 Google são montados em inglês por `PromptFlow`. O Gemini recebe um único pedido
 de 10s/9:16/720×1280/30 fps; o Google Flow recebe duas cenas de 6s no mesmo
-formato e com ações adaptadas.
+formato, preservando o enquadramento das referências.
 
 ## Fonte visual e regras dos pedidos
 
@@ -15,20 +15,19 @@ legenda do anúncio para identificar o produto.
 
 Direção obrigatória aplicada em todos os prompts de vídeo:
 
-- POV UGC dinâmico; somente mãos e objetos/roupas, sem rostos ou modelos humanos.
-- Preservar cor visível, proporções, textura, costura e posição da estampa.
-- Não revelar lados, botões, bolsos ou mecanismos ausentes na referência.
-- Demonstrar funcionamento ou elasticidade somente se sustentados pela foto;
-  caso contrário, mostrar apenas acabamento e textura visíveis.
-- Cor da foto prevalece sobre descrições. Não copiar fundos, marcas d'água,
-  interface ou logotipos da referência.
-- Anonimizar personagens/motivos protegidos sem redesenhar a peça; não enviar
-  nomes de marcas, franquias ou personagens extraídos do título.
+- Mostrar somente o que as fotos mostram, com o produto reconhecível do primeiro ao último quadro.
+- Preservar a silhueta visível, pose, cor, proporções, estampa e enquadramento. Foto parcial não autoriza reconstruir partes ocultas.
+- Plano contínuo com câmera fixa ou deslocamento bidimensional mínimo dentro dos limites da foto.
+- Sem closes de textura, macro, recortes só de detalhes, zoom extremo, órbita ou ângulos novos.
+- Sem mãos acrescentadas, queda, unboxing, funcionamento, elasticidade ou cenário inventados. Uma foto não comprova uma ação.
+- Remover artefatos de interface/marcas d'água sem reinterpretar o produto ou inventar fundo.
 - `PromptFlow.NEGATIVO` incluído literalmente em todos os pedidos.
 
-No Gemini, o pedido descreve gancho/apoio do produto em `0.0-1.5s`; cortes e
-detalhes em `1.5-7.0s`; e produto estável em `7.0-10.0s` (objetos frágeis são
-apoiados sem queda). Os cortes não autorizam inventar ângulos ou partes ocultas.
+No Gemini, os intervalos `0.0-1.5s`, `1.5-7.0s` e `7.0-10.0s` mantêm o
+mesmo plano; a atenção inicial vem do produto já visível e da locução.
+O encerramento estabiliza essa vista. No Flow, cada clipe de 6s também mantém
+um plano apoiado na foto. A correção de uma reprovação conserva essas restrições.
+A análise visual passa a reprovar também closes irreconhecíveis e conteúdo inventado.
 
 ## Voz, legendas e fechamento
 
@@ -50,6 +49,19 @@ Texto e fade são aplicados na montagem (`LegendasAss` e `VideoRenderEngine`):
   `1080×1920`).
 - Fechamento `CONFIRA JÁ` (`96 px`, negrito, centralizado na safe zone em
   `540,960`) nos últimos 30% do vídeo, seguido de fade-out para preto no final.
+
+## Música instrumental
+
+As montagens com voz sintetizada recebem uma das cinco faixas CC0 em
+`assets/musicas`, escolhida aleatoriamente sem repetição imediata global.
+A escolha fica salva em `trilha-escolhida.txt` na pasta da montagem para que
+uma retomada preserve a mesma faixa. A cama é normalizada a -34 LUFS,
+com redução adicional durante a fala, entrada/saída suaves e limite de pico.
+O vídeo mantém a voz a -16 LUFS. Importações com **manter áudio** preservam
+seu áudio, sem acrescentar uma segunda trilha.
+
+Fontes, faixas e limites da pesquisa: [vídeos e música comercial](pesquisa-videos-e-musica.md).
+O catálogo inclui URL, revisão da fonte, licença e hashes de cada arquivo.
 
 ## Duração, análise visual e foto real
 

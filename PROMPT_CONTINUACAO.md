@@ -1,8 +1,27 @@
 # Contexto para continuar o projeto
 
-Revisado em **21/11/2026**. Use este documento para localizar a implementação
+Revisado em **22/11/2026**. Use este documento para localizar a implementação
 atual; checkpoints antigos estão no [histórico de continuação](docs/historico-continuacao-2026-11-20.md).
 As instruções atuais do usuário determinam o trabalho a executar.
+
+## Atualização de 22/11/2026
+
+- `PromptFlow` e `RegrasUgc`: somente conteúdo fotografado, enquadramento
+  reconhecível e movimento mínimo; sem closes de textura, ações, mãos ou cenário
+  inventados. Marcas físicas e estampas preservadas; remover apenas sobreposições.
+  A análise visual também reprova esses desvios.
+- `TrilhaInstrumental`: cinco instrumentais CC0 em `assets/musicas`, sorteio sem
+  repetição imediata entre montagens novas e escolha persistida por pasta.
+  `VideoRenderEngine` mistura a música baixa com redução durante a voz. Importações
+  com manter áudio preservam seu áudio.
+- Curtida espera página/coração estáveis e toca o centro atual do ícone. A
+  reconexão da acessibilidade e o cancelamento recuperam `EXECUTANDO` para
+  `CONFERIR_PUBLICACAO`, sem repetir automaticamente.
+- 164 testes JVM e 8 instrumentados passaram (6 de montagem/recuperação e 2 de
+  curtida nos anúncios existentes), sem geração remota nem publicação. APK
+  instalado e salvo em `saida/FabricaAfiliados-2026-11-22-fidelidade-musica.apk`.
+- Veja [pesquisa e licenças](docs/pesquisa-videos-e-musica.md),
+  [direção dos prompts](docs/prompts-video.md) e [testes](docs/testes.md).
 
 ## Ambiente e entrega
 

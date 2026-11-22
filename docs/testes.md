@@ -1,5 +1,28 @@
 # Testes e validação
 
+## Validação em 22/11/2026 — fidelidade, curtida e música
+
+- **164 testes JVM**, zero falhas; APK debug e APK de testes compilados.
+- **6 testes instrumentados**: `PublicarAgoraDeviceTest` (3, banco em memória,
+  incluindo recuperação sem republicar) e `RenderDeviceTest` (3, mídia sintética,
+  render com 1/3 fotos e locução de 14s). As saídas incluem trilha instrumental.
+- `RenovacaoCurtidaDeviceTest` passou nos dois anúncios que estavam presos na
+  fila: renovação `[true, false, true]` e nova curtida `[false, true]`, com
+  persistência ao reabrir e postagem inalterada. Usa `permitirRenovacaoCurtida=true`
+  e `produtoId` de um registro existente. Não seleciona mídia nem publica.
+- Os cinco MP3 foram conferidos por SHA-256 e decodificados com `ffprobe`.
+  A saída sintética com música foi decodificada: pico de -12,7 dBFS, sem clipping,
+  com sinal musical adicional à voz sintética. Isso verifica mixagem, não uma
+  avaliação subjetiva de volume em todos os aparelhos.
+- Após a instalação, os dois itens interrompidos estavam em
+  `CONFERIR_PUBLICACAO`; o item que já estava `PRONTO` permaneceu nesse estado.
+
+Evidências locais ignoradas pelo Git: `saida/ajustes-2026-11-22/`.
+APK: `saida/FabricaAfiliados-2026-11-22-fidelidade-musica.apk`, instalado no Redmi
+Note 8. Nenhuma nova geração remota ou publicação foi executada nestes testes.
+As regras dos prompts e da análise visual foram verificadas no código e nos
+testes JVM; isso não comprova fidelidade de toda geração futura.
+
 Guia revisado em **21/11/2026**. Testes JVM validam regras; instrumentação pode
 abrir aplicativos, alterar configurações ou usar dados do aparelho, conforme
 a classe. Uma compilação aprovada não comprova publicação nem geração remota.

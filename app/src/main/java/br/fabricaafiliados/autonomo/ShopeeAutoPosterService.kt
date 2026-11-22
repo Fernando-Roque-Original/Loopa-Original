@@ -22,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -47,6 +48,7 @@ import org.json.JSONObject
 class ShopeeAutoPosterService : AccessibilityService() {
     private val escopo = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var tarefa: Job? = null
+    private var recuperandoPublicacoes = true
     private var flowId: Long? = null
     private var filaFlow: Job? = null
     private var gravando: Gravação? = null
@@ -74,7 +76,10 @@ class ShopeeAutoPosterService : AccessibilityService() {
         // esses videos ficam invisiveis para sempre na galeria. Aqui e no boot e
         // o ponto mais cedo em que da para recupera-los.
         escopo.launch {
+          try {
             withContext(Dispatchers.IO) {
+                FabricaDb.obter(this@ShopeeAutoPosterService).dao().recuperarExecucoesInterrompidas(
+                    "Execução interrompida. Confira na Shopee antes de repetir a publicação.")
                 runCatching { GaleriaHelper.restaurarTodos(this@ShopeeAutoPosterService) }
                 if (telaLivre()) runCatching {
                     if (FilaLocal.retomarAguardandoDesbloqueio(this@ShopeeAutoPosterService) > 0) {
@@ -83,6 +88,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
                     }
                 }.onFailure { FabricaLog.w("FilaLocal", "Falha ao retomar apos conectar o servico: ${it.message}") }
             }
+          } finally { recuperandoPublicacoes = false }
         }
         filaFlow?.cancel()
         filaFlow = escopo.launch {
@@ -179,7 +185,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         }
     }
 
-    internal fun estaOcupado(): Boolean = tarefa?.isActive == true || gravando != null || preparacaoPublicacao != null
+    internal fun estaOcupado(): Boolean = recuperandoPublicacoes || tarefa?.isActive == true || gravando != null || preparacaoPublicacao != null
 
     internal suspend fun reservarTelaPublicacao(): ReservaTelaPublicacao? = withContext(Dispatchers.Main.immediate) {
         if (instancia !== this@ShopeeAutoPosterService || estaOcupado()) null
@@ -1464,7 +1470,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         reservaTela: ReservaTelaPublicacao? = null,
         aoTerminar: ((Result<Boolean>) -> Unit)?,
     ): Boolean {
-        if (tarefa?.isActive == true || gravando != null) return false
+        if (recuperandoPublicacoes || tarefa?.isActive == true || gravando != null) return false
         if (reservaTela != null && preparacaoPublicacao !== reservaTela) return false
         if (preparacaoPublicacao != null && preparacaoPublicacao !== reservaTela) return false
         if (reservaTela != null) {
@@ -1501,6 +1507,10 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 FilaLocal.notificar(this@ShopeeAutoPosterService, m)
                 Result.failure(IllegalStateException(m, e))
             } catch (e: CancellationException) {
+                // O callback também precisa fechar a reserva quando o Android cancela o serviço.
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    aoTerminar?.invoke(Result.failure(e))
+                }
                 throw e
             } catch (e: Exception) {
                 val msg = e.message ?: "A macro foi interrompida."

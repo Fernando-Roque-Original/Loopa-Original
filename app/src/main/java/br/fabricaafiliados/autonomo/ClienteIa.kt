@@ -153,7 +153,11 @@ internal class ClienteIa(
             Aprove somente se o MESMO produto aparecer nos três quadros, preservando formato,
             modelo, peças, estampa e cor, sem transformações em objetos diferentes.
             Não basta ser da mesma categoria. Produto ausente, parecido ou dúvida devem reprovar.
-            Ignore o fundo, as mãos e textos. Responda JSON:
+            Reprove closes de textura, macros e recortes só de detalhes que impeçam reconhecer o produto.
+            Reprove partes, lados, acessórios, mãos, pessoas, cenários ou demonstrações inventados que não aparecem nas fotos.
+            A foto estática só comprova aparência, não comprova funcionamento, elasticidade ou uma ação.
+            O produto deve manter a silhueta e o enquadramento visíveis na referência principal.
+            Ignore apenas textos de interface e marcas d'água da referência; não exija que sejam reproduzidos. Responda JSON:
             {"aprovado":false,"confianca":0.0,"motivo":"explicação curta em português"}.
             """.trimIndent(), JSONObject().put("produto", titulo).toString(), colagem, "image/jpeg", maxTokens = 300)
         val confianca = r.optDouble("confianca", 0.0)

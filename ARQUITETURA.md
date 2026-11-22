@@ -18,7 +18,7 @@ Os arquivos Kotlin abaixo estão em `app/src/main/java/br/fabricaafiliados/auton
 | Gerar no Google Flow | `FlowAutomatico`, `FlowInterface`, `ControlesFlow` |
 | Gerar no Gemini e alternar contas | `GeminiAutomatico`, `ContasGemini`, `CotaGemini`, `EnvioGemini` / `MonitorGemini`, `ReferenciasGemini` |
 | Persistir intenção e recibos de geração | `SessaoFlowAuto` (em `SessaoFlow.kt`), `FlowAutoStore`, `FlowDownloads` |
-| Montar/exportar vídeo | `MontagemFlowWorker`, `VideoRenderEngine`, `MotionDesignLocal` (`PlanejamentoAudioLocal`, `LegendasAss`) |
+| Montar/exportar vídeo | `MontagemFlowWorker`, `VideoRenderEngine`, `TrilhaInstrumental`, `MotionDesignLocal` (`PlanejamentoAudioLocal`, `LegendasAss`) |
 | Comparar cenas com o produto | `AnaliseVideoProduto`, `ClienteIa` |
 | Reaproveitar vídeo escolhido pelo usuário | `ImportacaoVideo` / `ImportacaoVideoWorker` |
 | Conferir e aprovar | `ConferenciaActivity` (`PreviaVideo`), `ConclusaoVideo` |

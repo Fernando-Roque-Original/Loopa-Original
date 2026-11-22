@@ -5,8 +5,22 @@ import org.junit.Test
 
 class PromptFlowTest {
     private fun regras(c: String) {
-        for (regra in listOf("9:16", "720x1280", "30 fps", "first-person POV", "actual visible image", "No faces", "hidden surfaces", "No added text", "time zero", "CONFIRA JÁ", PromptFlow.NEGATIVO)) {
+        for (regra in listOf("9:16", "720x1280", "30 fps", "reference-framed shot", "actual visible image", "No faces", "hidden surfaces", "No added text", "time zero", "CONFIRA JÁ", PromptFlow.NEGATIVO)) {
             assertTrue("Regra ausente: $regra", c.contains(regra))
+        }
+    }
+
+    @Test fun todosOsPedidosIncluindoCorrecaoMantemProdutoReconhecivelSemAcaoInventada() {
+        val pedidos = PromptFlow.cenas("Produto", "POV", "roteiro") + PromptFlow.gemini("Produto", "POV", "roteiro")
+        (pedidos + pedidos.map { PromptFlow.corrigir(it, listOf("Não foi possível reconhecer o produto.")) }).forEach {
+            assertTrue(it.contains("No texture close-ups"))
+            assertTrue(it.contains("Never add hands"))
+            assertTrue(it.contains("A still photo proves appearance, not an action"))
+            assertTrue(it.contains("Preserve the entire product silhouette"))
+            assertTrue(it.contains("PRESERVE MARKINGS PRINTED ON THE PHYSICAL PRODUCT"))
+            assertFalse(it.contains("quick drop"))
+            assertFalse(it.contains("Hands demonstrate"))
+            assertFalse(it.contains("use a close crop"))
         }
     }
     @Test fun duasCenasMantemSeisSegundosComReferenciaSemDescricoesInventadas() {

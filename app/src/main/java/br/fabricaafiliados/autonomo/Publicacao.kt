@@ -106,7 +106,8 @@ internal object Publicacao {
                     // O callback chega na thread principal; o banco roda em IO.
                     CoroutineScope(Dispatchers.IO).launch {
                         resolver(c, postagemId, desfecho.isSuccess, desfecho.getOrDefault(false), manual,
-                            motivoFalha = desfecho.exceptionOrNull()?.message, banco = db, semPublicar = prepararSomente)
+                            motivoFalha = desfecho.exceptionOrNull()?.message, banco = db, semPublicar = prepararSomente,
+                            interrompida = desfecho.exceptionOrNull() is kotlinx.coroutines.CancellationException)
                     }
                 }
             }
@@ -148,11 +149,18 @@ internal object Publicacao {
      * execucao bem-sucedida e tratada como publicada.
      */
     internal suspend fun resolver(c: Context, postagemId: Long, sucesso: Boolean, observado: Boolean, manual: Boolean,
-                                  motivoFalha: String? = null, banco: FabricaDb = FabricaDb.obter(c), semPublicar: Boolean = false) {
+                                  motivoFalha: String? = null, banco: FabricaDb = FabricaDb.obter(c), semPublicar: Boolean = false,
+                                  interrompida: Boolean = false) {
         GaleriaHelper.restaurarTodos(c)
         val dao = banco.dao()
         val agora = System.currentTimeMillis()
         if (!sucesso) {
+            if (interrompida) {
+                dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.CONFERIR_PUBLICACAO.name,
+                    "Execução interrompida. Confira na Shopee antes de repetir a publicação.", agora)
+                ResumoAgenda.atualizar(c)
+                return
+            }
             val motivo = motivoFalha?.let { "A macro falhou: $it" } ?: "A macro falhou. A postagem continua pendente."
             if (semPublicar) dao.devolverParaConferencia(postagemId, motivo, agora)
             else dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name, motivo, agora)

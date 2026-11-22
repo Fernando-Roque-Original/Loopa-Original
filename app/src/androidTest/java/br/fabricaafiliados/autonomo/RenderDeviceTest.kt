@@ -46,6 +46,9 @@ class RenderDeviceTest {
             val roteiro = "Ganhe espaço na mesa com este suporte. Deixe o fone sempre à mão e libere sua bancada. Clica no carrinho laranja aqui embaixo."
             val saida = VideoRenderEngine(c).renderizarComAudio(List(quantidadeFotos) { quadro }, roteiro, audio, pasta)
             assertTrue(saida.length() > 10_000)
+            val faixa = File(pasta, "trilha-escolhida.txt").readText().trim()
+            assertTrue("A montagem deve receber uma trilha do catálogo licenciado", faixa in TrilhaInstrumental.faixas)
+            assertTrue("A trilha precisa estar no MP4 entregue", saida.name.endsWith("-musica.mp4"))
             val extrator = MediaExtractor()
             try {
                 extrator.setDataSource(saida.path)

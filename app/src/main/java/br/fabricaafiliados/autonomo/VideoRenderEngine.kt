@@ -80,7 +80,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
         }
         ffmpeg(args)
         verificarSaida(saida)
-        return saida
+        return adicionarTrilha(saida, pasta)
     }
 
     suspend fun montarClipesFlow(clipes: List<File>, roteiro: String, pasta: File, manterAudio: Boolean = false, manterLegendas: Boolean = false): File {
@@ -130,6 +130,33 @@ internal class VideoRenderEngine(private val contexto: Context) {
             "-map", "[v]", "-map", "[a]", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12", "-b:v", "5M",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-map_metadata", "-1", "-t", numero(total), saida.path)))
         verificarSaida(saida)
+        return if (manterAudio) saida else adicionarTrilha(saida, pasta)
+    }
+
+    /** Escolha persistida por montagem: retomar uma renderização não troca a trilha. */
+    private suspend fun adicionarTrilha(video: File, pasta: File): File {
+        val escolha = File(pasta, "trilha-escolhida.txt")
+        val id = synchronized(TRAVA_TRILHA) {
+            val anterior = escolha.takeIf(File::isFile)?.readText()?.trim()
+            if (anterior in TrilhaInstrumental.faixas) requireNotNull(anterior) else {
+                val prefs = contexto.getSharedPreferences("trilha_instrumental", Context.MODE_PRIVATE)
+                TrilhaInstrumental.escolher(prefs.getString("ultima", null)).also {
+                    escolha.writeText(it)
+                    check(prefs.edit().putString("ultima", it).commit()) { "Não foi possível guardar a escolha da música." }
+                }
+            }
+        }
+        val musica = File(pasta, "trilha-instrumental.mp3")
+        contexto.assets.open("musicas/$id.mp3").use { entrada -> musica.outputStream().use(entrada::copyTo) }
+        val duracao = FFprobeKit.getMediaInformation(video.path).mediaInformation?.duration?.toDoubleOrNull()
+            ?: error("Não foi possível medir o vídeo para adicionar a trilha.")
+        val saida = File(pasta, "${video.nameWithoutExtension}-musica.mp4")
+        ffmpeg(listOf("-nostdin", "-y", "-threads", "2", "-i", video.path, "-stream_loop", "-1", "-i", musica.path,
+            "-filter_complex_threads", "2", "-filter_complex", TrilhaInstrumental.filtro(duracao),
+            "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+            "-t", String.format(Locale.ROOT, "%.5f", duracao), "-movflags", "+faststart", "-map_metadata", "-1", saida.path))
+        verificarSaida(saida)
+        FabricaLog.i("TrilhaInstrumental", "Música instrumental CC0: $id; cama -34 LUFS com redução durante a voz.")
         return saida
     }
 
@@ -148,6 +175,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
     }
 
     companion object {
+        private val TRAVA_TRILHA = Any()
         fun validarClipeFlow(
             arquivo: File,
             duracaoEsperadaUs: Long? = null,

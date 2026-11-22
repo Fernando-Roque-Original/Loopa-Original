@@ -55,6 +55,7 @@ saida/
 *.webm
 *.mkv
 *.mp3
+!app/src/main/assets/musicas/*.mp3
 *.wav
 *.aac
 
