@@ -3,14 +3,15 @@ package br.fabricaafiliados.autonomo
 import android.content.Context
 import androidx.room.withTransaction
 
-internal enum class AcaoRevisaoVisual { APROVAR, REPETIR, LOCAL, AGUARDAR_ANALISE }
+internal enum class AcaoRevisaoVisual { APROVAR, REPETIR, LOCAL, PARAR, AGUARDAR_ANALISE }
 
 /** Duas gerações no total: a segunda recebe os defeitos concretos da primeira. */
 internal object RevisaoVisual {
-    fun decidir(parecer: ParecerVideoProduto, correcoes: List<String>): AcaoRevisaoVisual = when {
+    fun decidir(parecer: ParecerVideoProduto, correcoes: List<String>, metodoEspecifico: Boolean = false): AcaoRevisaoVisual = when {
         !parecer.disponivel -> AcaoRevisaoVisual.AGUARDAR_ANALISE
         parecer.aprovado -> AcaoRevisaoVisual.APROVAR
         correcoes.isEmpty() -> AcaoRevisaoVisual.REPETIR
+        metodoEspecifico -> AcaoRevisaoVisual.PARAR
         else -> AcaoRevisaoVisual.LOCAL
     }
 

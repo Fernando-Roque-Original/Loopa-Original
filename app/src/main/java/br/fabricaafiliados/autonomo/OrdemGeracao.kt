@@ -56,7 +56,10 @@ internal object OrdemGeracao {
                     val mensagem = e.message ?: "Gerador indisponível."
                     FlowAutoStore.iniciar(svc, pacoteAtual)
                     FlowAutoStore.alterar(svc, id, pacoteAtual.versao) { it.copy(ultimoErro = mensagem) }
-                    dao.mudarEstado(id, Estado.AGUARDANDO_FLOW.name, Estado.AGUARDANDO_FLOW.name,
+                    val sessaoAtual = FlowAutoStore.obter(svc, id)
+                    val parar = dao.postagem(id)?.metodoGeracao != null &&
+                        (sessaoAtual == null || podeAlternar(sessaoAtual.cenas))
+                    dao.mudarEstado(id, Estado.AGUARDANDO_FLOW.name, if (parar) Estado.ERRO.name else Estado.AGUARDANDO_FLOW.name,
                         mensagem, System.currentTimeMillis())
                     throw e
                 }
@@ -66,6 +69,7 @@ internal object OrdemGeracao {
 
     internal suspend fun alternar(c: Context, dao: FabricaDao, pacote: PacoteFlow, motivo: String): PacoteFlow? {
         val id = pacote.id
+        if (dao.postagem(id)?.metodoGeracao != null) return null
         val sessao = FlowAutoStore.obter(c, id)
         val ordem = normalizar(pacote.ordem, pacote.motor)
         val proximo = if (pacote.correcoesVisuais.isNotEmpty() && pacote.motor != "local") "local"
@@ -103,13 +107,14 @@ internal object OrdemGeracao {
         val item = dao.postagem(id) ?: return null
         if (item.estado != Estado.AGUARDANDO_FLOW.name) return null
         val pacote = FlowRepositorio.carregar(c, id) ?: return null
+        if (item.metodoGeracao != null && forcarMotor == null) return pacote
         if (pacote.correcoesVisuais.isNotEmpty() && forcarMotor == null) return pacote
         val sessao = runCatching { FlowAutoStore.obter(c, id) }.getOrNull()
         if (sessao?.cancelada == true) return null
 
         val ordemBase = if (forcarMotor != null) {
             require(forcarMotor in motores)
-            normalizar(listOf(forcarMotor) + FlowRepositorio.ordem(c))
+            listOf(forcarMotor)
         } else {
             FlowRepositorio.ordem(c)
         }
@@ -121,6 +126,8 @@ internal object OrdemGeracao {
             podeAlternar(sessao.cenas) ||
             (permitirComErro && (sessao.ultimoErro != null || sessao.proximaCena?.ultimoErro != null))
         if (!podeTrocar) return null
+
+        if (forcarMotor != null) check(dao.definirMetodoGeracao(id, forcarMotor) == 1)
 
         val produto = dao.produto(item.produtoId)
         val indisponiveis = if (forcarMotor != null) emptyList()

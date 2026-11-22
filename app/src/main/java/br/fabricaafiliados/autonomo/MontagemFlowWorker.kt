@@ -53,7 +53,12 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             val parecer = if (pacote.motor == "local") null else
                 AnaliseVideoProduto.conferir(c, bruto, referencias, dao.produto(item.produtoId)?.titulo.orEmpty())
             if (parecer != null) {
-                when (RevisaoVisual.decidir(parecer, pacote.correcoesVisuais)) {
+                when (RevisaoVisual.decidir(parecer, pacote.correcoesVisuais, item.metodoGeracao != null)) {
+                    AcaoRevisaoVisual.PARAR -> {
+                        dao.mudarEstado(id, Estado.MONTANDO_FLOW.name, Estado.ERRO.name,
+                            "Segunda geração reprovada. Método específico preservado; escolha como refazer. ${parecer.motivo}", System.currentTimeMillis())
+                        return@withContext Result.failure()
+                    }
                     AcaoRevisaoVisual.AGUARDAR_ANALISE -> error(parecer.motivo)
                     AcaoRevisaoVisual.REPETIR, AcaoRevisaoVisual.LOCAL -> {
                         RevisaoVisual.encaminhar(c, db, pacote, parecer)

@@ -169,7 +169,8 @@ class FlowActivity : Tela() {
                                             val atual = dao.postagem(id) ?: error("Postagem indisponível.")
                                             val prod = dao.produto(atual.produtoId)
                                             val pac = FlowRepositorio.carregar(this@FlowActivity, id) ?: error("Pacote indisponível.")
-                                            val ordem = OrdemGeracao.normalizar(listOf(escolhido) + FlowRepositorio.ordem(this@FlowActivity))
+                                            val ordem = listOf(escolhido)
+                                            check(dao.definirMetodoGeracao(id, escolhido) == 1)
                                             FlowRepositorio.arquivarTentativa(this@FlowActivity, pac)
                                             FlowRepositorio.preparar(
                                                 this@FlowActivity,

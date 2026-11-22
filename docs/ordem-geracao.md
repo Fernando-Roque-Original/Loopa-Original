@@ -1,5 +1,21 @@
 # Ordem dos geradores e recuperação
 
+## Método ao refazer um vídeo — 22/11/2026
+
+Em **Reprovar → Gerar outro vídeo**, escolha **Padrão**, **Gemini**, **Flow** ou
+**Montagem local**. A escolha é persistida na postagem, sem alterar a ordem do
+painel. Padrão segue a ordem geral e seus fallbacks; um método específico usa
+somente esse motor. Se ficar indisponível ou reprovar a segunda geração, o app
+informa o erro e permite escolher como refazer, sem trocar silenciosamente.
+
+A operação preserva as fotos aprovadas e sua ordem, remove aprovação/horário e
+volta à produção sequencial. Cancelar o diálogo não muda a base do vídeo.
+A migração Room 2→3 acrescenta `metodoGeracao` sem apagar registros.
+
+Validação: 167 testes JVM e 7 instrumentados isolados aprovados, incluindo
+escolha persistida, fotos, bloqueio de fallback, ordem e início manual. A
+migração no Redmi manteve os 61 produtos e as 61 postagens existentes.
+
 Documentação revisada em **21/11/2026**. A ordem padrão dos métodos de vídeo
 fica em **Ordem**, no painel (`PainelActivity`), entre **Gemini**, **Flow** e
 **Montagem local**.

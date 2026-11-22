@@ -302,7 +302,7 @@ class ConferenciaActivity : Tela() {
         cardAcoes.tituloSecao("5. Ações do Operador")
         val aprovavel = atual.estado == Estado.PRONTO.name
         val reprovavel = atual.estado in listOf(
-            Estado.PRONTO.name, Estado.APROVADO.name, Estado.AGENDADO.name, Estado.AGUARDA_DESBLOQUEIO.name
+            Estado.PRONTO.name, Estado.APROVADO.name, Estado.AGENDADO.name, Estado.AGUARDA_DESBLOQUEIO.name, Estado.ERRO.name
         )
         if (aprovavel) {
             cardAcoes.botaoPrimario("Aprovar Vídeo (Agendar na Grade)") { aprovar() }
@@ -447,7 +447,7 @@ class ConferenciaActivity : Tela() {
         AlertDialog.Builder(this).setTitle("Reprovar Vídeo").setItems(opcoes.toTypedArray()) { _, i ->
             when (opcoes[i]) {
                 "Descartar o vídeo e o anúncio" -> descartar()
-                "Gerar outro vídeo com as mesmas fotos" -> regenerar(base.aprovadas)
+                "Gerar outro vídeo com as mesmas fotos" -> escolherMetodoParaRefazer(base)
                 else -> escolherOutraBase(base, outras)
             }
         }.show()
@@ -458,26 +458,28 @@ class ConferenciaActivity : Tela() {
         AlertDialog.Builder(this).setTitle("Escolha a nova foto de base").setItems(nomes) { _, i ->
             val nova = outras[i]
             val reordenadas = listOf(nova) + base.usadas.filter { it != nova }
-            tarefas.launch {
-                db.dao().trocarFotosBase(id, FotosBase.Conjunto(base.aprovadas, reordenadas).toJson(),
-                    System.currentTimeMillis())
-                regenerar(base.aprovadas)
-            }
+            escolherMetodoParaRefazer(FotosBase.Conjunto(base.aprovadas, reordenadas))
         }.show()
     }
 
-    private fun regenerar(aprovadas: List<String>) {
+    private fun escolherMetodoParaRefazer(base: FotosBase.Conjunto) {
+        AlertDialog.Builder(this).setTitle("Método para refazer este vídeo")
+            .setItems(MetodoGeracao.opcoes.map(MetodoGeracao::nome).toTypedArray()) { _, indice ->
+                regenerar(base, MetodoGeracao.opcoes[indice])
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun regenerar(base: FotosBase.Conjunto, metodo: String) {
         tarefas.launch {
             val dao = db.dao()
-            val motivo = "Regeneração solicitada pelo operador."
-            if (dao.descartar(id, motivo, System.currentTimeMillis()) != 1) {
+            if (dao.refazerVideo(id, MetodoGeracao.especifico(metodo), base.toJson(), System.currentTimeMillis()) != 1) {
                 aviso("A postagem mudou de estado. Abra novamente."); return@launch
             }
-            val recebida = db.receber(requireNotNull(produto).origem)
-            FilaLocal.preparar(this@ConferenciaActivity, recebida.id)
+            FlowRepositorio.limpar(this@ConferenciaActivity, id)
+            FilaLocal.preparar(this@ConferenciaActivity, id)
             FilaLocal.atualizarAlarme(this@ConferenciaActivity)
             ResumoAgenda.atualizar(this@ConferenciaActivity)
-            aviso("Gerando novo vídeo para o anúncio...")
+            aviso("Novo vídeo na fila: ${MetodoGeracao.nome(metodo)}.")
             finish()
         }
     }

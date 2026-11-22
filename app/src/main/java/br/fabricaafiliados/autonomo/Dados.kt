@@ -70,6 +70,8 @@ data class PostagemAgendada(
      */
     val confirmacaoManual: Boolean = false,
     val publicacaoObservada: Boolean? = null,
+    /** Nulo usa a ordem geral; uma escolha explícita não troca automaticamente de motor. */
+    val metodoGeracao: String? = null,
 )
 
 @Entity(indices = [Index(value = ["nome", "pacote"], unique = true)])
@@ -151,7 +153,7 @@ interface FabricaDao {
     @Query("""
         UPDATE PostagemAgendada SET estado=:estadoInicial, horario=NULL, videoUri=NULL, videoSha256=NULL,
         roteiro=NULL, legenda=NULL, fotosBase=NULL, aprovadaEm=NULL, publicacaoObservada=NULL,
-        publicadaEm=NULL, detalhe=NULL, atualizadoEm=:agora
+        publicadaEm=NULL, detalhe=NULL, metodoGeracao=NULL, atualizadoEm=:agora
         WHERE id=:id AND estado IN ('CANCELADO','DESCARTADO','PUBLICADO','ERRO')
     """)
     suspend fun receberNovamente(id: Long, agora: Long, estadoInicial: String = Estado.PENDENTE.name): Int
@@ -340,6 +342,17 @@ interface FabricaDao {
     @Query("UPDATE PostagemAgendada SET fotosBase = :json, atualizadoEm = :agora WHERE id = :id")
     suspend fun trocarFotosBase(id: Long, json: String, agora: Long): Int
 
+    @Query("""
+        UPDATE PostagemAgendada SET estado='PENDENTE', metodoGeracao=:metodo, fotosBase=:fotos,
+        horario=NULL, videoUri=NULL, videoSha256=NULL, roteiro=NULL, legenda=NULL, aprovadaEm=NULL,
+        publicadaEm=NULL, publicacaoObservada=NULL, detalhe='Novo vídeo solicitado pelo operador.', atualizadoEm=:agora
+        WHERE id=:id AND estado IN ('PRONTO','APROVADO','AGENDADO','AGUARDA_DESBLOQUEIO','ERRO')
+    """)
+    suspend fun refazerVideo(id: Long, metodo: String?, fotos: String, agora: Long): Int
+
+    @Query("UPDATE PostagemAgendada SET metodoGeracao=:metodo WHERE id=:id AND estado='AGUARDANDO_FLOW'")
+    suspend fun definirMetodoGeracao(id: Long, metodo: String?): Int
+
     /**
      * Fecha a publicacao.
      *
@@ -409,7 +422,7 @@ interface FabricaDao {
 }
 
 @Database(entities = [Produto::class, PostagemAgendada::class, Macro::class, PassoMacro::class, ConfiguracaoApp::class],
-    version = 2, exportSchema = true)
+    version = 3, exportSchema = true)
 abstract class FabricaDb : RoomDatabase() {
     abstract fun dao(): FabricaDao
 
@@ -489,9 +502,15 @@ abstract class FabricaDb : RoomDatabase() {
             }
         }
 
+        internal val MIGRACAO_2_3 = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN metodoGeracao TEXT")
+            }
+        }
+
         fun obter(context: Context): FabricaDb = instancia ?: synchronized(this) {
             instancia ?: Room.databaseBuilder(context.applicationContext, FabricaDb::class.java, "fabrica-autonoma.db")
-                .addMigrations(MIGRACAO_1_2)
+                .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3)
                 .build().also { instancia = it }
         }
     }

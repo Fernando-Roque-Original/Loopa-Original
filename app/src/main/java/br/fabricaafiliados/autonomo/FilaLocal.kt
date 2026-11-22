@@ -365,32 +365,36 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             val conteudo = ia.criar(produto)
             FabricaLog.sessaoAtual.registrarEtapa("gerar_conteudo_ia", System.currentTimeMillis() - inicioIa, true, "legenda=${conteudo.legenda.length} chars")
 
-            val imagemBytes = JSONArray(produto.imagens)
-            val aprovadas = mutableListOf<Pair<ByteArray, String>>()
-            for (i in 0 until minOf(4, imagemBytes.length())) {
-                runCatching {
-                    val (bytes, mime) = ExtratorShopee.baixarImagem(imagemBytes.getString(i))
-                    if (ia.aprovarImagem(bytes, mime, requireNotNull(produto.titulo))) aprovadas += bytes to mime
-                }
-            }
-            if (aprovadas.isEmpty()) {
-                for (i in 0 until minOf(3, imagemBytes.length())) {
-                    runCatching { ExtratorShopee.baixarImagem(imagemBytes.getString(i)) }.getOrNull()?.let {
-                        aprovadas += it
+            val baseAnterior = FotosBase.Conjunto.de(item.fotosBase)
+            val existentes = baseAnterior.aprovadas.filter(FotosBase::existe)
+            val caminhos = if (existentes.isNotEmpty()) existentes else {
+                val imagemBytes = JSONArray(produto.imagens)
+                val aprovadas = mutableListOf<Pair<ByteArray, String>>()
+                for (i in 0 until minOf(4, imagemBytes.length())) {
+                    runCatching {
+                        val (bytes, mime) = ExtratorShopee.baixarImagem(imagemBytes.getString(i))
+                        if (ia.aprovarImagem(bytes, mime, requireNotNull(produto.titulo))) aprovadas += bytes to mime
                     }
                 }
+                if (aprovadas.isEmpty()) {
+                    for (i in 0 until minOf(3, imagemBytes.length())) {
+                        runCatching { ExtratorShopee.baixarImagem(imagemBytes.getString(i)) }.getOrNull()?.let {
+                            aprovadas += it
+                        }
+                    }
+                }
+                check(aprovadas.isNotEmpty()) { "O anúncio não trouxe imagens utilizáveis para a demonstração UGC." }
+                FotosBase.salvar(c, id, aprovadas)
             }
-            check(aprovadas.isNotEmpty()) { "O anúncio não trouxe imagens utilizáveis para a demonstração UGC." }
-            // Persiste todas as aprovadas: reprovar permite trocar a base sem refazer a extracao.
-            val caminhos = FotosBase.salvar(c, id, aprovadas)
-            val usadas = caminhos.take(3)
+            val usadas = (baseAnterior.usadas.filter { it in caminhos } + caminhos).distinct().take(3)
             val fotos = usadas.map(::File).onEach { check(it.isFile) }
 
             val inicioVideo = System.currentTimeMillis()
-            val ordem = FlowRepositorio.ordem(c)
+            val ordem = MetodoGeracao.ordem(item.metodoGeracao, FlowRepositorio.ordem(c))
             val indisponiveis = ordem.takeWhile { OrdemGeracao.motivoIndisponivel(c, it) != null }
                 .mapNotNull { OrdemGeracao.motivoIndisponivel(c, it) }
-            val motor = ordem.first { OrdemGeracao.motivoIndisponivel(c, it) == null }
+            val motor = ordem.firstOrNull { OrdemGeracao.motivoIndisponivel(c, it) == null }
+                ?: error("${MetodoGeracao.nome(item.metodoGeracao)} indisponível. ${indisponiveis.joinToString(" ")}")
             FabricaLog.i("Geracao", "Postagem $id: ordem=$ordem; selecionado=$motor; indisponíveis=$indisponiveis")
             if (motor != "local") {
                 FlowRepositorio.preparar(c, id, produto.titulo.orEmpty(), conteudo, motor, ordem, indisponiveis)
