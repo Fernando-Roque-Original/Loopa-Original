@@ -18,6 +18,24 @@ internal object ExtratorShopee {
         return extrairPagina(origem, entrada, 4)
     }
 
+    /** Resolve apenas a identidade pública do link; a tela nativa pode fornecer título e fotos. */
+    fun resolverAnuncio(link: String): String {
+        val entrada = requireNotNull(LinkShopee.doTexto(link))
+        fun resolver(url: HttpUrl, restantes: Int): String {
+            check(restantes > 0) { "Excesso de páginas no link do anúncio." }
+            LinkShopee.ids(url)?.let { return "https://shopee.com.br/product/${it.first}/${it.second}" }
+            return requisitar(url, LinkShopee::anuncio, exigirSucesso = false) { final, resposta ->
+                LinkShopee.ids(final)?.let { "https://shopee.com.br/product/${it.first}/${it.second}" }
+                    ?: run {
+                        val html = resposta.body?.lerAte(3 * 1024 * 1024)?.decodeToString().orEmpty()
+                        val destino = LinkShopee.destinoIntermediario(html) ?: error("O link não informou a identidade do anúncio.")
+                        resolver(destino, restantes - 1)
+                    }
+            }
+        }
+        return resolver(entrada, 4)
+    }
+
     private fun extrairPagina(origem: Produto, entrada: HttpUrl, restantes: Int): Produto {
         check(restantes > 0) { "Excesso de páginas intermediárias no link compartilhado." }
         return requisitar(entrada, LinkShopee::anuncio) { url, r ->
@@ -89,7 +107,7 @@ internal object ExtratorShopee {
 
     private const val BROWSER_UA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
-    private fun <T> requisitar(entrada: HttpUrl, aceita: (HttpUrl) -> Boolean, ler: (HttpUrl, Response) -> T): T {
+    private fun <T> requisitar(entrada: HttpUrl, aceita: (HttpUrl) -> Boolean, exigirSucesso: Boolean = true, ler: (HttpUrl, Response) -> T): T {
         var url = entrada
         repeat(6) {
             require(aceita(url)) { "Redirecionamento para um domínio fora da Shopee." }
@@ -101,7 +119,7 @@ internal object ExtratorShopee {
                 .build()
             http.newCall(req).execute().use { r ->
                 if (!r.isRedirect) {
-                    check(r.isSuccessful) { "A Shopee retornou HTTP ${r.code} para a página pública." }
+                    check(!exigirSucesso || r.isSuccessful) { "A Shopee retornou HTTP ${r.code} para a página pública." }
                     return ler(url, r)
                 }
                 url = r.header("Location")?.let(url::resolve) ?: error("Redirecionamento sem destino.")

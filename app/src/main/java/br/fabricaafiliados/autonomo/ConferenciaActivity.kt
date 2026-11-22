@@ -103,6 +103,8 @@ class ConferenciaActivity : Tela() {
             else -> Triple(atual.estado, COR_TEXTO_PADRAO, COR_SUBCARD)
         }
         cardProduto.badge(badgeTxt, corTexto = badgeCor, corFundo = badgeBg)
+        if (atual.modoNoturno) cardProduto.textoMuted("Preparado pelo modo noturno · aguardando sua revisão")
+        atual.metodoGeracao?.let { cardProduto.textoMuted("Método específico: ${MetodoGeracao.nome(it)}") }
         atual.horario?.let { h ->
             val fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
             cardProduto.texto("Horário agendado: ${fmt.format(Instant.ofEpochMilli(h).atZone(fuso))}", tamanhoSp = 14f)

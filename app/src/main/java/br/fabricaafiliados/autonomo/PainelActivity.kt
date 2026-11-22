@@ -32,6 +32,7 @@ class PainelActivity : Tela() {
     private lateinit var comecarTodos: android.widget.Button
     private lateinit var fila: LinearLayout
     private lateinit var macros: LinearLayout
+    private lateinit var cardNoturno: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -95,6 +96,9 @@ class PainelActivity : Tela() {
                     }.show()
             }
         }
+
+        cardNoturno = raiz.card()
+        desenharModoNoturno()
 
         // CARD 2: Publicação Automática Shopee (Boxes Nomeados + Teste Completo)
         val cardShopee = raiz.card()
@@ -342,6 +346,7 @@ class PainelActivity : Tela() {
 
     override fun onResume() {
         super.onResume()
+        if (::cardNoturno.isInitialized) desenharModoNoturno()
         atualizarStatusGeminiCota()
         tarefas.launch {
             // Processa fila de compartilhamento se houver (exceto se o TesteAutomatico estiver controlando a fila)
@@ -373,6 +378,65 @@ class PainelActivity : Tela() {
                 statusTexto.text = "Toque em 'Configurar Chaves' para validar sua API."
             }
         }
+    }
+
+    private fun horaNoturna(minutos: Int) = "%02d:%02d".format(java.util.Locale.ROOT, minutos / 60, minutos % 60)
+
+    private fun desenharModoNoturno() {
+        val cfg = ModoNoturno.config(this)
+        cardNoturno.removeAllViews()
+        cardNoturno.tituloSecao("Modo noturno · preparar para amanhã")
+        val ligar = android.widget.Switch(this).apply {
+            text = "Buscar e preparar produtos à noite"
+            setTextColor(COR_TEXTO_PADRAO)
+            isChecked = cfg.ativo
+        }
+        cardNoturno.addView(ligar)
+        cardNoturno.texto("${horaNoturna(cfg.inicioMin)} até ${horaNoturna(cfg.fimMin)} · a cada 30 minutos\n${MetodoGeracao.nome(cfg.metodo)}", tamanhoSp = 14f)
+        cardNoturno.textoMuted("Prioriza Tendências e Mais vendidos da Shopee, com vendas e avaliações observadas. Pula produtos já recebidos e horários com produção em andamento. Não publica.")
+        cardNoturno.textoMuted("Novas buscas param no fim da janela; o vídeo já iniciado pode concluir depois. A busca na Shopee e os geradores nos apps precisam da acessibilidade ativa. PIN, padrão ou senha impedem o despertar automático.")
+        val resumo = cardNoturno.textoMuted("Consultando o próximo horário…")
+        tarefas.launch { resumo.text = ModoNoturno.resumo(this@PainelActivity) }
+        ligar.setOnCheckedChangeListener { _, ativo ->
+            tarefas.launch {
+                runCatching { ModoNoturno.salvar(this@PainelActivity, ModoNoturno.config(this@PainelActivity).copy(ativo = ativo)) }
+                    .onFailure { aviso(it.message.orEmpty()) }
+                desenharModoNoturno()
+            }
+        }
+        cardNoturno.botaoSecundario("Configurar horário e método noturno") { configurarModoNoturno() }
+    }
+
+    private fun configurarModoNoturno() {
+        var cfg = ModoNoturno.config(this)
+        val campos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }
+        val inicio = campos.botaoSecundario("Início: ${horaNoturna(cfg.inicioMin)}") { }
+        val fim = campos.botaoSecundario("Fim: ${horaNoturna(cfg.fimMin)}") { }
+        fun escolherHora(ehInicio: Boolean) {
+            val horas = (0 until 1440 step 30).toList()
+            AlertDialog.Builder(this).setTitle(if (ehInicio) "Início das buscas" else "Fim das buscas")
+                .setItems(horas.map(::horaNoturna).toTypedArray()) { _, i ->
+                    runCatching { if (ehInicio) cfg.copy(inicioMin = horas[i]) else cfg.copy(fimMin = horas[i]) }
+                        .onSuccess { cfg = it; inicio.text = "Início: ${horaNoturna(cfg.inicioMin)}"; fim.text = "Fim: ${horaNoturna(cfg.fimMin)}" }
+                        .onFailure { aviso("Início e fim precisam ser diferentes.") }
+                }.show()
+        }
+        inicio.setOnClickListener { escolherHora(true) }; fim.setOnClickListener { escolherHora(false) }
+        val metodo = campos.botaoSecundario("Método: ${MetodoGeracao.nome(cfg.metodo)}") { }
+        metodo.setOnClickListener {
+            AlertDialog.Builder(this).setTitle("Método do modo noturno")
+                .setItems(MetodoGeracao.opcoes.map(MetodoGeracao::nome).toTypedArray()) { _, i ->
+                    cfg = cfg.copy(metodo = MetodoGeracao.opcoes[i]); metodo.text = "Método: ${MetodoGeracao.nome(cfg.metodo)}"
+                }.show()
+        }
+        campos.textoMuted("Padrão tenta a ordem do painel. Uma escolha específica usa somente aquele método.")
+        AlertDialog.Builder(this).setTitle("Configurar modo noturno").setView(campos)
+            .setNegativeButton("Cancelar", null).setPositiveButton("Salvar") { _, _ ->
+                tarefas.launch {
+                    runCatching { ModoNoturno.salvar(this@PainelActivity, cfg) }.onFailure { aviso(it.message.orEmpty()) }
+                    desenharModoNoturno()
+                }
+            }.show()
     }
 
     private fun atualizarStatusGeminiCota() {

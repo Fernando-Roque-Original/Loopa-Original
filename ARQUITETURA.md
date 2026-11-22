@@ -151,6 +151,15 @@ caracteres e duas ou três hashtags; recusa preço e emoji na legenda.
 
 ## Macro, agenda e confirmação
 
+O modo noturno tem configuração e alarme próprios (`ModoNoturno`,
+`ModoNoturnoReceiver`, `AgendaNoturna`), sem publicar. A navegação de leitura
+(`GarimpoNoturno`) consulta o ranking real, entra na página normal do anúncio e
+copia o link. Uma transação grava um produto novo e o resultado de um único
+`CicloNoturno`. A produção usa o pipeline existente e termina em `PRONTO`.
+Escolhas específicas ficam em `PostagemAgendada.metodoGeracao`; a origem
+noturna fica em `.modoNoturno`. Room migra 2→3→4 preservando dados.
+Veja [configuração, critérios e limites](docs/modo-noturno.md).
+
 A macro padrão tem **19 passos**; a renovação da curtida ocorre na preparação,
 antes deles. Usa Minhas Curtidas/Mais Recente e o primeiro produto, sem pesquisa.
 A seleção de mídia exige álbum exato e arquivo isolado; o rótulo de IA precisa

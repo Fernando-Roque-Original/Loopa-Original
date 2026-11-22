@@ -1,0 +1,463 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 2,
+    "identityHash": "2a989f9b0e26984e98d8afae6e4f208b",
+    "entities": [
+      {
+        "tableName": "Produto",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `origem` TEXT NOT NULL, `urlCanonica` TEXT, `lojaId` TEXT, `itemId` TEXT, `titulo` TEXT, `imagens` TEXT NOT NULL, `recebidoEm` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "origem",
+            "columnName": "origem",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "urlCanonica",
+            "columnName": "urlCanonica",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "lojaId",
+            "columnName": "lojaId",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "itemId",
+            "columnName": "itemId",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "titulo",
+            "columnName": "titulo",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "imagens",
+            "columnName": "imagens",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recebidoEm",
+            "columnName": "recebidoEm",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_Produto_origem",
+            "unique": true,
+            "columnNames": [
+              "origem"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_Produto_origem` ON `${TABLE_NAME}` (`origem`)"
+          },
+          {
+            "name": "index_Produto_lojaId_itemId",
+            "unique": true,
+            "columnNames": [
+              "lojaId",
+              "itemId"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_Produto_lojaId_itemId` ON `${TABLE_NAME}` (`lojaId`, `itemId`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "PostagemAgendada",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `produtoId` INTEGER NOT NULL, `estado` TEXT NOT NULL, `horario` INTEGER, `tentativa` INTEGER NOT NULL, `videoUri` TEXT, `videoSha256` TEXT, `roteiro` TEXT, `legenda` TEXT, `publicadaEm` INTEGER, `detalhe` TEXT, `atualizadoEm` INTEGER NOT NULL, `fotosBase` TEXT, `aprovadaEm` INTEGER, `confirmacaoManual` INTEGER NOT NULL, `publicacaoObservada` INTEGER, FOREIGN KEY(`produtoId`) REFERENCES `Produto`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "produtoId",
+            "columnName": "produtoId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "estado",
+            "columnName": "estado",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "horario",
+            "columnName": "horario",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "tentativa",
+            "columnName": "tentativa",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoUri",
+            "columnName": "videoUri",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "videoSha256",
+            "columnName": "videoSha256",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "roteiro",
+            "columnName": "roteiro",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "legenda",
+            "columnName": "legenda",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "publicadaEm",
+            "columnName": "publicadaEm",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "detalhe",
+            "columnName": "detalhe",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "atualizadoEm",
+            "columnName": "atualizadoEm",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fotosBase",
+            "columnName": "fotosBase",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "aprovadaEm",
+            "columnName": "aprovadaEm",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "confirmacaoManual",
+            "columnName": "confirmacaoManual",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "publicacaoObservada",
+            "columnName": "publicacaoObservada",
+            "affinity": "INTEGER",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_PostagemAgendada_produtoId",
+            "unique": true,
+            "columnNames": [
+              "produtoId"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_PostagemAgendada_produtoId` ON `${TABLE_NAME}` (`produtoId`)"
+          },
+          {
+            "name": "index_PostagemAgendada_horario",
+            "unique": true,
+            "columnNames": [
+              "horario"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_PostagemAgendada_horario` ON `${TABLE_NAME}` (`horario`)"
+          },
+          {
+            "name": "index_PostagemAgendada_estado_horario",
+            "unique": false,
+            "columnNames": [
+              "estado",
+              "horario"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_PostagemAgendada_estado_horario` ON `${TABLE_NAME}` (`estado`, `horario`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "Produto",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "produtoId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "Macro",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `nome` TEXT NOT NULL, `pacote` TEXT NOT NULL, `atualizadoEm` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nome",
+            "columnName": "nome",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pacote",
+            "columnName": "pacote",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "atualizadoEm",
+            "columnName": "atualizadoEm",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_Macro_nome_pacote",
+            "unique": true,
+            "columnNames": [
+              "nome",
+              "pacote"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_Macro_nome_pacote` ON `${TABLE_NAME}` (`nome`, `pacote`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "PassoMacro",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`macroId` INTEGER NOT NULL, `ordem` INTEGER NOT NULL, `tipo` TEXT NOT NULL, `seletor` TEXT NOT NULL, `texto` TEXT NOT NULL, `x` REAL NOT NULL, `y` REAL NOT NULL, `x2` REAL NOT NULL, `y2` REAL NOT NULL, `duracaoMs` INTEGER NOT NULL, `esperaMs` INTEGER NOT NULL, PRIMARY KEY(`macroId`, `ordem`), FOREIGN KEY(`macroId`) REFERENCES `Macro`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "macroId",
+            "columnName": "macroId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ordem",
+            "columnName": "ordem",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tipo",
+            "columnName": "tipo",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "seletor",
+            "columnName": "seletor",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "texto",
+            "columnName": "texto",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "x",
+            "columnName": "x",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "y",
+            "columnName": "y",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "x2",
+            "columnName": "x2",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "y2",
+            "columnName": "y2",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "duracaoMs",
+            "columnName": "duracaoMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "esperaMs",
+            "columnName": "esperaMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "macroId",
+            "ordem"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": [
+          {
+            "table": "Macro",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "macroId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "ConfiguracaoApp",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `provedor` TEXT NOT NULL, `modelo` TEXT NOT NULL, `endpoint` TEXT NOT NULL, `credencialAlias` TEXT NOT NULL, `chaveValidadaEm` INTEGER, `consentimentoEm` INTEGER, `setupCompleto` INTEGER NOT NULL, `agendaLigada` INTEGER NOT NULL, `fuso` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "provedor",
+            "columnName": "provedor",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "modelo",
+            "columnName": "modelo",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endpoint",
+            "columnName": "endpoint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "credencialAlias",
+            "columnName": "credencialAlias",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "chaveValidadaEm",
+            "columnName": "chaveValidadaEm",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "consentimentoEm",
+            "columnName": "consentimentoEm",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "setupCompleto",
+            "columnName": "setupCompleto",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "agendaLigada",
+            "columnName": "agendaLigada",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fuso",
+            "columnName": "fuso",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '2a989f9b0e26984e98d8afae6e4f208b')"
+    ]
+  }
+}

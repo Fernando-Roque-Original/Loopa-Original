@@ -18,11 +18,12 @@ internal object ConclusaoVideo {
         .putExtra("id", id)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
-    fun notificar(c: Context, id: Long, motor: String) {
+    fun notificar(c: Context, id: Long, motor: String, noturno: Boolean = false) {
         FilaLocal.canais(c)
+        if (noturno) ModoNoturno.canal(c)
         val abrir = PendingIntent.getActivity(c, 0, intent(c, id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = NotificationCompat.Builder(c, FilaLocal.CH_CANAL)
+        val n = NotificationCompat.Builder(c, if (noturno) ModoNoturno.CANAL else FilaLocal.CH_CANAL)
             .setContentTitle("Vídeo pronto para conferir")
             .setContentText("${OrdemGeracao.nome(motor)} · anúncio #$id. Toque para assistir e aprovar.")
             .setSmallIcon(android.R.drawable.ic_media_play).setContentIntent(abrir).setAutoCancel(true).build()

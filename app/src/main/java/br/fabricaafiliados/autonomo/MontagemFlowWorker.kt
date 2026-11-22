@@ -78,7 +78,7 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                 "A postagem foi removida durante a montagem."
             }
             salvo = true
-            ConclusaoVideo.notificar(c, id, pacote.motor)
+            ConclusaoVideo.notificar(c, id, pacote.motor, noturno = item.modoNoturno)
             withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.mostrarConferenciaPronta(id) }
             ResumoAgenda.atualizar(c)
             Result.success()

@@ -38,6 +38,19 @@ As instruções atuais do usuário determinam o trabalho a executar.
 
 ## Comportamento atual
 
+O modo noturno (`ModoNoturno`) foi acrescentado em 22/11/2026 e vem desligado.
+Permite janela própria (padrão 01:00–08:00, fim exclusivo), buscas a cada 30 min
+e método específico ou ordem padrão. `GarimpoNoturno` consulta Tendência/Mais
+Vendidos reais, toca novamente no nome para abrir o anúncio normal e só então
+copia o link. Não compartilha pela tela intermediária de afiliado. Evita itens
+já vistos e termina em PRONTO, sem publicar. Cada horário é único em
+`CicloNoturno`; horários ocupados são pulados. A produção já iniciada pode acabar
+depois da janela. [Detalhes](docs/modo-noturno.md).
+
+**Refazer vídeo** também oferece Padrão/Gemini/Flow/Montagem local e preserva as
+fotos selecionadas. Método específico não cai automaticamente em outro motor;
+Padrão segue a ordem do painel. O banco atual é versão 4, com migrações 1→2→3→4.
+
 1. Compartilhar/colar links no painel ou Radar grava `AGUARDANDO_INICIO`. Só
    **Começar** ou **Começar todos em espera** autoriza produção; o lote é FIFO e
    espera o MP4 final de cada item. Novos links ficam fora do lote em andamento.

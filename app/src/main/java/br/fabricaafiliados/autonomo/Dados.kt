@@ -72,6 +72,17 @@ data class PostagemAgendada(
     val publicacaoObservada: Boolean? = null,
     /** Nulo usa a ordem geral; uma escolha explícita não troca automaticamente de motor. */
     val metodoGeracao: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "0") val modoNoturno: Boolean = false,
+)
+
+@Entity
+data class CicloNoturno(
+    @PrimaryKey val slot: Long,
+    val resultado: String = "BUSCANDO",
+    val postagemId: Long? = null,
+    val evidencia: String? = null,
+    val detalhe: String? = null,
+    val atualizadoEm: Long = System.currentTimeMillis(),
 )
 
 @Entity(indices = [Index(value = ["nome", "pacote"], unique = true)])
@@ -120,8 +131,16 @@ data class ConfiguracaoApp(
 
 @Dao
 interface FabricaDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun reservarCiclo(ciclo: CicloNoturno): Long
+    @Query("UPDATE CicloNoturno SET resultado=:resultado, postagemId=:postagemId, evidencia=:evidencia, detalhe=:detalhe, atualizadoEm=:agora WHERE slot=:slot AND resultado='BUSCANDO'")
+    suspend fun concluirCiclo(slot: Long, resultado: String, postagemId: Long?, evidencia: String?, detalhe: String?, agora: Long): Int
+    @Query("SELECT * FROM CicloNoturno ORDER BY slot DESC LIMIT 1") suspend fun ultimoCicloNoturno(): CicloNoturno?
+    @Query("SELECT * FROM CicloNoturno WHERE slot=:slot") suspend fun cicloNoturno(slot: Long): CicloNoturno?
+    @Query("UPDATE CicloNoturno SET resultado='INTERROMPIDO', detalhe='O serviço reiniciou durante a busca; horário não será repetido.', atualizadoEm=:agora WHERE resultado='BUSCANDO'")
+    suspend fun recuperarBuscasNoturnas(agora: Long): Int
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun inserirProduto(produto: Produto): Long
     @Query("SELECT * FROM Produto WHERE origem = :origem") suspend fun produtoPelaOrigem(origem: String): Produto?
+    @Query("SELECT * FROM Produto WHERE urlCanonica = :url LIMIT 1") suspend fun produtoPelaCanonica(url: String): Produto?
     /**
      * Busca pelo par loja/item, que e a identidade real do anuncio na Shopee.
      *
@@ -421,8 +440,8 @@ interface FabricaDao {
     @Query("DELETE FROM Macro WHERE id = :id") suspend fun apagarMacro(id: Long)
 }
 
-@Database(entities = [Produto::class, PostagemAgendada::class, Macro::class, PassoMacro::class, ConfiguracaoApp::class],
-    version = 3, exportSchema = true)
+@Database(entities = [Produto::class, PostagemAgendada::class, Macro::class, PassoMacro::class, ConfiguracaoApp::class, CicloNoturno::class],
+    version = 4, exportSchema = true)
 abstract class FabricaDb : RoomDatabase() {
     abstract fun dao(): FabricaDao
 
@@ -485,6 +504,21 @@ abstract class FabricaDb : RoomDatabase() {
         id
     }
 
+    /** Um slot recebe no máximo um anúncio novo; não ressuscita itens já vistos. */
+    internal suspend fun receberNoturno(slot: Long, produto: Produto, metodo: String?, evidencia: String, agora: Long): PostagemAgendada? = withTransaction {
+        val dao = dao()
+        if (dao.cicloNoturno(slot)?.resultado != "BUSCANDO") return@withTransaction null
+        val loja = requireNotNull(produto.lojaId); val item = requireNotNull(produto.itemId)
+        if (dao.produtoPeloPar(loja, item) != null || dao.produtoPelaOrigem(produto.origem) != null ||
+            dao.produtoPelaCanonica(requireNotNull(produto.urlCanonica)) != null) return@withTransaction null
+        val produtoId = dao.inserirProduto(produto.copy(id = 0))
+        if (produtoId <= 0) return@withTransaction null
+        val id = dao.inserirPostagem(PostagemAgendada(produtoId = produtoId, metodoGeracao = MetodoGeracao.especifico(metodo), modoNoturno = true))
+        check(id > 0)
+        check(dao.concluirCiclo(slot, "NA_FILA", id, evidencia, "Selecionado para preparar; aguarda sua conferência.", agora) == 1)
+        requireNotNull(dao.postagem(id))
+    }
+
     companion object {
         @Volatile private var instancia: FabricaDb? = null
 
@@ -508,9 +542,16 @@ abstract class FabricaDb : RoomDatabase() {
             }
         }
 
+        internal val MIGRACAO_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN modoNoturno INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS CicloNoturno (slot INTEGER NOT NULL, resultado TEXT NOT NULL, postagemId INTEGER, evidencia TEXT, detalhe TEXT, atualizadoEm INTEGER NOT NULL, PRIMARY KEY(slot))")
+            }
+        }
+
         fun obter(context: Context): FabricaDb = instancia ?: synchronized(this) {
             instancia ?: Room.databaseBuilder(context.applicationContext, FabricaDb::class.java, "fabrica-autonoma.db")
-                .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3)
+                .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3, MIGRACAO_3_4)
                 .build().also { instancia = it }
         }
     }

@@ -40,6 +40,9 @@ Compartilhar ou colar link → Em espera → Começar / Começar todos → Fila 
    o formulário da Shopee para revisão e publicação manual.
 
 A aprovação humana é obrigatória, inclusive na confirmação da ação imediata.
+O [modo noturno](docs/modo-noturno.md) pode buscar e preparar produtos de
+01:00 a 08:00, a cada meia hora, deixando os vídeos para sua conferência.
+Possui liga/desliga, horários e método próprios; vem desligado por padrão.
 A execução da macro e o recebimento de um vídeo pela Shopee são fatos distintos:
 consulte [os modos de confirmação](#macro-e-confirmação-da-publicação).
 
@@ -171,6 +174,7 @@ testes e documentação; o APK não acompanha um push de código.
 | --- | --- |
 | [Produção e conferência](docs/ajustes-producao-e-conferencia.md) | Controles e validações de 21/11/2026 |
 | [Ordem dos geradores](docs/ordem-geracao.md) | Alternância, sincronização e contas Gemini |
+| [Modo noturno](docs/modo-noturno.md) | Busca a cada meia hora, critérios e método por fluxo |
 | [Gemini no celular](docs/gemini-celular.md) | Contas, geração, retomada e registros anteriores |
 | [Google Flow no celular](docs/google-flow-celular.md) | Uso automático, download e recuperação |
 | [Direção visual e duração](docs/prompts-video.md) | Prompts, voz, legendas e montagem |

@@ -1,5 +1,31 @@
 # Testes e validação
 
+## Modo noturno e método ao refazer — 22/11/2026
+
+- **176 testes JVM** aprovados, sem falhas.
+- **7 instrumentados de regeneração/fila**: `MetodoGeracaoDeviceTest` (1),
+  `OrdemGeracaoDeviceTest` (2), `RevisaoVisualDeviceTest` (1) e
+  `FilaInicioManualDeviceTest` (3), com dados isolados.
+- **7 instrumentados do modo noturno**: `ModoNoturnoDeviceTest` (3, banco em
+  memória), `MigracaoNoturnaDeviceTest` (1, arquivo próprio criado pelo schema
+  público v2), `AlarmeNoturnoDeviceTest` (1, preferências isoladas e alarme futuro
+  restaurado no finally), `GarimpoNoturnoDeviceTest` (1, navegação opt-in) e
+  `MontagemNoturnaDeviceTest` (1, postagem e mídia sintética exclusivas).
+- A busca real confirmou Tendência, segundo toque no nome, anúncio normal,
+  link com loja/item e imagem. Terminou sem gravar produto ou iniciar produção
+  (`GARIMPO_NOTURNO_OK`). Exige `permitirBuscaNoturna=true`.
+- A montagem local noturna completou com voz, música e foto, em `PRONTO`, sem
+  aprovação/horário/publicação; apenas o registro/mídia de teste foi removido
+  (`MONTAGEM_NOTURNA_OK`). Não usa IA paga.
+- Migração real no Redmi: v2→v3→v4, mantendo os 61 produtos e as 61 postagens.
+  A tela mostrou liga/desliga, janela 01:00–08:00 e as quatro opções de método.
+  O modo permanece desligado.
+
+Evidências em `saida/modo-noturno/`, ignoradas pelo Git. O teste do alarme
+confere registros agendados, sem confundir o histórico de cancelamentos com
+alarmes ativos. Não houve publicação, geração paga ou teste de uma madrugada
+inteira; Doze e mudanças futuras da Shopee permanecem limites do Android/UI.
+
 ## Validação em 22/11/2026 — fidelidade, curtida e música
 
 - **164 testes JVM**, zero falhas; APK debug e APK de testes compilados.

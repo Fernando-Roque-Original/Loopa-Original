@@ -403,7 +403,8 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
                     "A postagem foi removida durante a preparação do Flow."
                 }
                 salvo = true
-                FilaLocal.notificar(c, "Preparação concluída. Verificando ${OrdemGeracao.nome(motor)} pela ordem configurada.")
+                val mensagem = "Preparação concluída. Verificando ${OrdemGeracao.nome(motor)}."
+                if (item.modoNoturno) ModoNoturno.status(c, mensagem) else FilaLocal.notificar(c, mensagem)
                 return@withContext Result.success()
             }
             val render = VideoRenderEngine(c)
@@ -419,7 +420,7 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             }
             salvo = true
             FabricaLog.sessaoAtual.registrarEtapa("producao_video", System.currentTimeMillis() - inicioVideo, true, "uri=$uri")
-            ConclusaoVideo.notificar(c, id, "local")
+            ConclusaoVideo.notificar(c, id, "local", noturno = item.modoNoturno)
             withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.mostrarConferenciaPronta(id) }
             FilaLocal.distribuir(c)
             Result.success()

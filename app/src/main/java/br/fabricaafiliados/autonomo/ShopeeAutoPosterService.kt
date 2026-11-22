@@ -49,6 +49,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
     private val escopo = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var tarefa: Job? = null
     private var recuperandoPublicacoes = true
+    private var buscaNoturna = false
     private var flowId: Long? = null
     private var filaFlow: Job? = null
     private var gravando: Gravação? = null
@@ -80,6 +81,8 @@ class ShopeeAutoPosterService : AccessibilityService() {
             withContext(Dispatchers.IO) {
                 FabricaDb.obter(this@ShopeeAutoPosterService).dao().recuperarExecucoesInterrompidas(
                     "Execução interrompida. Confira na Shopee antes de repetir a publicação.")
+                ModoNoturno.agendar(this@ShopeeAutoPosterService)
+                FabricaDb.obter(this@ShopeeAutoPosterService).dao().recuperarBuscasNoturnas(System.currentTimeMillis())
                 runCatching { GaleriaHelper.restaurarTodos(this@ShopeeAutoPosterService) }
                 if (telaLivre()) runCatching {
                     if (FilaLocal.retomarAguardandoDesbloqueio(this@ShopeeAutoPosterService) > 0) {
@@ -96,11 +99,12 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 delay(3_000)
                 try {
                     withContext(Dispatchers.IO) { FilaLocal.avancar(this@ShopeeAutoPosterService) }
-                    if (estaOcupado() || !telaLivre()) continue
+                    if (estaOcupado()) continue
                     val pendentes = listOfNotNull(FabricaDb.obter(this@ShopeeAutoPosterService).dao().producaoAtual()
                         ?.takeIf { it.estado == Estado.AGUARDANDO_FLOW.name })
                     for (item in pendentes) {
                       try {
+                        if (!telaLivre() && !item.modoNoturno) continue
                         val pacote = FlowRepositorio.carregar(this@ShopeeAutoPosterService, item.id) ?: continue
                         val sessao = if (pacote.automatico) FlowAutoStore.iniciar(this@ShopeeAutoPosterService, pacote)
                             else FlowAutoStore.obter(this@ShopeeAutoPosterService, item.id)
@@ -113,7 +117,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
                             }
                             if (trabalhos.any { !it.state.isFinished || it.state == androidx.work.WorkInfo.State.FAILED || it.state == androidx.work.WorkInfo.State.CANCELLED }) continue
                         }
-                        if (iniciarFlow(item.id)) break
+                        if (iniciarFlow(item.id, despertar = item.modoNoturno)) break
                       } catch (e: CancellationException) { throw e }
                       catch (e: Exception) { FabricaLog.w("FlowAuto", "Sessão ${item.id} preservada: ${e.message}") }
                     }
@@ -185,7 +189,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         }
     }
 
-    internal fun estaOcupado(): Boolean = recuperandoPublicacoes || tarefa?.isActive == true || gravando != null || preparacaoPublicacao != null
+    internal fun estaOcupado(): Boolean = recuperandoPublicacoes || buscaNoturna || tarefa?.isActive == true || gravando != null || preparacaoPublicacao != null
 
     internal suspend fun reservarTelaPublicacao(): ReservaTelaPublicacao? = withContext(Dispatchers.Main.immediate) {
         if (instancia !== this@ShopeeAutoPosterService || estaOcupado()) null
@@ -218,8 +222,9 @@ class ShopeeAutoPosterService : AccessibilityService() {
         }
     }
 
-    internal fun iniciarFlow(id: Long): Boolean {
-        if (estaOcupado() || !telaLivre() || id <= 0) return false
+    internal fun iniciarFlow(id: Long, despertar: Boolean = false): Boolean {
+        if (estaOcupado() || (!telaLivre() && !despertar) || id <= 0) return false
+        val apagarAoFinal = despertar && !telaLivre()
         flowId = id
         tarefa = escopo.launch {
             @Suppress("DEPRECATION")
@@ -227,16 +232,27 @@ class ShopeeAutoPosterService : AccessibilityService() {
             mostrarPopupTrabalho("NÃO MEXA · Gerando vídeo", "Preparando anúncio #$id…")
             try {
                 energia.acquire(35 * 60_000L)
+                if (despertar) {
+                    val tela = DespertarAgenda.preparar(this@ShopeeAutoPosterService)
+                    if (!tela.pronta) {
+                        val pacote = requireNotNull(FlowRepositorio.carregar(this@ShopeeAutoPosterService, id))
+                        FlowAutoStore.iniciar(this@ShopeeAutoPosterService, pacote)
+                        FlowAutoStore.alterar(this@ShopeeAutoPosterService, id, pacote.versao) { it.copy(ultimoErro = tela.motivo) }
+                        error(tela.motivo)
+                    }
+                }
                 OrdemGeracao.executar(this@ShopeeAutoPosterService, id)
             }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 FabricaLog.w("FlowAuto", "Anúncio $id: ${e.message}")
-                FilaLocal.notificar(this@ShopeeAutoPosterService, "Flow #$id: ${e.message}")
+                if (despertar) ModoNoturno.status(this@ShopeeAutoPosterService, "Vídeo #$id: ${e.message}")
+                else FilaLocal.notificar(this@ShopeeAutoPosterService, "Flow #$id: ${e.message}")
             } finally {
                 ocultarPopupTrabalho()
                 if (energia.isHeld) energia.release()
                 flowId = null
+                if (apagarAoFinal) desligarTela()
             }
         }
         return true
@@ -245,6 +261,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
     /** Ao terminar a montagem, devolve a tela do gerador para a conferência. */
     internal fun mostrarConferenciaPronta(id: Long) = escopo.launch {
         val item = withContext(Dispatchers.IO) { FabricaDb.obter(this@ShopeeAutoPosterService).dao().postagem(id) }
+        if (item?.modoNoturno == true) return@launch
         if (ConclusaoVideo.podeAbrir(item?.estado, item?.videoUri, item?.aprovadaEm,
                 telaLivre(), estaOcupado(), rootInActiveWindow?.packageName?.toString())) {
             runCatching { startActivity(ConclusaoVideo.intent(this@ShopeeAutoPosterService, id)) }
@@ -290,6 +307,29 @@ class ShopeeAutoPosterService : AccessibilityService() {
     }
 
     internal fun flowEmExecucao(id: Long) = flowId == id && tarefa?.isActive == true
+
+    internal fun iniciarBuscaNoturna(slot: Long): Boolean {
+        if (estaOcupado()) return false
+        val apagarAoFinal = !telaLivre()
+        buscaNoturna = true
+        tarefa = escopo.launch {
+            @Suppress("DEPRECATION")
+            val energia = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "$packageName:garimpo-noturno")
+            mostrarPopupTrabalho("Modo noturno", "Selecionando um produto para sua conferência…")
+            try {
+                energia.acquire(7 * 60_000L)
+                ModoNoturno.executar(this@ShopeeAutoPosterService, slot)
+            } finally {
+                buscaNoturna = false
+                ocultarPopupTrabalho()
+                if (energia.isHeld) energia.release()
+                if (apagarAoFinal) desligarTela()
+            }
+        }
+        return true
+    }
+
+    internal suspend fun cancelarBuscaNoturna() { if (buscaNoturna) tarefa?.cancelAndJoin() }
 
     internal suspend fun cancelarFlow(id: Long) {
         if (flowId == id) tarefa?.cancelAndJoin()
