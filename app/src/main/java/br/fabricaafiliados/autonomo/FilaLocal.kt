@@ -51,11 +51,13 @@ internal object FilaLocal {
         WorkManager.getInstance(c).cancelUniqueWork("producao-$id").result.get()
         WorkManager.getInstance(c).cancelUniqueWork("montagem-flow-$id").result.get()
         WorkManager.getInstance(c).cancelUniqueWork("importar-video-$id").result.get()
+        WorkManager.getInstance(c).cancelUniqueWork("remontar-voz-$id").result.get()
         // As fotos de base vivem em filesDir/videos/<id> e so o operador apaga;
         // sem isso a lixeira deixava as imagens do anuncio ocupando espaco
         // indefinidamente (o descarte na conferencia ja limpava, a lixeira nao).
         runCatching { FotosBase.limpar(c, id) }
             .onFailure { FabricaLog.w("FilaLocal", "Falha ao limpar as fotos da postagem $id: ${it.message}") }
+        NarracaoRepositorio.limpar(c, id)
         atualizarAlarme(c)
         ResumoAgenda.atualizar(c)
         avancar(c)
@@ -136,34 +138,37 @@ internal object FilaLocal {
         return devolvidos
     }
 
-    suspend fun distribuir(c: Context) {
-        val db = FabricaDb.obter(c)
+    private fun seedAgenda(c: Context): Long {
+        val preferencias = c.getSharedPreferences("agenda", Context.MODE_PRIVATE)
+        return if (preferencias.contains("seed")) preferencias.getLong("seed", 0L)
+        else java.security.SecureRandom().nextLong().also {
+            check(preferencias.edit().putLong("seed", it).commit())
+        }
+    }
+
+    suspend fun distribuir(
+        c: Context,
+        banco: FabricaDb = FabricaDb.obter(c),
+        agora: Long = System.currentTimeMillis(),
+    ) {
+        val db = banco
+        val limiteDiario = Configuracoes.limiteDiario(c)
         db.withTransaction {
             val dao = db.dao()
             val cfg = dao.config() ?: return@withTransaction
             if (!cfg.setupCompleto || !cfg.agendaLigada) return@withTransaction
             val fuso = ZoneId.of(cfg.fuso)
-            val agora = System.currentTimeMillis()
             val dia = Instant.ofEpochMilli(agora).atZone(fuso).toLocalDate()
-            val preferencias = c.getSharedPreferences("agenda", Context.MODE_PRIVATE)
-            val seed = if (preferencias.contains("seed")) preferencias.getLong("seed", 0L)
-                else java.security.SecureRandom().nextLong().also {
-                    check(preferencias.edit().putLong("seed", it).commit())
-                }
+            val seed = seedAgenda(c)
             // Somente o que o operador aprovou na conferencia entra na grade.
             // PRONTO permanece aguardando conferencia e nao consome horario.
-            //
-            // A grade tem 15 horarios, mas "Publicar Imediatamente" executa fora
-            // dela e nao consumia horario: era possivel publicar 15 pela grade
-            // mais qualquer numero de imediatas no mesmo dia. O que ja foi
-            // publicado hoje desconta da grade.
             val inicioHoje = dia.atStartOfDay(fuso).toInstant().toEpochMilli()
             val fimHoje = dia.plusDays(1).atStartOfDay(fuso).toInstant().toEpochMilli()
-            var restanteHoje = (Agenda.LIMITE_DIARIO - dao.publicadosNoIntervalo(inicioHoje, fimHoje) -
+            var restanteHoje = (limiteDiario - dao.publicadosNoIntervalo(inicioHoje, fimHoje) -
                 dao.planejadosNoIntervalo(inicioHoje, fimHoje))
                 .coerceAtLeast(0)
             if (restanteHoje == 0) FabricaLog.i("FilaLocal",
-                "Limite diário de ${Agenda.LIMITE_DIARIO} já alcançado por publicações imediatas.")
+                "Limite diário de $limiteDiario já alcançado na agenda de hoje.")
 
             val prontos = ArrayDeque(dao.aprovados())
             for (d in 0L..30L) {
@@ -172,7 +177,7 @@ internal object FilaLocal {
                 val inicio = data.atStartOfDay(fuso).toInstant().toEpochMilli()
                 val fim = data.plusDays(1).atStartOfDay(fuso).toInstant().toEpochMilli()
                 val ocupados = dao.horariosOcupados(inicio, fim).toSet()
-                for (horario in Agenda.horarios(data, fuso, seed)) {
+                for (horario in Agenda.horarios(data, fuso, seed, limiteDiario)) {
                     if (prontos.isEmpty()) break
                     // O limite diario vale para hoje; dias futuros usam a grade cheia.
                     if (d == 0L && restanteHoje <= 0) break
@@ -184,6 +189,96 @@ internal object FilaLocal {
         }
         atualizarAlarme(c)
         ResumoAgenda.atualizar(c)
+    }
+
+    /**
+     * Reagenda todas as postagens futuras quando o operador altera a quantidade
+     * de postagens por dia, aplicando imediatamente a nova grade de horários.
+     */
+    suspend fun reagendarAgenda(
+        c: Context,
+        motivo: String? = null,
+        banco: FabricaDb = FabricaDb.obter(c),
+        agora: Long = System.currentTimeMillis(),
+    ) {
+        banco.dao().liberarAgendadosParaRedistribuir(motivo, agora)
+        distribuir(c, banco = banco, agora = agora)
+    }
+
+    /**
+     * Quando falta internet no horário agendado (ou durante a publicação), evita
+     * abrir a Shopee offline e recalcula o planejamento do restante do dia na
+     * janela livre até o fim do expediente, movendo o excedente para amanhã.
+     */
+    suspend fun replanejarPorFaltaDeInternet(
+        c: Context,
+        agora: Long = System.currentTimeMillis(),
+        banco: FabricaDb = FabricaDb.obter(c),
+        motivo: String = "Sem internet no horário agendado; planejamento diário recalculado.",
+    ): Long? {
+        val limiteDiario = Configuracoes.limiteDiario(c)
+        var replanejado = false
+        banco.withTransaction {
+            val dao = banco.dao()
+            val cfg = dao.config() ?: return@withTransaction
+            if (!cfg.setupCompleto || !cfg.agendaLigada) return@withTransaction
+            val fuso = ZoneId.of(cfg.fuso)
+            val dia = Instant.ofEpochMilli(agora).atZone(fuso).toLocalDate()
+            val seed = seedAgenda(c)
+            val inicioHoje = dia.atStartOfDay(fuso).toInstant().toEpochMilli()
+            val fimHoje = dia.plusDays(1).atStartOfDay(fuso).toInstant().toEpochMilli()
+
+            dao.liberarAgendadosAte(fimHoje, motivo, agora)
+
+            var restanteHoje = (limiteDiario - dao.publicadosNoIntervalo(inicioHoje, fimHoje) -
+                dao.planejadosNoIntervalo(inicioHoje, fimHoje))
+                .coerceAtLeast(0)
+            val prontos = ArrayDeque(dao.aprovados())
+            if (prontos.isNotEmpty() && restanteHoje > 0) {
+                val ocupadosHoje = dao.horariosOcupados(inicioHoje, fimHoje).toSet()
+                val slotsHoje = Agenda.horariosRestantes(
+                    agora = agora,
+                    dia = dia,
+                    fuso = fuso,
+                    quantidade = minOf(prontos.size, restanteHoje),
+                )
+                for (horario in slotsHoje) {
+                    if (prontos.isEmpty() || restanteHoje <= 0) break
+                    if (horario > agora && horario !in ocupadosHoje) {
+                        if (dao.agendar(prontos.removeFirst().id, horario, agora) == 1) {
+                            restanteHoje--
+                            replanejado = true
+                        }
+                    }
+                }
+            }
+            for (d in 1L..30L) {
+                if (prontos.isEmpty()) break
+                val data = dia.plusDays(d)
+                val inicio = data.atStartOfDay(fuso).toInstant().toEpochMilli()
+                val fim = data.plusDays(1).atStartOfDay(fuso).toInstant().toEpochMilli()
+                val ocupados = dao.horariosOcupados(inicio, fim).toSet()
+                for (horario in Agenda.horarios(data, fuso, seed, limiteDiario)) {
+                    if (prontos.isEmpty()) break
+                    if (horario > agora && horario !in ocupados) {
+                        if (dao.agendar(prontos.removeFirst().id, horario, agora) == 1) {
+                            replanejado = true
+                        }
+                    }
+                }
+            }
+        }
+        atualizarAlarme(c)
+        ResumoAgenda.atualizar(c)
+        if (replanejado) agendarRetomadaComInternet(c)
+        return banco.dao().proximo()?.horario
+    }
+
+    fun agendarRetomadaComInternet(c: Context) {
+        val req = OneTimeWorkRequestBuilder<RetomarRedeWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(c).enqueueUniqueWork("retomar-agenda-rede", ExistingWorkPolicy.REPLACE, req)
     }
 
     suspend fun atualizarAlarme(c: Context) {
@@ -363,6 +458,7 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             val inicioIa = System.currentTimeMillis()
             val ia = ClienteIa(Provedor.valueOf(cfg.provedor), cfg.modelo, cfg.endpoint, Segredos(c).ler(cfg.credencialAlias))
             val conteudo = ia.criar(produto)
+            NarracaoRepositorio.salvar(c, id, conteudo.roteiro, conteudo.cenas)
             FabricaLog.sessaoAtual.registrarEtapa("gerar_conteudo_ia", System.currentTimeMillis() - inicioIa, true, "legenda=${conteudo.legenda.length} chars")
 
             val baseAnterior = FotosBase.Conjunto.de(item.fotosBase)
@@ -390,7 +486,7 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             val fotos = usadas.map(::File).onEach { check(it.isFile) }
 
             val inicioVideo = System.currentTimeMillis()
-            val ordem = MetodoGeracao.ordem(item.metodoGeracao, FlowRepositorio.ordem(c))
+            val ordem = MetodoGeracao.ordem(item.metodoGeracao, FlowRepositorio.ordem(c), FlowRepositorio.desativados(c))
             val indisponiveis = ordem.takeWhile { OrdemGeracao.motivoIndisponivel(c, it) != null }
                 .mapNotNull { OrdemGeracao.motivoIndisponivel(c, it) }
             val motor = ordem.firstOrNull { OrdemGeracao.motivoIndisponivel(c, it) == null }
@@ -408,7 +504,7 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
                 return@withContext Result.success()
             }
             val render = VideoRenderEngine(c)
-            val video = render.incorporarProduto(render.renderizar(fotos, conteudo.roteiro, pasta), fotos.first(), pasta)
+            val video = render.incorporarProduto(render.renderizar(fotos, conteudo.roteiro, pasta, conteudo.cenas), fotos.first(), pasta)
             val sha = render.hash(video)
             val fotosJson = FotosBase.Conjunto(aprovadas = caminhos, usadas = usadas).toJson()
             db.withTransaction {
@@ -443,4 +539,24 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
         }
     }
     private companion object { val PRODUCAO = Mutex() }
+}
+
+/**
+ * Executa assim que a internet voltar depois de uma falha/adiamento por falta
+ * de conexão na hora de postar: garante distribuição, alarme exato e resumo.
+ */
+class RetomarRedeWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val c = applicationContext
+        if (!Conectividade.online(c)) return@withContext Result.retry()
+        val dao = FabricaDb.obter(c).dao()
+        FilaLocal.distribuir(c)
+        val proximo = dao.proximo()
+        if (proximo != null && (proximo.horario ?: Long.MAX_VALUE) <= System.currentTimeMillis()) {
+            AgendaReceiver().processarAlarme(c, dao)
+        }
+        FilaLocal.atualizarAlarme(c)
+        ResumoAgenda.atualizar(c)
+        Result.success()
+    }
 }

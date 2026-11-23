@@ -18,10 +18,16 @@ class PromptFlowTest {
             assertTrue(it.contains("A still photo proves appearance, not an action"))
             assertTrue(it.contains("Preserve the entire product silhouette"))
             assertTrue(it.contains("PRESERVE MARKINGS PRINTED ON THE PHYSICAL PRODUCT"))
+            assertTrue(it.contains("NEVER show clothes or objects floating"))
+            assertTrue(it.contains("faceless mannequin"))
+            assertTrue(it.contains("clean bed"))
+            assertTrue(it.contains("NO FLOATING OR LEVITATING CLOTHES OR OBJECTS"))
             assertFalse(it.contains("quick drop"))
             assertFalse(it.contains("Hands demonstrate"))
             assertFalse(it.contains("use a close crop"))
         }
+        assertTrue(RegrasUgc.instrucao.contains("Proibido roupas ou objetos flutuando"))
+        assertTrue(RegrasUgc.instrucao.contains("manequim liso sem rosto"))
     }
     @Test fun duasCenasMantemSeisSegundosComReferenciaSemDescricoesInventadas() {
         val cenas = PromptFlow.cenas("Organizador Azul", "Invented green hidden buttons", "Roteiro em português")

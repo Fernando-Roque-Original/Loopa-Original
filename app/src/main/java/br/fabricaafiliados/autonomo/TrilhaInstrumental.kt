@@ -10,6 +10,27 @@ internal object TrilhaInstrumental {
     fun escolher(ultima: String?, random: Random = Random.Default): String =
         faixas.filterNot { it == ultima }.random(random)
 
+    fun paraClima(clima: ClimaCena): String = when (clima) {
+        ClimaCena.CURIOSO -> "bedroom-window-outlands"
+        ClimaCena.PRECISAO -> "quiet-room"
+        ClimaCena.PROCESSO -> "evergreen-open-road"
+        ClimaCena.TENSAO -> "horizon-monolith"
+        ClimaCena.CONCLUSAO -> "afterglow-vast"
+    }
+
+    /** Uma faixa contínua por bloco, sem reiniciar quando apenas a cena muda. */
+    fun agruparBlocos(faixasPorCena: List<String>, duracoes: List<Double>): List<Pair<String, Double>> {
+        require(faixasPorCena.isNotEmpty() && faixasPorCena.size == duracoes.size)
+        require(faixasPorCena.all { it in faixas } && duracoes.all { it.isFinite() && it > 0 })
+        val blocos = mutableListOf<Pair<String, Double>>()
+        faixasPorCena.zip(duracoes).forEach { (faixa, duracao) ->
+            val ultimo = blocos.lastOrNull()
+            if (ultimo?.first == faixa) blocos[blocos.lastIndex] = faixa to ultimo.second + duracao
+            else blocos += faixa to duracao
+        }
+        return blocos
+    }
+
     /** A voz já chega normalizada a -16 LUFS; cama a -34 LUFS e redução adicional durante a fala. */
     fun filtro(duracaoSeg: Double): String {
         require(duracaoSeg.isFinite() && duracaoSeg > 0)

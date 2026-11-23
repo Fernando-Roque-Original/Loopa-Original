@@ -304,11 +304,18 @@ interface FabricaDao {
 
     @Query("""
         UPDATE PostagemAgendada SET estado='PRONTO', videoUri=:uri, videoSha256=:sha,
-        detalhe='Vídeo importado e finalizado com foto do produto. Confira antes de aprovar.',
+        detalhe=:detalhe,
         aprovadaEm=NULL, horario=NULL, publicacaoObservada=NULL, atualizadoEm=:agora
         WHERE id=:id AND estado='IMPORTANDO_VIDEO'
     """)
-    suspend fun salvarVideoImportado(id: Long, uri: String, sha: String, agora: Long): Int
+    suspend fun salvarVideoImportado(id: Long, uri: String, sha: String, agora: Long,
+        detalhe: String = "Vídeo importado e finalizado com foto do produto. Confira antes de aprovar."): Int
+
+    @Query("""
+        UPDATE PostagemAgendada SET estado='PRONTO', horario=NULL, aprovadaEm=NULL,
+        detalhe=:detalhe, atualizadoEm=:agora WHERE id=:id AND estado='IMPORTANDO_VIDEO'
+    """)
+    suspend fun falharRemontagemVoz(id: Long, detalhe: String, agora: Long): Int
 
     @Query("""
         UPDATE PostagemAgendada SET estado = 'AGENDADO', horario = :horario, atualizadoEm = :agora
@@ -389,6 +396,20 @@ interface FabricaDao {
 
     @Query("UPDATE PostagemAgendada SET horario = NULL, atualizadoEm = :agora WHERE id = :id")
     suspend fun limparHorario(id: Long, agora: Long): Int
+
+    @Query("""
+        UPDATE PostagemAgendada SET estado = 'APROVADO', horario = NULL,
+        detalhe = :detalhe, atualizadoEm = :agora
+        WHERE estado = 'AGENDADO'
+    """)
+    suspend fun liberarAgendadosParaRedistribuir(detalhe: String?, agora: Long): Int
+
+    @Query("""
+        UPDATE PostagemAgendada SET estado = 'APROVADO', horario = NULL,
+        detalhe = :detalhe, atualizadoEm = :agora
+        WHERE estado = 'AGENDADO' AND horario <= :fimHoje
+    """)
+    suspend fun liberarAgendadosAte(fimHoje: Long, detalhe: String?, agora: Long): Int
 
     @Query("UPDATE PostagemAgendada SET produtoId = :produtoId, atualizadoEm = :agora WHERE id = :id")
     suspend fun apontarPostagemParaProduto(id: Long, produtoId: Long, agora: Long): Int

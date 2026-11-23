@@ -35,6 +35,7 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             setForeground(ForegroundInfo(9300 + (id % 900).toInt(), n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
             ShopeeAutoPosterService.instancia?.mostrarMontagemSeLivre("$motor · anúncio #$id")
             val item = requireNotNull(dao.postagem(id))
+            val cenas = NarracaoRepositorio.carregar(c, id, item.roteiro.orEmpty())
             check(pacote.motor == "local" || FlowRepositorio.completos(c, id)) { "Importe os dois clipes do Flow." }
             val render = VideoRenderEngine(c)
             val bruto = if (pacote.motor == "local") {
@@ -42,9 +43,9 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                 val fotos = conj.usadas.map(::File).filter(File::isFile)
                     .ifEmpty { conj.aprovadas.map(::File).filter(File::isFile).take(3) }
                 check(fotos.isNotEmpty()) { "Fotos de base indisponíveis para montagem local." }
-                render.renderizar(fotos, item.roteiro.orEmpty(), pasta)
+                render.renderizar(fotos, item.roteiro.orEmpty(), pasta, cenas)
             } else {
-                render.montarClipesFlow((0 until (FlowRepositorio.carregar(c, id)?.prompts?.size ?: 2)).map { FlowRepositorio.clipe(c, id, it) }, item.roteiro.orEmpty(), pasta)
+                render.montarClipesFlow((0 until (FlowRepositorio.carregar(c, id)?.prompts?.size ?: 2)).map { FlowRepositorio.clipe(c, id, it) }, item.roteiro.orEmpty(), pasta, cenas = cenas)
             }
             val base = FotosBase.Conjunto.de(item.fotosBase)
             val foto = (base.usadas + base.aprovadas).map(::File).firstOrNull(File::isFile)
@@ -53,7 +54,8 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             val parecer = if (pacote.motor == "local") null else
                 AnaliseVideoProduto.conferir(c, bruto, referencias, dao.produto(item.produtoId)?.titulo.orEmpty())
             if (parecer != null) {
-                when (RevisaoVisual.decidir(parecer, pacote.correcoesVisuais, item.metodoGeracao != null)) {
+                val semFallbackLocal = item.metodoGeracao != null || !FlowRepositorio.ativo(c, "local")
+                when (RevisaoVisual.decidir(parecer, pacote.correcoesVisuais, semFallbackLocal)) {
                     AcaoRevisaoVisual.PARAR -> {
                         dao.mudarEstado(id, Estado.MONTANDO_FLOW.name, Estado.ERRO.name,
                             "Segunda geração reprovada. Método específico preservado; escolha como refazer. ${parecer.motivo}", System.currentTimeMillis())

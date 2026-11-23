@@ -5,7 +5,7 @@ produtos da Shopee no próprio celular. O PC é usado para desenvolvimento e
 instalação; a produção usa o provedor de IA configurado e, quando escolhidos,
 os aplicativos Gemini ou Google Flow.
 
-Documentação revisada em **21/11/2026**. O vídeo pronto sempre passa pela
+Documentação revisada em **23/11/2026**. O vídeo pronto sempre passa pela
 conferência humana antes de entrar na agenda ou iniciar a publicação imediata.
 
 ## Como funciona
@@ -30,7 +30,7 @@ Compartilhar ou colar link → Em espera → Começar / Começar todos → Fila 
    10s, locução completa, legendas e foto real incorporada. Cenas geradas passam
    por análise visual. Os prompts mantêm o enquadramento fotografado, sem closes
    de textura, demonstrações ou conteúdo inventado. Novas montagens com locução
-   recebem uma de cinco músicas instrumentais CC0, aleatória e baixa sob a voz.
+   recebem músicas instrumentais CC0 de acordo com o clima de cada trecho, baixas sob a voz. Cenas consecutivas com a mesma faixa mantêm a música contínua.
    [Pesquisa e licenças](docs/pesquisa-videos-e-musica.md).
    A primeira reprovação corrige o prompt e pede uma segunda
    geração no mesmo motor; se a segunda falhar, usa montagem local com fotos reais.
@@ -193,3 +193,55 @@ Os relatos de [homologação do Flow](docs/homologacao-flow-autonomo.md),
 e [histórico de continuação](docs/historico-continuacao-2026-11-20.md)
 registram versões e medições datadas até 20/11/2026. Contagens antigas de
 testes e durações nesses relatos não descrevem necessariamente a versão atual.
+
+## Dora e Alex offline
+
+Em **Vozes offline · Dora e Alex**, escolha Dora (`pf_dora`, 42), Alex
+(`pm_alex`, 43), Dora + Alex (alternância por trecho) ou uma voz PT-BR do Android
+instalada para uso offline. Há prévias locais; ajuste o volume de mídia do
+celular para ouvi-las. Padrão: Dora, velocidade base 1,00, ritmo Emocional.
+A velocidade final permanece entre 0,80 e 1,25 em todos os ritmos.
+
+O novo JSON do roteirista mantém `roteiro`, `legenda`, `prompt_visual` e
+`direcao_voz`, acrescentando `cenas: [{"texto": "trecho exato", "clima": "curioso"}]`.
+Os textos das cenas devem reproduzir o roteiro validado inteiro, na ordem,
+sem acrescentar alegações ou omitir o CTA. `clima` é opcional: roteiros antigos
+são separados por pontuação e recebem direção automática. Códigos:
+`curioso`, `precisao`, `processo`, `tensao`, `conclusao`.
+
+Na conferência, **Editar clima por cena e remontar com fotos reais** permite
+ajustar cada trecho e produzir uma nova montagem local com as fotos aprovadas.
+Essa ação substitui a versão de vídeo pela apresentação das fotos reais, usa a
+voz configurada e exige nova conferência; não solicita geração ao Google.
+O arquivo anterior é preservado se a montagem falhar. A mudança global de voz
+vale para as próximas montagens; ela não modifica vídeos já exportados.
+
+Os climas controlam escrita, cadência e trilha: Kokoro não tem tags nativas de
+emoção. O foco continua sendo o produto vinculado, reconhecível desde a
+abertura, com dados comprovados. O prompt proíbe depoimentos inventados,
+benefícios sem comprovação e falsa urgência. As verificações visuais e a
+aprovação humana continuam necessárias; a escolha de voz não garante decisões
+de moderação da plataforma.
+
+### Preparar e compilar
+
+```bash
+python3 scripts/preparar_kokoro.py
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+```
+
+O script baixa o AAR sherpa-onnx 1.12.15 e o pacote Kokoro multilíngue v1.0,
+verifica SHA-256 fixo, extrai modelo FP32, vozes e dados eSpeak para `vendor/`
+e gera o manifesto dos assets. Nenhum caminho do projeto TikTok é necessário.
+AAR, ONNX e BIN ficam fora do Git. O APK inclui todos os dados de voz;
+na primeira utilização o app os copia com verificação de hashes para seu
+armazenamento privado. Uma sessão de Kokoro atende todos os trechos da
+montagem, salva WAVs de 24 kHz e é liberada antes do FFmpeg. As sessões são
+serializadas, inclusive nas prévias, por causa do estado global do eSpeak.
+A opção Android exige uma voz local instalada e não aceita vozes de rede.
+
+Narração, prévias, trilha e montagem rodam no Android, sem Python, servidor ou
+PC em runtime. A extração do anúncio e o roteirista IA/Gemini/Flow continuam
+usando a rede quando solicitados pelo fluxo de produção.
+
+Licenças e procedência: [vozes offline](docs/vozes-offline.md).

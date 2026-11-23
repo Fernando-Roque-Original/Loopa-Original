@@ -17,20 +17,61 @@ internal data class PacoteFlow(val id: Long, val versao: Long, val prompts: List
 internal object FlowRepositorio {
     const val PACOTE_GOOGLE = "com.google.android.apps.labs.whisk"
     private val trava = Any()
-    fun ordem(c: Context): List<String> {
+    fun desativados(c: Context): Set<String> {
+        val prefs = c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE)
+        val salvos = prefs.getString("desativados", null)
+            ?.split(",")
+            ?.map(String::trim)
+            ?.filter { it in OrdemGeracao.motores }
+            ?.toSet()
+            ?: emptySet()
+        return if (OrdemGeracao.motores.all { it in salvos }) salvos - "local" else salvos
+    }
+    fun ativo(c: Context, motor: String): Boolean =
+        motor in OrdemGeracao.motores && motor !in desativados(c)
+    fun definirDesativados(c: Context, novosDesativados: Set<String>) {
+        val filtrados = novosDesativados.filter { it in OrdemGeracao.motores }.toSet()
+        require(OrdemGeracao.motores.any { it !in filtrados }) {
+            "Mantenha pelo menos um método de geração ativo."
+        }
+        val novaOrdemAtiva = OrdemGeracao.normalizar(ordemCompleta(c), desativados = filtrados)
+        check(
+            c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).edit()
+                .putString("desativados", filtrados.joinToString(","))
+                .putString("motor", novaOrdemAtiva.first())
+                .commit()
+        )
+    }
+    fun ordemCompleta(c: Context): List<String> {
         val prefs = c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE)
         val antiga = prefs.getString("motor", null) ?: if (prefs.getBoolean("usar_flow", true)) "flow" else "local"
         return OrdemGeracao.normalizar(prefs.getString("ordem", null)?.split(",") ?: emptyList(), antiga)
     }
+    fun ordem(c: Context): List<String> =
+        OrdemGeracao.normalizar(ordemCompleta(c), desativados = desativados(c))
     fun salvarOrdem(c: Context, ordem: List<String>) {
-        require(ordem.size == 3 && ordem.toSet() == OrdemGeracao.motores.toSet())
+        val desat = desativados(c)
+        val ativosEsperados = OrdemGeracao.motores.filter { it !in desat }.toSet()
+        val completa = if (ordem.size == OrdemGeracao.motores.size && ordem.toSet() == OrdemGeracao.motores.toSet()) {
+            ordem
+        } else {
+            require(ordem.size == ativosEsperados.size && ordem.toSet() == ativosEsperados) {
+                "Ordem de geração inválida."
+            }
+            ordem + ordemCompleta(c).filter { it !in ordem }
+        }
+        val primeiroAtivo = OrdemGeracao.normalizar(completa, desativados = desat).first()
         c.getSharedPreferences("geracao_video", Context.MODE_PRIVATE).edit()
-            .putString("ordem", ordem.joinToString(","))
-            .putString("motor", ordem.first())
+            .putString("ordem", completa.joinToString(","))
+            .putString("motor", primeiroAtivo)
             .apply()
     }
     fun motor(c: Context) = ordem(c).first()
-    fun escolherMotor(c: Context, motor: String) { require(motor in OrdemGeracao.motores); salvarOrdem(c, OrdemGeracao.normalizar(listOf(motor))) }
+    fun escolherMotor(c: Context, motor: String) {
+        require(motor in OrdemGeracao.motores)
+        if (!ativo(c, motor)) definirDesativados(c, desativados(c) - motor)
+        salvarOrdem(c, OrdemGeracao.normalizar(listOf(motor), desativados = desativados(c)))
+    }
     fun usarFlow(c: Context) = motor(c) != "local"
     fun escolher(c: Context, flow: Boolean) { escolherMotor(c, if (flow) "flow" else "local") }
     private fun pasta(c: Context, id: Long): File {

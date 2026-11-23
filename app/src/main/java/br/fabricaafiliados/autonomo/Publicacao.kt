@@ -32,6 +32,9 @@ internal object Publicacao {
         /** Nao havia macro configurada, acessibilidade inativa ou tela bloqueada. */
         SEM_MACRO,
 
+        /** Sem conexao com a internet no momento da publicacao. */
+        SEM_INTERNET,
+
         /** A macro comecou e falhou. A postagem fica pendente de nova tentativa. */
         FALHOU,
     }
@@ -43,8 +46,15 @@ internal object Publicacao {
      * PRONTO so pode entrar mediante aprovacao explicita na conferencia;
      * os chamados da agenda continuam exigindo o estado previamente aprovado.
      */
-    suspend fun executar(c: Context, postagemId: Long, agora: Long, aprovarNaConferencia: Boolean = false,
-                         banco: FabricaDb = FabricaDb.obter(c), semPublicar: Boolean = false): Resultado {
+    suspend fun executar(
+        c: Context,
+        postagemId: Long,
+        agora: Long,
+        aprovarNaConferencia: Boolean = false,
+        banco: FabricaDb = FabricaDb.obter(c),
+        semPublicar: Boolean = false,
+        temInternet: () -> Boolean = { Conectividade.online(c) },
+    ): Resultado {
         val db = banco
         val dao = db.dao()
         val item = dao.postagem(postagemId) ?: return Resultado.FALHOU
@@ -54,15 +64,36 @@ internal object Publicacao {
         val dia = java.time.Instant.ofEpochMilli(agora).atZone(fuso).toLocalDate()
         val inicio = dia.atStartOfDay(fuso).toInstant().toEpochMilli()
         val fim = dia.plusDays(1).atStartOfDay(fuso).toInstant().toEpochMilli()
-        if (dao.publicadosNoIntervalo(inicio, fim) >= Agenda.LIMITE_DIARIO) {
-            if (!aprovarNaConferencia && item.estado == Estado.AGENDADO.name &&
+        val limiteDiario = Configuracoes.limiteDiario(c)
+        // O limite diario vale somente para a agenda automatica. "Publicar
+        // Imediatamente" (aprovarNaConferencia) e ordem explicita do operador:
+        // executa mesmo com o limite atingido.
+        if (!aprovarNaConferencia && dao.publicadosNoIntervalo(inicio, fim) >= limiteDiario) {
+            if (item.estado == Estado.AGENDADO.name &&
                 dao.mudarEstado(postagemId, Estado.AGENDADO.name, Estado.APROVADO.name,
-                    "Limite diário atingido; publicação reagendada.", agora) == 1) {
+                    "Limite diário de $limiteDiario atingido; publicação reagendada.", agora) == 1) {
                 dao.limparHorario(postagemId, agora)
-                FilaLocal.distribuir(c)
+                FilaLocal.distribuir(c, banco = db, agora = agora)
             }
-            FilaLocal.notificar(c, "Limite diário de publicações atingido.")
+            FilaLocal.notificar(c, "Limite diário de $limiteDiario publicações atingido.")
             return Resultado.FALHOU
+        }
+        // Sem internet: nunca acorda a tela nem abre a Shopee offline. Na agenda
+        // automatica, recalcula o planejamento do restante do dia e agenda retomada.
+        if (!temInternet()) {
+            if (!aprovarNaConferencia) {
+                val proximo = FilaLocal.replanejarPorFaltaDeInternet(c, agora, banco = db)
+                val avisoRede = if (proximo != null) {
+                    val fmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm")
+                    val horarioTxt = java.time.Instant.ofEpochMilli(proximo).atZone(fuso).format(fmt)
+                    "Sem internet na hora de postar. Planejamento do dia ajustado (próximo: $horarioTxt)."
+                } else {
+                    "Sem internet na hora de postar. A publicação será retomada quando a conexão voltar."
+                }
+                FabricaLog.w("Publicacao", avisoRede)
+                FilaLocal.notificar(c, avisoRede)
+            }
+            return Resultado.SEM_INTERNET
         }
         val produto = dao.produto(item.produtoId)
         val macroId = Configuracoes.macroDePublicacao(c) ?: return Resultado.SEM_MACRO
@@ -137,7 +168,12 @@ internal object Publicacao {
     /** Somente a confirmação da conferência pode liberar um PRONTO. Não agenda entre aprovação e reserva. */
     internal suspend fun reservar(dao: FabricaDao, id: Long, agora: Long, aprovarNaConferencia: Boolean = false): Boolean {
         if (aprovarNaConferencia && dao.aprovarEIniciarPublicacao(id, agora) == 1) return true
-        return listOf(Estado.APROVADO, Estado.AGENDADO, Estado.CONFERIR_PUBLICACAO).any { estado ->
+        val estados = if (aprovarNaConferencia) {
+            listOf(Estado.APROVADO, Estado.AGENDADO, Estado.AGUARDA_DESBLOQUEIO, Estado.CONFERIR_PUBLICACAO)
+        } else {
+            listOf(Estado.APROVADO, Estado.AGENDADO, Estado.CONFERIR_PUBLICACAO)
+        }
+        return estados.any { estado ->
             dao.mudarEstado(id, estado.name, Estado.EXECUTANDO.name, "Executando a macro de publicação.", agora) == 1
         }
     }
@@ -162,9 +198,24 @@ internal object Publicacao {
                 return
             }
             val motivo = motivoFalha?.let { "A macro falhou: $it" } ?: "A macro falhou. A postagem continua pendente."
-            if (semPublicar) dao.devolverParaConferencia(postagemId, motivo, agora)
-            else dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name, motivo, agora)
-            ResumoAgenda.atualizar(c)
+            if (semPublicar) {
+                dao.devolverParaConferencia(postagemId, motivo, agora)
+                ResumoAgenda.atualizar(c)
+                return
+            }
+            dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name, motivo, agora)
+            dao.limparHorario(postagemId, agora)
+            if (!Conectividade.online(c)) {
+                FilaLocal.replanejarPorFaltaDeInternet(
+                    c, agora, banco = banco,
+                    motivo = "Internet caiu durante a publicação; planejamento diário recalculado."
+                )
+            } else if (dao.config()?.agendaLigada == true) {
+                FilaLocal.distribuir(c, banco = banco, agora = agora)
+            } else {
+                FilaLocal.atualizarAlarme(c)
+                ResumoAgenda.atualizar(c)
+            }
             return
         }
         if (manual || semPublicar) {

@@ -148,7 +148,7 @@ class FlowActivity : Tela() {
             }
 
             raiz.botaoSecundario("🔄 Trocar gerador deste vídeo") {
-                val opcoes = OrdemGeracao.motores
+                val opcoes = FlowRepositorio.ordem(this)
                 android.app.AlertDialog.Builder(this)
                     .setTitle("Escolher gerador para este vídeo")
                     .setItems(opcoes.map(OrdemGeracao::nome).toTypedArray()) { _, idx ->

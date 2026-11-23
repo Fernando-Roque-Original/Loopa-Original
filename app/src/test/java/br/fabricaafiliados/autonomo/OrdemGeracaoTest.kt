@@ -8,6 +8,11 @@ class OrdemGeracaoTest {
         assertEquals(listOf("flow", "gemini", "local"), OrdemGeracao.normalizar(emptyList(), "flow"))
         assertEquals(listOf("local", "gemini", "flow"), OrdemGeracao.normalizar(listOf("local", "local", "invalido")))
     }
+    @Test fun desativarMetodoRemoveDaOrdemEMantemAoMenosUmAtivo() {
+        assertEquals(listOf("gemini", "local"), OrdemGeracao.normalizar(listOf("flow", "gemini", "local"), desativados = setOf("flow")))
+        assertEquals(listOf("local"), OrdemGeracao.normalizar(listOf("gemini", "flow"), desativados = setOf("gemini", "flow")))
+        assertEquals(listOf("local"), OrdemGeracao.normalizar(emptyList(), desativados = setOf("gemini", "flow", "local")))
+    }
     @Test fun envioIncertoGeracaoEDownloadNaoAutorizamAlternancia() {
         val cena = CenaFlowAuto(0, "teste")
         for (fase in listOf(FaseCenaFlow.ENVIO_ARMADO, FaseCenaFlow.GERANDO, FaseCenaFlow.RESULTADO,

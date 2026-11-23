@@ -57,6 +57,7 @@
         -->
         <activity android:name=".PainelActivity" android:exported="true"/>
         <activity android:name=".ConferenciaActivity" android:exported="false"/>
+        <activity android:name=".VozActivity" android:exported="false"/>
         <activity android:name=".LinkNoturnoActivity" android:exported="false" android:excludeFromRecents="true"/>
         <activity android:name=".FlowActivity" android:exported="false"/>
         <activity android:name=".RadarActivity" android:exported="false"/>

@@ -33,10 +33,14 @@ class PainelActivity : Tela() {
     private lateinit var fila: LinearLayout
     private lateinit var macros: LinearLayout
     private lateinit var cardNoturno: LinearLayout
+    private val gruposAbertos = mutableMapOf<GrupoFila, Boolean>().apply {
+        GrupoFila.entries.forEach { put(it, it.abertoPorPadrao) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val raiz = layout("Fábrica Shopee Autônoma", "Automação no próprio celular · 15 vídeos por dia")
+        val limiteInicial = Configuracoes.limiteDiario(this)
+        val raiz = layout("Fábrica Shopee Autônoma", "Automação no próprio celular · $limiteInicial vídeos por dia")
 
         // CARD 1: Status Geral e Controle da Agenda (Hero)
         val cardHero = raiz.card()
@@ -44,14 +48,68 @@ class PainelActivity : Tela() {
         statusTexto = cardHero.texto("Verificando configuração…", tamanhoSp = 15f)
 
         cardHero.botao("⚡ Ligar ou Pausar Agenda Diária") { alternarAgenda() }
+        fun rotuloLimite(): String {
+            val qtd = Configuracoes.limiteDiario(this)
+            return "📅 Postagens por dia: $qtd · alterar agenda"
+        }
+        val botaoLimite = cardHero.botaoSecundario(rotuloLimite()) { }
+        botaoLimite.setOnClickListener {
+            val atual = Configuracoes.limiteDiario(this)
+            val campo = EditText(this).apply {
+                inputType = InputType.TYPE_CLASS_NUMBER
+                setText(atual.toString())
+                setSelection(text.length)
+                hint = "${Agenda.MIN_DIARIO} a ${Agenda.MAX_DIARIO}"
+            }
+            val dialogo = AlertDialog.Builder(this)
+                .setTitle("Quantidade de postagens por dia")
+                .setMessage("Informe entre ${Agenda.MIN_DIARIO} e ${Agenda.MAX_DIARIO} postagens por dia. Os horários da agenda (08:00 às 23:00) serão recalculados na hora.")
+                .setView(campo)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Salvar e recalcular", null)
+                .create()
+            dialogo.setOnShowListener {
+                dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val valor = campo.text.toString().trim().toIntOrNull()
+                    if (valor == null || valor !in Agenda.MIN_DIARIO..Agenda.MAX_DIARIO) {
+                        campo.error = "Escolha um número entre ${Agenda.MIN_DIARIO} e ${Agenda.MAX_DIARIO}"
+                        return@setOnClickListener
+                    }
+                    Configuracoes.definirLimiteDiario(this, valor)
+                    botaoLimite.text = rotuloLimite()
+                    dialogo.dismiss()
+                    tarefas.launch {
+                        withContext(Dispatchers.IO) {
+                            FilaLocal.reagendarAgenda(
+                                this@PainelActivity,
+                                "Grade recalculada para $valor postagem(ns) por dia.",
+                            )
+                        }
+                        onResume()
+                        aviso("Agenda alterada para $valor postagem(ns) por dia. Horários recalculados.")
+                    }
+                }
+            }
+            dialogo.show()
+        }
         cardHero.botaoSecundario("⚙️ Configurar Chaves de IA (River / Gemini / NVIDIA)") {
             startActivity(Intent(this, SetupWizardActivity::class.java).putExtra("editar", true))
         }
         fun rotuloOrdem() = "🎥 Ordem: " + FlowRepositorio.ordem(this).joinToString(" → ", transform = OrdemGeracao::nome)
+        fun rotuloMetodos(): String {
+            val desat = FlowRepositorio.desativados(this)
+            return if (desat.isEmpty()) "🔌 Métodos de vídeo: todos ativos"
+            else "🔌 Métodos desativados: ${desat.joinToString(", ", transform = OrdemGeracao::nome)}"
+        }
         val motor = cardHero.botaoSecundario(rotuloOrdem()) { }
+        val botaoMetodos = cardHero.botaoSecundario(rotuloMetodos()) { }
         motor.setOnClickListener {
-            val escolhidos = mutableListOf<String>()
             val atual = FlowRepositorio.ordem(this)
+            if (atual.size <= 1) {
+                aviso("Apenas ${OrdemGeracao.nome(atual.single())} está ativo. Ative outro método para definir uma ordem.")
+                return@setOnClickListener
+            }
+            val escolhidos = mutableListOf<String>()
             fun escolherProximo() {
                 val restantes = atual.filter { it !in escolhidos }
                 if (restantes.size == 1) {
@@ -74,8 +132,47 @@ class PainelActivity : Tela() {
             }
             escolherProximo()
         }
+        botaoMetodos.setOnClickListener {
+            val todos = OrdemGeracao.motores
+            val desatAtual = FlowRepositorio.desativados(this)
+            val marcados = BooleanArray(todos.size) { todos[it] !in desatAtual }
+            val dialogo = AlertDialog.Builder(this)
+                .setTitle("Ativar ou desativar métodos de vídeo")
+                .setMultiChoiceItems(todos.map(OrdemGeracao::nome).toTypedArray(), marcados) { _, which, isChecked ->
+                    marcados[which] = isChecked
+                }
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Salvar", null)
+                .create()
+            dialogo.setOnShowListener {
+                dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val novosDesativados = todos.indices.filter { !marcados[it] }.map { todos[it] }.toSet()
+                    if (novosDesativados.size >= todos.size) {
+                        aviso("Mantenha pelo menos um método de geração ativo.")
+                        return@setOnClickListener
+                    }
+                    FlowRepositorio.definirDesativados(this, novosDesativados)
+                    motor.text = rotuloOrdem()
+                    botaoMetodos.text = rotuloMetodos()
+                    dialogo.dismiss()
+                    tarefas.launch {
+                        withContext(Dispatchers.IO) {
+                            OrdemGeracao.sincronizarPendentesComPreferencia(this@PainelActivity)
+                        }
+                        if (::cardNoturno.isInitialized) desenharModoNoturno()
+                        val ativosTxt = FlowRepositorio.ordem(this@PainelActivity)
+                            .joinToString(" → ", transform = OrdemGeracao::nome)
+                        aviso("Métodos salvos. Ativos: $ativosTxt.")
+                    }
+                }
+            }
+            dialogo.show()
+        }
         cardHero.botaoSecundario("👤 Configurar contas do Gemini") {
             EditorContasGemini.abrir(this) { aviso("Contas do Gemini salvas.") }
+        }
+        cardHero.botaoSecundario("🎙 Vozes offline · Dora e Alex") {
+            startActivity(Intent(this, VozActivity::class.java))
         }
         statusGeminiCota = cardHero.badge("", COR_AMBER_TEXTO, COR_AMBER_FUNDO).apply {
             visibility = android.view.View.GONE
@@ -178,7 +275,7 @@ class PainelActivity : Tela() {
             MacroPadraoShopee.garantirMacroPadrao(this@PainelActivity)
         }
 
-        // Observa a fila de vídeos
+        // Observa a fila de vídeos (agrupada em seções expansíveis/recolhíveis)
         tarefas.launch {
             db.dao().fila().collectLatest { itens ->
                 comecarTodos.isEnabled = itens.any { it.estado == Estado.AGUARDANDO_INICIO.name }
@@ -187,108 +284,216 @@ class PainelActivity : Tela() {
                 val fuso = ZoneId.of(db.dao().config()?.fuso ?: "America/Bahia")
                 if (itens.isEmpty()) {
                     fila.textoMuted("Nenhum produto na fila ainda. Compartilhe um link da Shopee para começar.")
+                    return@collectLatest
                 }
-                for (item in itens) {
-                    val produto = db.dao().produto(item.produtoId) ?: continue
-                    val sub = fila.subcard()
-                    val horario = item.horario?.let { FORMATAR.format(Instant.ofEpochMilli(it).atZone(fuso)) }.orEmpty()
+                val secoes = AgrupamentoFila.agrupar(itens)
+                val controlesSecao = mutableListOf<Triple<GrupoFila, TextView, LinearLayout>>()
 
-                    val corT: Int
-                    val corF: Int
-                    when (item.estado) {
-                        Estado.PUBLICADO.name -> { corT = COR_EMERALD_TEXTO; corF = COR_EMERALD_FUNDO }
-                        Estado.AGENDADO.name -> { corT = COR_AZUL_TEXTO; corF = COR_AZUL_FUNDO }
-                        Estado.PREPARANDO.name -> { corT = COR_AMBER_TEXTO; corF = COR_AMBER_FUNDO }
-                        Estado.ERRO.name -> { corT = Color.parseColor("#FCA5A5"); corF = Color.parseColor("#7F1D1D") }
-                        else -> { corT = COR_TEXTO_MUTED; corF = COR_CARD }
+                if (secoes.size > 1) {
+                    val barraControle = LinearLayout(this@PainelActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).apply { bottomMargin = dp(8) }
+                    }
+                    fun botaoControle(rotulo: String, abrir: Boolean) = TextView(this@PainelActivity).apply {
+                        text = rotulo
+                        textSize = 12f
+                        setTextColor(COR_AZUL_TEXTO)
+                        gravity = Gravity.CENTER
+                        setPadding(dp(10), dp(6), dp(10), dp(6))
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                            cornerRadius = dp(10).toFloat()
+                            setColor(COR_SUBCARD)
+                            setStroke(dp(1), COR_BORDA)
+                        }
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (abrir) rightMargin = dp(6) else leftMargin = dp(6)
+                        }
+                        setOnClickListener {
+                            for ((grupo, seta, corpo) in controlesSecao) {
+                                gruposAbertos[grupo] = abrir
+                                seta.text = if (abrir) "▼" else "▶"
+                                corpo.visibility = if (abrir) android.view.View.VISIBLE else android.view.View.GONE
+                            }
+                        }
+                    }
+                    barraControle.addView(botaoControle("▼ Abrir todos", true))
+                    barraControle.addView(botaoControle("▶ Fechar todos", false))
+                    fila.addView(barraControle)
+                }
+
+                for (secao in secoes) {
+                    val abertoInicial = gruposAbertos[secao.grupo] ?: secao.grupo.abertoPorPadrao
+                    val (corBadgeTexto, corBadgeFundo) = when (secao.grupo) {
+                        GrupoFila.PUBLICADOS -> COR_EMERALD_TEXTO to COR_EMERALD_FUNDO
+                        GrupoFila.AGENDADOS -> COR_AZUL_TEXTO to COR_AZUL_FUNDO
+                        GrupoFila.EM_ANDAMENTO, GrupoFila.ATENCAO -> COR_AMBER_TEXTO to COR_AMBER_FUNDO
+                        GrupoFila.EM_ESPERA, GrupoFila.DESCARTADOS -> COR_TEXTO_MUTED to COR_CARD
                     }
 
-                    val linha = LinearLayout(this@PainelActivity).apply { gravity = Gravity.CENTER_VERTICAL }
-                    val estado = LinearLayout(this@PainelActivity).apply {
-                        orientation = LinearLayout.VERTICAL
+                    val cabecalho = LinearLayout(this@PainelActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(12), dp(11), dp(12), dp(11))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).apply { bottomMargin = dp(8) }
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                            cornerRadius = dp(12).toFloat()
+                            setColor(COR_SUBCARD)
+                            setStroke(dp(1), COR_BORDA)
+                        }
+                        isClickable = true
+                        isFocusable = true
+                    }
+                    val seta = TextView(this@PainelActivity).apply {
+                        text = if (abertoInicial) "▼" else "▶"
+                        textSize = 13f
+                        setTextColor(COR_TEXTO_MUTED)
+                        setPadding(0, 0, dp(8), 0)
+                    }
+                    val tituloGrupo = TextView(this@PainelActivity).apply {
+                        text = secao.grupo.titulo
+                        textSize = 14f
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                        setTextColor(COR_TEXTO_TITULO)
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     }
-                    estado.badge("${if (item.estado == Estado.AGUARDANDO_INICIO.name) "EM ESPERA" else if (item.estado == Estado.PENDENTE.name) "NA FILA" else item.estado} $horario".trim(), corT, corF)
-                    linha.addView(estado)
-                    linha.addView(ImageButton(this@PainelActivity).apply {
-                        setImageResource(android.R.drawable.ic_menu_delete)
-                        imageTintList = android.content.res.ColorStateList.valueOf(COR_AMBER_TEXTO)
-                        setBackgroundColor(Color.TRANSPARENT)
-                        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
-                        contentDescription = "Remover da fila: ${produto.titulo ?: "anúncio ${item.id}"}"
-                        isEnabled = item.estado != Estado.EXECUTANDO.name
-                        alpha = if (isEnabled) 1f else .35f
-                        setOnClickListener {
-                            isEnabled = false
-                            tarefas.launch {
-                                try {
-                                    if (FilaLocal.remover(this@PainelActivity, item.id)) aviso("Removido da fila.")
-                                    else aviso("A postagem já está em execução. Aguarde terminar.")
-                                } catch (e: Exception) { aviso("Não foi possível remover: ${e.message}") }
-                                finally { isEnabled = true }
-                            }
-                        }
-                    })
-                    sub.addView(linha)
-                    sub.texto(produto.titulo ?: produto.origem, tamanhoSp = 14f)
-                    if (!item.detalhe.isNullOrBlank()) sub.textoMuted(item.detalhe)
-                    if (item.estado == Estado.AGUARDANDO_INICIO.name) {
-                        sub.botaoPrimario("▶ Começar") {
-                            tarefas.launch {
-                                FilaLocal.preparar(this@PainelActivity, item.id)
-                                aviso("Anúncio autorizado. A produção seguirá a sequência da fila.")
-                            }
-                        }
+                    val contador = TextView(this@PainelActivity).apply {
+                        text = secao.itens.size.toString()
+                        textSize = 12f
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                        setTextColor(corBadgeTexto)
+                        setPadding(dp(10), dp(3), dp(10), dp(3))
+                        background = badgeDrawable(corBadgeFundo)
                     }
-                    if (item.estado == Estado.AGUARDANDO_FLOW.name || item.estado == Estado.MONTANDO_FLOW.name) {
-                        val motorAtual = FlowRepositorio.carregar(this@PainelActivity, item.id)?.motor
-                            ?: FlowRepositorio.motor(this@PainelActivity)
-                        val nomeMotor = OrdemGeracao.nome(motorAtual)
-                        sub.botaoPrimario(
-                            if (item.estado == Estado.MONTANDO_FLOW.name) "🎬 Montando vídeo ($nomeMotor)"
-                            else "🎥 Gerar / acompanhar vídeo ($nomeMotor)"
-                        ) {
-                            startActivity(Intent(this@PainelActivity, FlowActivity::class.java).putExtra("id", item.id))
-                        }
+                    cabecalho.addView(seta)
+                    cabecalho.addView(tituloGrupo)
+                    cabecalho.addView(contador)
+                    fila.addView(cabecalho)
+
+                    val corpoGrupo = LinearLayout(this@PainelActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(6), 0, 0, dp(6))
+                        visibility = if (abertoInicial) android.view.View.VISIBLE else android.view.View.GONE
                     }
-                    if (item.estado == Estado.PRONTO.name) {
-                        sub.botaoPrimario("Conferir e aprovar vídeo") {
-                            startActivity(Intent(this@PainelActivity, ConferenciaActivity::class.java).putExtra("id", item.id))
-                        }
+                    fila.addView(corpoGrupo)
+                    controlesSecao += Triple(secao.grupo, seta, corpoGrupo)
+
+                    cabecalho.setOnClickListener {
+                        val novoAberto = !(gruposAbertos[secao.grupo] ?: secao.grupo.abertoPorPadrao)
+                        gruposAbertos[secao.grupo] = novoAberto
+                        seta.text = if (novoAberto) "▼" else "▶"
+                        corpoGrupo.visibility = if (novoAberto) android.view.View.VISIBLE else android.view.View.GONE
                     }
 
-                    if (item.estado == Estado.ERRO.name) {
-                        sub.botao("Tentar preparar novamente") {
-                            tarefas.launch {
-                                val mudado = db.dao().mudarEstado(item.id, Estado.ERRO.name, Estado.PENDENTE.name, null, System.currentTimeMillis())
-                                if (mudado == 1) FilaLocal.preparar(this@PainelActivity, item.id)
+                    for (item in secao.itens) {
+                        val produto = db.dao().produto(item.produtoId) ?: continue
+                        val sub = corpoGrupo.subcard()
+                        val horario = item.horario?.let { FORMATAR.format(Instant.ofEpochMilli(it).atZone(fuso)) }.orEmpty()
+
+                        val corT: Int
+                        val corF: Int
+                        when (item.estado) {
+                            Estado.PUBLICADO.name -> { corT = COR_EMERALD_TEXTO; corF = COR_EMERALD_FUNDO }
+                            Estado.AGENDADO.name -> { corT = COR_AZUL_TEXTO; corF = COR_AZUL_FUNDO }
+                            Estado.PREPARANDO.name -> { corT = COR_AMBER_TEXTO; corF = COR_AMBER_FUNDO }
+                            Estado.ERRO.name -> { corT = Color.parseColor("#FCA5A5"); corF = Color.parseColor("#7F1D1D") }
+                            else -> { corT = COR_TEXTO_MUTED; corF = COR_CARD }
+                        }
+
+                        val linha = LinearLayout(this@PainelActivity).apply { gravity = Gravity.CENTER_VERTICAL }
+                        val estado = LinearLayout(this@PainelActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        }
+                        estado.badge("${if (item.estado == Estado.AGUARDANDO_INICIO.name) "EM ESPERA" else if (item.estado == Estado.PENDENTE.name) "NA FILA" else item.estado} $horario".trim(), corT, corF)
+                        linha.addView(estado)
+                        linha.addView(ImageButton(this@PainelActivity).apply {
+                            setImageResource(android.R.drawable.ic_menu_delete)
+                            imageTintList = android.content.res.ColorStateList.valueOf(COR_AMBER_TEXTO)
+                            setBackgroundColor(Color.TRANSPARENT)
+                            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                            contentDescription = "Remover da fila: ${produto.titulo ?: "anúncio ${item.id}"}"
+                            isEnabled = item.estado != Estado.EXECUTANDO.name
+                            alpha = if (isEnabled) 1f else .35f
+                            setOnClickListener {
+                                isEnabled = false
+                                tarefas.launch {
+                                    try {
+                                        if (FilaLocal.remover(this@PainelActivity, item.id)) aviso("Removido da fila.")
+                                        else aviso("A postagem já está em execução. Aguarde terminar.")
+                                    } catch (e: Exception) { aviso("Não foi possível remover: ${e.message}") }
+                                    finally { isEnabled = true }
+                                }
+                            }
+                        })
+                        sub.addView(linha)
+                        sub.texto(produto.titulo ?: produto.origem, tamanhoSp = 14f)
+                        if (!item.detalhe.isNullOrBlank()) sub.textoMuted(item.detalhe)
+                        if (item.estado == Estado.AGUARDANDO_INICIO.name) {
+                            sub.botaoPrimario("▶ Começar") {
+                                tarefas.launch {
+                                    FilaLocal.preparar(this@PainelActivity, item.id)
+                                    aviso("Anúncio autorizado. A produção seguirá a sequência da fila.")
+                                }
                             }
                         }
-                    }
-                    // Permite analisar qualquer item da fila (vídeo, fotos, roteiro, legenda, horário e ações).
-                    if (item.estado !in listOf(Estado.PRONTO.name, Estado.CONFERIR_PUBLICACAO.name)) {
-                        sub.botaoSecundario(
-                            if (!item.videoUri.isNullOrBlank()) "👁️ Analisar vídeo e anúncio"
-                            else "👁️ Analisar anúncio"
-                        ) {
-                            startActivity(Intent(this@PainelActivity, ConferenciaActivity::class.java).putExtra("id", item.id))
+                        if (item.estado == Estado.AGUARDANDO_FLOW.name || item.estado == Estado.MONTANDO_FLOW.name) {
+                            val motorAtual = FlowRepositorio.carregar(this@PainelActivity, item.id)?.motor
+                                ?: FlowRepositorio.motor(this@PainelActivity)
+                            val nomeMotor = OrdemGeracao.nome(motorAtual)
+                            sub.botaoPrimario(
+                                if (item.estado == Estado.MONTANDO_FLOW.name) "🎬 Montando vídeo ($nomeMotor)"
+                                else "🎥 Gerar / acompanhar vídeo ($nomeMotor)"
+                            ) {
+                                startActivity(Intent(this@PainelActivity, FlowActivity::class.java).putExtra("id", item.id))
+                            }
                         }
-                    }
-                    // "Abrir vídeo e anúncio" leva o vídeo direto para a Shopee
-                    // (ACTION_SEND), ou seja, permite publicar sem passar pela
-                    // conferência. Antes aparecia tambem em PRONTO, o que
-                    // anulava o portao de aprovacao: o operador publicava o
-                    // video sem nunca ter aprovado. Fica restrito aos estados
-                    // que ja tem decisao humana registrada.
-                    val podeAbrirNaShopee = item.estado in listOf(
-                        Estado.APROVADO.name, Estado.AGENDADO.name, Estado.CONFERIR_PUBLICACAO.name,
-                    )
-                    if (item.videoUri != null && podeAbrirNaShopee) {
-                        sub.botaoSecundario("Abrir vídeo e anúncio") { abrirPostagem(item, produto) }
-                    }
-                    if (item.estado == Estado.CONFERIR_PUBLICACAO.name) {
-                        sub.botao("Confirmar que publiquei na Shopee") {
-                            startActivity(Intent(this@PainelActivity, ConferenciaActivity::class.java).putExtra("id", item.id))
+                        if (item.estado == Estado.PRONTO.name) {
+                            sub.botaoPrimario("Conferir e aprovar vídeo") {
+                                startActivity(Intent(this@PainelActivity, ConferenciaActivity::class.java).putExtra("id", item.id))
+                            }
+                        }
+
+                        if (item.estado == Estado.ERRO.name) {
+                            sub.botao("Tentar preparar novamente") {
+                                tarefas.launch {
+                                    val mudado = db.dao().mudarEstado(item.id, Estado.ERRO.name, Estado.PENDENTE.name, null, System.currentTimeMillis())
+                                    if (mudado == 1) FilaLocal.preparar(this@PainelActivity, item.id)
+                                }
+                            }
+                        }
+                        // Permite analisar qualquer item da fila (vídeo, fotos, roteiro, legenda, horário e ações).
+                        if (item.estado !in listOf(Estado.PRONTO.name, Estado.CONFERIR_PUBLICACAO.name)) {
+                            sub.botaoSecundario(
+                                if (!item.videoUri.isNullOrBlank()) "👁️ Analisar vídeo e anúncio"
+                                else "👁️ Analisar anúncio"
+                            ) {
+                                startActivity(Intent(this@PainelActivity, ConferenciaActivity::class.java).putExtra("id", item.id))
+                            }
+                        }
+                        // "Abrir vídeo e anúncio" leva o vídeo direto para a Shopee
+                        // (ACTION_SEND), ou seja, permite publicar sem passar pela
+                        // conferência. Antes aparecia tambem em PRONTO, o que
+                        // anulava o portao de aprovacao: o operador publicava o
+                        // video sem nunca ter aprovado. Fica restrito aos estados
+                        // que ja tem decisao humana registrada.
+                        val podeAbrirNaShopee = item.estado in listOf(
+                            Estado.APROVADO.name, Estado.AGENDADO.name, Estado.CONFERIR_PUBLICACAO.name,
+                        )
+                        if (item.videoUri != null && podeAbrirNaShopee) {
+                            sub.botaoSecundario("Abrir vídeo e anúncio") { abrirPostagem(item, produto) }
+                        }
+                        if (item.estado == Estado.CONFERIR_PUBLICACAO.name) {
+                            sub.botao("Confirmar que publiquei na Shopee") {
+                                startActivity(Intent(this@PainelActivity, ConferenciaActivity::class.java).putExtra("id", item.id))
+                            }
                         }
                     }
                 }
@@ -357,17 +562,18 @@ class PainelActivity : Tela() {
             FilaLocal.avancar(this@PainelActivity)
             MacroPadraoShopee.garantirMacroPadrao(this@PainelActivity)
             val cfg = db.dao().config()
+            val limiteHoje = Configuracoes.limiteDiario(this@PainelActivity)
             if (cfg?.setupCompleto == true) {
                 if (cfg.agendaLigada) {
                     statusBadge.text = "🟢 AGENDA ATIVA"
                     statusBadge.background = badgeDrawable(COR_EMERALD_FUNDO)
                     statusBadge.setTextColor(COR_EMERALD_TEXTO)
-                    statusTexto.text = "15 postagens por dia ativadas no seu perfil da Shopee."
+                    statusTexto.text = "$limiteHoje postagem(ns) por dia ativadas no seu perfil da Shopee."
                 } else {
                     statusBadge.text = "⏸️ AGENDA PAUSADA"
                     statusBadge.background = badgeDrawable(COR_AMBER_FUNDO)
                     statusBadge.setTextColor(COR_AMBER_TEXTO)
-                    statusTexto.text = "Agendamento pausado. A preparação e a geração dos vídeos continuam disponíveis."
+                    statusTexto.text = "Agendamento pausado ($limiteHoje/dia). A preparação e a geração dos vídeos continuam disponíveis."
                 }
                 ResumoAgenda.agendarPeriodica(this@PainelActivity)
                 ResumoAgenda.atualizar(this@PainelActivity)
@@ -424,9 +630,10 @@ class PainelActivity : Tela() {
         inicio.setOnClickListener { escolherHora(true) }; fim.setOnClickListener { escolherHora(false) }
         val metodo = campos.botaoSecundario("Método: ${MetodoGeracao.nome(cfg.metodo)}") { }
         metodo.setOnClickListener {
+            val opcoes = MetodoGeracao.opcoesAtivas(FlowRepositorio.desativados(this))
             AlertDialog.Builder(this).setTitle("Método do modo noturno")
-                .setItems(MetodoGeracao.opcoes.map(MetodoGeracao::nome).toTypedArray()) { _, i ->
-                    cfg = cfg.copy(metodo = MetodoGeracao.opcoes[i]); metodo.text = "Método: ${MetodoGeracao.nome(cfg.metodo)}"
+                .setItems(opcoes.map(MetodoGeracao::nome).toTypedArray()) { _, i ->
+                    cfg = cfg.copy(metodo = opcoes[i]); metodo.text = "Método: ${MetodoGeracao.nome(cfg.metodo)}"
                 }.show()
         }
         campos.textoMuted("Padrão tenta a ordem do painel. Uma escolha específica usa somente aquele método.")

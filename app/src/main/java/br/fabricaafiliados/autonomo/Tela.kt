@@ -318,6 +318,25 @@ abstract class Tela : Activity() {
         addView(div)
     }
 
+    /** Seleção legível sobre os cartões escuros; a lista aberta usa o tema do Android. */
+    protected fun LinearLayout.seletor(opcoes: List<String>, selecionado: Int = 0): android.widget.Spinner =
+        android.widget.Spinner(this@Tela).also { s ->
+            s.adapter = object : android.widget.ArrayAdapter<String>(this@Tela, android.R.layout.simple_spinner_item, opcoes) {
+                init { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                    super.getView(position, convertView, parent).also {
+                        (it as TextView).apply {
+                            setTextColor(COR_TEXTO_TITULO); textSize = 15f
+                            setSingleLine(false); maxLines = 2
+                            setPadding(dp(8), dp(12), dp(8), dp(12))
+                        }
+                    }
+            }
+            s.backgroundTintList = ColorStateList.valueOf(COR_TEXTO_MUTED)
+            s.setSelection(selecionado)
+            addView(s, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
     protected fun aviso(texto: String) = Toast.makeText(this, texto, Toast.LENGTH_LONG).show()
 
     override fun onDestroy() {

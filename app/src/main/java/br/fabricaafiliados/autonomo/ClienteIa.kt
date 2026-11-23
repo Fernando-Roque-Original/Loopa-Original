@@ -63,13 +63,14 @@ internal class ClienteIa(
                 RegrasUgc.instrucao + "\n\nCORREÇÃO OBRIGATÓRIA (tentativa anterior recusada por: $erroAnterior). Corrija exatamente este problema."
             }
             val r = perguntar(instrucaoAtual, dados.toString(), maxTokens = 1024)
-            val conteudo = ConteudoUgc(
-                r.optString("roteiro").trim(),
-                RegrasUgc.normalizarLegenda(r.optString("legenda"), produto.titulo),
-                r.optString("prompt_visual").trim(),
-                r.optString("direcao_voz").trim().ifBlank { "Voz PT-BR, tom ágil, comercial e persuasivo" }
-            )
             try {
+                val conteudo = ConteudoUgc(
+                    r.optString("roteiro").trim(),
+                    RegrasUgc.normalizarLegenda(r.optString("legenda"), produto.titulo),
+                    r.optString("prompt_visual").trim(),
+                    r.optString("direcao_voz").trim().ifBlank { "Voz PT-BR, tom ágil, comercial e persuasivo" },
+                    PlanoNarracao.deJson(r.optJSONArray("cenas"))
+                )
                 ConteudoUgc.validar(conteudo, produto.titulo)
                 FabricaLog.i(
                     "ClienteIa",
@@ -154,7 +155,9 @@ internal class ClienteIa(
             modelo, peças, estampa e cor, sem transformações em objetos diferentes.
             Não basta ser da mesma categoria. Produto ausente, parecido ou dúvida devem reprovar.
             Reprove closes de textura, macros e recortes só de detalhes que impeçam reconhecer o produto.
-            Reprove partes, lados, acessórios, mãos, pessoas, cenários ou demonstrações inventados que não aparecem nas fotos.
+            Reprove roupas ou objetos flutuando ou levitando no ar sem apoio físico.
+            Aceite manequim simples sem rosto ou apoio neutro (cama, mesa, bancada ou prateleira) usados apenas para sustentar o produto naturalmente sem fazê-lo flutuar.
+            Reprove partes, lados, acessórios extras, mãos, pessoas reais ou demonstrações inventadas que não aparecem nas fotos.
             A foto estática só comprova aparência, não comprova funcionamento, elasticidade ou uma ação.
             O produto deve manter a silhueta e o enquadramento visíveis na referência principal.
             Ignore apenas textos de interface e marcas d'água da referência; não exija que sejam reproduzidos. Responda JSON:

@@ -1,8 +1,6 @@
 package br.fabricaafiliados.autonomo
 
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import kotlinx.coroutines.CancellationException
 import java.text.Normalizer
 import java.util.Locale
@@ -10,10 +8,13 @@ import java.util.Locale
 internal object OrdemGeracao {
     val motores = listOf("gemini", "flow", "local")
     fun nome(motor: String) = when (motor) { "gemini" -> "Gemini"; "flow" -> "Flow"; "importado" -> "Vídeo importado"; else -> "Montagem local" }
-    fun normalizar(ordem: List<String>, preferido: String = "gemini"): List<String> =
-        (ordem.filter { it in motores }.ifEmpty { listOf(preferido).filter { it in motores } } + motores).distinct()
+    fun normalizar(ordem: List<String>, preferido: String = "gemini", desativados: Set<String> = emptySet()): List<String> {
+        val habilitados = motores.filter { it !in desativados }.ifEmpty { listOf("local") }
+        return (ordem.filter { it in habilitados }.ifEmpty { listOf(preferido).filter { it in habilitados } } + habilitados).distinct()
+    }
 
     fun motivoIndisponivel(c: Context, motor: String): String? {
+        if (!FlowRepositorio.ativo(c, motor)) return "${nome(motor)} está desativado nas configurações."
         if (motor == "local") return null
         if (motor == "gemini") {
             if (ContasGemini.disponivel(c) == null) {
@@ -23,9 +24,7 @@ internal object OrdemGeracao {
         }
         val pacote = if (motor == "gemini") "com.google.android.apps.bard" else FlowRepositorio.PACOTE_GOOGLE
         if (c.packageManager.getLaunchIntentForPackage(pacote) == null) return "${nome(motor)} não está instalado ou está desativado."
-        val rede = c.getSystemService(ConnectivityManager::class.java)
-        val capacidades = rede.getNetworkCapabilities(rede.activeNetwork)
-        if (capacidades?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) != true) return "Sem conexão com a internet para ${nome(motor)}."
+        if (!Conectividade.online(c)) return "Sem conexão com a internet para ${nome(motor)}."
         return null
     }
 
@@ -69,14 +68,21 @@ internal object OrdemGeracao {
 
     internal suspend fun alternar(c: Context, dao: FabricaDao, pacote: PacoteFlow, motivo: String): PacoteFlow? {
         val id = pacote.id
-        if (dao.postagem(id)?.metodoGeracao != null) return null
+        val desat = FlowRepositorio.desativados(c)
+        val especifico = dao.postagem(id)?.metodoGeracao
+        if (especifico != null && especifico !in desat) return null
         val sessao = FlowAutoStore.obter(c, id)
-        val ordem = normalizar(pacote.ordem, pacote.motor)
-        val proximo = if (pacote.correcoesVisuais.isNotEmpty() && pacote.motor != "local") "local"
-            else ordem.dropWhile { it != pacote.motor }.drop(1).firstOrNull()
-        if (proximo == null || (sessao != null && sessao.versaoPacote != pacote.versao) || sessao?.cancelada == true || (sessao != null && !podeAlternar(sessao.cenas))) return null
+        val ordem = normalizar(pacote.ordem, pacote.motor, desat)
+        val proximo = when {
+            pacote.correcoesVisuais.isNotEmpty() && pacote.motor != "local" && "local" !in desat -> "local"
+            pacote.motor !in ordem -> ordem.firstOrNull()
+            else -> ordem.dropWhile { it != pacote.motor }.drop(1).firstOrNull()
+        }
+        val motorDesativado = pacote.motor in desat
+        if (proximo == null || (sessao != null && sessao.versaoPacote != pacote.versao) || sessao?.cancelada == true || (!motorDesativado && sessao != null && !podeAlternar(sessao.cenas))) return null
         val item = requireNotNull(dao.postagem(id))
         if (item.estado != Estado.AGUARDANDO_FLOW.name) return null
+        if (especifico != null && especifico in desat) dao.definirMetodoGeracao(id, null)
         val historico = pacote.indisponiveis + "${nome(pacote.motor)}: $motivo"
         val produto = dao.produto(item.produtoId)
         FlowRepositorio.arquivarTentativa(c, pacote)
@@ -94,8 +100,8 @@ internal object OrdemGeracao {
      * Alinha uma postagem em AGUARDANDO_FLOW com a ordem atual configurada no painel
      * (ou com um motor explicitamente escolhido pelo operador).
      *
-     * Evita que itens ja enfileirados continuem presos no Gemini depois que o operador
-     * mudou a ordem para Flow ou Montagem local.
+     * Evita que itens ja enfileirados continuem presos no Gemini ou num motor
+     * recem-desativado depois que o operador alterou as preferencias.
      */
     internal suspend fun sincronizarComPreferencia(
         c: Context,
@@ -107,8 +113,10 @@ internal object OrdemGeracao {
         val item = dao.postagem(id) ?: return null
         if (item.estado != Estado.AGUARDANDO_FLOW.name) return null
         val pacote = FlowRepositorio.carregar(c, id) ?: return null
-        if (item.metodoGeracao != null && forcarMotor == null) return pacote
-        if (pacote.correcoesVisuais.isNotEmpty() && forcarMotor == null) return pacote
+        val motorAtualDesativado = !FlowRepositorio.ativo(c, pacote.motor)
+        val especificoDesativado = item.metodoGeracao != null && !FlowRepositorio.ativo(c, item.metodoGeracao)
+        if (item.metodoGeracao != null && !especificoDesativado && forcarMotor == null) return pacote
+        if (pacote.correcoesVisuais.isNotEmpty() && !motorAtualDesativado && forcarMotor == null) return pacote
         val sessao = runCatching { FlowAutoStore.obter(c, id) }.getOrNull()
         if (sessao?.cancelada == true) return null
 
@@ -121,13 +129,15 @@ internal object OrdemGeracao {
         val motorAlvo = forcarMotor ?: ordemBase.firstOrNull { motivoIndisponivel(c, it) == null } ?: ordemBase.first()
         if (pacote.motor == motorAlvo && pacote.ordem == ordemBase) return pacote
 
-        val podeTrocar = sessao == null ||
+        val podeTrocar = motorAtualDesativado ||
+            sessao == null ||
             sessao.versaoPacote != pacote.versao ||
             podeAlternar(sessao.cenas) ||
             (permitirComErro && (sessao.ultimoErro != null || sessao.proximaCena?.ultimoErro != null))
         if (!podeTrocar) return null
 
         if (forcarMotor != null) check(dao.definirMetodoGeracao(id, forcarMotor) == 1)
+        else if (especificoDesativado) dao.definirMetodoGeracao(id, null)
 
         val produto = dao.produto(item.produtoId)
         val indisponiveis = if (forcarMotor != null) emptyList()
@@ -160,10 +170,24 @@ internal object OrdemGeracao {
     }
 
     internal suspend fun sincronizarPendentesComPreferencia(c: Context) {
+        val cfgNoturno = ModoNoturno.config(c)
+        if (cfgNoturno.metodo != "padrao" && !FlowRepositorio.ativo(c, cfgNoturno.metodo)) {
+            runCatching { ModoNoturno.salvar(c, cfgNoturno.copy(metodo = "padrao")) }
+        }
         val dao = FabricaDb.obter(c).dao()
         val pendentes = dao.geracoesFlowPendentes()
         for (item in pendentes) {
-            if (ShopeeAutoPosterService.instancia?.flowEmExecucao(item.id) == true) continue
+            val pacoteAtual = FlowRepositorio.carregar(c, item.id)
+            val motorDesativado = pacoteAtual != null && !FlowRepositorio.ativo(c, pacoteAtual.motor)
+            if (ShopeeAutoPosterService.instancia?.flowEmExecucao(item.id) == true) {
+                if (motorDesativado) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        ShopeeAutoPosterService.instancia?.cancelarFlow(item.id)
+                    }
+                } else {
+                    continue
+                }
+            }
             runCatching { sincronizarComPreferencia(c, dao, item.id, permitirComErro = true) }
                 .onFailure { FabricaLog.w("Geracao", "Postagem ${item.id} preservada ao trocar ordem: ${it.message}") }
         }

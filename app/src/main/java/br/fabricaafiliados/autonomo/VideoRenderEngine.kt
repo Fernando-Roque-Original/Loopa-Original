@@ -7,8 +7,6 @@ import android.media.MediaFormat
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFprobeKit
 import com.arthenica.ffmpegkit.ReturnCode
@@ -17,22 +15,23 @@ import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
-import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 internal class VideoRenderEngine(private val contexto: Context) {
-    suspend fun renderizar(imagens: List<File>, roteiro: String, pasta: File): File {
+    private data class TrechoAudio(val clima: ClimaCena, val duracao: Double)
+    private var trechos = emptyList<TrechoAudio>()
+    suspend fun renderizar(imagens: List<File>, roteiro: String, pasta: File, cenas: List<CenaNarracao> = emptyList()): File {
         VolumeAutomacao.zerar(contexto)
         val wav = File(pasta, "fala.wav")
-        narrar(roteiro, wav)
+        narrar(roteiro, wav, cenas)
         return renderizarComAudio(imagens, roteiro, wav, pasta)
     }
 
     internal suspend fun renderizarComAudio(imagens: List<File>, roteiro: String, wav: File, pasta: File): File {
         require(imagens.size in 1..3 && imagens.all(File::isFile))
-        val semSilencio = File(pasta, "fala-ativa.wav")
-        ffmpeg(listOf("-nostdin", "-y", "-i", wav.path, "-af",
+        val semSilencio = if (trechos.isNotEmpty()) wav else File(pasta, "fala-ativa.wav")
+        if (trechos.isEmpty()) ffmpeg(listOf("-nostdin", "-y", "-i", wav.path, "-af",
             "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-48dB," +
                 "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-48dB,areverse",
             "-c:a", "pcm_s16le", semSilencio.path))
@@ -81,10 +80,10 @@ internal class VideoRenderEngine(private val contexto: Context) {
         }
         ffmpeg(args)
         verificarSaida(saida)
-        return adicionarTrilha(saida, pasta)
+        return adicionarTrilha(saida, pasta, roteiro)
     }
 
-    suspend fun montarClipesFlow(clipes: List<File>, roteiro: String, pasta: File, manterAudio: Boolean = false, manterLegendas: Boolean = false): File {
+    suspend fun montarClipesFlow(clipes: List<File>, roteiro: String, pasta: File, manterAudio: Boolean = false, manterLegendas: Boolean = false, cenas: List<CenaNarracao> = emptyList()): File {
         require(clipes.size in 1..2)
         clipes.forEach { validarClipeFlow(it) }
         val wav = File(pasta, "fala-flow.wav")
@@ -97,10 +96,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
             } == true) { "O vídeo escolhido não tem áudio. Desmarque a opção de locução pronta." }
             duracao = duracaoFonte
         } else {
-            val vozOriginal = File(pasta, "fala-flow-original.wav")
-            narrar(roteiro, vozOriginal)
-            ffmpeg(listOf("-nostdin", "-y", "-i", vozOriginal.path, "-af",
-                "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-48dB", "-c:a", "pcm_s16le", wav.path))
+            narrar(roteiro, wav, cenas)
             duracao = FFprobeKit.getMediaInformation(wav.path).mediaInformation?.duration?.toDoubleOrNull()
                 ?: error("A voz não produziu áudio utilizável.")
         }
@@ -124,41 +120,71 @@ internal class VideoRenderEngine(private val contexto: Context) {
         } + ";" + clipes.indices.joinToString("") { "[v$it]" } + "concat=n=${clipes.size}:v=1:a=0[j];[j]" +
             (if (manterLegendas) "" else "ass=filename=${ass.path}:fontsdir=/system/fonts,") +
             "fade=t=out:st=${numero(total - .22)}:d=0.18[v];" +
-            "[${if (manterAudio) 0 else clipes.size}:a]atempo=${numero(tempo)},loudnorm=I=-16:TP=-1.5:LRA=11,apad,atrim=duration=${numero(total)}[a]"
+            "[${if (manterAudio) 0 else clipes.size}:a]atempo=${numero(tempo)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.84:level=false,apad,atrim=duration=${numero(total)}[a]"
         val saida = File(pasta, "video-flow.mp4")
         ffmpeg((listOf("-nostdin", "-y", "-threads", "2") + clipes.flatMap { listOf("-i", it.path) } + (if (manterAudio) emptyList() else listOf("-i", wav.path)) + listOf(
             "-filter_complex_threads", "2", "-filter_complex", filtros,
             "-map", "[v]", "-map", "[a]", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12", "-b:v", "5M",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-map_metadata", "-1", "-t", numero(total), saida.path)))
         verificarSaida(saida)
-        return if (manterAudio) saida else adicionarTrilha(saida, pasta)
+        return if (manterAudio) saida else adicionarTrilha(saida, pasta, roteiro)
     }
 
-    /** Escolha persistida por montagem: retomar uma renderização não troca a trilha. */
-    private suspend fun adicionarTrilha(video: File, pasta: File): File {
-        val escolha = File(pasta, "trilha-escolhida.txt")
-        val id = synchronized(TRAVA_TRILHA) {
-            val anterior = escolha.takeIf(File::isFile)?.readText()?.trim()
-            if (anterior in TrilhaInstrumental.faixas) requireNotNull(anterior) else {
-                val prefs = contexto.getSharedPreferences("trilha_instrumental", Context.MODE_PRIVATE)
-                TrilhaInstrumental.escolher(prefs.getString("ultima", null)).also {
-                    escolha.writeText(it)
-                    check(prefs.edit().putString("ultima", it).commit()) { "Não foi possível guardar a escolha da música." }
-                }
-            }
+    /** Trilha segue os tempos reais dos WAVs, sem alterar imagens ou fatos do anúncio. */
+    private suspend fun adicionarTrilha(video: File, pasta: File, roteiro: String): File {
+        val duracao = duracaoAudio(video)
+        val cenas = if (trechos.isNotEmpty()) trechos else {
+            val plano = PlanoNarracao.resolver(roteiro)
+            plano.mapIndexed { i, cena -> TrechoAudio(ClimaCena.resolver(cena, i, plano.size), duracao / plano.size) }
         }
-        val musica = File(pasta, "trilha-instrumental.mp3")
-        contexto.assets.open("musicas/$id.mp3").use { entrada -> musica.outputStream().use(entrada::copyTo) }
-        val duracao = FFprobeKit.getMediaInformation(video.path).mediaInformation?.duration?.toDoubleOrNull()
-            ?: error("Não foi possível medir o vídeo para adicionar a trilha.")
+        val faixas = cenas.map { TrilhaInstrumental.paraClima(it.clima) }
+        val duracoes = cenas.map { it.duracao }.toMutableList()
+        duracoes[duracoes.lastIndex] += (duracao - duracoes.sum()).coerceAtLeast(0.0)
+        val blocos = TrilhaInstrumental.agruparBlocos(faixas, duracoes)
+        // Mantém evidência da direção e da continuidade da música no diretório da montagem.
+        File(pasta, "trilha-escolhida.txt").writeText(faixas.first())
+        File(pasta, "trilha-cenas.json").writeText(org.json.JSONArray().apply {
+            cenas.forEachIndexed { i, cena -> put(org.json.JSONObject().put("clima", cena.clima.codigo)
+                .put("faixa", faixas[i]).put("duracao", duracoes[i])) }
+        }.toString())
+        fun n(v: Double) = String.format(Locale.ROOT, "%.5f", v)
+        val audios = blocos.mapIndexed { i, (id, d) ->
+            val fonte = File(pasta, "$id.mp3")
+            if (!fonte.isFile) contexto.assets.open("musicas/$id.mp3").use { entrada ->
+                fonte.outputStream().use(entrada::copyTo)
+            }
+            val bloco = File(pasta, "trilha-bloco-$i.wav")
+            val fade = minOf(.12, d / 4)
+            ffmpeg(listOf("-nostdin", "-y", "-stream_loop", "-1", "-i", fonte.path, "-af",
+                "loudnorm=I=-34:TP=-9:LRA=7,aresample=48000,aformat=channel_layouts=stereo," +
+                    "atrim=duration=${n(d)},asetpts=PTS-STARTPTS,afade=t=in:d=${n(fade)}," +
+                    "afade=t=out:st=${n(d - fade)}:d=${n(fade)}",
+                "-c:a", "pcm_s16le", bloco.path))
+            bloco
+        }
+        val musica = File(pasta, "trilha-instrumental.wav")
+        concatenar(audios, musica, 48000, "stereo")
         val saida = File(pasta, "${video.nameWithoutExtension}-musica.mp4")
-        ffmpeg(listOf("-nostdin", "-y", "-threads", "2", "-i", video.path, "-stream_loop", "-1", "-i", musica.path,
+        // 0:a contém SOMENTE a voz, antes da música: o ducking nunca usa a mistura final.
+        ffmpeg(listOf("-nostdin", "-y", "-threads", "2", "-i", video.path, "-i", musica.path,
             "-filter_complex_threads", "2", "-filter_complex", TrilhaInstrumental.filtro(duracao),
             "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
-            "-t", String.format(Locale.ROOT, "%.5f", duracao), "-movflags", "+faststart", "-map_metadata", "-1", saida.path))
+            "-t", n(duracao), "-movflags", "+faststart", "-map_metadata", "-1", saida.path))
         verificarSaida(saida)
-        FabricaLog.i("TrilhaInstrumental", "Música instrumental CC0: $id; cama -34 LUFS com redução durante a voz.")
+        FabricaLog.i("TrilhaInstrumental", "${cenas.size} cenas, ${blocos.size} blocos musicais; ducking pela voz isolada.")
         return saida
+    }
+
+    private fun duracaoAudio(arquivo: File): Double =
+        FFprobeKit.getMediaInformation(arquivo.path).mediaInformation?.duration?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it > 0 } ?: error("Não foi possível medir o áudio/vídeo.")
+
+    private suspend fun concatenar(arquivos: List<File>, destino: File, taxa: Int, canais: String) {
+        val filtros = arquivos.indices.joinToString(";") {
+            "[$it:a]aresample=$taxa,aformat=channel_layouts=$canais,asetpts=PTS-STARTPTS[a$it]"
+        } + ";" + arquivos.indices.joinToString("") { "[a$it]" } + "concat=n=${arquivos.size}:v=0:a=1[a]"
+        ffmpeg(listOf("-nostdin", "-y") + arquivos.flatMap { listOf("-i", it.path) } + listOf(
+            "-filter_complex", filtros, "-map", "[a]", "-c:a", "pcm_s16le", "-ar", taxa.toString(), destino.path))
     }
 
     /** Queima a foto verdadeira no MP4: acompanha o vídeo também fora do aplicativo. */
@@ -176,7 +202,6 @@ internal class VideoRenderEngine(private val contexto: Context) {
     }
 
     companion object {
-        private val TRAVA_TRILHA = Any()
         fun validarClipeFlow(
             arquivo: File,
             duracaoEsperadaUs: Long? = null,
@@ -221,39 +246,28 @@ internal class VideoRenderEngine(private val contexto: Context) {
         }
     }
 
-    private suspend fun narrar(texto: String, destino: File) = withTimeout(45_000) {
-        suspendCancellableCoroutine<Unit> { c ->
-            var engine: TextToSpeech? = null
-            engine = TextToSpeech(contexto.applicationContext) { status ->
-                val tts = engine ?: return@TextToSpeech
-                if (!c.isActive) { tts.shutdown(); return@TextToSpeech }
-                val voz = tts.voices.orEmpty().filter { it.locale.language == "pt" && it.locale.country == "BR" &&
-                    !it.isNetworkConnectionRequired && "notInstalled" !in it.features }.maxByOrNull { it.quality }
-                if (status != TextToSpeech.SUCCESS || voz == null || tts.setVoice(voz) != TextToSpeech.SUCCESS) {
-                    tts.shutdown()
-                    c.resumeWithException(IllegalStateException("Instale uma voz offline em português (Brasil) no Android."))
-                    return@TextToSpeech
-                }
-                val id = UUID.randomUUID().toString()
-                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) = Unit
-                    override fun onDone(utteranceId: String?) {
-                        tts.shutdown()
-                        if (c.isActive) c.resume(Unit)
-                    }
-                    @Deprecated("Callback de compatibilidade")
-                    override fun onError(utteranceId: String?) {
-                        tts.shutdown()
-                        if (c.isActive) c.resumeWithException(IllegalStateException("O Android não sintetizou a voz."))
-                    }
-                })
-                if (tts.synthesizeToFile(texto, null, destino, id) != TextToSpeech.SUCCESS) {
-                    tts.shutdown()
-                    if (c.isActive) c.resumeWithException(IllegalStateException("Falha ao iniciar a narração."))
-                }
+    private suspend fun narrar(texto: String, destino: File, cenas: List<CenaNarracao>) {
+        val plano = PlanoNarracao.resolver(texto, cenas)
+        val escolha = ConfigVoz(contexto).obter()
+        val originais = plano.indices.map { File(destino.parentFile, "voz-original-$it.wav") }
+        // Todo o Kokoro é encerrado antes da primeira chamada ao FFmpeg.
+        Narrador.comSessao(contexto, escolha) { narrador ->
+            plano.forEachIndexed { i, cena ->
+                narrador.narrar(cena.texto, originais[i], escolha.paraCena(i, ClimaCena.resolver(cena, i, plano.size)))
             }
-            c.invokeOnCancellation { engine?.shutdown() }
         }
+        val ativos = originais.mapIndexed { i, original ->
+            File(destino.parentFile, "voz-cena-$i.wav").also { ativo ->
+                // Remove só o silêncio externo e preserva uma breve pausa entre os trechos.
+                val pausa = if (i == plano.lastIndex) "" else ",apad=pad_dur=0.12"
+                ffmpeg(listOf("-nostdin", "-y", "-i", original.path, "-af",
+                    "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-48dB," +
+                        "areverse,silenceremove=start_periods=1:start_duration=0.03:start_threshold=-48dB,areverse$pausa",
+                    "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", ativo.path))
+            }
+        }
+        trechos = ativos.mapIndexed { i, f -> TrechoAudio(ClimaCena.resolver(plano[i], i, plano.size), duracaoAudio(f)) }
+        concatenar(ativos, destino, 24000, "mono")
     }
 
     private fun verificarSaida(arquivo: File) {

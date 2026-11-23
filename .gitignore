@@ -63,3 +63,9 @@ saida/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Dependências offline reproduzíveis por scripts/preparar_kokoro.py
+vendor/
+*.aar
+*.onnx
+*.bin

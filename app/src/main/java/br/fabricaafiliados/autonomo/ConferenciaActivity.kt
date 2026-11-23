@@ -286,6 +286,14 @@ class ConferenciaActivity : Tela() {
                     .setPrimaryClip(ClipData.newPlainText("Roteiro Shopee", atual.roteiro))
                 aviso("Roteiro copiado.")
             }
+            cardRoteiro.botaoSecundario("Configurar e ouvir vozes offline") {
+                startActivity(Intent(this, VozActivity::class.java))
+            }
+            if (atual.estado in RemontagemVoz.estadosPermitidos) {
+                cardRoteiro.botaoSecundario("Editar clima por cena e remontar com fotos reais") {
+                    editarClimas(atual)
+                }
+            }
         }
 
         val scLegenda = cardRoteiro.subcard()
@@ -315,7 +323,7 @@ class ConferenciaActivity : Tela() {
             cardAcoes.botaoSecundario("Reprovar (Regenerar ou Trocar Foto)") { reprovar(base) }
         }
 
-        if (atual.estado in listOf(Estado.PRONTO.name, Estado.APROVADO.name, Estado.AGENDADO.name, Estado.CONFERIR_PUBLICACAO.name) && existeVideo) {
+        if (atual.estado in listOf(Estado.PRONTO.name, Estado.APROVADO.name, Estado.AGENDADO.name, Estado.AGUARDA_DESBLOQUEIO.name, Estado.CONFERIR_PUBLICACAO.name) && existeVideo) {
             cardAcoes.botaoSecundario("Publicar Imediatamente (Executar Macro Agora)") { publicarAgora() }
             cardAcoes.botaoSecundario("Preparar na Shopee sem clicar em Publicar") { publicarAgora(semPublicar = true) }
         }
@@ -366,6 +374,34 @@ class ConferenciaActivity : Tela() {
      * Devolve `null` quando o arquivo não existe ou está ilegível, para a tela
      * cair na mensagem de indisponibilidade em vez de mostrar uma moldura preta.
      */
+    private fun editarClimas(atual: PostagemAgendada) {
+        val roteiro = atual.roteiro.orEmpty()
+        val cenas = runCatching { NarracaoRepositorio.carregar(this, id, roteiro) }.getOrElse {
+            aviso(it.message ?: "Não foi possível ler as cenas."); return
+        }
+        val campos = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)); setBackgroundColor(COR_CARD)
+        }
+        campos.texto("Refaz o vídeo com as fotos reais do anúncio, a voz configurada e os climas abaixo, inteiramente no celular. O texto permanece igual. Depois, confira e aprove a nova versão.")
+        val seletores = cenas.mapIndexed { i, cena ->
+            campos.texto("Cena ${i + 1}: ${cena.texto}")
+            campos.seletor(listOf("Automático · ${ClimaCena.resolver(cena.copy(clima = null), i, cenas.size).rotulo}") + ClimaCena.entries.map { it.rotulo },
+                ClimaCena.ler(cena.clima)?.let { ClimaCena.entries.indexOf(it) + 1 } ?: 0)
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(campos) }
+        AlertDialog.Builder(this).setTitle("Clima da narração por cena").setView(scroll)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Aplicar às fotos reais") { _, _ ->
+                val editadas = cenas.mapIndexed { i, cena -> cena.copy(clima = seletores[i].selectedItemPosition
+                    .takeIf { it > 0 }?.let { ClimaCena.entries[it - 1].codigo }) }
+                tarefas.launch {
+                    runCatching { RemontagemVoz.iniciar(this@ConferenciaActivity, id, roteiro, editadas) }
+                        .onSuccess { aviso("Montagem local iniciada. A nova versão aguardará conferência."); finish() }
+                        .onFailure { aviso(it.message ?: "Falha ao iniciar a montagem.") }
+                }
+            }.show()
+    }
+
     internal fun medirVideo(uri: Uri): MetadadosVideo? = try {
         contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
             val extrator = android.media.MediaExtractor()
@@ -465,9 +501,10 @@ class ConferenciaActivity : Tela() {
     }
 
     private fun escolherMetodoParaRefazer(base: FotosBase.Conjunto) {
+        val opcoes = MetodoGeracao.opcoesAtivas(FlowRepositorio.desativados(this))
         AlertDialog.Builder(this).setTitle("Método para refazer este vídeo")
-            .setItems(MetodoGeracao.opcoes.map(MetodoGeracao::nome).toTypedArray()) { _, indice ->
-                regenerar(base, MetodoGeracao.opcoes[indice])
+            .setItems(opcoes.map(MetodoGeracao::nome).toTypedArray()) { _, indice ->
+                regenerar(base, opcoes[indice])
             }.setNegativeButton("Cancelar", null).show()
     }
 
@@ -518,13 +555,14 @@ class ConferenciaActivity : Tela() {
         }
         if (servico.estaOcupado()) { aviso("O celular está executando outra tarefa. Aguarde terminar."); return }
         AlertDialog.Builder(this).setTitle("Executar Publicação Agora")
-            .setMessage(if (semPublicar) "A macro prepara o vídeo e a legenda e tenta vincular o produto. Para antes de Publicar, com a tela disponível para você revisar ou escolher outro produto manualmente." else "Ao confirmar, você aprova este vídeo para execução imediata, fora da grade. A macro da Shopee vai abrir o app, isolar este vídeo na galeria e executar os passos automaticamente.")
+            .setMessage(if (semPublicar) "A macro prepara o vídeo e a legenda e tenta vincular o produto. Para antes de Publicar, com a tela disponível para você revisar ou escolher outro produto manualmente." else "Ao confirmar, você aprova este vídeo para execução imediata, fora da grade (funciona mesmo após o limite diário). A macro da Shopee vai abrir o app, isolar este vídeo na galeria e executar os passos automaticamente.")
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Aprovar e Iniciar Agora") { _, _ ->
                 tarefas.launch {
                     when (Publicacao.executar(this@ConferenciaActivity, id, System.currentTimeMillis(), aprovarNaConferencia = true, semPublicar = semPublicar)) {
                         Publicacao.Resultado.EXECUTADA -> { aviso("Automação da Shopee iniciada!"); finish() }
                         Publicacao.Resultado.SEM_MACRO -> aviso("Macro ou acessibilidade indisponível.")
+                        Publicacao.Resultado.SEM_INTERNET -> aviso("Sem conexão com a internet. Conecte-se para publicar na Shopee.")
                         Publicacao.Resultado.FALHOU -> {
                             val atual = db.dao().postagem(id)
                             val motivo = when {

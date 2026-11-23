@@ -19,4 +19,10 @@ class MetodoGeracaoTest {
         assertEquals(AcaoRevisaoVisual.PARAR, RevisaoVisual.decidir(parecer, listOf("Primeira falha"), true))
         assertEquals(AcaoRevisaoVisual.LOCAL, RevisaoVisual.decidir(parecer, listOf("Primeira falha"), false))
     }
+    @Test fun metodosDesativadosSaemDasOpcoesEDaOrdemPadrao() {
+        val desat = setOf("flow")
+        assertEquals(listOf("padrao", "gemini", "local"), MetodoGeracao.opcoesAtivas(desat))
+        assertEquals(listOf("gemini", "local"), MetodoGeracao.ordem("padrao", listOf("gemini", "local"), desat))
+        assertEquals(listOf("local", "gemini"), MetodoGeracao.ordem(null, listOf("local", "flow", "gemini"), desat))
+    }
 }

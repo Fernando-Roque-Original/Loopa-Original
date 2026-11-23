@@ -65,7 +65,8 @@ class ImportacaoVideoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c
             } ?: error("Não foi possível ler o vídeo escolhido.")
             val render = VideoRenderEngine(c)
             val montado = render.montarClipesFlow(listOf(fonte), item.roteiro.orEmpty(), pasta,
-                manterAudio = inputData.getBoolean("audio", false), manterLegendas = inputData.getBoolean("legendas", false))
+                manterAudio = inputData.getBoolean("audio", false), manterLegendas = inputData.getBoolean("legendas", false),
+                cenas = NarracaoRepositorio.carregar(c, id, item.roteiro.orEmpty()))
             val fotos = FotosBase.Conjunto.de(item.fotosBase)
             val foto = (fotos.usadas + fotos.aprovadas).map(::File).first(File::isFile)
             val video = render.incorporarProduto(montado, foto, pasta)

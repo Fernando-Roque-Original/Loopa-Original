@@ -63,6 +63,36 @@ class RegrasTest {
         }
     }
 
+    @Test fun quantidadeDiariaConfiguravelAjustaHorariosNaJanela() {
+        val dia = LocalDate.of(2026, 11, 8)
+        val fuso = ZoneId.of("America/Bahia")
+        for (qtd in listOf(1, 2, 5, 10, 15, 20, 30)) {
+            val agenda = Agenda.horarios(dia, fuso, 42L, qtd)
+            assertEquals("Quantidade $qtd", qtd, agenda.distinct().size)
+            assertEquals(agenda, Agenda.horarios(dia, fuso, 42L, qtd))
+            assertTrue("Ordem crescente para $qtd", agenda.zipWithNext().all { (a, b) -> b > a })
+            assertTrue("Dentro de 08h..22h para $qtd", agenda.all { Instant.ofEpochMilli(it).atZone(fuso).hour in 8..22 })
+        }
+    }
+
+    @Test fun replanejamentoDoRestanteDoDiaRespeitaMargemEFimDoExpediente() {
+        val dia = LocalDate.of(2026, 11, 8)
+        val fuso = ZoneId.of("America/Bahia")
+        val meioDia = dia.atTime(12, 0).atZone(fuso).toInstant().toEpochMilli()
+        val slots = Agenda.horariosRestantes(meioDia, dia, fuso, quantidade = 5)
+        assertEquals(5, slots.size)
+        assertTrue(slots.first() >= meioDia + 20 * 60_000L)
+        assertTrue(slots.zipWithNext().all { (a, b) -> b - a >= 20 * 60_000L })
+        assertTrue(slots.last() <= dia.atTime(22, 50).atZone(fuso).toInstant().toEpochMilli())
+
+        val quaseFim = dia.atTime(22, 10).atZone(fuso).toInstant().toEpochMilli()
+        val poucos = Agenda.horariosRestantes(quaseFim, dia, fuso, quantidade = 5)
+        assertEquals(2, poucos.size)
+
+        val muitoTarde = dia.atTime(22, 35).atZone(fuso).toInstant().toEpochMilli()
+        assertTrue(Agenda.horariosRestantes(muitoTarde, dia, fuso, quantidade = 5).isEmpty())
+    }
+
     @Test fun aceitaProdutoERejeitaDominiosFalsos() {
         val produto = LinkShopee.doTexto("Confira https://shopee.com.br/coisa-i.123.456?abc=1.")
         assertEquals("https://shopee.com.br/product/123/456", produto.toString())

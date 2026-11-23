@@ -208,7 +208,7 @@ internal object MotionDesignLocal {
 
         val fadeOutSt = (duracaoTotalSeg - 0.22).coerceAtLeast(0.5)
         partes += "${streamJunto}ass=filename=$caminhoAss:fontsdir=/system/fonts,fade=t=in:st=0:d=0.18,fade=t=out:st=${num(fadeOutSt)}:d=0.22[v]"
-        partes += "[$idxAudio:a]atempo=${num(tempoAudio)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,apad,atrim=duration=${num(duracaoTotalSeg)}[a]"
+        partes += "[$idxAudio:a]atempo=${num(tempoAudio)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.84:level=false,apad,atrim=duration=${num(duracaoTotalSeg)}[a]"
         return partes.joinToString(";")
     }
 
