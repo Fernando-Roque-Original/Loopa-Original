@@ -17,11 +17,20 @@ O APK mais recente é compilado automaticamente e publicado na aba de Releases d
 
 ## Como funciona
 
-```text
-Compartilhar ou colar link → Em espera → Começar / Começar todos → Fila sequencial → Extração e roteiro
-  → Gemini / Google Flow / Montagem local → Vídeo pronto
-  → Conferência humana → Agenda ou ação imediata
-  → Macro de 19 passos ou preparação sem clicar em Publicar
+> **Chegou agora? Comece pelo [workflow completo do ShopeeMachine](WORKFLOW.md):**
+> fluxogramas, configuração inicial, produção, conferência, publicação,
+> recuperação de falhas e mapa do código.
+
+```mermaid
+flowchart LR
+    A["Link do produto"] --> B["Em espera"]
+    B --> C["Começar"]
+    C --> D["Produzir vídeo"]
+    D --> E["Conferência humana"]
+    E -- "Aprovado" --> F["Agenda ou ação imediata"]
+    F --> G["Publicar ou preparar formulário"]
+    style E fill:#fef3c7,stroke:#b45309,color:#78350f
+    style G fill:#dcfce7,stroke:#15803d,color:#14532d
 ```
 
 1. **Receber:** compartilhe um anúncio com Fábrica Shopee Autônoma ou use
@@ -143,8 +152,10 @@ publicar, mas a Fábrica aguarda o operador confirmar o resultado. Quando deslig
 confirmação observada da Shopee. O banco registra essa distinção em
 `publicacaoObservada`; o app não recebe URL ou recibo oficial de postagem.
 
-A agenda comporta até 15 publicações por dia no fuso configurado. Os horários
-ficam entre 08h15 e 22h45, com deslocamentos determinísticos. Com bloqueio não
+A agenda permite configurar de **1 a 30 publicações por dia**, com **15 por
+padrão**, no fuso configurado. Na grade padrão, os horários ficam entre 08h15 e
+22h45, com deslocamentos determinísticos; outras quantidades redistribuem a
+grade entre 08h e 23h. Com bloqueio não
 seguro, tenta despertar a tela; senha exigida ou falha do Android mantêm espera
 por desbloqueio. Veja [agenda com tela apagada](docs/agendamento-tela-apagada.md).
 
@@ -197,6 +208,7 @@ testes e documentação; o APK não acompanha um push de código.
 
 | Documento | Uso |
 | --- | --- |
+| [Workflow completo](WORKFLOW.md) | Guia de entrada com fluxogramas do produto à publicação e do código ao APK |
 | [Produção e conferência](docs/ajustes-producao-e-conferencia.md) | Controles e validações de 21/11/2026 |
 | [Ordem dos geradores](docs/ordem-geracao.md) | Alternância, sincronização e contas Gemini |
 | [Modo noturno](docs/modo-noturno.md) | Busca a cada meia hora, critérios e método por fluxo |
