@@ -158,6 +158,12 @@ interface FabricaDao {
     @Query("SELECT * FROM PostagemAgendada WHERE id = :id") suspend fun postagem(id: Long): PostagemAgendada?
     @Query("SELECT * FROM PostagemAgendada WHERE produtoId = :id") suspend fun postagemDoProduto(id: Long): PostagemAgendada?
     @Query("SELECT * FROM PostagemAgendada WHERE estado <> 'CANCELADO' ORDER BY id DESC") fun fila(): Flow<List<PostagemAgendada>>
+    @Query("SELECT * FROM PostagemAgendada") suspend fun todasPostagens(): List<PostagemAgendada>
+    @Query("""
+        UPDATE PostagemAgendada SET videoUri = NULL, fotosBase = NULL, atualizadoEm = :agora
+        WHERE id = :id AND estado IN ('PUBLICADO','DESCARTADO','CANCELADO')
+    """)
+    suspend fun limparMidiaFinalizada(id: Long, agora: Long): Int
     @Query("SELECT * FROM PostagemAgendada WHERE estado='AGUARDANDO_FLOW' ORDER BY id")
     suspend fun geracoesFlowPendentes(): List<PostagemAgendada>
     @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE estado='CONFERIR_PUBLICACAO' AND detalhe LIKE 'Preparado sem clicar em Publicar.%'")

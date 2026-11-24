@@ -259,7 +259,10 @@ class PainelActivity : Tela() {
                 aviso(if (total > 0) "$total anúncio(s) na fila. Serão produzidos um por vez." else "Nenhum anúncio aguardando início.")
             }
         }
-        cardFila.textoMuted("Links recebidos ficam em espera. O lote inclui os itens em espera neste momento e segue do mais antigo ao mais novo.")
+        cardFila.botaoSecundario("🧹 Limpar armazenamento (já postados e cache)") {
+            abrirLimpezaArmazenamento()
+        }
+        cardFila.textoMuted("Links recebidos ficam em espera. Toque nos grupos abaixo para abrir ou fechar.")
         fila = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardFila::addView)
 
         // CARD 7: Automações Extras (Discreto no rodapé)
@@ -660,6 +663,51 @@ class PainelActivity : Tela() {
         shape = android.graphics.drawable.GradientDrawable.RECTANGLE
         cornerRadius = dp(20).toFloat()
         setColor(cor)
+    }
+
+    private fun abrirLimpezaArmazenamento() {
+        if (ShopeeAutoPosterService.instancia?.estaOcupado() == true) {
+            aviso("Aguarde a tarefa atual terminar antes de limpar o armazenamento.")
+            return
+        }
+        aviso("Analisando arquivos no armazenamento…")
+        tarefas.launch {
+            val resumo = try {
+                LimpezaArmazenamento.analisar(this@PainelActivity)
+            } catch (e: Exception) {
+                aviso("Não foi possível analisar o armazenamento: ${e.message}")
+                return@launch
+            }
+            if (resumo.vazio) {
+                aviso("Armazenamento limpo! Nenhum arquivo antigo ou já postado para apagar.")
+                return@launch
+            }
+            val detalhes = buildList {
+                if (resumo.videosGaleria > 0) add("• ${resumo.videosGaleria} vídeo(s) na galeria (já postados, descartados ou antigos)")
+                if (resumo.fotosReferenciaGaleria > 0) add("• ${resumo.fotosReferenciaGaleria} foto(s) temporárias do Flow/Gemini")
+                if (resumo.arquivosInternos > 0) add("• ${resumo.arquivosInternos} pasta(s)/arquivo(s) internos de clipes e fotos antigos")
+                if (resumo.pastasCache > 0) add("• ${resumo.pastasCache} pasta(s) de cache temporário")
+            }.joinToString("\n")
+            AlertDialog.Builder(this@PainelActivity)
+                .setTitle("Liberar ${LimpezaArmazenamento.formatarBytes(resumo.bytesTotal)}?")
+                .setMessage(
+                    "Arquivos encontrados para remoção segura:\n\n$detalhes\n\n" +
+                        "Vídeos pendentes, agendados, em produção ou aguardando conferência NÃO serão tocados. " +
+                        "O histórico de publicados continua salvo para controle do limite diário."
+                )
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Apagar agora") { _, _ ->
+                    tarefas.launch {
+                        try {
+                            val feito = LimpezaArmazenamento.limpar(this@PainelActivity)
+                            aviso("Limpeza concluída! ${LimpezaArmazenamento.formatarBytes(feito.bytesTotal)} liberados.")
+                        } catch (e: Exception) {
+                            aviso("Erro na limpeza: ${e.message}")
+                        }
+                    }
+                }
+                .show()
+        }
     }
 
     private fun alternarAgenda() {
