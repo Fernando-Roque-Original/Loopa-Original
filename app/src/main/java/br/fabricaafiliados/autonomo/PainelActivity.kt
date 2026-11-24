@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputType
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -25,6 +26,7 @@ import java.time.format.DateTimeFormatter
 class PainelActivity : Tela() {
     private lateinit var statusBadge: TextView
     private lateinit var statusTexto: TextView
+    private lateinit var botaoModoTrabalho: android.widget.Button
     private lateinit var statusGeminiCota: TextView
     private lateinit var statusTeste: TextView
     private lateinit var publicacao: LinearLayout
@@ -32,6 +34,7 @@ class PainelActivity : Tela() {
     private lateinit var comecarTodos: android.widget.Button
     private lateinit var fila: LinearLayout
     private lateinit var macros: LinearLayout
+    private var macrosCadastradas = emptyList<Macro>()
     private lateinit var cardNoturno: LinearLayout
     private val gruposAbertos = mutableMapOf<GrupoFila, Boolean>().apply {
         GrupoFila.entries.forEach { put(it, it.abertoPorPadrao) }
@@ -46,6 +49,9 @@ class PainelActivity : Tela() {
         val cardHero = raiz.card()
         statusBadge = cardHero.badge("🟢 SISTEMA PRONTO", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
         statusTexto = cardHero.texto("Verificando configuração…", tamanhoSp = 15f)
+
+        botaoModoTrabalho = cardHero.botao("💼 Modo Trabalho") { abrirAcessibilidadeModoTrabalho() }
+        atualizarBotaoModoTrabalho()
 
         cardHero.botao("⚡ Ligar ou Pausar Agenda Diária") { alternarAgenda() }
         fun rotuloLimite(): String {
@@ -211,6 +217,14 @@ class PainelActivity : Tela() {
         }
         cardShopee.addView(parar)
         cardShopee.textoMuted("Quando ligado, a Shopee fica aberta para revisar o produto e publicar manualmente.")
+
+        cardShopee.addView(android.widget.Switch(this).apply {
+            text = "Rolar Shopee Vídeo por 1 minuto após postar"
+            isChecked = Configuracoes.rolarVideoAposPostar(this@PainelActivity)
+            setTextColor(COR_TEXTO_PADRAO)
+            setOnCheckedChangeListener { _, ativo -> Configuracoes.definirRolarVideoAposPostar(this@PainelActivity, ativo) }
+        })
+        cardShopee.textoMuted("Desligado: encerra após postar, fecha a Shopee e apaga a tela sem navegar no feed.")
 
         // CARD 3: Radar de Achadinhos & Mineração com IA
         val cardRadar = raiz.card()
@@ -525,9 +539,10 @@ class PainelActivity : Tela() {
         // Observa macros
         tarefas.launch {
             db.dao().macros().collectLatest { itens ->
+                macrosCadastradas = itens
                 desenharPublicacao(itens)
                 macros.removeAllViews()
-                val outras = itens.filter { it.nome != MacroPadraoShopee.NOME_MACRO_PADRAO }
+                val outras = itens.filter { it.pacote != MacroPadraoShopee.PACOTE_SHOPEE }
                 if (outras.isEmpty()) {
                     macros.textoMuted("Nenhuma macro externa cadastrada.")
                 }
@@ -554,8 +569,10 @@ class PainelActivity : Tela() {
 
     override fun onResume() {
         super.onResume()
+        atualizarBotaoModoTrabalho()
         if (::cardNoturno.isInitialized) desenharModoNoturno()
         atualizarStatusGeminiCota()
+        if (::publicacao.isInitialized && macrosCadastradas.isNotEmpty()) desenharPublicacao(macrosCadastradas)
         tarefas.launch {
             // Processa fila de compartilhamento se houver (exceto se o TesteAutomatico estiver controlando a fila)
             if (!TesteAutomatico.estaExecutando()) {
@@ -587,6 +604,28 @@ class PainelActivity : Tela() {
                 statusTexto.text = "Toque em 'Configurar Chaves' para validar sua API."
             }
         }
+    }
+
+    private fun atualizarBotaoModoTrabalho() {
+        if (!::botaoModoTrabalho.isInitialized) return
+        val ativo = Permissoes.acessibilidadeAtiva(this)
+        val corFundo = if (ativo) Color.parseColor("#B91C1C") else Color.parseColor("#059669")
+        botaoModoTrabalho.text = if (ativo) "🚪 Sair do Modo Trabalho" else "💼 Modo Trabalho"
+        botaoModoTrabalho.setTextColor(Color.WHITE)
+        botaoModoTrabalho.background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(corFundo)
+            cornerRadius = dp(12).toFloat()
+        }
+    }
+
+    private fun abrirAcessibilidadeModoTrabalho() {
+        val ativo = Permissoes.acessibilidadeAtiva(this)
+        aviso(
+            if (ativo) "Desative a acessibilidade da Fábrica para sair do Modo Trabalho."
+            else "Ative a acessibilidade da Fábrica para entrar no Modo Trabalho."
+        )
+        runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .onFailure { aviso("Abra Configurações → Acessibilidade manualmente.") }
     }
 
     private fun horaNoturna(minutos: Int) = "%02d:%02d".format(java.util.Locale.ROOT, minutos / 60, minutos % 60)
@@ -791,6 +830,10 @@ class PainelActivity : Tela() {
      * Inicia o overlay visual de calibração por Bounding Boxes ([CalibracaoOverlayView]).
      */
     private fun iniciarCalibracao(macro: Macro) {
+        if (ShopeeAutoPosterService.instancia?.estaOcupado() == true) {
+            aviso("Aguarde o trabalho atual terminar para calibrar.")
+            return
+        }
         if (!android.provider.Settings.canDrawOverlays(this)) {
             AlertDialog.Builder(this)
                 .setTitle("Autorize a janela flutuante")
@@ -865,15 +908,66 @@ class PainelActivity : Tela() {
         caixa.show()
     }
 
+    private fun adicionarMacroShopee() {
+        val nome = EditText(this).apply {
+            hint = "Nome do celular ou da macro"
+            setSingleLine(true)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(80))
+        }
+        val dialogo = AlertDialog.Builder(this).setTitle("Adicionar macro da Shopee")
+            .setMessage("A nova macro começa com a sequência padrão e calibração independente. Depois selecione e calibre no celular de destino.")
+            .setView(nome).setNegativeButton("Cancelar", null).setPositiveButton("Adicionar", null).create()
+        dialogo.setOnShowListener {
+            val salvar = dialogo.getButton(AlertDialog.BUTTON_POSITIVE)
+            salvar.setOnClickListener {
+                salvar.isEnabled = false
+                tarefas.launch {
+                    runCatching { withContext(Dispatchers.IO) { PerfisMacro.adicionar(this@PainelActivity, nome.text.toString()) } }
+                        .onSuccess { aviso("Macro cadastrada. Escolha-a em Escolher macro ativa para calibrar."); dialogo.dismiss() }
+                        .onFailure { nome.error = it.message; salvar.isEnabled = true }
+                }
+            }
+        }
+        dialogo.show()
+    }
+
     private fun desenharPublicacao(macros: List<Macro>) {
         publicacao.removeAllViews()
         val escolhida = Configuracoes.macroDePublicacao(this)
         val macroAtual = macros.firstOrNull { it.id == escolhida }
             ?: macros.firstOrNull { it.nome == MacroPadraoShopee.NOME_MACRO_PADRAO }
 
+        publicacao.botaoSecundario("Escolher macro ativa") {
+            val shopee = macrosCadastradas.filter { it.pacote == MacroPadraoShopee.PACOTE_SHOPEE }
+            if (shopee.isEmpty()) { aviso("Cadastre uma macro da Shopee primeiro."); return@botaoSecundario }
+            val marcada = shopee.indexOfFirst { it.id == Configuracoes.macroDePublicacao(this) }
+            AlertDialog.Builder(this).setTitle("Macro ativa neste celular")
+                .setSingleChoiceItems(shopee.map { it.nome }.toTypedArray(), marcada) { dialogo, indice ->
+                    if (ShopeeAutoPosterService.instancia?.estaOcupado() == true) {
+                        aviso("Aguarde o trabalho atual terminar para trocar a macro.")
+                        return@setSingleChoiceItems
+                    }
+                    tarefas.launch {
+                        runCatching { PerfisMacro.ativar(this@PainelActivity, shopee[indice].id) }
+                            .onSuccess {
+                                desenharPublicacao(macrosCadastradas)
+                                aviso("Macro ativa: ${shopee[indice].nome}")
+                                dialogo.dismiss()
+                            }.onFailure { aviso(it.message.orEmpty()) }
+                    }
+                }.setNegativeButton("Cancelar", null).show()
+        }
+        publicacao.botaoSecundario("Adicionar macro para outro celular") { adicionarMacroShopee() }
+        publicacao.textoMuted("Cada macro guarda seus próprios passos e calibração. Selecione o perfil e calibre no celular em que ele será usado.")
+
         if (macroAtual != null) {
-            publicacao.badge("✅ MACRO 20 BOXES NOMEADOS ATIVA", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
-            publicacao.texto("O robô identifica os 20 elementos por Bounding Box (acessibilidade + template/cor + fallback coordenadas/OCR) e valida o carrinho laranja.", tamanhoSp = 14f)
+            val calibrados = BoxRepositorio.quantidadeCalibrados(this, macroAtual.id)
+            publicacao.badge("ATIVA · ${macroAtual.nome}", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
+            publicacao.textoMuted(when {
+                calibrados > 0 -> "$calibrados boxes com calibração própria neste celular."
+                macroAtual.nome == MacroPadraoShopee.NOME_MACRO_PADRAO -> "Usando os boxes de referência do Redmi Note 8 e os passos salvos."
+                else -> "Base cadastrada. Calibre e teste no celular de destino antes de usar."
+            })
 
             publicacao.botaoPrimario("🧪 Teste Completo (Produto Aleatório)") {
                 dispararTesteCompleto()
@@ -900,17 +994,30 @@ class PainelActivity : Tela() {
             publicacao.texto("Nenhuma macro da Shopee selecionada.")
         }
 
-        publicacao.botaoSecundario("🔄 Restaurar Macro Padrão (20 Boxes Nomeados)") {
-            tarefas.launch {
-                BoxRepositorio.restaurarPadroes(this@PainelActivity)
-                val id = MacroPadraoShopee.garantirMacroPadrao(this@PainelActivity, forcarRecriar = true)
-                Configuracoes.definirMacroDePublicacao(this@PainelActivity, id)
-                aviso("Macro padrão da Shopee e 20 boxes nomeados restaurados!")
-            }
-        }
-
         if (macroAtual != null) {
-            publicacao.botaoSecundario("🎯 Calibrar Boxes Visuais passo a passo") { iniciarCalibracao(macroAtual) }
+            publicacao.botaoSecundario("Editar passos de ${macroAtual.nome}") {
+                startActivity(Intent(this, MacroEditorActivity::class.java).putExtra("id", macroAtual.id))
+            }
+            publicacao.botaoSecundario("🎯 Calibrar ${macroAtual.nome} passo a passo") { iniciarCalibracao(macroAtual) }
+            publicacao.botaoSecundario("Restaurar sequência e boxes desta macro") {
+                AlertDialog.Builder(this).setTitle("Restaurar ${macroAtual.nome}?")
+                    .setMessage("Os passos e a calibração deste perfil voltarão à base padrão. As outras macros serão preservadas.")
+                    .setNegativeButton("Cancelar", null).setPositiveButton("Restaurar") { _, _ ->
+                        if (ShopeeAutoPosterService.instancia?.estaOcupado() == true) {
+                            aviso("Aguarde o trabalho atual terminar.")
+                        } else tarefas.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    db.salvarMacro(macroAtual.copy(atualizadoEm = System.currentTimeMillis()), MacroPadraoShopee.obterPassos())
+                                    BoxRepositorio.restaurarPadroes(this@PainelActivity, macroAtual.id)
+                                }
+                            }.onSuccess {
+                                desenharPublicacao(macrosCadastradas)
+                                aviso("Macro ${macroAtual.nome} restaurada.")
+                            }.onFailure { aviso(it.message.orEmpty()) }
+                        }
+                    }.show()
+            }
         }
 
         TesteAutomatico.ultimoRelatorio?.let { rel ->

@@ -1,42 +1,79 @@
 # Direção visual, prompts e duração
 
-Documentação revisada em **22/11/2026**. Os pedidos de vídeo enviados aos apps
+Documentação revisada em **24/11/2026**. Os pedidos de vídeo enviados aos apps
 Google são montados em inglês por `PromptFlow`. O Gemini recebe um único pedido
 de 10s/9:16/720×1280/30 fps; o Google Flow recebe duas cenas de 6s no mesmo
-formato, preservando o enquadramento das referências.
+formato, com cortes secos entre vistas completas das referências.
 
 ## Fonte visual e regras dos pedidos
 
 A imagem anexada é a única fonte de características visuais. Título e
-`prompt_visual` produzido pela IA de texto não entram no pedido enviado ao
-gerador (`PromptFlow.gemini` e `PromptFlow.cenas`), evitando que detalhes
-inferidos do título contrariem a foto real. Os nomes do título permanecem na
-legenda do anúncio para identificar o produto.
+`prompt_visual` produzido pela IA de texto não entram como descrição visual no
+pedido enviado ao gerador. No Gemini, o roteiro entra exclusivamente como texto
+a ser falado, junto com a direção de voz; não autoriza inventar detalhes visuais.
+Os nomes do título permanecem na legenda do anúncio para identificar o produto.
+
+Na triagem de novas fotos, a IA também atribui adequação de 0 a 100: prioriza o
+modelo/peças do anúncio e uma vista inteira, nítida, reconhecível e com poucos
+textos sobrepostos. As aprovadas são salvas nessa ordem, priorizando a melhor
+base disponível em vez da primeira foto da extração. Se a avaliação
+estiver indisponível, mantém a ordem de recebimento; bases já salvas e escolhas
+anteriores do operador são preservadas.
+
+O prompt de todos os motores manda comparar as referências e escolher a foto
+mais condizente com o anúncio, sem dar prioridade automática à posição 1. No
+Gemini e Flow, até três fotos compatíveis alimentam cenas diferentes da mesma
+variante. A análise visual aceita cortes entre elas e reprova qualquer close,
+inclusive moderado, zoom e recorte de partes.
+
+No Flow, novos pacotes persistem `referencias_multiplas=true` e recebem uma
+prancha das até três fotos distintas em um único recurso, com instrução para
+transformar cada vista em uma cena separada sem mostrar a colagem. Com uma foto,
+recebem a foto original. Pacotes antigos mantêm a referência anterior, para não
+alterar a identidade de uma geração que já foi enviada.
 
 Direção obrigatória aplicada em todos os prompts de vídeo:
 
 - Mostrar somente o que as fotos mostram, com o produto reconhecível do primeiro ao último quadro.
 - Preservar a silhueta visível, pose, cor, proporções, estampa e enquadramento. Foto parcial não autoriza reconstruir partes ocultas.
-- Plano contínuo com câmera fixa ou deslocamento bidimensional mínimo dentro dos limites da foto.
-- Sem closes de textura, macro, recortes só de detalhes, zoom extremo, órbita ou ângulos novos.
+- Várias cenas com cortes secos entre fotos compatíveis da mesma variante; somente vistas fotografadas, sempre com o produto inteiro.
+- Nenhum close, inclusive moderado; sem zoom, aproximação ou recorte de partes, macro, órbita ou ângulos inventados.
 - Sem mãos acrescentadas, queda, unboxing, funcionamento, elasticidade ou cenário inventados. Uma foto não comprova uma ação.
 - Remover artefatos de interface/marcas d'água sem reinterpretar o produto ou inventar fundo.
 - `PromptFlow.NEGATIVO` incluído literalmente em todos os pedidos.
 
-No Gemini, os intervalos `0.0-1.5s`, `1.5-7.0s` e `7.0-10.0s` mantêm o
-mesmo plano; a atenção inicial vem do produto já visível e da locução.
-O encerramento estabiliza essa vista. No Flow, cada clipe de 6s também mantém
-um plano apoiado na foto. A correção de uma reprovação conserva essas restrições.
-A análise visual passa a reprovar também closes irreconhecíveis e conteúdo inventado.
+A abertura começa no primeiro quadro, com o produto inteiro e a voz entrando
+juntos, sem fade-in, tela preta ou animação lenta de entrada. O roteiro pede um
+gancho curto e enfático ligado ao anúncio. O impacto vem da edição e da fala,
+sem susto genérico, benefícios inventados ou deformação do produto.
+
+No Gemini, o primeiro corte ocorre até 0,8s; as vistas completas mudam em
+`0.8-2.4s`, `2.4-4.6s`, `4.6-7.0s` e o fechamento em `7.0-10.0s`.
+O Flow mantém dois pedidos de 6s, cada um com cortes internos entre as fotos.
+As correções após reprovação conservam o ritmo e a proibição de qualquer close.
+Com menos referências compatíveis, reutiliza a vista completa, sem inventar
+outro lado para obrigar três cenas diferentes.
+
+A montagem local também remove o fade e a entrada elástica do card. A primeira
+foto aparece completa em t=0; havendo duas ou três fotos, o primeiro corte
+ocorre em 0,8s e os demais a cada até 2,4s, alternando as referências por cortes
+secos. Mantém as camadas de fundo, brilho e movimento sutil sem zoom, a duração
+mínima e a locução inteira. Com uma única foto, mantém a vista completa.
 
 ## Voz, legendas e fechamento
 
 A IA de texto retorna `direcao_voz` como cabeçalho separado do `roteiro`. A
 direção indica voz PT-BR ágil, comercial e persuasiva adequada ao nicho, sem
-saudações ou pausas iniciais. A narração efetiva usa uma voz offline PT-BR
-instalada no Android (`TextToSpeech`); `direcao_voz` é exibida na conferência
-para o operador, sem trocar o sintetizador nem narrar o cabeçalho dentro do
-áudio (`RegrasUgc`).
+saudações ou pausas iniciais. No Gemini, o prompt pede voz própria do gerador em PT-BR desde o primeiro
+instante, lendo o roteiro e concluindo o CTA do carrinho. A montagem preserva
+o áudio do clipe sem gerar outra locução ou adicionar outra trilha. Se o clipe
+não tiver faixa de áudio, a montagem para com aviso; não troca a voz em silêncio.
+Os pacotes novos persistem `voz_no_gemini=true`; pacotes antigos sem esse campo
+mantêm o tratamento anterior para não preservar um clipe solicitado mudo.
+
+Flow e montagem local continuam usando a voz offline configurada no app. O
+Flow recebe pedido de vídeo silencioso; a direção de voz aparece na conferência
+sem ser narrada como parte do roteiro.
 
 Na preparação da locução (`VideoRenderEngine`), o silêncio inicial é removido
 antes da montagem (no caminho local, também o silêncio final), preservando o
@@ -69,7 +106,7 @@ O pedido enviado ao gerador **não fixa** a duração final do MP4. Em todos os
 caminhos, `VideoRenderEngine.verificarSaida` exige saída `1080×1920` (H.264 via
 `h264_mediacodec` / NV12 e áudio AAC) com **pelo menos 10 segundos**:
 
-- **Gemini:** solicita 1 clipe de 10s em 9:16; na importação automática,
+- **Gemini:** solicita 1 clipe de 10s em 9:16 com voz própria em PT-BR; na importação automática,
   `GeminiAutomatico` exige apenas proporção **9:16** e duração válida (`> 0`),
   permitindo aproveitar também resultados menores, como clipes de 8s.
 - **Google Flow:** solicita 2 cenas de 6s em 9:16; na importação automática,

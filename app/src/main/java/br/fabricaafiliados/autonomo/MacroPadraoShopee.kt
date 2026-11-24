@@ -1,6 +1,8 @@
 package br.fabricaafiliados.autonomo
 
 import android.content.Context
+import android.os.Build
+import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -13,7 +15,11 @@ import kotlinx.coroutines.withContext
  * por template/cor e fallback automático para coordenadas relativas / OCR.
  */
 object MacroPadraoShopee {
-    const val NOME_MACRO_PADRAO = "Publicação Shopee Vídeo (Calibração PC)"
+    const val NOME_MACRO_PADRAO = "Redmi Note 8"
+    internal const val NOME_NOTE8_LEGADO = "redmi note 8"
+    const val NOME_MOTO_G54 = "Moto G54"
+    const val NOME_POCO_M6_PRO_4G = "Poco M6 Pro 4G"
+    internal const val NOME_LEGADO = "Publicação Shopee Vídeo (Calibração PC)"
     const val PACOTE_SHOPEE = "com.shopee.br"
 
     /**
@@ -285,43 +291,52 @@ object MacroPadraoShopee {
         passoBox("btn_post_final", "Confirmar publicação na tela final (Box)", esperaMs = 9000),
     )
 
-    /**
-     * Garante que a Macro Padrão (19 passos com Boxes Nomeados) exista no banco e esteja selecionada.
-     */
-    suspend fun garantirMacroPadrao(c: Context, forcarRecriar: Boolean = false): Long = withContext(Dispatchers.IO) {
-        val db = FabricaDb.obter(c)
-        val dao = db.dao()
-        val existente = dao.macroPorNome(NOME_MACRO_PADRAO)
-        val passosAtuais = obterPassos()
-
-        val id = if (existente == null) {
-            val macro = Macro(
-                nome = NOME_MACRO_PADRAO,
-                pacote = PACOTE_SHOPEE,
-                atualizadoEm = System.currentTimeMillis()
-            )
-            FabricaLog.i("MacroPadrao", "Criando macro padrão da Shopee com ${passosAtuais.size} passos em boxes nomeados.")
-            db.salvarMacro(macro, passosAtuais)
-        } else {
-            val passosDb = dao.passos(existente.id)
-            val precisaAtualizar = forcarRecriar ||
-                passosDb.size != passosAtuais.size ||
-                passosDb.firstOrNull()?.tipo != TipoPasso.CLICK_BOX.name ||
-                c.getSharedPreferences("operacao", Context.MODE_PRIVATE).getInt("versaoMacroShopee", 0) < 4 ||
-                passosDb.map { it.tipo to it.seletor } != passosAtuais.map { it.tipo to it.seletor }
-            if (precisaAtualizar) {
-                FabricaLog.i("MacroPadrao", "Atualizando macro padrão da Shopee para versão de Boxes Nomeados (${passosAtuais.size} passos).")
-                db.salvarMacro(existente.copy(atualizadoEm = System.currentTimeMillis()), passosAtuais)
+    /** Migra a macro existente sem mudar seu ID e cria bases independentes para os 3 celulares. */
+    suspend fun garantirMacroPadrao(
+        c: Context,
+        forcarRecriar: Boolean = false,
+        banco: FabricaDb = FabricaDb.obter(c),
+        modelo: String = Build.MODEL,
+    ): Long = withContext(Dispatchers.IO) {
+        banco.withTransaction {
+            val dao = banco.dao()
+            val existente = dao.macroPorNomeEPacote(NOME_MACRO_PADRAO, PACOTE_SHOPEE)
+                ?: dao.macroPorNomeEPacote(NOME_NOTE8_LEGADO, PACOTE_SHOPEE)
+                ?: dao.macroPorNomeEPacote(NOME_LEGADO, PACOTE_SHOPEE)
+            val passos = obterPassos()
+            val id = if (existente == null) {
+                banco.salvarMacro(Macro(nome = NOME_MACRO_PADRAO, pacote = PACOTE_SHOPEE), passos)
+            } else {
+                if (existente.nome != NOME_MACRO_PADRAO) dao.atualizarMacro(existente.copy(nome = NOME_MACRO_PADRAO))
+                // Ajustes e passos editados pelo operador não são sobrescritos em cada abertura.
+                if (forcarRecriar || c.getSharedPreferences("operacao", Context.MODE_PRIVATE).getInt("versaoMacroShopee", 0) < 4) {
+                    banco.salvarMacro(existente.copy(nome = NOME_MACRO_PADRAO, atualizadoEm = System.currentTimeMillis()), passos)
+                }
+                existente.id
             }
-            existente.id
-        }
+            val selecionada = Configuracoes.macroDePublicacao(c)?.let { dao.macro(it) }
+                ?.takeIf { it.pacote == PACOTE_SHOPEE }
+            BoxRepositorio.migrarLegado(c, selecionada?.id ?: id)
 
-        // Se nenhuma macro estiver configurada para publicação, ativa esta imediatamente
-        if (Configuracoes.macroDePublicacao(c) == null || forcarRecriar) {
-            Configuracoes.definirMacroDePublicacao(c, id)
-        }
+            val moto = dao.macroPorNomeEPacote(NOME_MOTO_G54, PACOTE_SHOPEE)?.id
+                ?: banco.salvarMacro(Macro(nome = NOME_MOTO_G54, pacote = PACOTE_SHOPEE), passos)
+            BoxRepositorio.semearDeAssetSeVazio(c, moto, "perfis_macro/moto_g54.json")
 
-        c.getSharedPreferences("operacao", Context.MODE_PRIVATE).edit().putInt("versaoMacroShopee", 4).apply()
-        id
+            val poco = dao.macroPorNomeEPacote(NOME_POCO_M6_PRO_4G, PACOTE_SHOPEE)?.id
+                ?: banco.salvarMacro(Macro(nome = NOME_POCO_M6_PRO_4G, pacote = PACOTE_SHOPEE), passos)
+            BoxRepositorio.semearDeAssetSeVazio(c, poco, "perfis_macro/poco_m6_pro_4g.json")
+
+            if (selecionada == null || forcarRecriar) {
+                val inicial = when {
+                    forcarRecriar -> id
+                    modelo.contains("moto", true) && modelo.contains("g54", true) -> moto
+                    modelo.contains("2312fpca6g", true) || (modelo.contains("poco", true) && modelo.contains("m6", true)) -> poco
+                    else -> id
+                }
+                Configuracoes.definirMacroDePublicacao(c, inicial)
+            }
+            check(c.getSharedPreferences("operacao", Context.MODE_PRIVATE).edit().putInt("versaoMacroShopee", 4).commit())
+            id
+        }
     }
 }

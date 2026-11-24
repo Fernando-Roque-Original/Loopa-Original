@@ -35,13 +35,14 @@ ficam em `app/schemas/br.fabricaafiliados.autonomo.FabricaDb/`.
 | --- | --- |
 | `Produto` | Origem única, URL canônica, loja/item com índice composto único, título e URLs das imagens |
 | `PostagemAgendada` | Uma postagem por produto, horário único, estado, URI/hash, roteiro/legenda, fotos de base e registro de aprovação/publicação |
-| `Macro` / `PassoMacro` | Pacote alvo, sequência ordenada, seletores, texto, gestos e pausas |
+| `Macro` / `PassoMacro` | Biblioteca de perfis por nome/celular, pacote alvo, sequência ordenada, seletores, texto, gestos e pausas |
 | `ConfiguracaoApp` | Provedor/modelo/endpoint, referência da chave, setup, agenda e fuso |
 
 As chaves de API ficam cifradas via Android Keystore. Preferências operacionais
 registram macro escolhida, confirmação manual, preparação sem publicar, ordem
 dos geradores e contas Gemini; essas contas guardam e-mails, não senhas.
 
+- `filesDir/perfis_macro/<macroId>/`: boxes calibrados e templates independentes por macro; a migração preserva a macro legada/ID e suas referências de template. A preferência `macroPublicacao` escolhe o perfil, e o executor/calibrador mantêm o ID durante a operação.
 - `filesDir/videos/<id>/`: fotos de base persistentes para conferência e regeneração.
 - `filesDir/flow/<id>/pacote.json`: prompts, motor, ordem, versão, direção de voz,
   indisponibilidades e contas Gemini já tentadas.

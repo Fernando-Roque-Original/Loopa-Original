@@ -34,8 +34,9 @@ internal object FlowAutomatico {
                 s.proximaCena?.let { s.atualizar(it.copy(ultimoErro = null)) } ?: s
             }
             val item = dao.postagem(id) ?: error("Postagem indisponível.")
-            val foto = FotosBase.Conjunto.de(item.fotosBase).usadas.firstOrNull()?.let(::File)
-                ?: error("Foto de referência indisponível.")
+            val foto = withContext(Dispatchers.IO) {
+                ReferenciasGemini.paraFlow(svc, id, FotosBase.Conjunto.de(item.fotosBase), pacote.referenciasMultiplas)
+            }
             val (uri, hash) = withContext(Dispatchers.IO) {
                 FlowRepositorio.exportarFoto(svc, id, foto) to VideoRenderEngine(svc).hash(foto)
             }

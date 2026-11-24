@@ -100,7 +100,7 @@ class CalibradorPassosService : Service() {
         dica = TextView(this).apply {
             setTextColor(Color.WHITE)
             textSize = 12f
-            text = "Toque em “Calibrar Box” e selecione ou desenhe o elemento na tela."
+            text = "${macro?.nome} · Toque em “Calibrar Box” e selecione ou desenhe o elemento na tela."
         }.also(coluna::addView)
 
         val trilha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -183,7 +183,7 @@ class CalibradorPassosService : Service() {
             b.setTextColor(if (ativo) Color.WHITE else Color.parseColor("#D1D5DB"))
         }
         val p = passos[indice]
-        val box = BoxRepositorio.obter(this, nomeBoxAtual())
+        val box = BoxRepositorio.obter(this, nomeBoxAtual(), macroId)
         val infoBox = if (box != null) {
             "box=(${"%.3f".format(box.x)},${"%.3f".format(box.y)} ${"%.3f".format(box.w)}x${"%.3f".format(box.h)})"
         } else {
@@ -226,7 +226,7 @@ class CalibradorPassosService : Service() {
         }
         val tela = acess.tamanhoTela()
         val nomeBox = nomeBoxAtual()
-        val boxSalvoPx = BoxRepositorio.obter(this, nomeBox)?.paraCaixaPx(tela.x, tela.y)
+        val boxSalvoPx = BoxRepositorio.obter(this, nomeBox, macroId)?.paraCaixaPx(tela.x, tela.y)
         val (candidatosVisiveis, _) = acess.coletarCandidatosComMapa(pacote)
 
         val overlay = CalibracaoOverlayView(
@@ -271,7 +271,7 @@ class CalibradorPassosService : Service() {
         if (!indiceValido()) { FilaLocal.notificar(this, "Nenhum passo selecionado para calibrar."); return }
         val tela = acess.tamanhoTela()
         val atual = passos[indice]
-        val anterior = BoxRepositorio.obter(this, captura.nome)
+        val anterior = BoxRepositorio.obter(this, captura.nome, macroId)
         val cand = captura.candidato
         val caixa = captura.caixa
 
@@ -287,7 +287,7 @@ class CalibradorPassosService : Service() {
                     val recorteH = caixa.height.coerceIn(2, (bmp.height - recorteY).coerceAtLeast(1))
                     val recorte = Bitmap.createBitmap(bmp, recorteX, recorteY, recorteW, recorteH)
                     try {
-                        BoxRepositorio.salvarTemplateBitmap(this@CalibradorPassosService, captura.nome, recorte)
+                        BoxRepositorio.salvarTemplateBitmap(this@CalibradorPassosService, captura.nome, recorte, macroId)
                     } finally {
                         recorte.recycle()
                     }
@@ -332,7 +332,7 @@ class CalibradorPassosService : Service() {
                 templateArquivo = arquivoTemplate,
                 atualizadoEm = System.currentTimeMillis(),
             )
-            BoxRepositorio.salvar(this@CalibradorPassosService, boxNovo)
+            BoxRepositorio.salvar(this@CalibradorPassosService, boxNovo, macroId)
 
             val novoPasso = if (atual.tipo == TipoPasso.TYPE_TEXT.name) {
                 atual.copy(

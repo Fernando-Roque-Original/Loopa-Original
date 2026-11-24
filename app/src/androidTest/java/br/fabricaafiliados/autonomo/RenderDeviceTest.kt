@@ -63,9 +63,8 @@ class RenderDeviceTest {
             val leitor = MediaMetadataRetriever()
             try {
                 leitor.setDataSource(saida.path)
-                // O quadro zero tem fade de entrada intencional. Medir depois dele distingue
-                // barras pretas permanentes do fechamento/entrada que cobrem o quadro todo.
-                val primeiro = requireNotNull(leitor.getFrameAtTime(400_000, MediaMetadataRetriever.OPTION_CLOSEST))
+                // Abertura sem fade: o primeiro quadro já deve mostrar o cenário e a foto.
+                val primeiro = requireNotNull(leitor.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST))
                 try {
                     for (x in listOf(4, 1076)) {
                         val media = (300..1600 step 10).map { y -> luminancia(primeiro.getPixel(x, y)) }.average()
@@ -92,6 +91,49 @@ class RenderDeviceTest {
                     }
                     println("RENDER_LOCAL_OK fotos=$quantidadeFotos contrasteCard=$contrasteCard contrasteFundo=$contrasteFundo legenda=$brancosLegenda tamanho=${saida.length()}")
                 } finally { meio.recycle() }
+            } finally { leitor.release() }
+        } finally { pasta.deleteRecursively() }
+    }
+
+    @Test fun tresFotosAbremSemFadeECortamEmOitoDecimosSemZoom() = runBlocking {
+        val c = InstrumentationRegistry.getInstrumentation().targetContext
+        val pasta = File(c.cacheDir, "teste-cenas-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val cores = listOf(android.graphics.Color.RED, android.graphics.Color.GREEN, android.graphics.Color.BLUE)
+            val fotos = cores.mapIndexed { i, cor ->
+                File(pasta, "foto-$i.png").also { foto ->
+                    val b = Bitmap.createBitmap(300, 500, Bitmap.Config.ARGB_8888)
+                    try {
+                        b.eraseColor(cor)
+                        foto.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    } finally { b.recycle() }
+                }
+            }
+            val audio = File(pasta, "voz.wav").apply { writeBytes(wav(segundos = 3)) }
+            val saida = VideoRenderEngine(c).renderizarComAudio(fotos,
+                "Veja este produto. Clica no carrinho laranja aqui embaixo.", audio, pasta)
+            val leitor = MediaMetadataRetriever()
+            try {
+                leitor.setDataSource(saida.path)
+                assertTrue(leitor.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() >= 10_000)
+                for ((tempo, foto) in listOf(0L to 0, 700_000L to 0, 950_000L to 1, 4_000_000L to 2, 6_000_000L to 0, 8_500_000L to 1)) {
+                    val quadro = requireNotNull(leitor.getFrameAtTime(tempo, MediaMetadataRetriever.OPTION_CLOSEST))
+                    try {
+                        // Quatro pontos no produto devem manter a foto inteira reconhecível, sem entrada lenta/zoom.
+                        for ((x, y) in listOf(300 to 650, 780 to 650, 300 to 1500, 780 to 1500)) {
+                            val p = quadro.getPixel(x, y)
+                            val canais = listOf(android.graphics.Color.red(p), android.graphics.Color.green(p), android.graphics.Color.blue(p))
+                            assertTrue("Foto $foto ausente em t=$tempo ponto=$x,$y RGB=$canais",
+                                canais[foto] > 150 && canais.filterIndexed { i, _ -> i != foto }.all { canais[foto] > it + 50 })
+                        }
+                        if (tempo == 0L) {
+                            val destino = File(c.filesDir, "homologacao-cenas").apply { mkdirs() }
+                            File(destino, "primeiro-quadro.png").outputStream().use { quadro.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                            saida.copyTo(File(destino, "tres-fotos.mp4"), overwrite = true)
+                        }
+                    } finally { quadro.recycle() }
+                }
+                println("CENAS_DINAMICAS_OK primeiroQuadroVisivel corte0800ms tresFotos semZoom")
             } finally { leitor.release() }
         } finally { pasta.deleteRecursively() }
     }

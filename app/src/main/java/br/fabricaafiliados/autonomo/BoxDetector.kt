@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
+import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -279,20 +280,23 @@ internal object BoxRepositorio {
     private const val PASTA_TEMPLATES = "box_templates"
     private val lock = Any()
 
-    @Volatile
-    private var cacheUsuario: MutableMap<String, BoxDefinicao>? = null
+    private val cacheUsuario = mutableMapOf<String, MutableMap<String, BoxDefinicao>>()
 
-    fun pastaTemplates(c: Context): File = File(c.filesDir, PASTA_TEMPLATES).apply { mkdirs() }
+    private fun pastaPerfil(c: Context, macroId: Long?): File =
+        if (macroId != null && macroId > 0) File(c.filesDir, "perfis_macro/$macroId").apply { mkdirs() } else c.filesDir
 
-    fun obterTodos(c: Context): Map<String, BoxDefinicao> {
+    fun pastaTemplates(c: Context, macroId: Long? = Configuracoes.macroDePublicacao(c)): File =
+        File(pastaPerfil(c, macroId), PASTA_TEMPLATES).apply { mkdirs() }
+
+    fun obterTodos(c: Context, macroId: Long? = Configuracoes.macroDePublicacao(c)): Map<String, BoxDefinicao> {
         val combinados = LinkedHashMap<String, BoxDefinicao>()
         combinados.putAll(MacroPadraoShopee.BOXES_PADRAO)
-        combinados.putAll(carregarUsuario(c))
+        combinados.putAll(carregarUsuario(c, macroId))
         return combinados.mapValues { (_, box) -> aplicarProtecoesGaleria(box) }
     }
 
-    fun obter(c: Context, nome: String): BoxDefinicao? =
-        (carregarUsuario(c)[nome] ?: MacroPadraoShopee.BOXES_PADRAO[nome])?.let(::aplicarProtecoesGaleria)
+    fun obter(c: Context, nome: String, macroId: Long? = Configuracoes.macroDePublicacao(c)): BoxDefinicao? =
+        (carregarUsuario(c, macroId)[nome] ?: MacroPadraoShopee.BOXES_PADRAO[nome])?.let(::aplicarProtecoesGaleria)
 
     /** Calibrações antigas podem guardar IDs/classes genéricos; mantenha a geometria sem perder a identidade. */
     internal fun aplicarProtecoesGaleria(box: BoxDefinicao): BoxDefinicao = when (box.nome) {
@@ -325,11 +329,12 @@ internal object BoxRepositorio {
         else -> box
     }
 
-    fun salvar(c: Context, box: BoxDefinicao) {
+    fun salvar(c: Context, box: BoxDefinicao, macroId: Long? = Configuracoes.macroDePublicacao(c)) {
         synchronized(lock) {
-            val mapa = carregarUsuario(c)
+            val mapa = LinkedHashMap(carregarUsuario(c, macroId))
             mapa[box.nome] = box.copy(atualizadoEm = System.currentTimeMillis())
-            persistir(c, mapa)
+            persistir(c, mapa, macroId)
+            cacheUsuario[pastaPerfil(c, macroId).absolutePath] = mapa
         }
         FabricaLog.i(
             "BoxRepositorio",
@@ -338,16 +343,16 @@ internal object BoxRepositorio {
         )
     }
 
-    fun salvarTemplateBitmap(c: Context, nomeBox: String, bitmap: Bitmap): String? {
+    fun salvarTemplateBitmap(c: Context, nomeBox: String, bitmap: Bitmap, macroId: Long? = Configuracoes.macroDePublicacao(c)): String? {
         return try {
             val seguro = nomeBox.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(64)
             val nomeArquivo = "$seguro.png"
-            val destino = File(pastaTemplates(c), nomeArquivo)
+            val destino = File(pastaTemplates(c, macroId), nomeArquivo)
             FileOutputStream(destino).use { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 92, out)
             }
             FabricaLog.i("BoxRepositorio", "Template visual salvo para '$nomeBox': ${destino.absolutePath} (${bitmap.width}x${bitmap.height})")
-            nomeArquivo
+            destino.relativeTo(c.filesDir).invariantSeparatorsPath
         } catch (e: Exception) {
             FabricaLog.w("BoxRepositorio", "Falha ao salvar template visual de '$nomeBox': ${e.message}")
             null
@@ -356,51 +361,91 @@ internal object BoxRepositorio {
 
     fun carregarTemplateBitmap(c: Context, arquivo: String?): Bitmap? {
         if (arquivo.isNullOrBlank()) return null
-        val f = File(pastaTemplates(c), arquivo)
+        val f = if ('/' in arquivo) File(c.filesDir, arquivo) else File(c.filesDir, "$PASTA_TEMPLATES/$arquivo")
+        if (!f.canonicalPath.startsWith(c.filesDir.canonicalPath + File.separator)) return null
         if (!f.isFile) return null
         return runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
     }
 
-    fun restaurarPadroes(c: Context) {
+    fun restaurarPadroes(c: Context, macroId: Long? = Configuracoes.macroDePublicacao(c)) {
         synchronized(lock) {
-            cacheUsuario = LinkedHashMap()
-            File(c.filesDir, ARQUIVO_JSON).delete()
+            val pasta = pastaPerfil(c, macroId)
+            AtomicFile(File(pasta, ARQUIVO_JSON)).delete()
+            cacheUsuario.remove(pasta.absolutePath)
         }
-        FabricaLog.i("BoxRepositorio", "Boxes calibrados restaurados para os padrões da Shopee.")
+        FabricaLog.i("BoxRepositorio", "Boxes do perfil $macroId restaurados para os padrões da Shopee.")
     }
 
-    private fun carregarUsuario(c: Context): MutableMap<String, BoxDefinicao> {
-        cacheUsuario?.let { return it }
-        synchronized(lock) {
-            cacheUsuario?.let { return it }
+    fun quantidadeCalibrados(c: Context, macroId: Long): Int = synchronized(lock) {
+        carregarUsuario(c, macroId).size
+    }
+
+    /** Uma única migração: preserva os boxes e templates legados no perfil que já estava em uso. */
+    fun migrarLegado(c: Context, macroId: Long) = synchronized(lock) {
+        val prefs = c.getSharedPreferences("perfis_macro", Context.MODE_PRIVATE)
+        if (prefs.contains("donoLegado")) return@synchronized
+        val antigo = File(c.filesDir, ARQUIVO_JSON)
+        val destino = File(pastaPerfil(c, macroId), ARQUIVO_JSON)
+        if (antigo.isFile && !destino.isFile) {
+            val mapa = LinkedHashMap(carregarUsuario(c, null).mapValues { (_, box) ->
+                box.copy(templateArquivo = box.templateArquivo?.let { if ('/' in it) it else "$PASTA_TEMPLATES/$it" })
+            })
+            persistir(c, mapa, macroId)
+            cacheUsuario[pastaPerfil(c, macroId).absolutePath] = mapa
+        }
+        check(prefs.edit().putLong("donoLegado", macroId).commit())
+    }
+
+    /** Semeia boxes pré-calibrados de um asset embutido somente se o perfil ainda não tiver calibração própria. */
+    fun semearDeAssetSeVazio(c: Context, macroId: Long, assetPath: String) = synchronized(lock) {
+        val pasta = pastaPerfil(c, macroId)
+        val destino = File(pasta, ARQUIVO_JSON)
+        if (destino.isFile || File(destino.path + ".bak").isFile) return@synchronized
+        runCatching {
+            val bruto = c.assets.open(assetPath).bufferedReader().use { it.readText() }
+            val arr = JSONArray(bruto)
             val mapa = LinkedHashMap<String, BoxDefinicao>()
-            val f = File(c.filesDir, ARQUIVO_JSON)
-            if (f.isFile) {
-                runCatching {
-                    val arr = JSONArray(f.readText())
-                    for (i in 0 until arr.length()) {
-                        val b = BoxDefinicao.fromJson(arr.getJSONObject(i))
-                        mapa[b.nome] = b
-                    }
-                }.onFailure { e ->
-                    FabricaLog.w("BoxRepositorio", "JSON de boxes corrompido, usando padrões: ${e.message}")
-                }
+            for (i in 0 until arr.length()) {
+                val b = BoxDefinicao.fromJson(arr.getJSONObject(i)).copy(templateArquivo = null)
+                mapa[b.nome] = b
             }
-            cacheUsuario = mapa
-            return mapa
+            if (mapa.isNotEmpty()) {
+                persistir(c, mapa, macroId)
+                cacheUsuario[pasta.absolutePath] = mapa
+                FabricaLog.i("BoxRepositorio", "Perfil $macroId semeado com ${mapa.size} boxes pré-calibrados de $assetPath.")
+            }
+        }.onFailure { e ->
+            FabricaLog.w("BoxRepositorio", "Falha ao semear $assetPath no perfil $macroId: ${e.message}")
         }
     }
 
-    private fun persistir(c: Context, mapa: Map<String, BoxDefinicao>) {
+    private fun carregarUsuario(c: Context, macroId: Long?): MutableMap<String, BoxDefinicao> = synchronized(lock) {
+        val pasta = pastaPerfil(c, macroId)
+        cacheUsuario[pasta.absolutePath]?.let { return@synchronized it }
+        val mapa = LinkedHashMap<String, BoxDefinicao>()
+        val f = AtomicFile(File(pasta, ARQUIVO_JSON))
+        if (f.baseFile.isFile || File(f.baseFile.path + ".bak").isFile) {
+            runCatching {
+                val arr = JSONArray(f.openRead().bufferedReader().use { it.readText() })
+                for (i in 0 until arr.length()) {
+                    val b = BoxDefinicao.fromJson(arr.getJSONObject(i))
+                    mapa[b.nome] = b
+                }
+            }.onFailure { e ->
+                FabricaLog.w("BoxRepositorio", "JSON de boxes do perfil $macroId corrompido, usando padrões: ${e.message}")
+            }
+        }
+        cacheUsuario[pasta.absolutePath] = mapa
+        mapa
+    }
+
+    private fun persistir(c: Context, mapa: Map<String, BoxDefinicao>, macroId: Long?) {
         val arr = JSONArray()
         for (b in mapa.values) arr.put(b.toJson())
-        val f = File(c.filesDir, ARQUIVO_JSON)
-        val tmp = File(c.filesDir, "$ARQUIVO_JSON.tmp")
-        tmp.writeText(arr.toString(2))
-        if (!tmp.renameTo(f)) {
-            f.writeText(arr.toString(2))
-            tmp.delete()
-        }
+        val f = AtomicFile(File(pastaPerfil(c, macroId), ARQUIVO_JSON))
+        val stream = f.startWrite()
+        try { stream.write(arr.toString(2).toByteArray()); f.finishWrite(stream) }
+        catch (e: Exception) { f.failWrite(stream); throw e }
     }
 
     private fun fmt(v: Float) = String.format(Locale.ROOT, "%.3f", v)

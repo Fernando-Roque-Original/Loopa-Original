@@ -138,7 +138,8 @@ internal object Publicacao {
                     CoroutineScope(Dispatchers.IO).launch {
                         resolver(c, postagemId, desfecho.isSuccess, desfecho.getOrDefault(false), manual,
                             motivoFalha = desfecho.exceptionOrNull()?.message, banco = db, semPublicar = prepararSomente,
-                            interrompida = desfecho.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+                            interrompida = desfecho.exceptionOrNull() is kotlinx.coroutines.CancellationException,
+                            falhaShopee = desfecho.exceptionOrNull() as? FalhaMacroShopee)
                     }
                 }
             }
@@ -186,7 +187,7 @@ internal object Publicacao {
      */
     internal suspend fun resolver(c: Context, postagemId: Long, sucesso: Boolean, observado: Boolean, manual: Boolean,
                                   motivoFalha: String? = null, banco: FabricaDb = FabricaDb.obter(c), semPublicar: Boolean = false,
-                                  interrompida: Boolean = false) {
+                                  interrompida: Boolean = false, falhaShopee: FalhaMacroShopee? = null) {
         GaleriaHelper.restaurarTodos(c)
         val dao = banco.dao()
         val agora = System.currentTimeMillis()
@@ -195,6 +196,11 @@ internal object Publicacao {
                 dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.CONFERIR_PUBLICACAO.name,
                     "Execução interrompida. Confira na Shopee antes de repetir a publicação.", agora)
                 ResumoAgenda.atualizar(c)
+                return
+            }
+            if (falhaShopee != null) {
+                encerrarFallback(dao, postagemId, falhaShopee, agora)
+                FilaLocal.distribuir(c, banco = banco, agora = agora)
                 return
             }
             val motivo = motivoFalha?.let { "A macro falhou: $it" } ?: "A macro falhou. A postagem continua pendente."
@@ -241,6 +247,21 @@ internal object Publicacao {
         }
         FilaLocal.atualizarAlarme(c)
         ResumoAgenda.atualizar(c)
+    }
+
+    /** Retira apenas o item que falhou da agenda; os demais continuam aprovados. */
+    internal suspend fun encerrarFallback(dao: FabricaDao, id: Long, falha: FalhaMacroShopee, agora: Long) {
+        val motivo = if (falha.envioIniciado) {
+            "Envio já iniciado; confira na Shopee antes de repetir. ${falha.message.orEmpty()}"
+        } else {
+            "Falhou nas duas tentativas; produto pulado na agenda. ${falha.message.orEmpty()}"
+        }
+        if (falha.envioIniciado) {
+            dao.mudarEstado(id, Estado.EXECUTANDO.name, Estado.CONFERIR_PUBLICACAO.name, motivo, agora)
+            dao.limparHorario(id, agora)
+        } else {
+            dao.devolverParaConferencia(id, motivo, agora)
+        }
     }
 
     /** Variaveis que a macro pode usar nos passos de digitacao. */

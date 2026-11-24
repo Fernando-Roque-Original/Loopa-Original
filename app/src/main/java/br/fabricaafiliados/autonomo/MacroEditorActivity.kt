@@ -48,7 +48,7 @@ class MacroEditorActivity : Tela() {
             lista.botao("Editar este passo") { editar(i) }
             lista.botao("Testar este passo") {
                 val atual = macro ?: return@botao
-                if (ShopeeAutoPosterService.instancia?.testarPasso(atual.pacote, p) != true)
+                if (ShopeeAutoPosterService.instancia?.testarPasso(atual.pacote, p, atual.id) != true)
                     aviso("Ative a acessibilidade ou aguarde a execução atual.")
             }
             if (i > 0) lista.botao("Subir passo") { mover(i, i - 1) }

@@ -50,6 +50,15 @@ O botão **Compartilhe para Ganhar** da tela intermediária do afiliado não é
 usado para obter o link. Nenhum destinatário de WhatsApp, SMS ou outra rede é
 selecionado. A cópia do link usa a área de transferência do Android.
 
+Desde 24/11/2026, falhas de navegação/cópia/extração de um candidato permitem
+**uma única repetição do mesmo produto**, reabrindo o ranking e localizando o
+título novamente. A identificação de Compartilhar espera até oito segundos pela
+barra e aceita rótulos explícitos, mantendo o bloqueio a ícones ambíguos. Se a
+segunda tentativa falhar, registra o motivo e passa ao próximo candidato.
+A abertura da lista também tem uma repetição; se não recuperar, passa à outra
+fonte. Cancelamento, fim da janela e o teto global de seis minutos continuam
+encerrando a busca sem novas tentativas.
+
 O app pula anúncios já recebidos, incluindo removidos, comparando loja/item,
 URL canônica e origem. A seleção salva a fonte e os sinais observados no
 registro do horário (`CicloNoturno`); não transforma uma sugestão da IA em dado
@@ -91,3 +100,17 @@ disparos; horários entregues fora da janela de meia hora são descartados.
 
 As migrações Room 2→3→4 preservam a fila existente. Testes e evidências estão
 no [guia de validação](testes.md).
+
+## Fallback na postagem e scroll final
+
+A macro padrão de Shopee Vídeo também permite uma repetição completa, apenas
+antes de iniciar Publicar. Após a segunda falha, a postagem volta a `PRONTO`,
+sem aprovação/horário, e a agenda segue com os demais produtos. Se já iniciou
+Publicar, preserva em `CONFERIR_PUBLICACAO`, sem repetir um envio incerto.
+Macros personalizadas por coordenadas não possuem esse limite de envio
+identificável e conservam seu comportamento anterior.
+
+No painel, em **Publicação Automática Shopee**, a opção **Rolar Shopee Vídeo por
+1 minuto após postar** vem ligada. Desligar pula a navegação no feed e mantém
+o encerramento: fechar Shopee, retornar ao app e apagar a tela. Preparar sem
+publicar e testes seguros continuam parando antes da publicação.

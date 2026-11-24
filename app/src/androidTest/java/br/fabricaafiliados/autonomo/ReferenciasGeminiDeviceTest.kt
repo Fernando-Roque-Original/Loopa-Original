@@ -40,7 +40,15 @@ class ReferenciasGeminiDeviceTest {
             val selecionadas = ReferenciasGemini.selecionar(FotosBase.Conjunto(
                 listOf(copia.path) + fotos.map { it.path }, listOf(fotos.first().path)))
             assertEquals(fotos.take(3), selecionadas)
+            val conjunto = FotosBase.Conjunto(fotos.map { it.path }, selecionadas.map { it.path })
+            assertEquals(selecionadas.first(), ReferenciasGemini.paraFlow(c, 2, conjunto, multiplas = false))
+            val flow = ReferenciasGemini.paraFlow(c, 2, conjunto, multiplas = true)
+            assertEquals("referencias-flow.jpg", flow.name)
+            assertNotEquals(selecionadas.first(), flow)
+            assertEquals(fotos.first(), ReferenciasGemini.paraFlow(c, 3,
+                FotosBase.Conjunto(listOf(fotos.first().path), listOf(fotos.first().path)), multiplas = true))
             val prancha = ReferenciasGemini.prancha(c, 1, selecionadas)
+            assertArrayEquals(prancha.readBytes(), flow.readBytes())
             val b = BitmapFactory.decodeFile(prancha.path)
             try {
                 assertEquals(1440, b.width)

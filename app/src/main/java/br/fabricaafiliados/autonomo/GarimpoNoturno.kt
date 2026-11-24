@@ -1,5 +1,6 @@
 package br.fabricaafiliados.autonomo
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -17,10 +18,18 @@ internal object GarimpoNoturno {
         val ui = FlowInterface(svc, SHOPEE)
         val vistos = mutableSetOf<String>()
         val principal = AgendaNoturna.fonte(slot)
-        for (fonte in listOf(principal, if (principal == "tendencia") "mais_vendidos" else "tendencia")) {
+        fontes@ for (fonte in listOf(principal, if (principal == "tendencia") "mais_vendidos" else "tendencia")) {
             verificar()
-            abrirRanking(svc, ui, fonte)
-            repeat(3) { pagina ->
+            try {
+                TentativaShopee.executar(aoRepetir = { verificar() }) { verificar(); abrirRanking(svc, ui, fonte) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                verificar()
+                FabricaLog.w("GarimpoNoturno", "Fonte $fonte indisponível após duas tentativas: ${e.message}")
+                continue
+            }
+            for (pagina in 0..2) {
                 verificar()
                 val tela = svc.tamanhoTela()
                 val candidatos = aguardarLista(ui, fonte, tela.y)
@@ -29,51 +38,77 @@ internal object GarimpoNoturno {
                     if (vistos.size >= 10) return null
                     if (!vistos.add(candidato.titulo)) continue
                     svc.atualizarPopupTrabalho("Conferindo produto: ${candidato.titulo.take(65)}")
-                    val alvoAtual = ui.nos().firstOrNull { it.texto.trim() == candidato.titulo }
-                        ?: continue
-                    ui.tocar(alvoAtual)
-                    val fimDetalhe = android.os.SystemClock.elapsedRealtime() + 20_000
-                    while (ui.nos().none { it.resourceId.substringAfterLast('/') == "labelProductPageProductName" || it.texto.equals("Compartilhe para Ganhar", true) }) {
-                        check(android.os.SystemClock.elapsedRealtime() < fimDetalhe) { "O detalhe do produto não carregou." }
-                        delay(300)
-                    }
-                    val paginaNormal = ui.nos().any { it.resourceId.substringAfterLast('/') == "labelProductPageProductName" }
-                    if (!paginaNormal) {
-                        val nome = ui.esperar("O detalhe do afiliado não confirmou o produto selecionado.", 20_000) {
-                            it.texto.length >= 20 && RegrasUgc.validarProdutoNoTexto(it.texto, candidato.titulo).valido &&
-                                !it.texto.contains("Compartilhe", true)
+                    val produto = try {
+                        TentativaShopee.executar(aoRepetir = { erro ->
+                            verificar()
+                            FabricaLog.w("GarimpoNoturno", "${candidato.titulo.take(65)}: ${erro.message}; repetindo uma vez.")
+                            svc.atualizarPopupTrabalho("Tentando novamente o mesmo produto (2/2)…")
+                            restaurarRanking(svc, ui, fonte, pagina)
+                        }) {
+                            val alvoAtual = ui.nos().firstOrNull { it.texto.trim() == candidato.titulo }
+                                ?: error("O produto selecionado não está mais visível no ranking.")
+                            ui.tocar(alvoAtual)
+                            val fimDetalhe = android.os.SystemClock.elapsedRealtime() + 20_000
+                            while (ui.nos().none { it.resourceId.substringAfterLast('/') == "labelProductPageProductName" || it.texto.equals("Compartilhe para Ganhar", true) }) {
+                                check(android.os.SystemClock.elapsedRealtime() < fimDetalhe) { "O detalhe do produto não carregou." }
+                                delay(300)
+                            }
+                            val paginaNormal = ui.nos().any { it.resourceId.substringAfterLast('/') == "labelProductPageProductName" }
+                            if (!paginaNormal) {
+                                val nome = ui.esperar("O detalhe do afiliado não confirmou o produto selecionado.", 20_000) {
+                                    it.texto.length >= 20 && RegrasUgc.validarProdutoNoTexto(it.texto, candidato.titulo).valido &&
+                                        !it.texto.contains("Compartilhe", true)
+                                }
+                                // Caminho solicitado: tocar novamente no nome, antes de compartilhar.
+                                ui.tocar(nome)
+                            }
+                            val nomeNormal = ui.esperar("A página normal do anúncio não abriu. Nenhum link foi copiado.", 25_000) {
+                                it.resourceId.substringAfterLast('/') == "labelProductPageProductName" &&
+                                    RegrasUgc.validarProdutoNoTexto(it.texto, candidato.titulo).valido
+                            }
+                            verificar()
+                            val fotosNativas = ui.nos().filter { it.resourceId.substringAfterLast('/').startsWith("imageProduct_") }
+                                .map { it.resourceId.substringAfterLast('/').removePrefix("imageProduct_") }
+                                .filter { it.matches(Regex("[A-Za-z0-9_-]{20,100}")) }
+                                .distinct().take(3).map { "https://down-br.img.susercontent.com/file/$it" }
+                            // O título pode carregar antes dos ícones da barra. Aguarda a barra sem
+                            // supor que qualquer ícone da direita seja Compartilhar.
+                            val limiteCompartilhar = android.os.SystemClock.elapsedRealtime() + 8_000
+                            var compartilhar = RankingNoturno.compartilharAnuncio(ui.nos(), tela.x)
+                            while (compartilhar == null && android.os.SystemClock.elapsedRealtime() < limiteCompartilhar) {
+                                verificar()
+                                delay(350)
+                                compartilhar = RankingNoturno.compartilharAnuncio(ui.nos(), tela.x)
+                            }
+                            checkNotNull(compartilhar) { "Não foi possível identificar Compartilhar na página normal do anúncio." }
+                            ui.tocar(compartilhar)
+                            val copiar = ui.esperar("Copiar Link indisponível na página normal do anúncio.", 15_000) {
+                                it.texto.equals("Copiar Link", true) || it.contentDesc.equals("Copiar Link", true)
+                            }
+                            ui.tocar(copiar)
+                            val texto = LeituraLinkNoturno.ler(svc)
+                            val link = LinkShopee.doTexto(texto) ?: error("A Shopee não copiou um link de anúncio válido.")
+                            verificar()
+                            val produto = withContext(Dispatchers.IO) {
+                                val canonica = ExtratorShopee.resolverAnuncio(link.toString())
+                                val ids = requireNotNull(LinkShopee.ids(canonica.toHttpUrl()))
+                                if (fotosNativas.isNotEmpty()) Produto(origem = link.toString(), urlCanonica = canonica,
+                                    lojaId = ids.first, itemId = ids.second, titulo = candidato.titulo, imagens = JSONArray(fotosNativas).toString())
+                                else ExtratorShopee.extrair(Produto(origem = canonica, titulo = nomeNormal.texto))
+                            }
+                            check(RegrasUgc.validarProdutoNoTexto(produto.titulo.orEmpty(), candidato.titulo).valido) {
+                                "O link copiado não corresponde ao produto selecionado. Busca interrompida."
+                            }
+                            produto
                         }
-                        // Caminho solicitado: tocar novamente no nome, antes de compartilhar.
-                        ui.tocar(nome)
-                    }
-                    val nomeNormal = ui.esperar("A página normal do anúncio não abriu. Nenhum link foi copiado.", 25_000) {
-                        it.resourceId.substringAfterLast('/') == "labelProductPageProductName" &&
-                            RegrasUgc.validarProdutoNoTexto(it.texto, candidato.titulo).valido
-                    }
-                    verificar()
-                    val fotosNativas = ui.nos().filter { it.resourceId.substringAfterLast('/').startsWith("imageProduct_") }
-                        .map { it.resourceId.substringAfterLast('/').removePrefix("imageProduct_") }
-                        .filter { it.matches(Regex("[A-Za-z0-9_-]{20,100}")) }
-                        .distinct().take(3).map { "https://down-br.img.susercontent.com/file/$it" }
-                    val compartilhar = RankingNoturno.compartilharAnuncio(ui.nos(), tela.x)
-                        ?: error("Não foi possível identificar Compartilhar na página normal do anúncio.")
-                    ui.tocar(compartilhar)
-                    val copiar = ui.esperar("Copiar Link indisponível na página normal do anúncio.", 15_000) {
-                        it.texto.equals("Copiar Link", true) || it.contentDesc.equals("Copiar Link", true)
-                    }
-                    ui.tocar(copiar)
-                    val texto = LeituraLinkNoturno.ler(svc)
-                    val link = LinkShopee.doTexto(texto) ?: error("A Shopee não copiou um link de anúncio válido.")
-                    verificar()
-                    val produto = withContext(Dispatchers.IO) {
-                        val canonica = ExtratorShopee.resolverAnuncio(link.toString())
-                        val ids = requireNotNull(LinkShopee.ids(canonica.toHttpUrl()))
-                        if (fotosNativas.isNotEmpty()) Produto(origem = link.toString(), urlCanonica = canonica,
-                            lojaId = ids.first, itemId = ids.second, titulo = candidato.titulo, imagens = JSONArray(fotosNativas).toString())
-                        else ExtratorShopee.extrair(Produto(origem = canonica, titulo = nomeNormal.texto))
-                    }
-                    check(RegrasUgc.validarProdutoNoTexto(produto.titulo.orEmpty(), candidato.titulo).valido) {
-                        "O link copiado não corresponde ao produto selecionado. Busca interrompida."
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        verificar()
+                        FabricaLog.w("GarimpoNoturno", "Produto pulado após duas tentativas: ${candidato.titulo.take(65)}: ${e.message}")
+                        svc.atualizarPopupTrabalho("Produto indisponível após duas tentativas; buscando outro…")
+                        if (!retornarAoRanking(svc, ui, fonte, pagina)) continue@fontes
+                        continue
                     }
                     val dao = FabricaDb.obter(svc).dao()
                     val duplicado = dao.produtoPeloPar(requireNotNull(produto.lojaId), requireNotNull(produto.itemId)) != null ||
@@ -86,9 +121,7 @@ internal object GarimpoNoturno {
                         return ProdutoGarimpado(produto, evidencia)
                     }
                     svc.atualizarPopupTrabalho("Produto já visto; procurando outro anúncio…")
-                    abrirRanking(svc, ui, fonte)
-                    repeat(pagina) { svc.despacharGesto(.5f, .79f, .5f, .43f, 420); delay(900) }
-                    aguardarLista(ui, fonte, tela.y)
+                    if (!retornarAoRanking(svc, ui, fonte, pagina)) continue@fontes
                 }
                 if (vistos.size >= 10) return null
                 svc.despacharGesto(.5f, .79f, .5f, .43f, 420)
@@ -96,6 +129,23 @@ internal object GarimpoNoturno {
             }
         }
         return null
+    }
+
+    private suspend fun retornarAoRanking(svc: ShopeeAutoPosterService, ui: FlowInterface, fonte: String, pagina: Int): Boolean = try {
+        restaurarRanking(svc, ui, fonte, pagina)
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        FabricaLog.w("GarimpoNoturno", "Ranking $fonte indisponível ao voltar: ${e.message}; seguindo para a outra fonte.")
+        false
+    }
+
+    private suspend fun restaurarRanking(svc: ShopeeAutoPosterService, ui: FlowInterface, fonte: String, pagina: Int) {
+        abrirRanking(svc, ui, fonte)
+        aguardarLista(ui, fonte, svc.tamanhoTela().y)
+        repeat(pagina) { svc.despacharGesto(.5f, .79f, .5f, .43f, 420); delay(900) }
+        aguardarLista(ui, fonte, svc.tamanhoTela().y)
     }
 
     private suspend fun abrirRanking(svc: ShopeeAutoPosterService, ui: FlowInterface, fonte: String) {

@@ -19,7 +19,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import java.io.File
 
-internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val modoTesteSeguro: Boolean = false) {
+internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val modoTesteSeguro: Boolean = false, private var perfilMacroId: Long? = Configuracoes.macroDePublicacao(svc)) {
     private data class CardConfirmadoBusca(
         val textoCard: String,
         val centerY: Int,
@@ -27,10 +27,14 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
     )
     private var cardConfirmadoNaBusca: CardConfirmadoBusca? = null
     private var usandoCurtidos = false
+    var publicacaoIniciada: Boolean = false
+        private set
 
     suspend fun reproduzir(macro: Macro, passos: List<PassoMacro>, variaveis: Map<String, String> = emptyMap()) {
+        perfilMacroId = macro.id
         usandoCurtidos = false
         cardConfirmadoNaBusca = null
+        publicacaoIniciada = false
         require(passos.isNotEmpty() && passos.size <= 100)
         require(macro.pacote != svc.packageName) { "Escolha outro aplicativo para a macro." }
         VolumeAutomacao.zerar(svc)
@@ -113,6 +117,10 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
             }
 
             try {
+                // Marca ANTES do toque: uma falha/timeout depois dele pode esconder um envio real.
+                if (macro.pacote == MacroPadraoShopee.PACOTE_SHOPEE && nomeBox.startsWith("btn_post", true)) {
+                    publicacaoIniciada = true
+                }
                 executar(macro.pacote, p, variaveis)
                 val dur = System.currentTimeMillis() - inicioPasso
                 FabricaLog.d("MacroEngine", "Passo ${i + 1}/${passos.size} concluído em ${dur}ms")
@@ -375,6 +383,11 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
 
     private suspend fun executarPosPostagemShopee(pacote: String) {
         try {
+            if (!Configuracoes.rolarVideoAposPostar(svc)) {
+                svc.atualizarPopupTrabalho("Saindo da Shopee e voltando ao app…")
+                svc.fecharShopeeEVoltar()
+                return
+            }
             FabricaLog.i("MacroEngine", "Iniciando navegação humanizada de 60s no Live e Vídeo da Shopee…")
             svc.atualizarPopupTrabalho("Navegando no Live e Vídeo (60s)…", "NÃO MEXA · Pós-postagem")
 
@@ -500,7 +513,7 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                     esperarMiniaturaUnica(pacote)
                     nome
                 } else null
-                val def = BoxRepositorio.obter(svc, nomeBox)
+                val def = BoxRepositorio.obter(svc, nomeBox, perfilMacroId)
                 if (def != null && def.pularSeIds.isNotEmpty()) {
                     val (cands, _) = svc.coletarCandidatosComMapa(pacote)
                     val jaAvancou = cands.any { c -> c.visible && def.pularSeIds.any { BoxDetector.idBate(c.resourceId, it) } }
@@ -511,6 +524,7 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                 }
                 val semFallback = def?.exigirMetadado == true
                 val box = svc.detectarBox(
+                    macroId = perfilMacroId,
                     nomeBox = nomeBox,
                     pacote = pacote,
                     timeoutMs = if (temCoord) 3_500L else 8_000L,
@@ -643,6 +657,7 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         if (n == null && seletor.startsWith("box:")) {
             val nomeBox = seletor.removePrefix("box:").trim()
             val box = svc.detectarBox(
+                    macroId = perfilMacroId,
                 nomeBox = nomeBox,
                 pacote = pacote,
                 timeoutMs = if (reutilizarEditavelAberto) 1_500L else 3_000L,
@@ -1028,6 +1043,7 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
 
         // Fallback apenas quando não há fotos de referência (nunca coordenada cega).
         val box = svc.detectarBox(
+            macroId = perfilMacroId,
             nomeBox = "adicionar_produto",
             pacote = pacote,
             timeoutMs = 2_000L,

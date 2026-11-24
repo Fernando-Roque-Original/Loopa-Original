@@ -1,0 +1,59 @@
+name: Publicar APK no GitHub
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Preparar vozes offline Kokoro
+        run: python3 scripts/preparar_kokoro.py
+
+      - name: Compilar APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk FabricaAfiliados.apk
+
+      - name: Publicar APK em GitHub Releases (latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Fábrica Afiliados — Último APK
+          body: |
+            APK compilado automaticamente a partir da branch `main` (`${{ github.sha }}`).
+
+            ### Perfis pré-calibrados inclusos
+            - **Redmi Note 8**
+            - **Moto G54**
+            - **Poco M6 Pro 4G**
+
+            ### Instalação no Android
+            1. Baixe `FabricaAfiliados.apk` nos arquivos abaixo.
+            2. Permita a instalação de fontes desconhecidas se o Android solicitar.
+            3. Abra o app e escolha o perfil do seu celular em **Escolher macro ativa** (ele já é selecionado automaticamente nos modelos suportados).
+          files: FabricaAfiliados.apk
+          make_latest: true
+          overwrite_files: true

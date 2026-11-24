@@ -40,7 +40,7 @@ internal object AnaliseVideoProduto {
                     try { desenhar(frame, i, 1, "VIDEO: QUADRO ${i+1}") } finally { frame.recycle() }
                 }
                 val jpeg = ByteArrayOutputStream().use { prancha.compress(Bitmap.CompressFormat.JPEG, 88, it); it.toByteArray() }
-                ClienteIa(Provedor.valueOf(cfg.provedor), cfg.modelo, cfg.endpoint, Segredos(c).ler(cfg.credencialAlias))
+                ClienteIa.deConfiguracao(c, cfg)
                     .conferirVideoProduto(jpeg, titulo)
             } finally { leitor.release(); prancha.recycle() }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e

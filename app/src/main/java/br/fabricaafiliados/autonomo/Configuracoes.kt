@@ -42,6 +42,12 @@ internal object Configuracoes {
      */
     fun confirmacaoManual(c: Context): Boolean = prefs(c).getBoolean(CHAVE_CONFIRMAR, false)
 
+    /** Mantém o comportamento anterior até o operador desativar a navegação final. */
+    fun rolarVideoAposPostar(c: Context): Boolean = prefs(c).getBoolean("rolarVideoAposPostar", true)
+    fun definirRolarVideoAposPostar(c: Context, ativa: Boolean) {
+        check(prefs(c).edit().putBoolean("rolarVideoAposPostar", ativa).commit())
+    }
+
     fun pararAntesPublicar(c: Context): Boolean = prefs(c).getBoolean("pararAntesPublicar", false)
     fun definirPararAntesPublicar(c: Context, ativa: Boolean) {
         check(prefs(c).edit().putBoolean("pararAntesPublicar", ativa).commit())

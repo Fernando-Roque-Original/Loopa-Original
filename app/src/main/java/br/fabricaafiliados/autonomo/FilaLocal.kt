@@ -456,7 +456,7 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             FabricaLog.sessaoAtual.registrarEtapa("extracao_shopee", System.currentTimeMillis() - inicioExtracao, true, produto.titulo.orEmpty().take(50))
 
             val inicioIa = System.currentTimeMillis()
-            val ia = ClienteIa(Provedor.valueOf(cfg.provedor), cfg.modelo, cfg.endpoint, Segredos(c).ler(cfg.credencialAlias))
+            val ia = ClienteIa.deConfiguracao(c, cfg)
             val conteudo = ia.criar(produto)
             NarracaoRepositorio.salvar(c, id, conteudo.roteiro, conteudo.cenas)
             FabricaLog.sessaoAtual.registrarEtapa("gerar_conteudo_ia", System.currentTimeMillis() - inicioIa, true, "legenda=${conteudo.legenda.length} chars")
@@ -465,13 +465,15 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             val existentes = baseAnterior.aprovadas.filter(FotosBase::existe)
             val caminhos = if (existentes.isNotEmpty()) existentes else {
                 val imagemBytes = JSONArray(produto.imagens)
-                val aprovadas = mutableListOf<Pair<ByteArray, String>>()
+                val avaliadas = mutableListOf<Pair<Pair<ByteArray, String>, Int>>()
                 for (i in 0 until minOf(4, imagemBytes.length())) {
                     runCatching {
                         val (bytes, mime) = ExtratorShopee.baixarImagem(imagemBytes.getString(i))
-                        if (ia.aprovarImagem(bytes, mime, requireNotNull(produto.titulo))) aprovadas += bytes to mime
+                        val parecer = ia.avaliarImagem(bytes, mime, requireNotNull(produto.titulo))
+                        if (parecer.aprovada) avaliadas += (bytes to mime) to parecer.adequacao
                     }
                 }
+                val aprovadas = avaliadas.sortedByDescending { it.second }.map { it.first }.toMutableList()
                 if (aprovadas.isEmpty()) {
                     for (i in 0 until minOf(3, imagemBytes.length())) {
                         runCatching { ExtratorShopee.baixarImagem(imagemBytes.getString(i)) }.getOrNull()?.let {

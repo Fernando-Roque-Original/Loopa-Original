@@ -1,5 +1,6 @@
 package br.fabricaafiliados.autonomo
 
+import android.content.Context
 import android.util.Base64
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -18,6 +19,7 @@ internal class ClienteIa(
     private val modelo: String,
     endpoint: String,
     private val token: String,
+    private val fallback: ClienteIa? = null,
 ) {
     private val base: HttpUrl? = if (provedor == Provedor.OPENAI_COMPATIVEL) endpoint.toHttpUrlOrNull()?.takeIf {
         it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null
@@ -148,18 +150,19 @@ internal class ClienteIa(
         val r = perguntar(
             """
             Compare as FOTOS REAIS DO ANÚNCIO na linha superior com os três QUADROS DO VÍDEO na linha inferior.
-            As fotos são vistas complementares; a FOTO REAL 1 define a variante principal. Ignore variantes diferentes nas fotos secundárias.
-            Um detalhe pode aparecer em qualquer foto da mesma variante; não reprove porque ele está oculto na primeira foto.
+            Examine todas as FOTOS REAIS e aceite como referência principal a foto mais condizente com o produto do anúncio que permita reconhecê-lo inteiro e nítido. A posição 1 não define obrigatoriamente a variante.
+            Compare os três quadros à mesma variante escolhida entre as fotos; ignore variantes diferentes e nunca aceite misturá-las.
+            Um detalhe pode aparecer em qualquer foto da mesma variante; não reprove porque ele está oculto em outra foto.
             Não exija lados não demonstrados nem invente características pelo título.
             Aprove somente se o MESMO produto aparecer nos três quadros, preservando formato,
             modelo, peças, estampa e cor, sem transformações em objetos diferentes.
             Não basta ser da mesma categoria. Produto ausente, parecido ou dúvida devem reprovar.
-            Reprove closes de textura, macros e recortes só de detalhes que impeçam reconhecer o produto.
+            Reprove QUALQUER close, inclusive moderado, zoom ou recorte de partes do produto, mesmo que reconhecíveis. O produto inteiro deve permanecer enquadrado. Se nenhuma foto mostrar o item inteiro, aceite somente o enquadramento mais amplo comprovado, sem reconstruir partes ausentes.
             Reprove roupas ou objetos flutuando ou levitando no ar sem apoio físico.
             Aceite manequim simples sem rosto ou apoio neutro (cama, mesa, bancada ou prateleira) usados apenas para sustentar o produto naturalmente sem fazê-lo flutuar.
             Reprove partes, lados, acessórios extras, mãos, pessoas reais ou demonstrações inventadas que não aparecem nas fotos.
             A foto estática só comprova aparência, não comprova funcionamento, elasticidade ou uma ação.
-            O produto deve manter a silhueta e o enquadramento visíveis na referência principal.
+            Aceite cortes secos e múltiplas cenas entre as vistas completas fotografadas da mesma variante. Cada quadro pode corresponder a uma foto diferente; não exija uma única pose/enquadramento durante todo o vídeo. Mantenha a silhueta e as proporções da referência correspondente a cada cena.
             Ignore apenas textos de interface e marcas d'água da referência; não exija que sejam reproduzidos. Responda JSON:
             {"aprovado":false,"confianca":0.0,"motivo":"explicação curta em português"}.
             """.trimIndent(), JSONObject().put("produto", titulo).toString(), colagem, "image/jpeg", maxTokens = 300)
@@ -168,24 +171,46 @@ internal class ClienteIa(
             r.optString("motivo", "Correspondência não confirmada.").take(220))
     }
 
-    fun aprovarImagem(imagem: ByteArray, mime: String, titulo: String): Boolean = try {
-        perguntar(
+    data class AvaliacaoImagem(val aprovada: Boolean, val adequacao: Int)
+
+    fun avaliarImagem(imagem: ByteArray, mime: String, titulo: String): AvaliacaoImagem = try {
+        val resposta = perguntar(
             """
             Avalie se esta foto representa legitimamente o produto informado ou seu uso/detalhe.
-            Responda exclusivamente em formato JSON { "aprovada": true } ou { "aprovada": false }.
+            Responda exclusivamente em JSON { "aprovada": true, "adequacao": 0 }.
+            adequacao é uma nota inteira de 0 a 100 para escolher a melhor foto BASE de um vídeo deste anúncio.
+            Dê a maior nota à foto mais condizente com o produto do título: modelo e peças corretos,
+            produto inteiro, nítido, reconhecível, bem enquadrado, com poucos textos sobrepostos.
+            Dê notas menores a detalhes isolados, recortes, tabelas de medidas, colagens e variantes de outro modelo.
+            O título ajuda a identificar o produto; não invente cor, aparência ou partes que a foto não mostre.
             CRITÉRIOS DE APROVAÇÃO:
             1. Aprove se a imagem mostrar o produto informado (visão do item, detalhes, peças ou aplicação).
             2. REPROVE apenas se houver rostos humanos frontais ou retratos nítidos de pessoas.
             3. REPROVE banners que sejam somente cupons, tabelas de frete ou que não mostrem o produto.
             Fotos de catálogo e demonstração são APROVADAS.
             """.trimIndent(), JSONObject().put("produto", titulo).toString(), imagem, mime, maxTokens = 256
-        ).optBoolean("aprovada", true)
+        )
+        AvaliacaoImagem(resposta.optBoolean("aprovada", true), resposta.optInt("adequacao", 0).coerceIn(0, 100))
     } catch (_: Exception) {
-        true
+        AvaliacaoImagem(true, 0)
     }
 
     private fun perguntar(instrucao: String, entrada: String, imagem: ByteArray? = null,
                          mime: String = "image/jpeg", maxTokens: Int = 1024): JSONObject {
+        return try {
+            perguntarDireto(instrucao, entrada, imagem, mime, maxTokens)
+        } catch (e: Exception) {
+            val fb = fallback ?: throw e
+            FabricaLog.w(
+                "ClienteIa",
+                "Provedor primário ($provedor/$modelo) falhou (${e.message}); acionando fallback (${fb.provedor}/${fb.modelo})."
+            )
+            fb.perguntarDireto(instrucao, entrada, imagem, mime, maxTokens)
+        }
+    }
+
+    private fun perguntarDireto(instrucao: String, entrada: String, imagem: ByteArray? = null,
+                                mime: String = "image/jpeg", maxTokens: Int = 1024): JSONObject {
         val b64 = imagem?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
         val requisicao = if (provedor == Provedor.GEMINI) {
             val partes = JSONArray().put(JSONObject().put("text", entrada))
@@ -208,7 +233,11 @@ internal class ClienteIa(
                 .put(JSONObject().put("role", "user").put("content", if (b64 == null) entrada else partes))
             val dados = JSONObject().put("model", modelo).put("messages", mensagens)
                 .put("response_format", JSONObject().put("type", "json_object")).put("max_tokens", maxTokens)
-            val url = requireNotNull(base).newBuilder().addPathSegments("chat/completions").build()
+            val urlBase = requireNotNull(base)
+            if (urlBase.host.endsWith("nvidia.com", ignoreCase = true) || modelo.contains("nemotron", ignoreCase = true)) {
+                dados.put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
+            }
+            val url = urlBase.newBuilder().addPathSegments("chat/completions").build()
             Request.Builder().url(url).header("Authorization", "Bearer $token").post(dados.toString().toRequestBody(JSON))
         }
         val resposta = HTTP.newCall(requisicao.build()).execute().use { r ->
@@ -225,7 +254,12 @@ internal class ClienteIa(
                 .joinToString("") { it.optString("text") }
             if (txt.isBlank()) error("O Gemini retornou texto vazio.")
             txt
-        } else resposta.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+        } else {
+            val msg = resposta.getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+            val txt = if (msg.isNull("content")) "" else msg.optString("content", "")
+            if (txt.isBlank()) error("O provedor de IA retornou resposta vazia.")
+            txt
+        }
         return extrairJsonObjeto(texto)
     }
 
@@ -245,9 +279,17 @@ internal class ClienteIa(
         return JSONObject(limpo)
     }
 
-    private companion object {
+    internal companion object {
         val JSON = "application/json".toMediaType()
         val HTTP = OkHttpClient.Builder().followRedirects(false).callTimeout(60, TimeUnit.SECONDS).build()
+
+        fun deConfiguracao(c: Context, cfg: ConfiguracaoApp): ClienteIa = ClienteIa(
+            provedor = Provedor.valueOf(cfg.provedor),
+            modelo = cfg.modelo,
+            endpoint = cfg.endpoint,
+            token = Segredos(c).ler(cfg.credencialAlias),
+            fallback = FallbackIa.lerCliente(c),
+        )
     }
 }
 

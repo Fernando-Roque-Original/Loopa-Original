@@ -97,6 +97,79 @@ class CalibracaoRemotaReceiver : BroadcastReceiver() {
                 )
             }
 
+            "config_ia" -> if (BuildConfig.DEBUG) {
+                val pendente = goAsync()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    try {
+                        val provedor = Provedor.valueOf(intent.getStringExtra("provedor") ?: Provedor.OPENAI_COMPATIVEL.name)
+                        val modelo = intent.getStringExtra("modelo").orEmpty().trim()
+                        val endpoint = intent.getStringExtra("endpoint").orEmpty().trim()
+                        val token = intent.getStringExtra("token").orEmpty().trim()
+                        val fbProvedor = intent.getStringExtra("fb_provedor")?.takeIf { it.isNotBlank() }?.let(Provedor::valueOf)
+                        val fbModelo = intent.getStringExtra("fb_modelo").orEmpty().trim()
+                        val fbEndpoint = intent.getStringExtra("fb_endpoint").orEmpty().trim()
+                        val fbToken = intent.getStringExtra("fb_token").orEmpty().trim()
+
+                        val appCtx = context.applicationContext
+                        val segredos = Segredos(appCtx)
+                        val dao = FabricaDb.obter(appCtx).dao()
+                        val atual = dao.config() ?: ConfiguracaoApp()
+                        val agora = System.currentTimeMillis()
+                        val alias = segredos.salvar(token)
+                        dao.salvarConfig(
+                            atual.copy(
+                                provedor = provedor.name,
+                                modelo = modelo,
+                                endpoint = endpoint,
+                                credencialAlias = alias,
+                                chaveValidadaEm = agora,
+                                consentimentoEm = atual.consentimentoEm ?: agora,
+                                setupCompleto = true,
+                            )
+                        )
+                        if (atual.credencialAlias.isNotEmpty() && atual.credencialAlias != alias) {
+                            segredos.remover(atual.credencialAlias)
+                        }
+                        if (fbProvedor != null && fbModelo.isNotBlank() && fbToken.isNotBlank()) {
+                            FallbackIa.salvar(appCtx, fbProvedor, fbModelo, fbEndpoint, fbToken)
+                        }
+                        val validou = runCatching { ClienteIa.deConfiguracao(appCtx, requireNotNull(dao.config())).validarChave() }
+                        FabricaLog.i(TAG, "config_ia aplicada: primario=$provedor/$modelo fallback=${FallbackIa.resumo(appCtx)} validou=${validou.isSuccess} erro=${validou.exceptionOrNull()?.message}")
+                    } catch (e: Exception) {
+                        FabricaLog.e(TAG, "Falha em config_ia: ${e.message}")
+                    } finally {
+                        pendente.finish()
+                    }
+                }
+            }
+
+            "limpar_ia" -> if (BuildConfig.DEBUG) {
+                val pendente = goAsync()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    try {
+                        val appCtx = context.applicationContext
+                        val dao = FabricaDb.obter(appCtx).dao()
+                        val atual = dao.config()
+                        if (atual != null) {
+                            if (atual.credencialAlias.isNotEmpty()) Segredos(appCtx).remover(atual.credencialAlias)
+                            dao.salvarConfig(
+                                atual.copy(
+                                    modelo = "",
+                                    endpoint = "",
+                                    credencialAlias = "",
+                                    chaveValidadaEm = null,
+                                    setupCompleto = false,
+                                )
+                            )
+                        }
+                        FallbackIa.limpar(appCtx)
+                        FabricaLog.i(TAG, "Credenciais de IA (primária e fallback) removidas.")
+                    } finally {
+                        pendente.finish()
+                    }
+                }
+            }
+
             "limpar" -> {
                 BoxRepositorio.restaurarPadroes(context)
                 FabricaLog.i(TAG, "Boxes calibrados removidos; padrões restaurados.")

@@ -34,22 +34,25 @@ class MotionDesignELegendasTest {
             LegendasAss.agruparPalavras("Olha  como\nesse\tproduto ajuda"))
     }
 
-    @Test fun filtroMotionDesignNaoUsaBordasPretasEAplicaParallaxCardBrilhoEXfade() {
-        val g1 = MotionDesignLocal.montarFiltroGrafico(1, 9.67, 0.0, "/tmp/l.ass", 1.0)
+    @Test fun filtroMotionDesignMantemFotosInteirasComCortesESemFadeDeEntrada() {
+        val g1 = MotionDesignLocal.montarFiltroGrafico(1, "/tmp/l.ass", 1.0)
         assertFalse("Não deve usar pad preto", g1.contains("color=black"))
         assertTrue(g1.contains("crop=1080:1920"))
         assertTrue(g1.contains("overlay="))
         assertTrue(g1.contains("ass=filename=/tmp/l.ass"))
         assertFalse(g1.contains("xfade="))
 
-        val g3 = MotionDesignLocal.montarFiltroGrafico(3, 3.503, 0.42, "/tmp/l.ass", 1.05)
+        val g3 = MotionDesignLocal.montarFiltroGrafico(3, "/tmp/l.ass", 1.05)
         assertFalse(g3.contains("color=black"))
         assertTrue(g3.contains("split=3[sh0][sh1][sh2]"))
-        assertTrue(g3.contains("xfade=transition=smoothleft"))
-        assertTrue(g3.contains("xfade=transition=smoothup"))
+        assertTrue(g3.contains("concat=n=5:v=1:a=0"))
+        assertFalse(g3.contains("xfade="))
+        assertFalse(g3.contains("fade=t=in"))
+        assertFalse(g3.contains("pow(max(0,1-t/0.45)"))
+        assertFalse(g3.contains("zoompan"))
         assertTrue(g3.contains("apad,atrim=duration=10.10000"))
 
-        val gLongo = MotionDesignLocal.montarFiltroGrafico(3, 4.7, 0.42, "/tmp/l.ass", 1.12, duracaoTotalSeg = 13.0)
+        val gLongo = MotionDesignLocal.montarFiltroGrafico(3, "/tmp/l.ass", 1.12, duracaoTotalSeg = 13.0)
         assertTrue(gLongo.contains("fade=t=out:st=12.78000:d=0.22"))
         assertTrue(gLongo.contains("apad,atrim=duration=13.00000"))
     }

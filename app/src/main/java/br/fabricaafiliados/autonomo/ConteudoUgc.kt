@@ -185,7 +185,7 @@ internal object RegrasUgc {
         Clima tensao significa somente cadência mais enfática; nunca é permissão para criar alegações comerciais.
         direcao_voz é um cabeçalho separado, não narrado: indique voz PT-BR e tom ágil, direto, comercial e persuasivo, adequado ao nicho (geek, streetwear, fitness, tech ou festa).
         Não coloque o cabeçalho de voz, instruções de cena ou marcações de tempo dentro do roteiro.
-        Comece a narração no milissegundo zero com um gancho direto de utilidade, sem saudações, introduções ou pausas iniciais.
+        Comece a narração no milissegundo zero, junto da aparição imediata do produto inteiro, com um gancho curto, forte e enfático ligado ao anúncio para fisgar a atenção. Sem saudações, introduções ou pausas iniciais; impacto na primeira frase sem inventar benefícios ou usar susto genérico desconectado do produto.
         Faça frases curtas e comerciais. Não afirme cor, material, elasticidade, resistência, compatibilidade ou funcionamento que não estejam comprovados. O título sozinho não comprova características visuais.
         Prefira um roteiro objetivo com 20 a 45 palavras. A duração acompanha a locução, com vídeo de pelo menos 10 segundos. Termine exatamente com uma destas frases:
         ${ctas.joinToString(" ou ")}.
@@ -200,11 +200,12 @@ internal object RegrasUgc {
         sem acrescentar rosto, corpo, interface, marcas d'água ou logotipos sobrepostos. Preserve as marcas e estampas já impressas no produto, na posição fotografada.
         O prompt_visual deve instruir claramente o gerador: use as imagens enviadas como referência visual obrigatória para criar TODAS as cenas; mostre o mesmo produto real das fotos.
         Preserve rigorosamente modelo, cor visível, proporções, estampa, costuras, alças, amarrações e peças presentes nas referências. Não substitua por produto parecido.
-        No Gemini, use até três fotos anexadas como vistas complementares do MESMO produto; a primeira define a variante. Não misture variantes ou invente lados ausentes.
+        Antes de gerar, compare todas as fotos anexadas e escolha como base a imagem mais condizente com o anúncio, com modelo/peças corretos e o produto mais inteiro, nítido e reconhecível. Nunca escolha automaticamente a primeira imagem pela ordem. Prefira uma vista completa a recortes, detalhes, tabelas ou colagens.
+        No Gemini, use até três fotos anexadas como vistas complementares do MESMO produto; a melhor imagem escolhida define a variante. Não misture variantes ou invente lados ausentes.
         Mostre SOMENTE o que aparece nas imagens, nada além. Preserve o enquadramento e a silhueta visível do produto, reconhecível do primeiro ao último quadro.
         Proibido roupas ou objetos flutuando, levitando ou suspensos no ar. O produto deve estar sempre apoiado fisicamente com gravidade natural: roupas em um manequim liso sem rosto ou estendidas sobre uma cama limpa; objetos apoiados sobre cama, mesa, bancada ou prateleira.
-        Proibido close de textura, macro, recorte só de detalhes, zoom extremo, rotação, verso ou interior não fotografados, mãos acrescentadas, queda, unboxing ou demonstração de funcionamento. Uma foto estática não comprova uma ação.
-        Use um plano contínuo com câmera fixa ou deslocamento bidimensional mínimo, mantendo o produto inteiro e apoiado sem cortar ou inventar acessórios extras. Se não for possível movimentar sem distorcer, mantenha a imagem estável.
+        Proibido QUALQUER close, inclusive moderado; sem zoom, aproximação, recorte de partes, close de textura, macro, recorte só de detalhes, zoom extremo, rotação, verso ou interior não fotografados, mãos acrescentadas, queda, unboxing ou demonstração de funcionamento. Uma foto estática não comprova uma ação.
+        Crie várias cenas com cortes secos e dinâmicos entre até três fotos compatíveis do mesmo produto inteiro. O primeiro quadro já mostra o produto completo, sem fade-in, tela preta, introdução ou entrada lenta. Faça o primeiro corte até 0,8 segundo e os seguintes a cada 1,5 a 2,5 segundos. Mantenha o produto inteiro e apoiado em cada cena. Use somente vistas fotografadas da mesma variante; descarte fotos de detalhes como fonte de cenas. Com menos fotos, reutilize enquadramentos completos sem inventar partes, ângulos ou acessórios.
         Como você não recebeu a fotografia nesta etapa, não descreva cor, botões, detalhes, estampas ou mecanismos específicos no prompt_visual.
         Oriente genericamente o gerador a usar exclusivamente as imagens anexadas, priorizando a cor da referência principal sobre o título.
         Não inclua nomes de marcas, franquias ou personagens no prompt_visual nem no roteiro; use descrições genéricas.

@@ -13,7 +13,7 @@ import android.net.Uri
 import java.io.File
 import java.security.MessageDigest
 
-/** Somente Gemini: até três fotos distintas, com fallback para uma prancha das mesmas fotos. */
+/** Referências distintas: anexos individuais no Gemini e prancha no Flow ou no fallback de anexos. */
 internal object ReferenciasGemini {
     fun selecionar(base: FotosBase.Conjunto): List<File> {
         val hashes = mutableSetOf<String>()
@@ -68,7 +68,16 @@ internal object ReferenciasGemini {
                 it.resourceId.contains("image_preview", true)) }
     }
 
-    fun prancha(c: Context, id: Long, fotos: List<File>): File {
+    /** Pacotes antigos mantêm a referência original para poder retomar uma geração já enviada. */
+    fun paraFlow(c: Context, id: Long, base: FotosBase.Conjunto, multiplas: Boolean): File {
+        if (!multiplas) return base.usadas.firstOrNull()?.let(::File)?.takeIf(File::isFile)
+            ?: error("Foto de referência indisponível.")
+        val fotos = selecionar(base)
+        check(fotos.isNotEmpty()) { "Fotos de referência indisponíveis." }
+        return if (fotos.size == 1) fotos.single() else prancha(c, id, fotos, "referencias-flow.jpg")
+    }
+
+    fun prancha(c: Context, id: Long, fotos: List<File>, nomeArquivo: String = "referencias-gemini.jpg"): File {
         require(fotos.size in 2..3)
         val imagem = Bitmap.createBitmap(1440, 1280, Bitmap.Config.ARGB_8888)
         try {
@@ -85,7 +94,7 @@ internal object ReferenciasGemini {
                     canvas.drawBitmap(b, null, RectF(x + (largura-w)/2, 70f, x + (largura+w)/2, 70f+h), tinta)
                 } finally { b.recycle() }
             }
-            return File(FotosBase.pasta(c, id), "referencias-gemini.jpg").also {
+            return File(FotosBase.pasta(c, id), nomeArquivo).also {
                 it.outputStream().use { saida -> check(imagem.compress(Bitmap.CompressFormat.JPEG, 92, saida)) }
             }
         } finally { imagem.recycle() }

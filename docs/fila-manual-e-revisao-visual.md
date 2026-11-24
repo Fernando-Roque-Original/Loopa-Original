@@ -69,8 +69,12 @@ Uma correção não autoriza inventar um detalhe que não apareça nas fotos.
 
 **Somente Gemini:** seleciona até três fotos existentes e distintas por conteúdo,
 priorizando a base escolhida pelo operador. Se houver só uma ou duas, usa as
-existentes. A primeira define a variante; as demais são vistas complementares,
-sem combinar modelos ou cores diferentes.
+existentes. O prompt compara as referências e escolhe a foto mais condizente
+com o anúncio, priorizando uma vista inteira, nítida e reconhecível em vez da
+primeira posição. As fotos compatíveis da mesma variante viram cenas diferentes
+com cortes secos, sem combinar modelos ou cores. Nenhuma cena pode usar close,
+zoom ou recorte de partes. A abertura mostra o produto inteiro no primeiro quadro
+com o gancho de voz imediato.
 
 O envio tenta `ACTION_SEND_MULTIPLE`, com permissões de leitura para cada URI.
 Exige confirmar a quantidade de anexos antes de enviar. Se anexos múltiplos não

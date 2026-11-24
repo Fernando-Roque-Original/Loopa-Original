@@ -174,8 +174,7 @@ object TesteAutomatico {
         }
 
         val ia = try {
-            val chave = Segredos(c).ler(cfg.credencialAlias)
-            ClienteIa(Provedor.valueOf(cfg.provedor), cfg.modelo, cfg.endpoint, chave)
+            ClienteIa.deConfiguracao(c, cfg)
         } catch (e: Exception) {
             val msg = "Falha ao carregar credencial de IA: ${e.message}"
             sessao.registrarFalha("credencial_ia", msg)
@@ -373,7 +372,8 @@ object TesteAutomatico {
         // =====================================================================
         progresso("6/9 Executando macro Shopee até o ponto anterior à publicação...")
         val t6 = System.currentTimeMillis()
-        val macroId = MacroPadraoShopee.garantirMacroPadrao(c)
+        MacroPadraoShopee.garantirMacroPadrao(c)
+        val macroId = requireNotNull(Configuracoes.macroDePublicacao(c))
         val servico = ShopeeAutoPosterService.instancia
 
         if (servico == null || !servico.telaLivre() || servico.estaOcupado()) {

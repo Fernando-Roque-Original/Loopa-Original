@@ -142,11 +142,9 @@ internal object MotionDesignLocal {
         return PacoteCamadas(slides, brilhoFile)
     }
 
-    /** Monta o filtro FFmpeg de motion design (parallax + card flutuante + brilho + xfade). */
+    /** Cortes secos entre fotos completas, com a primeira já visível no quadro zero. */
     fun montarFiltroGrafico(
         quantidadeSlides: Int,
-        duracaoSlideSeg: Double,
-        transicaoSeg: Double,
         caminhoAss: String,
         tempoAudio: Double,
         duracaoTotalSeg: Double = PlanejamentoAudioLocal.DURACAO_PADRAO_SEG,
@@ -172,10 +170,10 @@ internal object MotionDesignLocal {
             // 1. Fundo bokeh em paralaxe lenta (sem zoompan trêmulo e sem bordas pretas)
             partes += "[$bgIn:v]crop=1080:1920:x='72+52*sin(2*PI*t/6.0+$fase)':y='128+58*cos(2*PI*t/7.5+$fase)',setsar=1[bg$i]"
 
-            // 2. Card do produto com entrada elástica ease-out + flutuação contínua + contra-paralaxe
+            // 2. Foto completa já na posição final desde t=0; apenas deslocamento sutil sem zoom.
             partes += "[bg$i][$cardIn:v]overlay=" +
                 "x='(W-w)/2+$dir*16*sin(2*PI*t/3.6)':" +
-                "y='(H-h)/2+115+135*pow(max(0,1-t/0.45),3)+14*sin(2*PI*t/2.6)':" +
+                "y='(H-h)/2+115+14*sin(2*PI*t/2.6)':" +
                 "shortest=1[c$i]"
 
             // 3. Passagem de brilho diagonal suave sobre o produto
@@ -185,29 +183,26 @@ internal object MotionDesignLocal {
                 "shortest=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v$i]"
         }
 
-        val streamJunto = when (n) {
-            1 -> "[v0]"
-            2 -> {
-                val off0 = (duracaoSlideSeg - transicaoSeg).coerceAtLeast(0.5)
-                partes += "[v0][v1]xfade=transition=smoothleft:duration=${num(transicaoSeg)}:offset=${num(off0)}[junto]"
-                "[junto]"
-            }
-            else -> {
-                var atual = "[v0]"
-                val transicoes = listOf("smoothleft", "smoothup", "smoothright")
-                for (i in 1 until n) {
-                    val off = (i * (duracaoSlideSeg - transicaoSeg)).coerceAtLeast(0.5)
-                    val saida = if (i == n - 1) "[junto]" else "[xf$i]"
-                    val tipo = transicoes[(i - 1) % transicoes.size]
-                    partes += "$atual[v$i]xfade=transition=$tipo:duration=${num(transicaoSeg)}:offset=${num(off)}$saida"
-                    atual = saida
-                }
-                "[junto]"
+        val plano = RitmoCenas.planejar(n, duracaoTotalSeg)
+        for (foto in 0 until n) {
+            val indices = plano.indices.filter { plano[it].foto == foto }
+            if (indices.isEmpty()) {
+                partes += "[v$foto]nullsink"
+            } else if (indices.size == 1) {
+                partes += "[v$foto]null[fonte${indices.single()}]"
+            } else {
+                partes += "[v$foto]split=${indices.size}" + indices.joinToString("") { "[fonte$it]" }
             }
         }
+        plano.forEachIndexed { i, cena ->
+            partes += "[fonte$i]trim=duration=${num(cena.duracaoSeg)},setpts=PTS-STARTPTS[cena$i]"
+        }
+        partes += plano.indices.joinToString("") { "[cena$it]" } +
+            "concat=n=${plano.size}:v=1:a=0[junto]"
+        val streamJunto = "[junto]"
 
         val fadeOutSt = (duracaoTotalSeg - 0.22).coerceAtLeast(0.5)
-        partes += "${streamJunto}ass=filename=$caminhoAss:fontsdir=/system/fonts,fade=t=in:st=0:d=0.18,fade=t=out:st=${num(fadeOutSt)}:d=0.22[v]"
+        partes += "${streamJunto}ass=filename=$caminhoAss:fontsdir=/system/fonts,fade=t=out:st=${num(fadeOutSt)}:d=0.22[v]"
         partes += "[$idxAudio:a]atempo=${num(tempoAudio)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.84:level=false,apad,atrim=duration=${num(duracaoTotalSeg)}[a]"
         return partes.joinToString(";")
     }

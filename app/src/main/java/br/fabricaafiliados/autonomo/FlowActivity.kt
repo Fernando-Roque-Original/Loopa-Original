@@ -45,6 +45,7 @@ class FlowActivity : Tela() {
         raiz.removeAllViews()
         raiz.tituloSecao(produto?.titulo ?: "Anúncio #$id")
         raiz.textoMuted("$nomeMotor · ${if (gemini) "1 vídeo de 10 segundos · 9:16" else if (local) "Motion design local (blur + card) com voz e legendas" else "2 cenas de 6 segundos · 9:16"}")
+        if (gemini && pacoteAtual?.vozNoGemini == true) raiz.textoMuted("Voz gerada pelo próprio Gemini, preservada no vídeo final.")
         CotaGemini.resumoEspera(this)?.let { espera ->
             raiz.badge("⏳ $espera", COR_AMBER_TEXTO, COR_AMBER_FUNDO)
         }

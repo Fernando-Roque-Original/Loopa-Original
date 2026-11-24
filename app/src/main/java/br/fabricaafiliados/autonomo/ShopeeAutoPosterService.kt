@@ -30,6 +30,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -84,6 +85,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         escopo.launch {
           try {
             withContext(Dispatchers.IO) {
+                MacroPadraoShopee.garantirMacroPadrao(this@ShopeeAutoPosterService)
                 FabricaDb.obter(this@ShopeeAutoPosterService).dao().recuperarExecucoesInterrompidas(
                     "Execução interrompida. Confira na Shopee antes de repetir a publicação.")
                 ModoNoturno.agendar(this@ShopeeAutoPosterService)
@@ -729,10 +731,10 @@ class ShopeeAutoPosterService : AccessibilityService() {
      * a expectativa espacial derivada da calibração de referência. Isso permite
      * corrigir a posição de cada elemento sem intervenção humana.
      */
-    internal fun calibrarBoxRemoto(nomeBox: String, pacote: String) {
+    internal fun calibrarBoxRemoto(nomeBox: String, pacote: String, macroId: Long? = Configuracoes.macroDePublicacao(this)) {
         escopo.launch {
             val tela = tamanhoTela()
-            val definicao = BoxRepositorio.obter(this@ShopeeAutoPosterService, nomeBox)
+            val definicao = BoxRepositorio.obter(this@ShopeeAutoPosterService, nomeBox, macroId)
             if (definicao == null) {
                 FabricaLog.w(CalibracaoRemotaReceiver.TAG, "Box '$nomeBox' não existe no catálogo padrão.")
                 return@launch
@@ -785,7 +787,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
                     .filter { it.isNotBlank() }.distinct(),
                 atualizadoEm = System.currentTimeMillis(),
             )
-            BoxRepositorio.salvar(this@ShopeeAutoPosterService, atualizado)
+            BoxRepositorio.salvar(this@ShopeeAutoPosterService, atualizado, macroId)
 
             // Template visual do recorte: dá ao detector uma segunda via independente
             // da árvore de acessibilidade, essencial em botões desenhados em Canvas.
@@ -796,14 +798,14 @@ class ShopeeAutoPosterService : AccessibilityService() {
                     bmp.recycle()
                     if (recorte != null) {
                         val arquivo = BoxRepositorio.salvarTemplateBitmap(
-                            this@ShopeeAutoPosterService, nomeBox, recorte
+                            this@ShopeeAutoPosterService, nomeBox, recorte, macroId
                         )
                         recorte.recycle()
                         if (arquivo != null) {
                             BoxRepositorio.salvar(
                                 this@ShopeeAutoPosterService,
-                                BoxRepositorio.obter(this@ShopeeAutoPosterService, nomeBox)!!
-                                    .copy(templateArquivo = arquivo)
+                                BoxRepositorio.obter(this@ShopeeAutoPosterService, nomeBox, macroId)!!
+                                    .copy(templateArquivo = arquivo), macroId
                             )
                         }
                     }
@@ -836,6 +838,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         ph: Int,
         corRgb: Int?,
         usarGesto: Boolean,
+        macroId: Long? = Configuracoes.macroDePublicacao(this),
     ) {
         escopo.launch {
             val tela = tamanhoTela()
@@ -846,7 +849,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 )
                 return@launch
             }
-            val base = BoxRepositorio.obter(this@ShopeeAutoPosterService, nomeBox)
+            val base = BoxRepositorio.obter(this@ShopeeAutoPosterService, nomeBox, macroId)
             if (base == null) {
                 FabricaLog.w(CalibracaoRemotaReceiver.TAG, "Box '$nomeBox' não existe no catálogo.")
                 return@launch
@@ -862,7 +865,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 usarGestoDireto = usarGesto || base.usarGestoDireto,
                 atualizadoEm = System.currentTimeMillis(),
             )
-            BoxRepositorio.salvar(this@ShopeeAutoPosterService, atualizado)
+            BoxRepositorio.salvar(this@ShopeeAutoPosterService, atualizado, macroId)
             FabricaLog.i(
                 CalibracaoRemotaReceiver.TAG,
                 "✅ Box '$nomeBox' registrado por pixel: ($px,$py ${pw}x$ph) " +
@@ -1073,8 +1076,9 @@ class ShopeeAutoPosterService : AccessibilityService() {
         timeoutMs: Long = 3_500L,
         fallbackX: Float = 0f,
         fallbackY: Float = 0f,
+        macroId: Long? = Configuracoes.macroDePublicacao(this),
     ): ResultadoBox? {
-        val base = BoxRepositorio.obter(this, nomeBox) ?: BoxDefinicao(
+        val base = BoxRepositorio.obter(this, nomeBox, macroId) ?: BoxDefinicao(
             nome = nomeBox,
             pacote = pacote,
             x = (fallbackX - 0.05f).coerceIn(0f, 0.9f),
@@ -1336,14 +1340,13 @@ class ShopeeAutoPosterService : AccessibilityService() {
         try {
             val cfg = FabricaDb.obter(this@ShopeeAutoPosterService).dao().config() ?: return@withContext ""
             if (cfg.credencialAlias.isBlank() || cfg.modelo.isBlank()) return@withContext ""
-            val chave = Segredos(this@ShopeeAutoPosterService).ler(cfg.credencialAlias)
             val reduzido = Bitmap.createScaledBitmap(bmp, 540, (bmp.height * 540 / bmp.width.coerceAtLeast(1)).coerceAtLeast(1), true)
             val bytes = ByteArrayOutputStream().use { baos ->
                 reduzido.compress(Bitmap.CompressFormat.JPEG, 78, baos)
                 baos.toByteArray()
             }
             if (reduzido !== bmp) reduzido.recycle()
-            ClienteIa(Provedor.valueOf(cfg.provedor), cfg.modelo, cfg.endpoint, chave)
+            ClienteIa.deConfiguracao(this@ShopeeAutoPosterService, cfg)
                 .extrairTextoOcr(bytes, "image/jpeg")
         } catch (e: Exception) {
             FabricaLog.w("BoxDetector", "OCR visual opcional ignorado: ${e.message}")
@@ -1452,8 +1455,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
                         larguraTela = tela.x,
                         alturaTela = tela.y,
                     ) ?: return@withContext null
-                    val chave = Segredos(this@ShopeeAutoPosterService).ler(cfg.credencialAlias)
-                    ClienteIa(Provedor.valueOf(cfg.provedor), cfg.modelo, cfg.endpoint, chave)
+                    ClienteIa.deConfiguracao(this@ShopeeAutoPosterService, cfg)
                         .identificarCardProduto(
                             colagemJpeg = colagem,
                             tituloProduto = tituloProduto,
@@ -1552,7 +1554,30 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 val passos = dao.passos(id)
                 FabricaLog.i("ShopeeAutoPoster", "Iniciando macro '${macro.nome}' (id=$id) pacote=${macro.pacote}")
                 atualizarPopupTrabalho("Abrindo ${macro.nome}…", "NÃO MEXA · ${macro.nome.take(18)}")
-                MacroEngine(this@ShopeeAutoPosterService, modoTesteSeguro).reproduzir(macro, passos, vars)
+                val engine = MacroEngine(this@ShopeeAutoPosterService, modoTesteSeguro)
+                val fallbackShopee = macro.pacote == MacroPadraoShopee.PACOTE_SHOPEE && !modoTesteSeguro &&
+                    passos.map { it.seletor.removePrefix("box:") } == MacroPadraoShopee.obterPassos().map { it.seletor.removePrefix("box:") }
+                if (fallbackShopee) {
+                    try {
+                        TentativaShopee.executar(
+                            podeRepetir = { !engine.publicacaoIniciada && !sucessoObservado },
+                            aoRepetir = { erro ->
+                                FabricaLog.w("ShopeeAutoPoster", "Macro falhou antes de publicar: ${erro.message}. Repetindo uma vez.")
+                                atualizarPopupTrabalho("Reiniciando a postagem do mesmo produto (2/2)…")
+                                salvarScreenshotFalha("macro_primeira_tentativa")
+                            },
+                        ) { engine.reproduzir(macro, passos, vars) }
+                    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                        kotlin.coroutines.coroutineContext.ensureActive()
+                        throw FalhaMacroShopee(engine.publicacaoIniciada || sucessoObservado, e)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        throw FalhaMacroShopee(engine.publicacaoIniciada || sucessoObservado, e)
+                    }
+                } else {
+                    engine.reproduzir(macro, passos, vars)
+                }
                 desligarTelaAoFinal = vars["SEM_PUBLICAR"] != "true" && NavegacaoPosPostagem.deveExecutarPosPostagem(macro.pacote, passos, modoTesteSeguro)
                 val duracao = System.currentTimeMillis() - inicioMacro
                 FabricaLog.sessaoAtual.registrarEtapa(
@@ -1596,14 +1621,14 @@ class ShopeeAutoPosterService : AccessibilityService() {
         return true
     }
 
-    internal fun testarPasso(pacote: String, passo: PassoMacro): Boolean {
+    internal fun testarPasso(pacote: String, passo: PassoMacro, macroId: Long? = Configuracoes.macroDePublicacao(this)): Boolean {
         if (estaOcupado()) return false
         tarefa = escopo.launch {
             mostrarPopupTrabalho("NÃO MEXA · Testando passo", passo.seletor.ifBlank { passo.tipo })
             try {
                 VolumeAutomacao.zerar(this@ShopeeAutoPosterService)
                 abrirAplicativo(pacote)
-                MacroEngine(this@ShopeeAutoPosterService).executar(pacote, passo)
+                MacroEngine(this@ShopeeAutoPosterService, perfilMacroId = macroId).executar(pacote, passo)
                 FilaLocal.notificar(this@ShopeeAutoPosterService, "Passo executado.")
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 salvarScreenshotFalha("testar_passo_timeout")

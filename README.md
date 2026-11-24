@@ -5,8 +5,15 @@ produtos da Shopee no próprio celular. O PC é usado para desenvolvimento e
 instalação; a produção usa o provedor de IA configurado e, quando escolhidos,
 os aplicativos Gemini ou Google Flow.
 
-Documentação revisada em **23/11/2026**. O vídeo pronto sempre passa pela
+Documentação revisada em **24/11/2026**. O vídeo pronto sempre passa pela
 conferência humana antes de entrar na agenda ou iniciar a publicação imediata.
+
+## Baixar e instalar o APK
+
+O APK mais recente é compilado automaticamente e publicado na aba de Releases do GitHub:
+
+- **Download direto:** [Releases (último APK — `FabricaAfiliados.apk`)](https://github.com/pedrond654/FabricaAfiliados-Android/releases/latest)
+- **Perfis pré-calibrados inclusos:** **Redmi Note 8**, **Moto G54** e **Poco M6 Pro 4G** (cada um com sua calibração independente).
 
 ## Como funciona
 
@@ -95,7 +102,23 @@ Veja [início manual, lote e revisão visual](docs/fila-manual-e-revisao-visual.
 
 ## Macro e confirmação da publicação
 
-A macro padrão é criada/selecionada pelo painel quando não há outra definida.
+Em **Publicação Automática Shopee**, **Escolher macro ativa** seleciona o perfil
+de execução e **Adicionar macro para outro celular** cadastra um nome com a
+sequência padrão. Cada macro tem seus próprios passos, coordenadas e templates.
+Os perfis iniciais são **redmi note 8** e **Moto G54**; o segundo é uma base para
+calibrar no aparelho de destino. A macro anterior mantém seu ID e passa a se
+chamar **redmi note 8**, preservando passos e calibração existentes.
+
+A escolha permanece salva ao reabrir o app. **Editar passos**, **Calibrar** e
+**Restaurar sequência e boxes desta macro** atuam apenas no perfil exibido.
+Troca e calibração aguardam qualquer trabalho atual terminar. A execução e o
+calibrador mantêm o ID do perfil escolhido, inclusive nos testes de um passo.
+A abertura do painel não substitui passos editados pelo operador.
+
+A sequência pode funcionar em vários celulares; posições, escala da tela e
+versões da Shopee podem exigir calibração. A instalação nova cria as bases e
+seleciona **Moto G54** quando o Android informa esse modelo; nos demais casos,
+começa com **redmi note 8**, permitindo escolher ou adicionar outro perfil.
 A versão atual tem **19 passos**, além da preparação inicial do produto:
 
 - Abre o anúncio, confere o título e renova a curtida. Se já estiver curtido,

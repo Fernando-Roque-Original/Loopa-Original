@@ -1,5 +1,86 @@
 # Testes e validação
 
+## Biblioteca de macros por celular — 24/11/2026
+
+- **214 testes JVM** aprovados; APK debug e APK instrumentado compilados.
+- **4 testes instrumentados** de `PerfisMacroDeviceTest` no Redmi Note 8,
+  aprovados em 0,77s. Usam Room em memória, arquivos temporários e preferências
+  separadas; não executam geração, calibração ou postagem na Shopee.
+- Migração de nome mantendo ID, passos/tempos/coordenadas e template legado;
+  isolamento de coordenadas, cache e templates entre perfis; restauração de um
+  perfil sem alterar outro ou reimportar o legado; seleção persistida após
+  reinicialização, cadastro com validação de nome/duplicata e inicialização
+  concorrente sem duplicar as bases.
+- Comparação real antes/depois da instalação confirmou **macro #1**, nome
+  `redmi note 8`, **19 passos idênticos** e seleção `macroPublicacao=1`.
+  `Moto G54` foi criada como macro #2 com a base padrão, sem calibração própria.
+- Interface do Note 8 confirmou os botões **Escolher macro ativa** e
+  **Adicionar macro para outro celular**. O seletor exibiu `Moto G54` desmarcada
+  e `redmi note 8` marcada. Foi fechado sem alterar a seleção.
+- Acessibilidade reativada após a instrumentação: serviço vinculado, sem crash.
+  Nenhuma instalação ou calibração foi feita no Moto G54 nesta etapa.
+
+Evidências locais em `saida/perfis-macro-2026-11-24/`; APK instalado no Note 8 e
+pronto para compartilhar em `saida/FabricaAfiliados-2026-11-24-perfis-macro.apk`.
+
+
+## Cenas dinâmicas, abertura instantânea e nenhum close — 24/11/2026
+
+- **214 testes JVM**, zero falhas/erros. APK debug e APK de testes compilados.
+- **8 testes instrumentados no Redmi Note 8**, aprovados em 160,057s:
+  `RenderDeviceTest` (4), `ReferenciasGeminiDeviceTest` (3) e
+  `GeminiPacoteDeviceTest` (1). Arquivos temporários, preferências isoladas e
+  mídia sintética; nenhuma geração remota ou postagem foi disparada.
+- Render com 1/3 fotos e áudio de 14s manteve H.264/AAC, duração mínima,
+  locução inteira, trilha, fundo e legenda. Abertura verificada no quadro zero.
+  Três fotos sintéticas de cores diferentes confirmaram a primeira foto em
+  0/700ms, troca em 950ms e alternância em 4/6/8,5s, com quatro pontos da
+  foto preservados em cada quadro e sem zoom.
+- Seleção de até três referências distintas, prancha Flow com os mesmos
+  pixels da prancha Gemini, uma única foto sem prancha e compatibilidade de
+  pacotes antigos conferidas. Pacotes novos persistem múltiplas referências;
+  voz Gemini e os dois clipes silenciosos do Flow continuam distintos.
+- Novos prompts e correções exigem produto inteiro desde o primeiro quadro,
+  gancho imediato, cortes secos e proibição de QUALQUER close. A análise visual
+  aceita cenas provenientes de referências diferentes da mesma variante.
+
+Evidências locais: `saida/cenas-dinamicas-2026-11-24/`, incluindo primeiro
+quadro e MP4 sintético conferidos. APK:
+`saida/FabricaAfiliados-2026-11-24-cenas-dinamicas.apk`, instalado no Note 8.
+Após a instrumentação, o vínculo de acessibilidade foi reativado e confirmado
+em `Bound services`, com `Binding services` e `Crashed services` vazios,
+preservando a lista anterior de serviços habilitados.
+Os testes comprovam regras e montagem; a aderência do gerador Google ao novo
+pedido deve ser avaliada em um vídeo novo. Vídeos/pacotes já preparados não
+foram regenerados nem substituídos.
+
+## Fallback Shopee, referência visual e voz Gemini — 24/11/2026
+
+- **211 testes JVM**, zero falhas/erros; APK debug e APK de testes compilados.
+- **5 testes instrumentados** no Redmi 4X (aparelho separado):
+  `GeminiPacoteDeviceTest` (1), `FallbackShopeeDeviceTest` (3) e
+  `AudioGeminiDeviceTest` (1), todos aprovados em 24,044 s.
+- Cobertura das duas tentativas, cancelamento/timeout externo sem repetição,
+  timeout local recuperável, bloqueio após iniciar envio e avanço ao próximo
+  produto. Banco em memória confirma retirada do item problemático da agenda
+  sem retirar o próximo, nem ressuscitar um item cancelado.
+- Preferências isoladas confirmam padrão ligado e persistência do scroll final.
+  Pacote Gemini novo persiste voz própria; pacote antigo sem o campo mantém
+  comportamento anterior; Flow continua pedindo vídeo silencioso.
+- Um clipe sintético com tom de 440 Hz passou pela montagem de áudio preservado:
+  saída com pelo menos 10s e a mesma frequência, sem WAV de TTS ou trilha extra.
+  Os prompts foram verificados para voz PT-BR/roteiro no Gemini e escolha da
+  melhor foto sem obrigar a primeira. A qualidade da escolha por IA e a voz
+  produzida pelo Gemini não foram homologadas com nova geração remota.
+- Histórico lido do Redmi Note 8: nesta madrugada, 10 seleções para a fila e
+  2 erros (um de Compartilhar e outro ao abrir Mais Vendidos). A leitura não
+  demonstra que toda falha futura será transitória.
+
+Evidências locais em `saida/fallback-2026-11-24/`; APK em
+`saida/FabricaAfiliados-2026-11-24-fallback-voz-gemini.apk`. A nova versão foi
+instalada apenas no aparelho de teste. Não houve postagem, busca na interface
+real da Shopee ou geração remota durante esta validação.
+
 ## Volume zero ao iniciar automações — 22/11/2026
 
 `VolumeAutomacaoDeviceTest` passou no Redmi: elevou a mídia a 2, iniciou uma

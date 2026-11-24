@@ -5,7 +5,7 @@ import org.junit.Test
 
 class PromptFlowTest {
     private fun regras(c: String) {
-        for (regra in listOf("9:16", "720x1280", "30 fps", "reference-framed shot", "actual visible image", "No faces", "hidden surfaces", "No added text", "time zero", "CONFIRA JÁ", PromptFlow.NEGATIVO)) {
+        for (regra in listOf("9:16", "720x1280", "30 fps", "reference-framed shots", "actual visible image", "No faces", "hidden surfaces", "No added text", "time zero", "CONFIRA JÁ", PromptFlow.NEGATIVO)) {
             assertTrue("Regra ausente: $regra", c.contains(regra))
         }
     }
@@ -29,6 +29,50 @@ class PromptFlowTest {
         assertTrue(RegrasUgc.instrucao.contains("Proibido roupas ou objetos flutuando"))
         assertTrue(RegrasUgc.instrucao.contains("manequim liso sem rosto"))
     }
+    @Test fun geminiGeraVozPropriaComRoteiroEFlowContinuaSemFala() {
+        val roteiro = "Veja este suporte. Clica no carrinho laranja aqui embaixo."
+        val gemini = PromptFlow.gemini("Suporte", "POV", roteiro, "Voz PT-BR animada")
+        assertTrue(gemini.contains("AUDIO REQUIRED"))
+        assertTrue(gemini.contains("Brazilian Portuguese (pt-BR)"))
+        assertTrue(gemini.contains(roteiro))
+        assertTrue(gemini.contains("Voz PT-BR animada"))
+        assertTrue(gemini.contains("voice will be kept"))
+        assertFalse(gemini.contains("Silent video"))
+        assertFalse(gemini.contains("Do not generate speech"))
+        PromptFlow.cenas("Suporte", "POV", roteiro).forEach {
+            assertTrue(it.contains("Silent video"))
+            assertTrue(it.contains("Do not generate speech"))
+            assertFalse(it.contains("AUDIO REQUIRED"))
+        }
+    }
+
+    @Test fun escolheFotoMaisCondizenteSemObrigarAPrimeiraEmTodosOsMotores() {
+        val pedidos = PromptFlow.cenas("Produto", "POV", "roteiro") + PromptFlow.gemini("Produto", "POV", "roteiro")
+        pedidos.forEach {
+            assertTrue(it.contains("Do not automatically choose the first photo"))
+            assertTrue(it.contains("best represents the advertised product"))
+            assertFalse(it.contains("The first photo defines"))
+        }
+        assertTrue(RegrasUgc.instrucao.contains("Nunca escolha automaticamente a primeira imagem"))
+    }
+
+    @Test fun aberturaImediataCortesEntreFotosESemQualquerCloseInclusiveNaCorrecao() {
+        val pedidos = PromptFlow.cenas("Produto", "POV", "roteiro") + PromptFlow.gemini("Produto", "POV", "roteiro")
+        (pedidos + pedidos.map { PromptFlow.corrigir(it, listOf("Mantenha o enquadramento.")) }).forEach {
+            assertTrue(it.contains("NO CLOSE-UPS OF ANY KIND"))
+            assertTrue(it.contains("including moderate close-ups"))
+            assertTrue(it.contains("NO FADE-IN"))
+            assertTrue(it.contains("first hard cut within 0.8 seconds"))
+            assertTrue(it.contains("HARD CUTS"))
+            assertTrue(it.contains("If there is only one usable photo"))
+            assertFalse(it.contains("one continuous"))
+            assertFalse(it.contains("hold the same visible side and composition"))
+        }
+        assertTrue(RegrasUgc.instrucao.contains("Proibido QUALQUER close"))
+        assertTrue(RegrasUgc.instrucao.contains("cortes secos e dinâmicos"))
+        assertTrue(RegrasUgc.instrucao.contains("gancho curto, forte e enfático"))
+    }
+
     @Test fun duasCenasMantemSeisSegundosComReferenciaSemDescricoesInventadas() {
         val cenas = PromptFlow.cenas("Organizador Azul", "Invented green hidden buttons", "Roteiro em português")
         assertEquals(2, cenas.size)
@@ -41,16 +85,16 @@ class PromptFlowTest {
             assertFalse(c.contains("Invented green hidden buttons"))
             assertFalse("Prompt não deve ter indentação acidental", c.lines().any { it.startsWith("    ") })
         }
-        assertTrue(cenas[0].contains("1.5-6.0s"))
-        assertTrue(cenas[1].contains("3.5-6.0s"))
+        assertTrue(cenas[0].contains("0.0-0.8s"))
+        assertTrue(cenas[1].contains("4.0-6.0s"))
     }
     @Test fun geminiUnicoDezSegundosComAsTresFasesETituloSemContaminarImagem() {
         val prompt = PromptFlow.gemini("Disney Marvel Avengers Motorola PRETO", "Rotate to show an invented back button", "Narração")
         regras(prompt)
         for (nome in listOf("Disney", "Marvel", "Avengers", "Motorola", "PRETO", "invented back button")) assertFalse(prompt.contains(nome))
         assertTrue(prompt.contains("10-second"))
-        assertTrue(prompt.contains("0.0-1.5s"))
-        assertTrue(prompt.contains("1.5-7.0s"))
+        assertTrue(prompt.contains("0.0-0.8s"))
+        assertTrue(prompt.contains("2.4-4.6s"))
         assertTrue(prompt.contains("7.0-10.0s"))
         assertTrue(prompt.contains("fade to black ending at 10.0s"))
     }
@@ -59,7 +103,7 @@ class PromptFlowTest {
         assertTrue(gemini.contains("Use ALL attached reference photos (up to three)"))
         assertTrue(gemini.contains("Never combine different variants"))
         assertTrue(gemini.contains("numbered contact sheet"))
-        assertFalse(PromptFlow.cenas("Vestido", "POV", "roteiro").any { it.contains("up to three") })
+        assertTrue(PromptFlow.cenas("Vestido", "POV", "roteiro").all { it.contains("up to three") && it.contains("numbered contact sheet") })
         assertTrue(RegrasUgc.instrucao.contains("referência visual obrigatória"))
         assertTrue(RegrasUgc.instrucao.contains("TODAS as cenas"))
     }

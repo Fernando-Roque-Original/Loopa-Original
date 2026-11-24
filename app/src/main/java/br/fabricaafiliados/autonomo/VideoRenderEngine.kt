@@ -55,13 +55,10 @@ internal class VideoRenderEngine(private val contexto: Context) {
         }
         val caminhoAss = legenda.path.also { require(it.matches(Regex("[a-zA-Z0-9/_.-]+"))) }
         val camadas = MotionDesignLocal.prepararCamadas(imagens, pasta)
-        val transicao = if (imagens.size > 1) 0.42 else 0.0
-        val duracaoSlide = (total + transicao * (imagens.size - 1)) / imagens.size
-        val duracaoSlideStr = String.format(Locale.ROOT, "%.3f", duracaoSlide + 0.10)
+        val planoCenas = RitmoCenas.planejar(imagens.size, total)
+        val duracaoSlideStr = String.format(Locale.ROOT, "%.3f", planoCenas.maxOf { it.duracaoSeg } + .10)
         val grafico = MotionDesignLocal.montarFiltroGrafico(
             quantidadeSlides = imagens.size,
-            duracaoSlideSeg = duracaoSlide,
-            transicaoSeg = transicao,
             caminhoAss = caminhoAss,
             tempoAudio = tempo,
             duracaoTotalSeg = total,
@@ -93,7 +90,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
         if (manterAudio) {
             check(clipes.size == 1 && FFprobeKit.getMediaInformation(clipes.single().path).mediaInformation?.streams?.any {
                 it.type == "audio"
-            } == true) { "O vídeo escolhido não tem áudio. Desmarque a opção de locução pronta." }
+            } == true) { "O vídeo não contém áudio para preservar. Refaça a geração com voz ou importe um vídeo com áudio." }
             duracao = duracaoFonte
         } else {
             narrar(roteiro, wav, cenas)

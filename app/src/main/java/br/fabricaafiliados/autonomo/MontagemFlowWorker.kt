@@ -45,12 +45,12 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                 check(fotos.isNotEmpty()) { "Fotos de base indisponíveis para montagem local." }
                 render.renderizar(fotos, item.roteiro.orEmpty(), pasta, cenas)
             } else {
-                render.montarClipesFlow((0 until (FlowRepositorio.carregar(c, id)?.prompts?.size ?: 2)).map { FlowRepositorio.clipe(c, id, it) }, item.roteiro.orEmpty(), pasta, cenas = cenas)
+                render.montarClipesFlow((0 until (FlowRepositorio.carregar(c, id)?.prompts?.size ?: 2)).map { FlowRepositorio.clipe(c, id, it) }, item.roteiro.orEmpty(), pasta, manterAudio = pacote.motor == "gemini" && pacote.vozNoGemini, cenas = cenas)
             }
             val base = FotosBase.Conjunto.de(item.fotosBase)
             val foto = (base.usadas + base.aprovadas).map(::File).firstOrNull(File::isFile)
                 ?: error("Foto real do produto indisponível.")
-            val referencias = if (pacote.motor == "gemini") ReferenciasGemini.selecionar(base) else listOf(foto)
+            val referencias = if (pacote.motor == "gemini" || pacote.referenciasMultiplas) ReferenciasGemini.selecionar(base) else listOf(foto)
             val parecer = if (pacote.motor == "local") null else
                 AnaliseVideoProduto.conferir(c, bruto, referencias, dao.produto(item.produtoId)?.titulo.orEmpty())
             if (parecer != null) {

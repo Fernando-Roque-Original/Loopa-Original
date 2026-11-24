@@ -25,6 +25,13 @@ class RankingNoturnoTest {
         assertEquals(97L, RankingNoturno.quantidade("97 Vendido(s)"))
         assertNull(RankingNoturno.quantidade("Sem dados"))
     }
+    @Test fun compartilharRotuladoFuncionaComOutraTopologiaSemClicarEmIconeAmbiguo() {
+        val titulo = no("Organizador de cozinha", 1460, "labelProductPageProductName")
+        val compartilhar = no("Compartilhar produto", 100, "share_product", 700)
+        assertEquals(compartilhar, RankingNoturno.compartilharAnuncio(listOf(titulo, compartilhar), 1080))
+        assertNull(RankingNoturno.compartilharAnuncio(listOf(compartilhar), 1080))
+        assertNull(RankingNoturno.compartilharAnuncio(listOf(titulo, compartilhar.copy(enabled = false)), 1080))
+    }
     @Test fun compartilharSoNaPaginaNormalComTopologiaConfirmada() {
         val icones = listOf(596, 717, 959).map { no("", 102, "buttonActionBarIconItem", it) }
         assertNull(RankingNoturno.compartilharAnuncio(icones + no("Compartilhe para Ganhar", 2200), 1080))

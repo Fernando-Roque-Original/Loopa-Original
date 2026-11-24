@@ -33,7 +33,10 @@ internal object RankingNoturno {
     fun compartilharAnuncio(nos: List<CandidatoNo>, largura: Int): CandidatoNo? {
         // Só depois de confirmar a página normal; nunca o botão "Compartilhe para Ganhar".
         if (nos.none { it.visible && it.resourceId.substringAfterLast('/') == "labelProductPageProductName" }) return null
-        nos.firstOrNull { it.visible && it.enabled && it.contentDesc.equals("Compartilhar", true) }?.let { return it }
+        val rotulos = setOf("compartilhar", "compartilhar produto", "compartilhar anúncio", "share", "share product")
+        nos.firstOrNull { it.visible && it.enabled && it.caixa.valida &&
+            (it.contentDesc.trim().lowercase() in rotulos || it.texto.trim().lowercase() in rotulos)
+        }?.let { return it }
         val direita = nos.filter { it.visible && it.enabled && it.resourceId.substringAfterLast('/') == "buttonActionBarIconItem" && it.caixa.left > largura / 2 }
             .distinctBy { it.caixa }.sortedBy { it.caixa.left }
         return direita.takeIf { it.size == 3 }?.get(1)

@@ -167,8 +167,7 @@ class RadarActivity : Tela() {
             }
 
             try {
-                val token = Segredos(this@RadarActivity).ler(cfg.credencialAlias)
-                val ia = ClienteIa(Provedor.valueOf(cfg.provedor), cfg.modelo, cfg.endpoint, token)
+                val ia = ClienteIa.deConfiguracao(this@RadarActivity, cfg)
 
                 val resultados = withContext(Dispatchers.IO) {
                     ia.sugerirVirais(nicho, quantidade = 4)
