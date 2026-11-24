@@ -1,4 +1,4 @@
-# Fábrica Shopee Autônoma (Android)
+# ShopeeMachine (Android)
 
 App Android nativo em Kotlin para preparar, conferir e publicar vídeos de
 produtos da Shopee no próprio celular. O PC é usado para desenvolvimento e
@@ -12,7 +12,7 @@ conferência humana antes de entrar na agenda ou iniciar a publicação imediata
 
 O APK mais recente é compilado automaticamente e publicado na aba de Releases do GitHub:
 
-- **Download direto:** [Releases (último APK — `FabricaAfiliados.apk`)](https://github.com/pedrond654/FabricaAfiliados-Android/releases/latest)
+- **Download direto:** [Releases (último APK — `ShopeeMachine.apk`)](https://github.com/pedrond654/ShopeeMachine/releases/latest)
 - **Perfis pré-calibrados inclusos:** **Redmi Note 8**, **Moto G54** e **Poco M6 Pro 4G** (cada um com sua calibração independente).
 
 ## Como funciona

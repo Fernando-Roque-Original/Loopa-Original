@@ -43,7 +43,7 @@ class PainelActivity : Tela() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val limiteInicial = Configuracoes.limiteDiario(this)
-        val raiz = layout("Fábrica Shopee Autônoma", "Automação no próprio celular · $limiteInicial vídeos por dia")
+        val raiz = layout("ShopeeMachine", "Automação no próprio celular · $limiteInicial vídeos por dia")
 
         // CARD 1: Status Geral e Controle da Agenda (Hero)
         val cardHero = raiz.card()

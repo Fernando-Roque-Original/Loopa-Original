@@ -35,13 +35,13 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk FabricaAfiliados.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ShopeeMachine.apk
 
       - name: Publicar APK em GitHub Releases (latest)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Fábrica Afiliados — Último APK
+          name: ShopeeMachine — Último APK
           body: |
             APK compilado automaticamente a partir da branch `main` (`${{ github.sha }}`).
 
@@ -51,9 +51,9 @@ jobs:
             - **Poco M6 Pro 4G**
 
             ### Instalação no Android
-            1. Baixe `FabricaAfiliados.apk` nos arquivos abaixo.
+            1. Baixe `ShopeeMachine.apk` nos arquivos abaixo.
             2. Permita a instalação de fontes desconhecidas se o Android solicitar.
             3. Abra o app e escolha o perfil do seu celular em **Escolher macro ativa** (ele já é selecionado automaticamente nos modelos suportados).
-          files: FabricaAfiliados.apk
+          files: ShopeeMachine.apk
           make_latest: true
           overwrite_files: true

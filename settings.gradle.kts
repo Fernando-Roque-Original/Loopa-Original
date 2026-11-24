@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "FabricaShopeeAutonoma"
+rootProject.name = "ShopeeMachine"
 include(":app")
