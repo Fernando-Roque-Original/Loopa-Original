@@ -146,6 +146,7 @@ internal object NavegacaoPosPostagem {
     enum class EstadoTelaPosPostagem {
         FEED_CONFIRMADO,
         TECLADO_ABERTO,
+        COMPARTILHAMENTO_ABERTO,
         SOBREPOSICAO_EDITAVEL,
         PUBLICANDO_OU_EDITOR,
         HOME_SHOPEE,
@@ -190,11 +191,29 @@ internal object NavegacaoPosPostagem {
      * a Shopee ao feed ou à tela inicial, tornando `btn_post_final` redundante e arriscado.
      */
     fun publicacaoJaConcluidaNaTela(nos: List<CandidatoNo>): Boolean =
-        !estaEmTelaDePublicacao(nos) && (estaNoFeedLiveEVideo(nos) || nos.any(ReinicioShopee::ancora))
+        !estaEmTelaDePublicacao(nos) &&
+            (temCompartilhamentoAberto(nos) || estaNoFeedLiveEVideo(nos) || nos.any(ReinicioShopee::ancora))
+
+    /** O painel pós-envio pode manter todos os marcadores do feed visíveis por baixo. */
+    fun temCompartilhamentoAberto(nos: List<CandidatoNo>): Boolean = nos.any { n ->
+        if (!n.visible) return@any false
+        val rotulos = listOf(n.texto, n.contentDesc).map(RecentesShopee::normalizar)
+        val id = n.resourceId.substringAfterLast('/').lowercase()
+        id in setOf("share_sheet", "share_dialog", "share_panel", "share_layout", "resolver_list") ||
+            rotulos.any { texto ->
+                texto in setOf("whatsapp", "whatsapp business", "compartilhar com", "share with", "share to") ||
+                    texto.startsWith("compartilhar no whatsapp") ||
+                    texto.startsWith("compartilhar pelo whatsapp") ||
+                    texto.startsWith("compartilhe seu video") ||
+                    texto.startsWith("compartilhe o video") ||
+                    texto.startsWith("compartilhar video") ||
+                    texto.startsWith("compartilhar o video")
+            }
+    }
 
     /** Verifica se a tela atual da Shopee já está dentro do feed Live e Vídeo. */
     fun estaNoFeedLiveEVideo(nos: List<CandidatoNo>): Boolean {
-        if (estaEmTelaDePublicacao(nos)) return false
+        if (temCompartilhamentoAberto(nos) || estaEmTelaDePublicacao(nos)) return false
         val temMarcadorCriar = nos.any {
             it.visible && it.enabled && (
                 it.contentDesc == "click top right create icon" ||
@@ -251,6 +270,7 @@ internal object NavegacaoPosPostagem {
         alturaTela: Int = 2340,
     ): EstadoTelaPosPostagem = when {
         tecladoAberto -> EstadoTelaPosPostagem.TECLADO_ABERTO
+        temCompartilhamentoAberto(nos) -> EstadoTelaPosPostagem.COMPARTILHAMENTO_ABERTO
         estaEmTelaDePublicacao(nos) -> EstadoTelaPosPostagem.PUBLICANDO_OU_EDITOR
         temSobreposicaoEditavel(nos, alturaTela) -> EstadoTelaPosPostagem.SOBREPOSICAO_EDITAVEL
         estaNoFeedLiveEVideo(nos) -> EstadoTelaPosPostagem.FEED_CONFIRMADO

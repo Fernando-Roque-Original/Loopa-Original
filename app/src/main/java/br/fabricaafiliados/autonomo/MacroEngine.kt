@@ -79,7 +79,8 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
             }
             if (macro.pacote == MacroPadraoShopee.PACOTE_SHOPEE && nomeBox.equals("btn_post_final", ignoreCase = true)) {
                 val (nosAtuais, _) = svc.coletarCandidatosComMapa(macro.pacote, apenasJanelaAtiva = true)
-                if (NavegacaoPosPostagem.publicacaoJaConcluidaNaTela(nosAtuais)) {
+                if ((!NavegacaoPosPostagem.estaEmTelaDePublicacao(nosAtuais) && temCompartilhamentoAtivo(macro.pacote)) ||
+                    NavegacaoPosPostagem.publicacaoJaConcluidaNaTela(nosAtuais)) {
                     FabricaLog.i("MacroEngine", "Passo ${i + 1}: publicação já concluída no passo anterior; pulando '$nomeBox'.")
                     continue
                 }
@@ -280,13 +281,22 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
 
     private suspend fun tentarFecharTecladoOuSobreposicao(): Boolean {
         val tinhaTeclado = svc.tecladoAberto()
-        val acao = if (tinhaTeclado) "Fechando teclado virtual (IME)" else "Saindo de sobreposição editável"
+        val acao = if (tinhaTeclado) "Fechando teclado virtual (IME)" else "Fechando sobreposição do feed"
         FabricaLog.i("MacroEngine", "$acao durante preparação/navegação pós-postagem…")
         val ok = runCatching {
             svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         }.getOrDefault(false)
         delay(650L)
         return ok
+    }
+
+    private fun temCompartilhamentoAtivo(pacote: String): Boolean {
+        val ativo = svc.rootInActiveWindow?.packageName?.toString() ?: return false
+        // Apenas o painel da Shopee ou o seletor do sistema. Nunca voltar de outro app,
+        // nem tocar em destinatários, WhatsApp ou qualquer opção de envio.
+        if (ativo != pacote && ativo !in setOf("android", "com.android.intentresolver", "com.android.systemui")) return false
+        val (nos, _) = svc.coletarCandidatosComMapa(ativo, apenasJanelaAtiva = true)
+        return NavegacaoPosPostagem.temCompartilhamentoAberto(nos)
     }
 
     /**
@@ -304,6 +314,12 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
 
             val teclado = svc.tecladoAberto()
             val ativo = svc.rootInActiveWindow?.packageName?.toString()
+            if (temCompartilhamentoAtivo(pacote)) {
+                if (tentativasBack >= 2) return false
+                tentativasBack++
+                if (!tentarFecharTecladoOuSobreposicao()) return false
+                continue
+            }
             if (!teclado && ativo != null && ativo != pacote) {
                 FabricaLog.w("MacroEngine", "Pós-postagem interrompida: janela ativa pertence a '$ativo'.")
                 return false
@@ -317,6 +333,7 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                     return true
                 }
                 NavegacaoPosPostagem.EstadoTelaPosPostagem.TECLADO_ABERTO,
+                NavegacaoPosPostagem.EstadoTelaPosPostagem.COMPARTILHAMENTO_ABERTO,
                 NavegacaoPosPostagem.EstadoTelaPosPostagem.SOBREPOSICAO_EDITAVEL -> {
                     if (tentativasBack >= 2) {
                         FabricaLog.w("MacroEngine", "Feed bloqueado após $tentativasBack tentativas de fechar ${estado.name}; abortando deslizes.")
@@ -362,17 +379,26 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
     }
 
     internal suspend fun confirmarFeedParaDeslize(pacote: String, alturaTela: Int): Boolean {
-        repeat(2) { tentativa ->
+        var fechouCompartilhamento = false
+        repeat(3) { tentativa ->
             if (!svc.telaLivre()) return false
             val teclado = svc.tecladoAberto()
             val ativo = svc.rootInActiveWindow?.packageName?.toString()
+            if (temCompartilhamentoAtivo(pacote)) {
+                if (tentativa >= 2 || !tentarFecharTecladoOuSobreposicao()) return false
+                fechouCompartilhamento = true
+                return@repeat
+            }
             if (!teclado && ativo != pacote) return false
             val (nos, _) = svc.coletarCandidatosComMapa(pacote, apenasJanelaAtiva = true)
             val estado = NavegacaoPosPostagem.diagnosticarTela(nos, teclado, alturaTela)
             if (estado == NavegacaoPosPostagem.EstadoTelaPosPostagem.FEED_CONFIRMADO) return true
-            if (tentativa == 0 && (estado == NavegacaoPosPostagem.EstadoTelaPosPostagem.TECLADO_ABERTO ||
+            // O feed pode levar mais que a animação do painel para reaparecer.
+            if (fechouCompartilhamento) return prepararFeedLimpoPosPostagem(pacote)
+            if (tentativa < 2 && (estado == NavegacaoPosPostagem.EstadoTelaPosPostagem.TECLADO_ABERTO ||
+                    estado == NavegacaoPosPostagem.EstadoTelaPosPostagem.COMPARTILHAMENTO_ABERTO ||
                     estado == NavegacaoPosPostagem.EstadoTelaPosPostagem.SOBREPOSICAO_EDITAVEL)) {
-                tentarFecharTecladoOuSobreposicao()
+                if (!tentarFecharTecladoOuSobreposicao()) return false
             } else {
                 FabricaLog.w("MacroEngine", "Deslize pós-postagem bloqueado: estado=${estado.name} ativo=$ativo teclado=$teclado.")
                 return false
@@ -409,7 +435,8 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                     coroutineContext.ensureActive()
                     val faltaTotal = fimAlvo - SystemClock.elapsedRealtime()
                     if (faltaTotal <= 0L || !svc.telaLivre()) break@loop
-                    if (svc.tecladoAberto() && !confirmarFeedParaDeslize(pacote, alturaTela)) {
+                    if ((svc.tecladoAberto() || temCompartilhamentoAtivo(pacote)) &&
+                        !confirmarFeedParaDeslize(pacote, alturaTela)) {
                         abortadoPorTela = true
                         break@loop
                     }
@@ -425,6 +452,7 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                     abortadoPorTela = true
                     break
                 }
+                if (SystemClock.elapsedRealtime() >= fimAlvo) break
                 val ok = runCatching {
                     svc.despacharGesto(d.x1, d.y1, d.x2, d.y2, d.duracaoMs)
                 }.getOrDefault(false)

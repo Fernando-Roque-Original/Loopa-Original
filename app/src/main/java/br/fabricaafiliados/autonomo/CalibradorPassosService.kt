@@ -65,8 +65,8 @@ class CalibradorPassosService : Service() {
             FilaLocal.notificar(this, "Autorize a janela flutuante para calibrar os boxes.")
             stopSelf(); return START_NOT_STICKY
         }
-        if (ShopeeAutoPosterService.instancia == null) {
-            FilaLocal.notificar(this, "Ative a acessibilidade para calibrar os boxes.")
+        if (!ModoTrabalho.ativo(this)) {
+            FilaLocal.notificar(this, ModoTrabalho.motivoBloqueio(this).orEmpty())
             stopSelf(); return START_NOT_STICKY
         }
         // `stopSelf()` NAO cancela uma corrotina ja lancada. A versao anterior

@@ -267,6 +267,7 @@ class PainelActivity : Tela() {
         val cardFila = raiz.card()
         cardFila.tituloSecao("📦 Fila de Postagens de Hoje")
         comecarTodos = cardFila.botaoPrimario("▶ Começar todos em espera") {
+            if (!exigirModoTrabalho()) return@botaoPrimario
             tarefas.launch {
                 processarCompartilhamentosPendentes()
                 val total = FilaLocal.comecarTodos(this@PainelActivity)
@@ -455,6 +456,7 @@ class PainelActivity : Tela() {
                         if (!item.detalhe.isNullOrBlank()) sub.textoMuted(item.detalhe)
                         if (item.estado == Estado.AGUARDANDO_INICIO.name) {
                             sub.botaoPrimario("▶ Começar") {
+                                if (!exigirModoTrabalho()) return@botaoPrimario
                                 tarefas.launch {
                                     FilaLocal.preparar(this@PainelActivity, item.id)
                                     aviso("Anúncio autorizado. A produção seguirá a sequência da fila.")
@@ -480,6 +482,7 @@ class PainelActivity : Tela() {
 
                         if (item.estado == Estado.ERRO.name) {
                             sub.botao("Tentar preparar novamente") {
+                                if (!exigirModoTrabalho()) return@botao
                                 tarefas.launch {
                                     val mudado = db.dao().mudarEstado(item.id, Estado.ERRO.name, Estado.PENDENTE.name, null, System.currentTimeMillis())
                                     if (mudado == 1) FilaLocal.preparar(this@PainelActivity, item.id)
@@ -550,10 +553,12 @@ class PainelActivity : Tela() {
                     val sub = macros.subcard()
                     sub.texto("${macro.nome} (${macro.pacote})")
                     sub.botaoSecundario("Testar macro") {
+                        if (!exigirModoTrabalho()) return@botaoSecundario
                         if (ShopeeAutoPosterService.instancia?.executarMacro(macro.id) != true)
                             aviso("Ative a acessibilidade para testar.")
                     }
                     sub.botaoSecundario("Ver passos") {
+                        if (!exigirModoTrabalho()) return@botaoSecundario
                         startActivity(Intent(this@PainelActivity, MacroEditorActivity::class.java).putExtra("id", macro.id))
                     }
                 }
@@ -608,7 +613,7 @@ class PainelActivity : Tela() {
 
     private fun atualizarBotaoModoTrabalho() {
         if (!::botaoModoTrabalho.isInitialized) return
-        val ativo = Permissoes.acessibilidadeAtiva(this)
+        val ativo = ModoTrabalho.ativo(this)
         val corFundo = if (ativo) Color.parseColor("#B91C1C") else Color.parseColor("#059669")
         botaoModoTrabalho.text = if (ativo) "🚪 Sair do Modo Trabalho" else "💼 Modo Trabalho"
         botaoModoTrabalho.setTextColor(Color.WHITE)
@@ -619,11 +624,8 @@ class PainelActivity : Tela() {
     }
 
     private fun abrirAcessibilidadeModoTrabalho() {
-        val ativo = Permissoes.acessibilidadeAtiva(this)
-        aviso(
-            if (ativo) "Desative a acessibilidade da Fábrica para sair do Modo Trabalho."
-            else "Ative a acessibilidade da Fábrica para entrar no Modo Trabalho."
-        )
+        aviso(ModoTrabalho.motivoBloqueio(this)
+            ?: "Desative a acessibilidade do ShopeeMachine para sair do Modo Trabalho.")
         runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             .onFailure { aviso("Abra Configurações → Acessibilidade manualmente.") }
     }
@@ -784,6 +786,7 @@ class PainelActivity : Tela() {
     }
 
     private fun dispararTesteCompleto() {
+        if (!exigirModoTrabalho()) return
         if (TesteAutomatico.estaExecutando()) {
             aviso("Já existe um Teste Completo em execução.")
             return
@@ -830,6 +833,7 @@ class PainelActivity : Tela() {
      * Inicia o overlay visual de calibração por Bounding Boxes ([CalibracaoOverlayView]).
      */
     private fun iniciarCalibracao(macro: Macro) {
+        if (!exigirModoTrabalho()) return
         if (ShopeeAutoPosterService.instancia?.estaOcupado() == true) {
             aviso("Aguarde o trabalho atual terminar para calibrar.")
             return
@@ -856,6 +860,7 @@ class PainelActivity : Tela() {
     }
 
     private fun escolherApp() {
+        if (!exigirModoTrabalho()) return
         val apps = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
             .filter { it.activityInfo.packageName != packageName }.distinctBy { it.activityInfo.packageName }
             .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
@@ -868,6 +873,7 @@ class PainelActivity : Tela() {
                         val nome = EditText(this).apply { hint = "Nome da automação"; inputType = InputType.TYPE_CLASS_TEXT }
                         AlertDialog.Builder(this).setTitle("Nome da automação").setView(nome)
                             .setNegativeButton("Cancelar", null).setPositiveButton("Gravar") { _, _ ->
+                                if (!exigirModoTrabalho()) return@setPositiveButton
                                 val rotulo = nome.text.toString().trim().take(80)
                                 if (rotulo.isBlank()) aviso("Informe o nome da macro.")
                                 else startService(Intent(this, MacroRecorderOverlayService::class.java)
@@ -909,6 +915,7 @@ class PainelActivity : Tela() {
     }
 
     private fun adicionarMacroShopee() {
+        if (!exigirModoTrabalho()) return
         val nome = EditText(this).apply {
             hint = "Nome do celular ou da macro"
             setSingleLine(true)
@@ -938,11 +945,13 @@ class PainelActivity : Tela() {
             ?: macros.firstOrNull { it.nome == MacroPadraoShopee.NOME_MACRO_PADRAO }
 
         publicacao.botaoSecundario("Escolher macro ativa") {
+            if (!exigirModoTrabalho()) return@botaoSecundario
             val shopee = macrosCadastradas.filter { it.pacote == MacroPadraoShopee.PACOTE_SHOPEE }
             if (shopee.isEmpty()) { aviso("Cadastre uma macro da Shopee primeiro."); return@botaoSecundario }
             val marcada = shopee.indexOfFirst { it.id == Configuracoes.macroDePublicacao(this) }
             AlertDialog.Builder(this).setTitle("Macro ativa neste celular")
                 .setSingleChoiceItems(shopee.map { it.nome }.toTypedArray(), marcada) { dialogo, indice ->
+                    if (!exigirModoTrabalho()) return@setSingleChoiceItems
                     if (ShopeeAutoPosterService.instancia?.estaOcupado() == true) {
                         aviso("Aguarde o trabalho atual terminar para trocar a macro.")
                         return@setSingleChoiceItems
@@ -974,6 +983,7 @@ class PainelActivity : Tela() {
             }
 
             publicacao.botaoSecundario("▶️ Testar Macro na Shopee agora") {
+                if (!exigirModoTrabalho()) return@botaoSecundario
                 tarefas.launch {
                     val postagem = db.dao().aprovados().firstOrNull() ?: db.dao().paraPreparar().firstOrNull()
                     val produto = postagem?.let { db.dao().produto(it.produtoId) }
@@ -996,13 +1006,16 @@ class PainelActivity : Tela() {
 
         if (macroAtual != null) {
             publicacao.botaoSecundario("Editar passos de ${macroAtual.nome}") {
+                if (!exigirModoTrabalho()) return@botaoSecundario
                 startActivity(Intent(this, MacroEditorActivity::class.java).putExtra("id", macroAtual.id))
             }
             publicacao.botaoSecundario("🎯 Calibrar ${macroAtual.nome} passo a passo") { iniciarCalibracao(macroAtual) }
             publicacao.botaoSecundario("Restaurar sequência e boxes desta macro") {
+                if (!exigirModoTrabalho()) return@botaoSecundario
                 AlertDialog.Builder(this).setTitle("Restaurar ${macroAtual.nome}?")
                     .setMessage("Os passos e a calibração deste perfil voltarão à base padrão. As outras macros serão preservadas.")
                     .setNegativeButton("Cancelar", null).setPositiveButton("Restaurar") { _, _ ->
+                        if (!exigirModoTrabalho()) return@setPositiveButton
                         if (ShopeeAutoPosterService.instancia?.estaOcupado() == true) {
                             aviso("Aguarde o trabalho atual terminar.")
                         } else tarefas.launch {

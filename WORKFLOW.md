@@ -81,7 +81,7 @@ arquivo ou remontar com fotos segue seu próprio preparo e exige nova conferênc
 | Instalar o [APK mais recente](https://github.com/pedrond654/ShopeeMachine/releases/latest) | Executar o app no Android 11 ou superior |
 | **Configurar Chaves de IA → Testar e Salvar Conexão** | Habilitar roteiro, legenda e análises; há provedor secundário opcional para falhas do principal |
 | **Permissões Operacionais do Android** | Liberar acessibilidade, bateria sem restrições, alarmes, notificações, mídias e sobreposição conforme o Android |
-| **Modo Trabalho** | Abrir as configurações do Android para ativar ou desativar a acessibilidade da Fábrica |
+| **Modo Trabalho** | Ativar a acessibilidade do ShopeeMachine e confirmar que o serviço está conectado e respondendo; obrigatório para entrar nas macros e iniciar produção |
 | Conectar Shopee e os aplicativos Google escolhidos | Deixar login e acesso à geração de vídeo prontos antes de automatizar |
 | Configurar **Ordem** e métodos habilitados | Definir quais geradores usar e em qual prioridade |
 | **Escolher macro ativa** e conferir calibração | Usar o perfil do aparelho: Redmi Note 8, Moto G54, Poco M6 Pro 4G ou outro cadastrado |
@@ -95,6 +95,15 @@ Keystore; o app não armazena senhas das contas Google.
 O PC serve para desenvolver e instalar. Narração offline, montagem e automação
 rodam no celular. Extração do anúncio, chamadas de IA, geração remota e postagem
 precisam de internet nas respectivas etapas.
+
+As macros, a gravação, a calibração e o início da produção exigem **Modo Trabalho**.
+Se a acessibilidade estiver marcada no Android, mas o serviço não responder, o app
+bloqueia a entrada e orienta a desativar e ativar o serviço novamente. A fila não
+inicia uma nova preparação enquanto o serviço estiver indisponível.
+
+Na rolagem após publicar, o app fecha com **Voltar** o popup de compartilhamento
+(inclusive a opção WhatsApp), confirma novamente o feed e só então desliza. Se o
+popup reaparecer durante o minuto de navegação, essa verificação é repetida.
 
 ## 3. Como o vídeo é produzido
 

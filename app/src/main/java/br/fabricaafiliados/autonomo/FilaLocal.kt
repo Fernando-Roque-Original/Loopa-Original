@@ -65,11 +65,13 @@ internal object FilaLocal {
     }
 
     suspend fun preparar(c: Context, id: Long, substituir: Boolean = false) {
+        ModoTrabalho.motivoBloqueio(c)?.let { notificar(c, it); return }
         FabricaDb.obter(c).dao().autorizarInicio(id, System.currentTimeMillis())
         avancar(c, substituir)
     }
 
     suspend fun comecarTodos(c: Context): Int {
+        ModoTrabalho.motivoBloqueio(c)?.let { notificar(c, it); return 0 }
         val total = FabricaDb.obter(c).dao().autorizarTodos(System.currentTimeMillis())
         avancar(c)
         return total
@@ -85,6 +87,7 @@ internal object FilaLocal {
     }
 
     suspend fun avancar(c: Context, substituir: Boolean = false) {
+        if (!ModoTrabalho.ativo(c)) return
         val db = FabricaDb.obter(c)
         val id = reservarProxima(db) ?: db.dao().producaoAtual()
             ?.takeIf { it.estado == Estado.PREPARANDO.name }?.id ?: return
@@ -425,6 +428,10 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
         val dao = db.dao()
         val id = inputData.getLong("id", 0)
         val item = dao.postagem(id) ?: return@withContext Result.success()
+        ModoTrabalho.motivoBloqueio(c)?.let { motivo ->
+            dao.mudarEstado(id, Estado.PREPARANDO.name, Estado.PENDENTE.name, motivo, System.currentTimeMillis())
+            return@withContext Result.success()
+        }
         val cfg = dao.config()
         if (cfg?.setupCompleto != true || Permissoes.faltam(c, cfg).isNotEmpty()) return@withContext Result.retry()
         if (c.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE)

@@ -116,6 +116,7 @@ class FlowActivity : Tela() {
                 if (local) "🎬 Iniciar montagem local agora"
                 else "▶ Iniciar ou retomar geração automática"
             ) {
+                if (!exigirModoTrabalho()) return@botaoPrimario
                 tarefas.launch {
                     try {
                         val pacoteAtualizado = withContext(Dispatchers.IO) {

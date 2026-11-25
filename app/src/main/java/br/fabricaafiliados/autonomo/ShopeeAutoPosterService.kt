@@ -31,6 +31,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -198,8 +199,14 @@ class ShopeeAutoPosterService : AccessibilityService() {
 
     internal fun estaOcupado(): Boolean = recuperandoPublicacoes || buscaNoturna || tarefa?.isActive == true || gravando != null || preparacaoPublicacao != null
 
+    internal fun prontoParaMacros(): Boolean = instancia === this && escopo.isActive &&
+        runCatching {
+            // Sem tela livre, o fluxo agendado ainda precisa poder despertar o aparelho.
+            serviceInfo != null && (!telaLivre() || rootInActiveWindow?.refresh() == true)
+        }.getOrDefault(false)
+
     internal suspend fun reservarTelaPublicacao(): ReservaTelaPublicacao? = withContext(Dispatchers.Main.immediate) {
-        if (instancia !== this@ShopeeAutoPosterService || estaOcupado()) null
+        if (!prontoParaMacros() || estaOcupado()) null
         else ReservaTelaPublicacao(this@ShopeeAutoPosterService).also { preparacaoPublicacao = it }
     }
 
@@ -230,6 +237,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
     }
 
     internal fun iniciarFlow(id: Long, despertar: Boolean = false): Boolean {
+        if (!prontoParaMacros()) return false
         if (estaOcupado() || (!telaLivre() && !despertar) || id <= 0) return false
         val apagarAoFinal = despertar && !telaLivre()
         flowId = id
@@ -280,6 +288,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
 
     /** Diagnóstico ADB: só abre biblioteca, procura álbum e marca um vídeo. Nunca publica. */
     internal fun testarSelecaoGaleria(id: Long, apenasLista: Boolean = false): Boolean {
+        if (!prontoParaMacros()) return false
         if (estaOcupado() || !telaLivre()) return false
         tarefa = escopo.launch {
             var isolado = false
@@ -318,6 +327,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
     internal fun flowEmExecucao(id: Long) = flowId == id && tarefa?.isActive == true
 
     internal fun iniciarBuscaNoturna(slot: Long): Boolean {
+        if (!prontoParaMacros()) return false
         if (estaOcupado()) return false
         val apagarAoFinal = !telaLivre()
         buscaNoturna = true
@@ -1535,6 +1545,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         reservaTela: ReservaTelaPublicacao? = null,
         aoTerminar: ((Result<Boolean>) -> Unit)?,
     ): Boolean {
+        if (!prontoParaMacros()) return false
         if (recuperandoPublicacoes || tarefa?.isActive == true || gravando != null) return false
         if (reservaTela != null && preparacaoPublicacao !== reservaTela) return false
         if (preparacaoPublicacao != null && preparacaoPublicacao !== reservaTela) return false
@@ -1622,6 +1633,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
     }
 
     internal fun testarPasso(pacote: String, passo: PassoMacro, macroId: Long? = Configuracoes.macroDePublicacao(this)): Boolean {
+        if (!prontoParaMacros()) return false
         if (estaOcupado()) return false
         tarefa = escopo.launch {
             mostrarPopupTrabalho("NÃO MEXA · Testando passo", passo.seletor.ifBlank { passo.tipo })
@@ -1646,6 +1658,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
     }
 
     internal fun iniciarGravacao(pacote: String): Boolean {
+        if (!prontoParaMacros()) return false
         if (estaOcupado() || pacote == packageName || !telaLivre()) return false
         VolumeAutomacao.zerar(this)
         gravando = Gravação(pacote)

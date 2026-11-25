@@ -15,6 +15,7 @@ class MacroEditorActivity : Tela() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!verificarModoTrabalho()) return
         val raiz = layout("Editar passos da macro")
         raiz.texto("Coordenadas são frações da tela de 0 a 1. Para digitação, use um ID, a dica do campo ou deixe em branco para usar o campo em foco.")
         val adicionar = raiz.botao("Adicionar passo") { editar(null) }
@@ -41,12 +42,25 @@ class MacroEditorActivity : Tela() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!isFinishing) verificarModoTrabalho()
+    }
+
+    private fun verificarModoTrabalho(): Boolean {
+        val motivo = ModoTrabalho.motivoBloqueio(this) ?: return true
+        aviso(motivo)
+        finish()
+        return false
+    }
+
     private fun atualizar() {
         lista.removeAllViews()
         for ((i, p) in passos.withIndex()) {
             lista.texto("${i + 1}. ${p.tipo} ${p.seletor} · pausa ${p.esperaMs} ms")
             lista.botao("Editar este passo") { editar(i) }
             lista.botao("Testar este passo") {
+                if (!exigirModoTrabalho()) return@botao
                 val atual = macro ?: return@botao
                 if (ShopeeAutoPosterService.instancia?.testarPasso(atual.pacote, p, atual.id) != true)
                     aviso("Ative a acessibilidade ou aguarde a execução atual.")

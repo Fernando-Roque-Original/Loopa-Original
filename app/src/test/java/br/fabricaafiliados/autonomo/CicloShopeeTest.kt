@@ -127,6 +127,50 @@ class CicloShopeeTest {
     }
 
     @Test
+    fun popupWhatsappBloqueiaDeslizeMesmoComFeedVisivelPorBaixo() {
+        val feed = listOf(cand(0, desc = "click top right create icon"))
+        val popup = listOf(cand(1, texto = "Compartilhar"), cand(2, texto = "WhatsApp"))
+        assertEquals(
+            NavegacaoPosPostagem.EstadoTelaPosPostagem.COMPARTILHAMENTO_ABERTO,
+            NavegacaoPosPostagem.diagnosticarTela(feed + popup, tecladoAberto = false),
+        )
+        assertFalse(NavegacaoPosPostagem.podeDeslizarNoFeed(feed + popup, tecladoAberto = false))
+        assertTrue(NavegacaoPosPostagem.publicacaoJaConcluidaNaTela(popup))
+        // Após Voltar, só o feed confirmado permite retomar a rolagem.
+        assertTrue(NavegacaoPosPostagem.podeDeslizarNoFeed(feed, tecladoAberto = false))
+    }
+
+    @Test
+    fun compartilharDoFeedELegendaSobreWhatsappNaoSaoPopup() {
+        val feed = listOf(
+            cand(0, desc = "click top right create icon"),
+            cand(1, desc = "Compartilhar"),
+            cand(2, texto = "Veja as novidades no WhatsApp"),
+            cand(3, texto = "WhatsApp", visible = false),
+        )
+        assertFalse(NavegacaoPosPostagem.temCompartilhamentoAberto(feed))
+        assertTrue(NavegacaoPosPostagem.podeDeslizarNoFeed(feed, tecladoAberto = false))
+    }
+
+    @Test
+    fun reconhecePainelDoSistemaERotulosDeCompartilhamentoPosEnvio() {
+        for (alvo in listOf(
+            cand(0, texto = "WhatsApp Business"),
+            cand(0, desc = "Compartilhar no WhatsApp"),
+            cand(0, texto = "Compartilhe seu vídeo"),
+            cand(0, texto = "Compartilhar com"),
+            cand(0, id = "android:id/resolver_list"),
+            cand(0, id = "com.shopee.br.dfpluginshopee7:id/share_panel"),
+        )) {
+            assertTrue(NavegacaoPosPostagem.temCompartilhamentoAberto(listOf(alvo)))
+            assertFalse(NavegacaoPosPostagem.podeDeslizarNoFeed(listOf(alvo), tecladoAberto = false))
+        }
+        // O editor ainda aberto nunca deve ser considerado publicação concluída.
+        val editor = listOf(cand(1, id = "com.shopee.br:id/btn_post"), cand(2, texto = "WhatsApp"))
+        assertFalse(NavegacaoPosPostagem.publicacaoJaConcluidaNaTela(editor))
+    }
+
+    @Test
     fun planoPosPostagemSomaExatamenteUmMinutoComDeslizesHumanizadosNaAreaCentral() {
         for (seed in 1..10) {
             val plano = NavegacaoPosPostagem.planejar(

@@ -330,11 +330,13 @@ class ConferenciaActivity : Tela() {
 
         if (atual.estado == Estado.AGUARDANDO_INICIO.name) {
             cardAcoes.botaoPrimario("▶ Começar") {
+                if (!exigirModoTrabalho()) return@botaoPrimario
                 tarefas.launch { FilaLocal.preparar(this@ConferenciaActivity, id); aviso("Anúncio na fila para produção."); finish() }
             }
         }
         if (atual.estado == Estado.ERRO.name) {
             cardAcoes.botaoPrimario("Tentar preparar novamente") {
+                if (!exigirModoTrabalho()) return@botaoPrimario
                 tarefas.launch {
                     val mudado = db.dao().mudarEstado(id, Estado.ERRO.name, Estado.PENDENTE.name, null, System.currentTimeMillis())
                     if (mudado == 1) {
@@ -509,6 +511,7 @@ class ConferenciaActivity : Tela() {
     }
 
     private fun regenerar(base: FotosBase.Conjunto, metodo: String) {
+        if (!exigirModoTrabalho()) return
         tarefas.launch {
             val dao = db.dao()
             if (dao.refazerVideo(id, MetodoGeracao.especifico(metodo), base.toJson(), System.currentTimeMillis()) != 1) {
@@ -543,6 +546,7 @@ class ConferenciaActivity : Tela() {
     }
 
     private fun publicarAgora(semPublicar: Boolean = false) {
+        if (!exigirModoTrabalho()) return
         val servico = ShopeeAutoPosterService.instancia
         val macro = Configuracoes.macroDePublicacao(this)
         if (servico == null || macro == null) {
@@ -558,6 +562,7 @@ class ConferenciaActivity : Tela() {
             .setMessage(if (semPublicar) "A macro prepara o vídeo e a legenda e tenta vincular o produto. Para antes de Publicar, com a tela disponível para você revisar ou escolher outro produto manualmente." else "Ao confirmar, você aprova este vídeo para execução imediata, fora da grade (funciona mesmo após o limite diário). A macro da Shopee vai abrir o app, isolar este vídeo na galeria e executar os passos automaticamente.")
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Aprovar e Iniciar Agora") { _, _ ->
+                if (!exigirModoTrabalho()) return@setPositiveButton
                 tarefas.launch {
                     when (Publicacao.executar(this@ConferenciaActivity, id, System.currentTimeMillis(), aprovarNaConferencia = true, semPublicar = semPublicar)) {
                         Publicacao.Resultado.EXECUTADA -> { aviso("Automação da Shopee iniciada!"); finish() }

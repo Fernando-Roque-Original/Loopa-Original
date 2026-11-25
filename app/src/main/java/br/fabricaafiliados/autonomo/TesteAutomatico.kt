@@ -94,6 +94,10 @@ object TesteAutomatico {
         aoProgresso: (String) -> Unit = {},
         aoFinalizar: (RelatorioTeste) -> Unit = {},
     ): Boolean {
+        ModoTrabalho.motivoBloqueio(context)?.let {
+            FilaLocal.notificar(context, it)
+            return false
+        }
         if (!emExecucao.compareAndSet(false, true)) {
             FabricaLog.w("TesteAuto", "Teste completo já está em andamento.")
             return false

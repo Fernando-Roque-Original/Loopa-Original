@@ -33,6 +33,18 @@ abstract class Tela : Activity() {
     protected val tarefas = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     protected val db get() = FabricaDb.obter(this)
 
+    protected fun exigirModoTrabalho(): Boolean {
+        val motivo = ModoTrabalho.motivoBloqueio(this) ?: return true
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Modo Trabalho necessário")
+            .setMessage(motivo)
+            .setNegativeButton("Fechar", null)
+            .setPositiveButton("Abrir acessibilidade") { _, _ ->
+                startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }.show()
+        return false
+    }
+
     companion object {
         // Cores semânticas do tema
         val COR_FUNDO = Color.parseColor("#0E1117")
