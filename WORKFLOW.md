@@ -84,7 +84,7 @@ arquivo ou remontar com fotos segue seu próprio preparo e exige nova conferênc
 | **Modo Trabalho** | Ativar a acessibilidade do ShopeeMachine e confirmar que o serviço está conectado e respondendo; obrigatório para entrar nas macros e iniciar produção |
 | Conectar Shopee e os aplicativos Google escolhidos | Deixar login e acesso à geração de vídeo prontos antes de automatizar |
 | Configurar **Ordem** e métodos habilitados | Definir quais geradores usar e em qual prioridade |
-| **Escolher macro ativa** e conferir calibração | Usar o perfil do aparelho: Redmi Note 8, Moto G54, Poco M6 Pro 4G ou outro cadastrado |
+| **Escolher macro ativa** e conferir calibração | Usar o perfil do aparelho: Redmi Note 8, Moto G54, Poco M6 Pro 4G, Redmi 13C ou outro cadastrado |
 | Conferir modos de publicação e limite diário | Escolher preparação sem publicar, confirmação do resultado e volume de postagens |
 
 **Duas conexões diferentes:** a chave da API atende ao roteiro e às análises.

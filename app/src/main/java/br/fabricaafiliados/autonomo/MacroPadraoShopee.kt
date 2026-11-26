@@ -19,6 +19,7 @@ object MacroPadraoShopee {
     internal const val NOME_NOTE8_LEGADO = "redmi note 8"
     const val NOME_MOTO_G54 = "Moto G54"
     const val NOME_POCO_M6_PRO_4G = "Poco M6 Pro 4G"
+    const val NOME_REDMI_13C = "Redmi 13C"
     internal const val NOME_LEGADO = "Publicação Shopee Vídeo (Calibração PC)"
     const val PACOTE_SHOPEE = "com.shopee.br"
 
@@ -291,7 +292,7 @@ object MacroPadraoShopee {
         passoBox("btn_post_final", "Confirmar publicação na tela final (Box)", esperaMs = 9000),
     )
 
-    /** Migra a macro existente sem mudar seu ID e cria bases independentes para os 3 celulares. */
+    /** Migra a macro existente sem mudar seu ID e cria bases independentes para os celulares suportados. */
     suspend fun garantirMacroPadrao(
         c: Context,
         forcarRecriar: Boolean = false,
@@ -326,11 +327,18 @@ object MacroPadraoShopee {
                 ?: banco.salvarMacro(Macro(nome = NOME_POCO_M6_PRO_4G, pacote = PACOTE_SHOPEE), passos)
             BoxRepositorio.semearDeAssetSeVazio(c, poco, "perfis_macro/poco_m6_pro_4g.json")
 
+            val redmi13c = dao.macroPorNomeEPacote(NOME_REDMI_13C, PACOTE_SHOPEE)?.id
+                ?: banco.salvarMacro(Macro(nome = NOME_REDMI_13C, pacote = PACOTE_SHOPEE), passos)
+            BoxRepositorio.semearDeAssetSeVazio(c, redmi13c, "perfis_macro/redmi_13c.json")
+
             if (selecionada == null || forcarRecriar) {
                 val inicial = when {
                     forcarRecriar -> id
                     modelo.contains("moto", true) && modelo.contains("g54", true) -> moto
                     modelo.contains("2312fpca6g", true) || (modelo.contains("poco", true) && modelo.contains("m6", true)) -> poco
+                    modelo.contains("23106rn0da", true) || modelo.contains("23100rn82l", true) ||
+                        modelo.contains("23108rn04y", true) || modelo.contains("2311drn14i", true) ||
+                        (modelo.contains("redmi", true) && modelo.contains("13c", true)) -> redmi13c
                     else -> id
                 }
                 Configuracoes.definirMacroDePublicacao(c, inicial)

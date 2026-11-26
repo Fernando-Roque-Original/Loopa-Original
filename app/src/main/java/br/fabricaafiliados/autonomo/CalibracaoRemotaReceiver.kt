@@ -97,6 +97,25 @@ class CalibracaoRemotaReceiver : BroadcastReceiver() {
                 )
             }
 
+            "tap" -> if (BuildConfig.DEBUG) {
+                svc.tocarRemoto(intent.getIntExtra("px", -1), intent.getIntExtra("py", -1))
+            }
+            "deslizar" -> if (BuildConfig.DEBUG) {
+                svc.deslizarRemoto(
+                    intent.getIntExtra("x1", -1),
+                    intent.getIntExtra("y1", -1),
+                    intent.getIntExtra("x2", -1),
+                    intent.getIntExtra("y2", -1),
+                    intent.getLongExtra("duracao", 350L),
+                )
+            }
+            "voltar" -> if (BuildConfig.DEBUG) {
+                svc.voltarRemoto()
+            }
+            "manter_tela" -> if (BuildConfig.DEBUG) {
+                svc.manterTelaRemoto(intent.getIntExtra("minutos", 15))
+            }
+
             "config_ia" -> if (BuildConfig.DEBUG) {
                 val pendente = goAsync()
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {

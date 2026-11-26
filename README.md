@@ -13,7 +13,7 @@ conferência humana antes de entrar na agenda ou iniciar a publicação imediata
 O APK mais recente é compilado automaticamente e publicado na aba de Releases do GitHub:
 
 - **Download direto:** [Releases (último APK — `ShopeeMachine.apk`)](https://github.com/pedrond654/ShopeeMachine/releases/latest)
-- **Perfis pré-calibrados inclusos:** **Redmi Note 8**, **Moto G54** e **Poco M6 Pro 4G** (cada um com sua calibração independente).
+- **Perfis pré-calibrados inclusos:** **Redmi Note 8**, **Moto G54**, **Poco M6 Pro 4G** e **Redmi 13C** (cada um com sua calibração independente).
 
 ## Como funciona
 

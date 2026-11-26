@@ -150,6 +150,8 @@ class ShopeeAutoPosterService : AccessibilityService() {
         preparacaoPublicacao = null
         telaDaMacro?.liberar()
         telaDaMacro = null
+        wakeLockCalibracao?.let { if (it.isHeld) runCatching { it.release() } }
+        wakeLockCalibracao = null
         popupTrabalho?.ocultar()
         popupTrabalho = null
         popupExternoAtivo = false
@@ -885,6 +887,65 @@ class ShopeeAutoPosterService : AccessibilityService() {
             )
             registrarResultado(nomeBox, sucesso = true, detalhe = "pixel-medido", caixaPx = CaixaPx(px, py, px + pw, py + ph), tela = tela)
         }
+    }
+
+    @Volatile private var wakeLockCalibracao: PowerManager.WakeLock? = null
+
+    /** Mantém a tela acesa durante calibração assistida por ADB (somente debug). */
+    @Suppress("DEPRECATION")
+    internal fun manterTelaRemoto(minutos: Int) {
+        val atual = wakeLockCalibracao
+        if (atual?.isHeld == true) runCatching { atual.release() }
+        wakeLockCalibracao = null
+        if (minutos <= 0) {
+            FabricaLog.i(CalibracaoRemotaReceiver.TAG, "WakeLock de calibração liberado.")
+            return
+        }
+        val wl = getSystemService(PowerManager::class.java).newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+            "$packageName:calibracao-remota",
+        )
+        wl.acquire(minutos.coerceIn(1, 30) * 60_000L)
+        wakeLockCalibracao = wl
+        FabricaLog.i(CalibracaoRemotaReceiver.TAG, "Tela mantida ligada por ${minutos.coerceIn(1, 30)} min para calibração.")
+    }
+
+    /** Despacha um toque em pixels pela acessibilidade (alternativa a `input tap` em MIUI/HyperOS). */
+    internal fun tocarRemoto(px: Int, py: Int) {
+        escopo.launch {
+            val tela = tamanhoTela()
+            if (px !in 0 until tela.x || py !in 0 until tela.y) {
+                FabricaLog.w(CalibracaoRemotaReceiver.TAG, "Toque fora da tela: ($px,$py) em ${tela.x}x${tela.y}.")
+                return@launch
+            }
+            val nx = px.toFloat() / (tela.x - 1).coerceAtLeast(1)
+            val ny = py.toFloat() / (tela.y - 1).coerceAtLeast(1)
+            val ok = despacharGesto(nx, ny, nx, ny, 80L)
+            FabricaLog.i(CalibracaoRemotaReceiver.TAG, "Toque remoto ($px,$py) ok=$ok")
+        }
+    }
+
+    /** Despacha um deslize em pixels pela acessibilidade. */
+    internal fun deslizarRemoto(x1: Int, y1: Int, x2: Int, y2: Int, duracaoMs: Long = 350L) {
+        escopo.launch {
+            val tela = tamanhoTela()
+            val maxX = (tela.x - 1).coerceAtLeast(1)
+            val maxY = (tela.y - 1).coerceAtLeast(1)
+            val ok = despacharGesto(
+                x1.coerceIn(0, maxX).toFloat() / maxX,
+                y1.coerceIn(0, maxY).toFloat() / maxY,
+                x2.coerceIn(0, maxX).toFloat() / maxX,
+                y2.coerceIn(0, maxY).toFloat() / maxY,
+                duracaoMs,
+            )
+            FabricaLog.i(CalibracaoRemotaReceiver.TAG, "Deslize remoto ($x1,$y1)->($x2,$y2) ok=$ok")
+        }
+    }
+
+    /** Executa Voltar pela acessibilidade. */
+    internal fun voltarRemoto() {
+        val ok = performGlobalAction(GLOBAL_ACTION_BACK)
+        FabricaLog.i(CalibracaoRemotaReceiver.TAG, "Voltar remoto ok=$ok")
     }
 
     private fun capturarBoxPorMetadados(
