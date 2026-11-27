@@ -207,6 +207,27 @@ internal object MotionDesignLocal {
         return partes.joinToString(";")
     }
 
+    /**
+     * Filtro de cena isolada (3 entradas: 0=fundo, 1=card, 2=brilho), sem `split` nem `concat`.
+     *
+     * O grafo completo com `split` + `concat` força o FFmpeg a enfileirar centenas de quadros
+     * 1080x1920 descomprimidos em RAM enquanto o `concat` consome as cenas anteriores — causando
+     * SIGKILL pelo lowmemorykiller (~1,9 GB) em aparelhos de 4 GB. Renderizar cada cena curta
+     * isoladamente e depois concatenar pelo demuxer reduz o pico de memória para ~80 MB.
+     */
+    fun montarFiltroCena(indiceFoto: Int, duracaoSeg: Double): String {
+        require(indiceFoto >= 0 && duracaoSeg.isFinite() && duracaoSeg > 0.0)
+        fun num(v: Double) = String.format(Locale.ROOT, "%.5f", v)
+        val fase = String.format(Locale.ROOT, "%.2f", indiceFoto * 1.7)
+        val dir = if (indiceFoto % 2 == 0) "1" else "-1"
+        return listOf(
+            "[0:v]crop=1080:1920:x='72+52*sin(2*PI*t/6.0+$fase)':y='128+58*cos(2*PI*t/7.5+$fase)',setsar=1[bg]",
+            "[bg][1:v]overlay=x='(W-w)/2+$dir*16*sin(2*PI*t/3.6)':y='(H-h)/2+115+14*sin(2*PI*t/2.6)':shortest=1[c]",
+            "[c][2:v]overlay=x='if(between(t,0.55,1.65),-w+(W+w)*(t-0.55)/1.10,-w-100)':y='(H-h)/2+110':shortest=1," +
+                "fps=30,format=yuv420p,trim=duration=${num(duracaoSeg)},setpts=PTS-STARTPTS[v]",
+        ).joinToString(";")
+    }
+
     private fun decodificarSeguro(arquivo: File, maxLado: Int): Bitmap {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(arquivo.path, opts)

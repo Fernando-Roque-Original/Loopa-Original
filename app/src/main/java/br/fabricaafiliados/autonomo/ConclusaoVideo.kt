@@ -19,6 +19,7 @@ internal object ConclusaoVideo {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
     fun notificar(c: Context, id: Long, motor: String, noturno: Boolean = false) {
+        c.getSharedPreferences("shopee_roi_motores", Context.MODE_PRIVATE).edit().putString(id.toString(), motor).apply()
         FilaLocal.canais(c)
         if (noturno) ModoNoturno.canal(c)
         val abrir = PendingIntent.getActivity(c, 0, intent(c, id),

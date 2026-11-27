@@ -56,4 +56,39 @@ internal object Configuracoes {
     fun definirConfirmacaoManual(c: Context, ativa: Boolean) {
         check(prefs(c).edit().putBoolean(CHAVE_CONFIRMAR, ativa).commit())
     }
+
+    const val BACKOFF_REVISAO_PUBLICACAO_MS = 30L * 60 * 1000L
+    const val QUARENTENA_PRODUTO_INDISPONIVEL_MS = 12L * 60 * 60 * 1000L
+
+    fun falhasPublicacaoShopee(c: Context, postId: Long): Int =
+        prefs(c).getInt("falhas_pub_$postId", 0)
+
+    fun backoffPublicacaoAte(c: Context, postId: Long): Long =
+        prefs(c).getLong("backoff_pub_ate_$postId", 0L)
+
+    fun registrarFalhaPublicacaoShopee(
+        c: Context,
+        postId: Long,
+        agoraMs: Long = System.currentTimeMillis(),
+        backoffMs: Long = BACKOFF_REVISAO_PUBLICACAO_MS,
+        quarentenaImediata: Boolean = false,
+    ): Int {
+        val p = prefs(c)
+        val novas = p.getInt("falhas_pub_$postId", 0) + 1
+        val editor = p.edit().putInt("falhas_pub_$postId", novas)
+        if (quarentenaImediata || novas >= 2) {
+            editor.putLong("backoff_pub_ate_$postId", agoraMs + backoffMs)
+        }
+        check(editor.commit())
+        return novas
+    }
+
+    fun limparFalhasPublicacaoShopee(c: Context, postId: Long) {
+        check(
+            prefs(c).edit()
+                .remove("falhas_pub_$postId")
+                .remove("backoff_pub_ate_$postId")
+                .commit()
+        )
+    }
 }

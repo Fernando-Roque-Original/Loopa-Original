@@ -117,6 +117,9 @@ internal object FlowAutomatico {
                             VideoRenderEngine.validarClipeFlow(clipe, duracaoMinUs = 5_500_000L, duracaoMaxUs = 8_500_000L)
                             VideoRenderEngine(svc).hash(clipe)
                         }
+                        withContext(Dispatchers.IO) {
+                            LimpezaArmazenamento.removerDownloadTemporarioFlow(svc, cena.videoUri)
+                        }
                         sessao = FlowAutoStore.alterar(svc, id, pacote.versao) { it.atualizar(it.cenas[cena.indice].concluir(hashClipe)) }
                     }
                     AcaoCenaFlow.NENHUMA -> error("A sessão não possui uma cena pendente válida.")
@@ -128,6 +131,7 @@ internal object FlowAutomatico {
                     val clipe = FlowRepositorio.clipe(svc, id, c.indice)
                     check(clipe.isFile && VideoRenderEngine(svc).hash(clipe) == c.sha256) { "Um clipe validado da sessão foi alterado ou removido." }
                 }
+                FlowRepositorio.limparFotoReferencia(svc, id)
             }
             svc.atualizarPopupTrabalho("Iniciando montagem final (2×6s)…")
             FlowRepositorio.montar(svc, id)
@@ -150,10 +154,11 @@ internal object FlowAutomatico {
         }
         ui.projeto(cena.projeto, criarSeAusente = false)
         ui.videos()
-        repeat(240) {
+        var ticksOcioso = 0
+        repeat(80) {
             conferir()
             if (it % 5 == 0) {
-                svc.atualizarPopupTrabalho("Cena ${cena.indice + 1}/2 · Aguardando Flow (${it * 3}s)…")
+                svc.atualizarPopupTrabalho("Cena ${cena.indice + 1}/2 · Aguardando Flow (${it * 3}s/240s)…")
             }
             val nos = ui.nos()
             val recursosVideo = nos.filter { n -> n.clickable && (n.contentDesc.endsWith(", 1 item") || n.contentDesc.contains("Gerando…") || n.contentDesc.contains("Falhou. Você vai receber um reembolso por esta geração.")) }
@@ -171,6 +176,7 @@ internal object FlowAutomatico {
             val gerando = nos.filter { n -> n.clickable && n.contentDesc.contains("Gerando…") }
             check(gerando.size <= 1) { "Há mais de uma geração no projeto desta cena." }
             if (gerando.size == 1) {
+                ticksOcioso = 0
                 FlowAutoStore.alterar(svc, id, pacote.versao) { s ->
                     val c = s.cenas[cena.indice]
                     // O título provisório pode começar como "1%" e mudar durante a geração.
@@ -185,10 +191,14 @@ internal object FlowAutomatico {
                     FlowAutoStore.alterar(svc, id, pacote.versao) { s -> s.atualizar(s.cenas[cena.indice].observarResultado(titulo)) }
                     return
                 }
+                ticksOcioso += 1
+                if (ticksOcioso >= 20) {
+                    error("Google Flow ficou 60s ocioso sem gerar nem retornar resultado; sessão preservada sem repetir Gerar.")
+                }
             }
-            if (it % 10 == 0) FabricaLog.i("FlowAuto", "Aguardando resultado da cena ${cena.indice + 1} no projeto ${cena.projeto}.")
+            if (it % 10 == 0) FabricaLog.i("FlowAuto", "Aguardando resultado da cena ${cena.indice + 1} no projeto ${cena.projeto} (${it * 3}s/240s).")
             delay(3_000)
         }
-        error("A geração não foi confirmada. A sessão foi preservada e Gerar não será repetido.")
+        error("A geração não foi confirmada após 240s. A sessão foi preservada e Gerar não será repetido.")
     }
 }

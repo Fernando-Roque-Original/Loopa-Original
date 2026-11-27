@@ -35,6 +35,18 @@ class RadarActivity : Tela() {
         super.onCreate(savedInstanceState)
         val raiz = layout("Radar de Achadinhos", "Descubra produtos virais ou adicione links diretamente à fila.")
 
+        if (ConfigShopeeApi.ativa(this)) {
+            val desempenho = raiz.card()
+            desempenho.tituloSecao("Comissões Shopee · 30 dias")
+            val resumo = desempenho.textoMuted("Carregando…")
+            desempenho.botaoSecundario("Ver desempenho e sincronizar") { startActivity(Intent(this, RoiShopeeActivity::class.java)) }
+            tarefas.launch {
+                runCatching { SincronizadorShopee.resumo(this@RadarActivity, 30) }.onSuccess {
+                    resumo.text = "Pendentes: " + ResumoFinanceiroShopee.dinheiro(it.pendentes) + " · validadas: " + ResumoFinanceiroShopee.dinheiro(it.validadas)
+                }.onFailure { resumo.text = "Nenhum relatório disponível." }
+            }
+        }
+
         cardColar = raiz.card()
         cardRadar = raiz.card()
         cardResultados = raiz.card()
@@ -96,7 +108,9 @@ class RadarActivity : Tela() {
             }
             try {
                 val item = db.receber(origem.toString(), tituloCompartilhado, aguardarInicio = true)
-                aviso("Produto em espera. Toque em Começar no painel para produzir.")
+                val risco = FiltroRelevanciaProduto.avaliar(tituloCompartilhado)
+                aviso(if (risco.badges.isEmpty()) "Produto em espera. Toque em Começar no painel para produzir."
+                    else risco.badges.joinToString(" · ") + ". Confira antes de produzir.")
                 campoLink.text.clear()
                 finish()
             } catch (e: Exception) {
@@ -214,7 +228,7 @@ class RadarActivity : Tela() {
         }
         try {
             startActivity(intent)
-            aviso("Abra o anúncio que preferir e toque em Compartilhar -> Fábrica Shopee Autônoma!")
+            aviso("Abra o anúncio que preferir e toque em Compartilhar -> Loopa!")
         } catch (_: Exception) {
             // Se o app não estiver instalado ou falhar a intent direta, abre no navegador
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))

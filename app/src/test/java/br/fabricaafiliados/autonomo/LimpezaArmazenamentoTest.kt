@@ -75,4 +75,47 @@ class LimpezaArmazenamentoTest {
         assertEquals(15L, LimpezaArmazenamento.extrairIdDeAlbumFlow("Pictures/FAB-FLOW-15/"))
         assertNull(LimpezaArmazenamento.extrairIdDeAlbumFlow("Pictures/Camera/"))
     }
+
+    @Test fun whitelistDownloadsTemporariosFlowProtegeArquivosPessoais() {
+        assertTrue(LimpezaArmazenamento.ehDownloadTemporarioFlowOuGemini("Creating_UGC_product_video_3471e129.mp4"))
+        assertTrue(LimpezaArmazenamento.ehDownloadTemporarioFlowOuGemini("Create_product_video_generation_…_b1d6e751.mp4"))
+        assertTrue(LimpezaArmazenamento.ehDownloadTemporarioFlowOuGemini("gemini_generated_video_12345.mp4"))
+        assertTrue(LimpezaArmazenamento.ehDownloadTemporarioFlowOuGemini("FAB-FLOW-22-bd775107c5d4.jpg_36a8f989.jpg"))
+
+        assertFalse(LimpezaArmazenamento.ehDownloadTemporarioFlowOuGemini("documento_pessoal.pdf"))
+        assertFalse(LimpezaArmazenamento.ehDownloadTemporarioFlowOuGemini("app_instalador.apk"))
+        assertFalse(LimpezaArmazenamento.ehDownloadTemporarioFlowOuGemini("FAB-53.mp4"))
+        assertFalse(LimpezaArmazenamento.ehDownloadTemporarioFlowOuGemini("VID_20261126_203011.mp4"))
+    }
+
+    @Test fun coletaDownloadsTemporariosRespeitaCarenciaDe10MinutosEArquivosPessoais() {
+        val dir = Files.createTempDirectory("downloads-teste").toFile()
+        try {
+            val agora = 1_795_700_000_000L
+            val antigoFlow = File(dir, "Creating_UGC_product_video_3471e129.mp4").apply {
+                writeBytes(ByteArray(1024))
+                setLastModified(agora - LimpezaArmazenamento.CARENCIA_DOWNLOAD_FLOW_ORFAO_MS - 60_000L)
+            }
+            val recenteFlow = File(dir, "Creating_video_product_showcase_bf59b27c.mp4").apply {
+                writeBytes(ByteArray(1024))
+                setLastModified(agora - 60_000L)
+            }
+            val pessoal = File(dir, "documento_pessoal.pdf").apply {
+                writeBytes(ByteArray(1024))
+                setLastModified(agora - 86_400_000L)
+            }
+            val alvos = LimpezaArmazenamento.coletarDownloadsTemporariosRemoviveis(dir, agoraMs = agora)
+            assertEquals(listOf(antigoFlow.name), alvos.map { it.name })
+            assertTrue(recenteFlow.exists() && pessoal.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun galeriaHelperReconheceSomenteOrfaosFabSemDonoParaAutoCura() {
+        assertTrue(GaleriaHelper.ehOrfaoFabSemDono("FAB-14.mp4", null))
+        assertTrue(GaleriaHelper.ehOrfaoFabSemDono("FAB-17.mp4", ""))
+        assertFalse(GaleriaHelper.ehOrfaoFabSemDono("FAB-14.mp4", "com.outro.app"))
+        assertFalse(GaleriaHelper.ehOrfaoFabSemDono("meu_video.mp4", null))
+    }
 }

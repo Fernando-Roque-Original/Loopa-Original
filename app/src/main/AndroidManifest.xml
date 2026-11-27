@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
@@ -13,6 +14,7 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage"/>
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES"/>
     <queries>
         <package android:name="com.google.android.apps.bard"/>
@@ -28,7 +30,9 @@
         </intent>
     </queries>
     <application android:label="@string/app_name"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@style/Tema.Loopa"
         android:allowBackup="false" android:usesCleartextTraffic="false"
         android:largeHeap="true">
         <activity android:name=".SetupWizardActivity" android:exported="true">
@@ -56,6 +60,8 @@
             A variante depurável é quem aceita o gatilho de teste automatizado.
         -->
         <activity android:name=".PainelActivity" android:exported="true"/>
+        <activity android:name=".RoiShopeeActivity" android:exported="false"/>
+        <activity android:name=".ShopeeApiActivity" android:exported="false"/>
         <activity android:name=".ConferenciaActivity" android:exported="false"/>
         <activity android:name=".VozActivity" android:exported="false"/>
         <activity android:name=".LinkNoturnoActivity" android:exported="false" android:excludeFromRecents="true"/>
@@ -101,6 +107,15 @@
         <receiver android:name=".CalibracaoRemotaReceiver" android:exported="true" android:permission="android.permission.DUMP">
             <intent-filter>
                 <action android:name="br.fabricaafiliados.autonomo.CALIBRAR"/>
+            </intent-filter>
+        </receiver>
+        <!--
+            Alimentação opcional de ofertas filtradas pelo PC via `adb shell am broadcast`
+            (consulte `docs/ofertas-externas-adb.md`). Restrito à permissão DUMP do shell ADB.
+        -->
+        <receiver android:name=".ExternalOfferReceiver" android:exported="true" android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="br.fabricaafiliados.autonomo.OFERTA_EXTERNA_ENFILEIRAR"/>
             </intent-filter>
         </receiver>
     </application>

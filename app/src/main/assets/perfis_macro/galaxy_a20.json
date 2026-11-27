@@ -1,0 +1,551 @@
+[
+  {
+    "nome": "live_video",
+    "pacote": "com.shopee.br",
+    "x": 0.4347222149372101,
+    "y": 0.9281250238418579,
+    "w": 0.12916666269302368,
+    "h": 0.015625,
+    "textos": [
+      "Live e Vídeo"
+    ],
+    "resourceIds": [
+      "com.shopee.br:id/title"
+    ],
+    "contentDescs": [
+      "Live e Vídeo",
+      "tab_bar_button_video_and_live"
+    ],
+    "classes": [
+      "android.widget.TextView",
+      "android.widget.FrameLayout",
+      "android.view.ViewGroup"
+    ],
+    "usarGestoDireto": false,
+    "exigirMetadado": true,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795706505096
+  },
+  {
+    "nome": "criar",
+    "pacote": "com.shopee.br",
+    "x": 0.9041666388511658,
+    "y": 0.054999999701976776,
+    "w": 0.06111111119389534,
+    "h": 0.026875000447034836,
+    "textos": [
+      "Criar",
+      "+"
+    ],
+    "resourceIds": [
+      "com.shopee.br:id/iv_create",
+      "com.shopee.br:id/iv_post",
+      "com.shopee.br:id/btn_create"
+    ],
+    "contentDescs": [
+      "Criar",
+      "Criar vídeo",
+      "Postar",
+      "Publicar",
+      "Câmera",
+      "click top right create icon"
+    ],
+    "classes": [
+      "android.widget.ImageView",
+      "android.widget.FrameLayout",
+      "android.view.ViewGroup"
+    ],
+    "usarGestoDireto": false,
+    "exigirMetadado": false,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795706892331
+  },
+  {
+    "nome": "biblioteca",
+    "pacote": "com.shopee.br",
+    "x": 0.7333333492279053,
+    "y": 0.7293750047683716,
+    "w": 0.13055555522441864,
+    "h": 0.09312500059604645,
+    "textos": [
+      "Biblioteca",
+      "Galeria",
+      "Upload"
+    ],
+    "resourceIds": [
+      "com.shopee.br:id/ll_gallery_entrance"
+    ],
+    "contentDescs": [
+      "Biblioteca",
+      "Galeria"
+    ],
+    "classes": [
+      "android.widget.LinearLayout",
+      "android.widget.ImageView"
+    ],
+    "usarGestoDireto": false,
+    "exigirMetadado": false,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795706959716
+  },
+  {
+    "nome": "seletor_album",
+    "pacote": "com.shopee.br",
+    "x": 0.40416666865348816,
+    "y": 0.042500000447034836,
+    "w": 0.19027778506278992,
+    "h": 0.0637499988079071,
+    "textos": [
+      "Todos",
+      "Recentes",
+      "Galeria"
+    ],
+    "resourceIds": [
+      "com.shopee.br:id/lyt_pick_title"
+    ],
+    "contentDescs": [],
+    "classes": [
+      "android.widget.LinearLayout",
+      "android.view.ViewGroup"
+    ],
+    "usarGestoDireto": false,
+    "exigirMetadado": false,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707020794
+  },
+  {
+    "nome": "album_fabrica",
+    "pacote": "com.shopee.br",
+    "x": 0.23194444179534912,
+    "y": 0.8487499952316284,
+    "w": 0.7680555582046509,
+    "h": 0.05000000074505806,
+    "textos": [
+      "FabricaAfiliados"
+    ],
+    "resourceIds": [],
+    "contentDescs": [
+      "FabricaAfiliados"
+    ],
+    "classes": [
+      "android.widget.TextView",
+      "android.view.ViewGroup"
+    ],
+    "usarGestoDireto": false,
+    "exigirMetadado": true,
+    "exigirTextoExato": true,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707075917
+  },
+  {
+    "nome": "selecionar_video",
+    "pacote": "com.shopee.br",
+    "x": 0.15694443881511688,
+    "y": 0.10750000178813934,
+    "w": 0.0902777761220932,
+    "h": 0.04062499850988388,
+    "textos": [],
+    "resourceIds": [
+      "com.shopee.br:id/ll_check"
+    ],
+    "contentDescs": [],
+    "classes": [
+      "android.widget.LinearLayout",
+      "android.widget.FrameLayout"
+    ],
+    "usarGestoDireto": false,
+    "exigirMetadado": true,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707109658
+  },
+  {
+    "nome": "confirmar_video",
+    "pacote": "com.shopee.br",
+    "x": 0.7250000238418579,
+    "y": 0.8043749928474426,
+    "w": 0.24444444477558136,
+    "h": 0.03187499940395355,
+    "textos": [
+      "Próximo",
+      "Confirmar",
+      "Avançar",
+      "Próximo (1)"
+    ],
+    "resourceIds": [
+      "com.shopee.br:id/tv_pick_top_next"
+    ],
+    "contentDescs": [
+      "Próximo",
+      "Confirmar"
+    ],
+    "classes": [
+      "android.widget.TextView",
+      "android.widget.Button"
+    ],
+    "usarGestoDireto": false,
+    "corAlvoRgb": 15617325,
+    "exigirMetadado": true,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707150339
+  },
+  {
+    "nome": "proximo_galeria",
+    "pacote": "com.shopee.br",
+    "x": 0.7250000238418579,
+    "y": 0.8043749928474426,
+    "w": 0.24444444477558136,
+    "h": 0.03187499940395355,
+    "textos": [
+      "Próximo",
+      "Avançar",
+      "Próximo (1)"
+    ],
+    "resourceIds": [
+      "com.shopee.br:id/tv_pick_top_next",
+      "com.shopee.br:id/tv_pick_next"
+    ],
+    "contentDescs": [],
+    "classes": [
+      "android.widget.TextView",
+      "android.widget.Button"
+    ],
+    "usarGestoDireto": false,
+    "corAlvoRgb": 15617325,
+    "exigirMetadado": true,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707153329
+  },
+  {
+    "nome": "proximo_editor",
+    "pacote": "com.shopee.br",
+    "x": 0.7611111402511597,
+    "y": 0.8787500262260437,
+    "w": 0.18888889253139496,
+    "h": 0.03187499940395355,
+    "textos": [
+      "Próximo",
+      "Avançar"
+    ],
+    "resourceIds": [
+      "com.shopee.br:id/tv_compress"
+    ],
+    "contentDescs": [],
+    "classes": [
+      "android.widget.TextView",
+      "android.widget.Button"
+    ],
+    "usarGestoDireto": false,
+    "exigirMetadado": true,
+    "exigirTextoExato": false,
+    "pularSeIds": [
+      "com.shopee.br:id/et_caption",
+      "com.shopee.br:id/ll_add_product_symbol"
+    ],
+    "atualizadoEm": 1795707189654
+  },
+  {
+    "nome": "legenda_campo",
+    "pacote": "com.shopee.br",
+    "x": 0.3222222328186035,
+    "y": 0.11124999821186066,
+    "w": 0.6777777671813965,
+    "h": 0.1106249988079071,
+    "textos": [
+      "legenda",
+      "descreva",
+      "caption",
+      "Adicione legendas aos seus vídeos."
+    ],
+    "resourceIds": [
+      "com.shopee.br:id/et_caption",
+      "com.shopee.br.dfpluginshopee16:id/et_caption"
+    ],
+    "contentDescs": [],
+    "classes": [
+      "android.widget.EditText"
+    ],
+    "usarGestoDireto": false,
+    "exigirMetadado": false,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707235143
+  },
+  {
+    "nome": "legenda_editar",
+    "pacote": "com.shopee.br",
+    "x": 0.3222222328186035,
+    "y": 0.11124999821186066,
+    "w": 0.6777777671813965,
+    "h": 0.1106249988079071,
+    "textos": [
+      "Adicione legendas aos seus vídeos."
+    ],
+    "resourceIds": [
+      "com.shopee.br:id/et_caption",
+      "com.shopee.br.dfpluginshopee16:id/et_caption"
+    ],
+    "contentDescs": [],
+    "classes": [
+      "android.widget.EditText"
+    ],
+    "usarGestoDireto": false,
+    "exigirMetadado": false,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707238224
+  },
+  {
+    "nome": "abrir_produtos",
+    "pacote": "com.shopee.br",
+    "x": 0.41527777910232544,
+    "y": 0.29499998688697815,
+    "w": 0.5041666626930237,
+    "h": 0.02812499925494194,
+    "textos": [
+      "Adicionar produto",
+      "Adicionar link",
+      "Toque para adicionar produtos"
+    ],
+    "resourceIds": [
+      "com.shopee.br:id/ll_add_product_symbol",
+      "com.shopee.br.dfpluginshopee16:id/ll_add_product_symbol"
+    ],
+    "contentDescs": [
+      "Adicionar produto"
+    ],
+    "classes": [
+      "android.widget.LinearLayout",
+      "android.view.ViewGroup"
+    ],
+    "usarGestoDireto": false,
+    "exigirMetadado": true,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707241331
+  },
+  {
+    "nome": "btn_post",
+    "pacote": "com.shopee.br",
+    "x": 0.21250000596046448,
+    "y": 0.8806250095367432,
+    "w": 0.7472222447395325,
+    "h": 0.051874998956918716,
+    "textos": [
+      "Postar",
+      "Publicar"
+    ],
+    "resourceIds": [
+      "com.shopee.br:id/btn_post"
+    ],
+    "contentDescs": [
+      "Postar",
+      "Publicar"
+    ],
+    "classes": [],
+    "usarGestoDireto": false,
+    "corAlvoRgb": 15617325,
+    "exigirMetadado": false,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707244340
+  },
+  {
+    "nome": "btn_post_final",
+    "pacote": "com.shopee.br",
+    "x": 0.21250000596046448,
+    "y": 0.8806250095367432,
+    "w": 0.7472222447395325,
+    "h": 0.051874998956918716,
+    "textos": [
+      "Postar",
+      "Publicar"
+    ],
+    "resourceIds": [
+      "com.shopee.br:id/btn_post"
+    ],
+    "contentDescs": [
+      "Postar",
+      "Publicar"
+    ],
+    "classes": [
+      "HollowOutRobotoTextView"
+    ],
+    "usarGestoDireto": true,
+    "corAlvoRgb": 15617325,
+    "exigirMetadado": true,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707247480
+  },
+  {
+    "nome": "legenda_ok",
+    "pacote": "com.shopee.br",
+    "x": 0.8666666746139526,
+    "y": 0.042500000447034836,
+    "w": 0.13333334028720856,
+    "h": 0.05000000074505806,
+    "textos": [
+      "OK",
+      "Concluir",
+      "Salvar",
+      "Pronto"
+    ],
+    "resourceIds": [],
+    "contentDescs": [
+      "OK",
+      "Concluir",
+      "Salvar",
+      "Pronto"
+    ],
+    "classes": [],
+    "usarGestoDireto": false,
+    "exigirMetadado": true,
+    "exigirTextoExato": true,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707304544
+  },
+  {
+    "nome": "produtos_curtidos",
+    "pacote": "com.shopee.br",
+    "x": 0.2708333432674408,
+    "y": 0.17249999940395355,
+    "w": 0.2708333432674408,
+    "h": 0.018124999478459358,
+    "textos": [
+      "Minhas Curtidas",
+      "Curtidos",
+      "Curtidas",
+      "Favoritos",
+      "Meus favoritos",
+      "Produtos curtidos"
+    ],
+    "resourceIds": [],
+    "contentDescs": [
+      "Minhas Curtidas",
+      "Curtidos",
+      "Curtidas",
+      "Favoritos",
+      "Meus favoritos",
+      "Produtos curtidos"
+    ],
+    "classes": [
+      "android.widget.TextView"
+    ],
+    "usarGestoDireto": false,
+    "exigirMetadado": true,
+    "exigirTextoExato": true,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707361004
+  },
+  {
+    "nome": "adicionar_produto",
+    "pacote": "com.shopee.br",
+    "x": 0.7708333134651184,
+    "y": 0.3343749940395355,
+    "w": 0.15694443881511688,
+    "h": 0.018124999478459358,
+    "textos": [
+      "Adicionar",
+      "Adicionado",
+      "Adicionar produto"
+    ],
+    "resourceIds": [],
+    "contentDescs": [
+      "Adicionar"
+    ],
+    "classes": [
+      "android.widget.TextView",
+      "android.widget.Button"
+    ],
+    "usarGestoDireto": false,
+    "exigirMetadado": false,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707391531
+  },
+  {
+    "nome": "confirmar_produto",
+    "pacote": "com.shopee.br",
+    "x": 0.4555555582046509,
+    "y": 0.9006249904632568,
+    "w": 0.0902777761220932,
+    "h": 0.023125000298023224,
+    "textos": [
+      "Feito",
+      "Concluir",
+      "Confirmar produto"
+    ],
+    "resourceIds": [],
+    "contentDescs": [
+      "Feito",
+      "Concluir"
+    ],
+    "classes": [
+      "android.widget.TextView",
+      "android.widget.Button"
+    ],
+    "usarGestoDireto": false,
+    "corAlvoRgb": 15617325,
+    "exigirMetadado": true,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707423107
+  },
+  {
+    "nome": "carrinho_laranja",
+    "pacote": "com.shopee.br",
+    "x": 0,
+    "y": 0.33000001311302185,
+    "w": 1,
+    "h": 0.10687500238418579,
+    "textos": [
+      "produto",
+      "carrinho"
+    ],
+    "resourceIds": [
+      "com.shopee.br:id/ll_add_product_symbol",
+      "com.shopee.br:id/rv_product",
+      "com.shopee.br:id/tv_product_name",
+      "com.shopee.br.dfpluginshopee16:id/rv_product"
+    ],
+    "contentDescs": [],
+    "classes": [
+      "androidx.recyclerview.widget.RecyclerView"
+    ],
+    "usarGestoDireto": false,
+    "corAlvoRgb": 15617325,
+    "exigirMetadado": false,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707472185
+  },
+  {
+    "nome": "rotulo_ia",
+    "pacote": "com.shopee.br",
+    "x": 0.831944465637207,
+    "y": 0.6262500286102295,
+    "w": 0.14027777314186096,
+    "h": 0.04062499850988388,
+    "textos": [],
+    "resourceIds": [],
+    "contentDescs": [],
+    "classes": [
+      "android.widget.Switch",
+      "android.widget.CheckBox",
+      "android.view.View"
+    ],
+    "usarGestoDireto": true,
+    "corAlvoRgb": 15617325,
+    "exigirMetadado": false,
+    "exigirTextoExato": false,
+    "pularSeIds": [],
+    "atualizadoEm": 1795707500970
+  }
+]

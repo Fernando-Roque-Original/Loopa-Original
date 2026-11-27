@@ -1,5 +1,28 @@
 # Testes e validação
 
+## API Shopee opcional e conformidade — 26/11/2026
+
+- **247 testes JVM**, zero falhas e erros; APK debug e instrumentado compilados
+  com JDK 17. Relatórios em app/build/reports/tests/testDebugUnitTest/.
+- **3 testes instrumentados isolados**: MigracaoNoturnaDeviceTest (v2→v5) e
+  ShopeeApiIsoladaDeviceTest (2). Banco temporário/em memória e SharedPreferences
+  com ContextWrapper, sem rede, geração ou publicação nesses testes.
+- Validação HTTP real separada: autenticação, productOfferV2, feeds FULL, segundo
+  parse de columns, imagens dinâmicas, shopOfferV2 e conversionReport. Instalação
+  configurada pela tela do próprio app, com segredo cifrado, sem embutir conta no
+  APK. Sincronização manual de sete dias confirmada pela interface.
+- Atualização real v4→v5 no Redmi Note 8 manteve 129 produtos, 129 postagens e
+  seus estados/horários, além dos passos originais das macros. A inicialização
+  dos perfis já existente no repositório normalizou a capitalização do nome
+  Redmi Note 8 e adicionou os perfis ausentes. A migração Room é somente aditiva.
+- A agenda foi pausada para instalação/validação; nenhum vídeo foi gerado ou
+  publicado durante os testes. Evidências e cópia anterior do banco ficam em
+  saida/api-shopee-2026-11-26/, ignoradas pelo Git.
+- Os testes de transporte detectam regressões de assinatura/cache; a guarda
+  exige consulta fresca. As regras de risco, quantidade, cursor, ranking,
+  identidade e comissões são verificadas na JVM. Não houve homologação de uma
+  madrugada inteira nem de publicação real nesta alteração.
+
 ## Biblioteca de macros por celular — 24/11/2026
 
 - **214 testes JVM** aprovados; APK debug e APK instrumentado compilados.

@@ -73,6 +73,9 @@ class ImportacaoVideoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c
             val hash = render.hash(video)
             check(dao.duplicados(hash, id) == 0) { "Este vídeo já existe na fila." }
             check(dao.postagem(id)?.estado == Estado.IMPORTANDO_VIDEO.name) { "Postagem removida durante a importação." }
+            runCatching {
+                CandidatosVideo.registrar(c, id, "importado", video, hash, aprovadoIa = null, motivoIa = null, selecionado = true)
+            }.onFailure { FabricaLog.w("CandidatosVideo", "Falha ao registrar vídeo importado da postagem $id: ${it.message}") }
             uriExportado = render.exportar(video, "FAB-$id-IMPORTADO.mp4")
             check(dao.salvarVideoImportado(id, uriExportado.toString(), hash, System.currentTimeMillis()) == 1)
             salvo = true

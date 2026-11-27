@@ -5,7 +5,7 @@ internal object PromptFlow {
     const val NEGATIVO = "CRITICAL NEGATIVE PROMPT: ABSOLUTELY NO WATERMARKS, NO TIKTOK LOGOS, NO SHOPEE OVERLAYS, NO UI ELEMENTS, NO SOCIAL MEDIA ICONS, NO FLOATING OR LEVITATING CLOTHES OR OBJECTS, NO SUSPENDED PRODUCT IN MID-AIR. DO NOT REPRODUCE PLATFORM ARTIFACTS OR OVERLAY LOGOS FROM REFERENCE IMAGES. PRESERVE MARKINGS PRINTED ON THE PHYSICAL PRODUCT IN THEIR EXACT VISIBLE POSITION. DO NOT GENERATE THE HUMAN MODEL."
 
     private val fidelidade = listOf(
-        "The attached product reference image(s) are the sole visual source of truth. Build every scene directly from these uploaded images; do not use a generic product from memory. Preserve its exact shape, visible color, texture, proportions, seams, print placement and visible parts.",
+        "The attached product reference image(s) are the sole visual source of truth. Build every scene directly from these uploaded images; do not use a generic product from memory. Preserve its exact shape, visible color, texture, proportions, seams, print placement and visible parts and original packaging. Never add accessories that imply extra included items.",
         "Before generating, compare every attached photo (or numbered contact-sheet panel) and choose the main reference that best represents the advertised product: correct model and parts, clearest recognizable whole-product view, sharp focus and minimal promotional overlays. Do not automatically choose the first photo. Its position is not a selection criterion. Prefer a complete product view over a detail crop, size chart or collage. Use up to three matching whole-product photos as the sources for different shots of that same variant. Ignore partial-detail photos and incompatible variants as scene sources. Never combine different variants, colors or models. If only one photo is attached, use that selected reference without inventing alternatives.",
         "If a title or any other description conflicts with the image, always prioritize the actual visible image, especially its color. Do not substitute a similar product.",
         "Show ONLY what the reference photos actually show, nothing else. Do not invent unseen angles, hidden surfaces, buttons, pockets, accessories, features or mechanisms. Within each shot keep the side, lighting and faithful proportions shown in its source photo. A cut may switch to another view only when that view is explicitly photographed.",
@@ -17,6 +17,7 @@ internal object PromptFlow {
         "Do not reinterpret, simplify or redesign the visible product or its print. Do not introduce brand names or characters from text descriptions.",
         "Exclude reference captions, badges, interface screenshots and watermarks. Never animate these artifacts. Keep the photographed product clearly grounded on its original surface, a clean bed, a table or a plain faceless mannequin so it never floats.",
         "Preserve the original shape and material appearance. Do not stretch, melt, morph, deform or infer physical properties from a title.",
+        "Never include prices, discounts, coupons or promotional claims in audio or imagery.",
         "No added text, subtitles or generated lettering. The final editor adds CONFIRA JÁ as the short centered uppercase closing caption inside the safe zone, never more than two words.",
     ).joinToString("\n")
 
@@ -32,6 +33,8 @@ internal object PromptFlow {
 
     fun gemini(produto: String, visual: String, roteiro: String, direcaoVoz: String = ""): String {
         require(produto.isNotBlank() && visual.isNotBlank() && roteiro.isNotBlank())
+        SanitizadorComercial.exigirSeguro(roteiro)
+        SanitizadorComercial.exigirSeguro(direcaoVoz)
         return listOf(
             "Create a single 10-second vertical 9:16 photorealistic product video, 720x1280, 30 fps, using dynamic reference-framed shots and hard cuts.",
             fidelidade,
@@ -48,6 +51,7 @@ internal object PromptFlow {
 
     fun cenas(produto: String, visual: String, roteiro: String): List<String> {
         require(produto.isNotBlank() && visual.isNotBlank() && roteiro.isNotBlank())
+        SanitizadorComercial.exigirSeguro(roteiro)
         return listOf(
             "0.0-0.8s: instant full-product opening using the strongest matching reference, already visible on the first frame. Hard cut at 0.8s. 0.8-2.6s: use a second matching full-product photo if available. 2.6-4.4s: hard cut to a third matching full-product photo if available. 4.4-6.0s: hard cut back to the strongest complete-product view, keeping every part in frame. No close-ups.",
             "0.0-2.0s: start immediately on a matching whole-product reference. 2.0-4.0s: hard cut to another photographed full-product view. 4.0-6.0s: hard cut to the strongest complete-product composition. The final editor adds a two-word uppercase closing caption and a fade to black at the end of the assembled video; do not generate text or fade early.",

@@ -95,7 +95,8 @@ internal object Publicacao {
             }
             return Resultado.SEM_INTERNET
         }
-        val produto = dao.produto(item.produtoId)
+        val produto = dao.produto(item.produtoId) ?: return Resultado.FALHOU
+        if (!GuardaPublicacaoShopee.conferir(c, db, item, produto)) return Resultado.FALHOU
         val macroId = Configuracoes.macroDePublicacao(c) ?: return Resultado.SEM_MACRO
 
         val servico = ShopeeAutoPosterService.instancia ?: return Resultado.SEM_MACRO
@@ -209,6 +210,31 @@ internal object Publicacao {
                 ResumoAgenda.atualizar(c)
                 return
             }
+            val ehProdutoIndisponivel = motivoFalha?.contains("produto_exato_nao_encontrado", ignoreCase = true) == true
+            val backoffMs = if (ehProdutoIndisponivel) {
+                Configuracoes.QUARENTENA_PRODUTO_INDISPONIVEL_MS
+            } else {
+                Configuracoes.BACKOFF_REVISAO_PUBLICACAO_MS
+            }
+            val falhas = Configuracoes.registrarFalhaPublicacaoShopee(
+                c,
+                postagemId,
+                agora,
+                backoffMs,
+                quarentenaImediata = ehProdutoIndisponivel,
+            )
+            if (ehProdutoIndisponivel || falhas >= 2) {
+                val msgQuarentena = if (ehProdutoIndisponivel) {
+                    "Produto indisponível ou sem comissão na Shopee (quarentena automática 12h)."
+                } else {
+                    "Falhou $falhas vezes seguidas na Shopee; aguardando revisão manual. $motivo"
+                }
+                dao.marcarConferirPublicacao(postagemId, false, msgQuarentena, agora)
+                FilaLocal.notificar(c, msgQuarentena)
+                FilaLocal.atualizarAlarme(c)
+                ResumoAgenda.atualizar(c)
+                return
+            }
             dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name, motivo, agora)
             dao.limparHorario(postagemId, agora)
             if (!Conectividade.online(c)) {
@@ -230,6 +256,7 @@ internal object Publicacao {
                 else if (observado) "Rascunho confirmado pela Shopee."
                 else "Macro executada. Confirme se o vídeo foi publicado.", agora)
         } else {
+            Configuracoes.limparFalhasPublicacaoShopee(c, postagemId)
             val fechou = dao.registrarPublicacao(postagemId, observado,
                 if (observado) "Confirmado via notificação da Shopee."
                 else "Macro executada com sucesso.", agora)
@@ -272,7 +299,10 @@ internal object Publicacao {
         val rot = item.roteiro.orEmpty()
         val vid = item.videoUri.orEmpty()
         val fotos = FotosBase.Conjunto.de(item.fotosBase).let { c ->
-            (c.usadas + c.aprovadas).filter(FotosBase::existe).distinct()
+            val aprovadas = (c.usadas + c.aprovadas).filter(FotosBase::existe).distinct()
+            val capa = aprovadas.firstOrNull()?.let { java.io.File(java.io.File(it).parentFile, "capa-catalogo") }
+                ?.takeIf { it.isFile }?.absolutePath
+            (listOfNotNull(capa) + aprovadas).distinct()
         }.joinToString("|")
         return mapOf(
             "LEGENDA" to leg, "legenda" to leg,
@@ -282,6 +312,8 @@ internal object Publicacao {
             "ROTEIRO" to rot, "roteiro" to rot,
             "VIDEO" to vid, "video" to vid,
             "FOTOS_BASE" to fotos, "fotos_base" to fotos,
+            "LOJA_ID" to produto?.lojaId.orEmpty(), "ITEM_ID" to produto?.itemId.orEmpty(),
+            "NOME_LOJA" to produto?.nomeLoja.orEmpty(),
         )
     }
 }

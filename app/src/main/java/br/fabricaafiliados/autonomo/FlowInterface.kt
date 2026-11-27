@@ -17,6 +17,104 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlin.math.abs
 
+/**
+ * Regras puras para localizar arquivos reais no DocumentsUI / seletor do Android,
+ * ignorando estritamente a caixa de pesquisa (EditText) e linhas de histórico de busca (`🕒 ... ✕`).
+ */
+internal object SeletorArquivoFlow {
+    private val REGEX_ALBUM_FLOW = Regex("""^(FAB-FLOW-\d+)-""", RegexOption.IGNORE_CASE)
+    private val IDS_BUSCA_OU_HISTORICO = listOf(
+        "search_src_text",
+        "search_plate",
+        "search_bar",
+        "searchbar",
+        "search_history",
+        "history",
+        "suggestion",
+        "search_close_btn",
+        "clear",
+        "chip",
+    )
+
+    fun extrairNomeAlbumFlow(nomeArquivo: String): String? =
+        REGEX_ALBUM_FLOW.find(nomeArquivo.trim())?.groupValues?.getOrNull(1)
+
+    fun ehNoDeBuscaOuHistorico(n: CandidatoNo, todos: List<CandidatoNo>): Boolean {
+        if (n.editable) return true
+        if (n.className.endsWith("EditText") || n.className.endsWith("AutoCompleteTextView")) return true
+        val idLower = n.resourceId.lowercase()
+        if (IDS_BUSCA_OU_HISTORICO.any { idLower.contains(it) }) return true
+        if (idLower == "android:id/text1") return true
+        val temBotaoRemoverNaMesmaLinha = todos.any { outro ->
+            outro.indice != n.indice &&
+                outro.visible &&
+                abs(outro.caixa.centerY - n.caixa.centerY) <= 48 &&
+                outro.caixa.left >= n.caixa.right - 24 &&
+                (
+                    outro.resourceId.contains("remove", true) ||
+                        outro.resourceId.contains("delete", true) ||
+                        outro.resourceId.contains("clear", true) ||
+                        outro.resourceId.endsWith(":id/icon2", true) ||
+                        outro.contentDesc.contains("remover", true) ||
+                        outro.contentDesc.contains("excluir", true) ||
+                        outro.contentDesc.contains("limpar", true) ||
+                        outro.contentDesc.contains("delete", true) ||
+                        outro.contentDesc.contains("remove", true) ||
+                        outro.contentDesc.contains("clear", true)
+                    )
+        }
+        return temBotaoRemoverNaMesmaLinha
+    }
+
+    fun correspondeNomeArquivo(n: CandidatoNo, nomeArquivo: String): Boolean {
+        val nomeBase = nomeArquivo.substringBeforeLast('.')
+        val ext = nomeArquivo.substringAfterLast('.', "")
+        if (n.texto.equals(nomeArquivo, true) ||
+            n.contentDesc.equals(nomeArquivo, true) ||
+            n.contentDesc.startsWith("$nomeArquivo,", true)
+        ) {
+            return true
+        }
+        if (nomeBase.length < 16) return false
+        val batePrefixo = n.texto.startsWith(nomeBase, true) || n.contentDesc.startsWith(nomeBase, true)
+        if (!batePrefixo) return false
+        if (ext.isNotBlank() && (n.texto.endsWith(".$ext", true) || n.contentDesc.contains(".$ext", true))) {
+            return true
+        }
+        val idLower = n.resourceId.lowercase()
+        return idLower.endsWith(":id/title") ||
+            idLower.endsWith(":id/item_root") ||
+            idLower.endsWith(":id/nameplate") ||
+            n.contentDesc.contains("KB", true) ||
+            n.contentDesc.contains("MB", true) ||
+            n.contentDesc.contains("Imagem", true) ||
+            n.contentDesc.contains("Image", true)
+    }
+
+    fun encontrarArquivoNoPicker(todos: List<CandidatoNo>, nomeArquivo: String): CandidatoNo? {
+        val candidatos = todos.filter {
+            it.visible && !ehNoDeBuscaOuHistorico(it, todos) && correspondeNomeArquivo(it, nomeArquivo)
+        }
+        return candidatos.firstOrNull {
+            it.resourceId.endsWith(":id/title", true) || it.resourceId.endsWith(":id/item_root", true)
+        } ?: candidatos.firstOrNull()
+    }
+
+    fun encontrarSugestaoHistorico(todos: List<CandidatoNo>, consulta: String): CandidatoNo? {
+        val prefixo = consulta.trim().take(16)
+        if (prefixo.length < 8) return null
+        return todos.firstOrNull { n ->
+            n.visible &&
+                !n.editable &&
+                !n.className.endsWith("EditText") &&
+                !n.className.endsWith("AutoCompleteTextView") &&
+                !n.resourceId.contains("search_src_text", true) &&
+                ehNoDeBuscaOuHistorico(n, todos) &&
+                (n.texto.startsWith(prefixo, true) || n.contentDesc.startsWith(prefixo, true))
+        }
+    }
+}
+
 /** Controles nativos do Flow e do Gemini. Cada ação exige uma pós-condição; nenhuma coordenada fixa. */
 internal class FlowInterface(private val svc: ShopeeAutoPosterService, private val google: String = FlowRepositorio.PACOTE_GOOGLE) {
     suspend fun nos(pkg: String = google): List<CandidatoNo> {
@@ -531,17 +629,12 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         val pkgPicker = picker ?: error("O seletor de arquivos do Android não abriu após tocar em Imagens.")
 
         val nomeBase = nomeArquivo.substringBeforeLast('.')
-        fun exato(n: CandidatoNo) =
-            n.texto == nomeArquivo ||
-                n.contentDesc.startsWith("$nomeArquivo,") ||
-                n.contentDesc == nomeArquivo ||
-                (nomeBase.length >= 16 && (n.texto.startsWith(nomeBase) || n.contentDesc.startsWith(nomeBase)))
 
         // Aguarda até 4s para a grade "Imagens recentes" popular antes de abrir a pesquisa
         val prazoLista = SystemClock.elapsedRealtime() + 4_000L
         while (SystemClock.elapsedRealtime() < prazoLista) {
             val atuais = nos(pkgPicker)
-            if (atuais.any(::exato)) break
+            if (SeletorArquivoFlow.encontrarArquivoNoPicker(atuais, nomeArquivo) != null) break
             if (atuais.any { it.resourceId.endsWith(":id/dir_list") || it.resourceId.endsWith(":id/preview_icon") }) {
                 delay(500)
                 break
@@ -549,11 +642,74 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             delay(300)
         }
 
-        if (nos(pkgPicker).none(::exato)) {
+        if (SeletorArquivoFlow.encontrarArquivoNoPicker(nos(pkgPicker), nomeArquivo) == null) {
+            val consulta = if (nomeBase.length >= 12) nomeBase else nomeArquivo
             abrirPesquisaNoPicker(pkgPicker)
-            preencher(esperar("Campo de pesquisa indisponível no seletor.", 15_000, pkg = pkgPicker) { it.editable }, nomeArquivo, pkgPicker)
-            enter(pkgPicker)
-            esperar("A foto exata do anúncio não apareceu no seletor.", 20_000, pkg = pkgPicker, teste = ::exato)
+            preencher(esperar("Campo de pesquisa indisponível no seletor.", 15_000, pkg = pkgPicker) { it.editable }, consulta, pkgPicker)
+            runCatching { enter(pkgPicker) }
+            val prazoInicial = SystemClock.elapsedRealtime() + 2_200L
+            while (SystemClock.elapsedRealtime() < prazoInicial) {
+                if (SeletorArquivoFlow.encontrarArquivoNoPicker(nos(pkgPicker), nomeArquivo) != null) break
+                delay(300)
+            }
+            if (SeletorArquivoFlow.encontrarArquivoNoPicker(nos(pkgPicker), nomeArquivo) == null) {
+                val sugestao = SeletorArquivoFlow.encontrarSugestaoHistorico(todosNos(pkgPicker), consulta)
+                if (sugestao != null) {
+                    val xEsquerdo = sugestao.caixa.left + (sugestao.caixa.width * 0.25f).coerceAtLeast(18f)
+                    runCatching { gesto(xEsquerdo, sugestao.caixa.centerY.toFloat(), pkgPicker) }
+                    delay(900)
+                }
+            }
+            val prazoBusca = SystemClock.elapsedRealtime() + 10_000L
+            while (SystemClock.elapsedRealtime() < prazoBusca) {
+                if (SeletorArquivoFlow.encontrarArquivoNoPicker(nos(pkgPicker), nomeArquivo) != null) break
+                delay(350)
+            }
+            if (SeletorArquivoFlow.encontrarArquivoNoPicker(nos(pkgPicker), nomeArquivo) == null) {
+                // Fallback direto por pasta: Mostrar raízes -> Imagens -> FAB-FLOW-<id>
+                val nomeAlbum = SeletorArquivoFlow.extrairNomeAlbumFlow(nomeArquivo)
+                var achouPorPasta = false
+                if (nomeAlbum != null) {
+                    repeat(2) {
+                        if (tecladoAberto() || nos(pkgPicker).any { it.editable }) {
+                            runCatching { voltar() }
+                            delay(500)
+                        }
+                    }
+                    val menuRaizes = nos(pkgPicker).firstOrNull {
+                        it.clickable && (it.contentDesc.contains("raízes", true) || it.contentDesc.contains("roots", true))
+                    }
+                    if (menuRaizes != null) {
+                        runCatching { tocar(menuRaizes, pkgPicker) }
+                        delay(800)
+                        val raizImagens = runCatching {
+                            esperar("Raiz 'Imagens' indisponível.", 6_000L, pkg = pkgPicker) {
+                                it.texto.equals("Imagens", true) || it.texto.equals("Images", true)
+                            }
+                        }.getOrNull()
+                        if (raizImagens != null) {
+                            runCatching { tocar(raizImagens, pkgPicker) }
+                            delay(1_100)
+                            val pasta = nos(pkgPicker).firstOrNull {
+                                !it.editable && (it.texto.equals(nomeAlbum, true) || it.contentDesc.startsWith(nomeAlbum, true))
+                            }
+                            if (pasta != null) {
+                                runCatching { tocar(pasta, pkgPicker) }
+                                delay(1_000)
+                                val prazoPasta = SystemClock.elapsedRealtime() + 7_000L
+                                while (SystemClock.elapsedRealtime() < prazoPasta) {
+                                    if (SeletorArquivoFlow.encontrarArquivoNoPicker(nos(pkgPicker), nomeArquivo) != null) {
+                                        achouPorPasta = true
+                                        break
+                                    }
+                                    delay(350)
+                                }
+                            }
+                        }
+                    }
+                }
+                check(achouPorPasta) { "A foto exata do anúncio não apareceu no seletor." }
+            }
         }
 
         // Revele o arquivo inteiro antes do ACTION_CLICK: parcialmente visível ele pode não aceitar
@@ -561,11 +717,11 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         repeat(3) {
             delay(700)
             val (atuais, mapa) = svc.coletarCandidatosComMapa(pkgPicker)
-            val atual = atuais.firstOrNull { it.visible && exato(it) } ?: return@repeat
+            val atual = SeletorArquivoFlow.encontrarArquivoNoPicker(atuais, nomeArquivo) ?: return@repeat
             mapa[atual.indice]?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
             delay(650)
             val (seletor, novoMapa) = svc.coletarCandidatosComMapa(pkgPicker)
-            val visivel = seletor.firstOrNull { it.visible && exato(it) } ?: return@repeat
+            val visivel = SeletorArquivoFlow.encontrarArquivoNoPicker(seletor, nomeArquivo) ?: return@repeat
             val caixa = visivel.caixa
             check(svc.raizAlvo(pkgPicker) != null) { "O seletor saiu da tela antes de escolher a referência." }
             var nativo = false

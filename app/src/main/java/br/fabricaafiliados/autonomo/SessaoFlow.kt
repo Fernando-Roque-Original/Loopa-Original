@@ -45,9 +45,19 @@ internal data class CenaFlowAuto(
         return copy(fase = FaseCenaFlow.RESULTADO, resultado = identidade, ultimoErro = null)
     }
     fun armarDownload(agora: Long, baseline: Set<Long>): CenaFlowAuto {
-        check(fase in setOf(FaseCenaFlow.RESULTADO, FaseCenaFlow.OPCOES_DOWNLOAD))
+        check(fase in setOf(FaseCenaFlow.RESULTADO, FaseCenaFlow.OPCOES_DOWNLOAD, FaseCenaFlow.BAIXANDO))
         return copy(fase = FaseCenaFlow.BAIXANDO, downloadIniciadoEm = agora,
             videosAntesDownload = baseline.toSet(), ultimoErro = null)
+    }
+    fun rebaixarParaResultado(motivo: String? = null): CenaFlowAuto {
+        check(fase in setOf(FaseCenaFlow.RESULTADO, FaseCenaFlow.OPCOES_DOWNLOAD, FaseCenaFlow.BAIXANDO))
+        require(!resultado.isNullOrBlank())
+        return copy(
+            fase = FaseCenaFlow.RESULTADO,
+            downloadIniciadoEm = null,
+            videosAntesDownload = emptySet(),
+            ultimoErro = motivo,
+        )
     }
     fun observarDownload(uri: String, mediaId: Long): CenaFlowAuto {
         check(fase == FaseCenaFlow.BAIXANDO)
@@ -62,10 +72,15 @@ internal data class CenaFlowAuto(
     }
     fun cancelar(): CenaFlowAuto = copy(fase = FaseCenaFlow.CANCELADA)
     fun confirmarFalha(motivo: String, agora: Long): CenaFlowAuto {
-        check(fase in setOf(FaseCenaFlow.ENVIO_ARMADO, FaseCenaFlow.GERANDO))
+        check(fase in setOf(FaseCenaFlow.ENVIO_ARMADO, FaseCenaFlow.GERANDO, FaseCenaFlow.RESULTADO, FaseCenaFlow.OPCOES_DOWNLOAD, FaseCenaFlow.BAIXANDO))
         require(motivo.isNotBlank())
-        return copy(fase = FaseCenaFlow.FALHOU_CONFIRMADO, resultado = null,
-            falhaConfirmada = FalhaTentativaFlow(projeto, requireNotNull(envioArmadoEm), agora, motivo))
+        return copy(
+            fase = FaseCenaFlow.FALHOU_CONFIRMADO,
+            resultado = null,
+            downloadIniciadoEm = null,
+            videosAntesDownload = emptySet(),
+            falhaConfirmada = FalhaTentativaFlow(projeto, requireNotNull(envioArmadoEm), agora, motivo),
+        )
     }
     fun repetirFalhaConfirmada(): CenaFlowAuto {
         check(fase == FaseCenaFlow.FALHOU_CONFIRMADO && falhaConfirmada != null) { "A falha precisa estar confirmada pelo Flow." }

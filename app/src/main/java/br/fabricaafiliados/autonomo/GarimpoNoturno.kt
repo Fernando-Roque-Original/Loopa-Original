@@ -8,8 +8,6 @@ import org.json.JSONObject
 import org.json.JSONArray
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
-internal data class ProdutoGarimpado(val produto: Produto, val evidencia: String)
-
 /** Somente navegação de leitura. Nunca favorita, compra, publica ou envia mensagem. */
 internal object GarimpoNoturno {
     private const val SHOPEE = MacroPadraoShopee.PACOTE_SHOPEE
@@ -113,7 +111,7 @@ internal object GarimpoNoturno {
                     val dao = FabricaDb.obter(svc).dao()
                     val duplicado = dao.produtoPeloPar(requireNotNull(produto.lojaId), requireNotNull(produto.itemId)) != null ||
                         dao.produtoPelaOrigem(produto.origem) != null || dao.produtoPelaCanonica(requireNotNull(produto.urlCanonica)) != null
-                    if (!duplicado) {
+                    if (!duplicado && FiltroRelevanciaProduto.avaliar(produto).podeGarimpar) {
                         val evidencia = JSONObject().put("fonte", fonte).put("titulo", candidato.titulo)
                             .put("vendas_exibidas", candidato.vendas).put("nota", candidato.nota).put("comissao_percentual", candidato.comissao)
                             .put("coletado_em", System.currentTimeMillis()).put("anuncio_normal_confirmado", true)

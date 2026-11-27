@@ -280,3 +280,5 @@ PC em runtime. A extração do anúncio e o roteirista IA/Gemini/Flow continuam
 usando a rede quando solicitados pelo fluxo de produção.
 
 Licenças e procedência: [vozes offline](docs/vozes-offline.md).
+
+- [API Shopee opcional e conformidade](docs/api-afiliados-shopee.md) — modos, credenciais por instalação, catálogo, guarda e comissões.

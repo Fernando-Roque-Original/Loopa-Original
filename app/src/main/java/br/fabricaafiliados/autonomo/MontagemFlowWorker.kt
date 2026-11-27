@@ -38,44 +38,76 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             val cenas = NarracaoRepositorio.carregar(c, id, item.roteiro.orEmpty())
             check(pacote.motor == "local" || FlowRepositorio.completos(c, id)) { "Importe os dois clipes do Flow." }
             val render = VideoRenderEngine(c)
-            val bruto = if (pacote.motor == "local") {
-                val conj = FotosBase.Conjunto.de(item.fotosBase)
-                val fotos = conj.usadas.map(::File).filter(File::isFile)
-                    .ifEmpty { conj.aprovadas.map(::File).filter(File::isFile).take(3) }
-                check(fotos.isNotEmpty()) { "Fotos de base indisponíveis para montagem local." }
-                render.renderizar(fotos, item.roteiro.orEmpty(), pasta, cenas)
-            } else {
-                render.montarClipesFlow((0 until (FlowRepositorio.carregar(c, id)?.prompts?.size ?: 2)).map { FlowRepositorio.clipe(c, id, it) }, item.roteiro.orEmpty(), pasta, manterAudio = pacote.motor == "gemini" && pacote.vozNoGemini, cenas = cenas)
-            }
             val base = FotosBase.Conjunto.de(item.fotosBase)
             val foto = (base.usadas + base.aprovadas).map(::File).firstOrNull(File::isFile)
                 ?: error("Foto real do produto indisponível.")
             val referencias = if (pacote.motor == "gemini" || pacote.referenciasMultiplas) ReferenciasGemini.selecionar(base) else listOf(foto)
+            val tituloProduto = dao.produto(item.produtoId)?.titulo.orEmpty()
+
+            val clipesBrutos = if (pacote.motor == "local") emptyList()
+                else (0 until pacote.prompts.size).map { FlowRepositorio.clipe(c, id, it) }
+
+            // Analisa os clipes BRUTOS antes de queimar legendas (evita falso-positivo por texto da legenda sobre o produto).
             val parecer = if (pacote.motor == "local") null else
-                AnaliseVideoProduto.conferir(c, bruto, referencias, dao.produto(item.produtoId)?.titulo.orEmpty())
-            if (parecer != null) {
-                val semFallbackLocal = item.metodoGeracao != null || !FlowRepositorio.ativo(c, "local")
-                when (RevisaoVisual.decidir(parecer, pacote.correcoesVisuais, semFallbackLocal)) {
-                    AcaoRevisaoVisual.PARAR -> {
-                        dao.mudarEstado(id, Estado.MONTANDO_FLOW.name, Estado.ERRO.name,
-                            "Segunda geração reprovada. Método específico preservado; escolha como refazer. ${parecer.motivo}", System.currentTimeMillis())
-                        return@withContext Result.failure()
-                    }
-                    AcaoRevisaoVisual.AGUARDAR_ANALISE -> error(parecer.motivo)
-                    AcaoRevisaoVisual.REPETIR, AcaoRevisaoVisual.LOCAL -> {
-                        RevisaoVisual.encaminhar(c, db, pacote, parecer)
-                        return@withContext Result.success()
-                    }
-                    AcaoRevisaoVisual.APROVAR -> Unit
-                }
+                AnaliseVideoProduto.conferirClipes(c, clipesBrutos, referencias, tituloProduto)
+            val semFallbackLocal = item.metodoGeracao != null || !FlowRepositorio.ativo(c, "local")
+            val acaoRevisao = parecer?.let { RevisaoVisual.decidir(it, pacote.correcoesVisuais, semFallbackLocal) }
+
+            if (acaoRevisao == AcaoRevisaoVisual.AGUARDAR_ANALISE) {
+                error(requireNotNull(parecer).motivo)
+            }
+
+            // Sempre monta o vídeo com produto + áudio/legendas (mesmo se a IA reprovou)
+            // para que o operador possa assistir e escolher qualquer versão gerada na conferência.
+            val bruto = if (pacote.motor == "local") {
+                val fotos = base.usadas.map(::File).filter(File::isFile)
+                    .ifEmpty { base.aprovadas.map(::File).filter(File::isFile).take(3) }
+                check(fotos.isNotEmpty()) { "Fotos de base indisponíveis para montagem local." }
+                render.renderizar(fotos, item.roteiro.orEmpty(), pasta, cenas)
+            } else {
+                render.montarClipesFlow(
+                    clipes = clipesBrutos,
+                    roteiro = item.roteiro.orEmpty(),
+                    pasta = pasta,
+                    manterAudio = pacote.motor == "gemini" && pacote.vozNoGemini,
+                    cenas = cenas,
+                )
             }
             val video = render.incorporarProduto(bruto, foto, pasta)
             val sha = render.hash(video)
+
+            val seraSelecionadoAgora = acaoRevisao == null || acaoRevisao == AcaoRevisaoVisual.APROVAR || acaoRevisao == AcaoRevisaoVisual.PARAR
+            runCatching {
+                CandidatosVideo.registrar(
+                    c = c,
+                    postagemId = id,
+                    motor = pacote.motor,
+                    arquivoOrigem = video,
+                    sha256 = sha,
+                    aprovadoIa = parecer?.aprovado,
+                    motivoIa = parecer?.motivo,
+                    selecionado = seraSelecionadoAgora,
+                )
+            }.onFailure { FabricaLog.w("CandidatosVideo", "Não foi possível salvar candidato da postagem $id: ${it.message}") }
+
+            if (acaoRevisao == AcaoRevisaoVisual.REPETIR || acaoRevisao == AcaoRevisaoVisual.LOCAL) {
+                RevisaoVisual.encaminhar(c, db, pacote, requireNotNull(parecer))
+                return@withContext Result.success()
+            }
+
             check(dao.duplicados(sha, id) == 0) { "Este vídeo já existe na fila." }
             exportado = render.exportar(video, "FAB-$id.mp4")
-            val detalhe = parecer?.let { "Análise visual: produto confirmado nas cenas. ${it.motivo}" }
-                ?: pacote.correcoesVisuais.takeIf { it.isNotEmpty() }?.let {
-                    "Montagem local após a segunda tentativa. Motivos: ${it.joinToString("; ")}" }
+            val totalCandidatos = CandidatosVideo.listar(c, id).size
+            val avisoOpcoes = if (totalCandidatos > 1) " ($totalCandidatos opções de vídeo disponíveis na conferência)" else ""
+            val detalhe = when {
+                acaoRevisao == AcaoRevisaoVisual.PARAR && parecer != null ->
+                    "IA reprovou $motor (${parecer.motivo}), mas o vídeo foi preservado para você decidir na conferência.$avisoOpcoes"
+                parecer != null ->
+                    "Análise visual: produto confirmado nas cenas. ${parecer.motivo}$avisoOpcoes"
+                pacote.correcoesVisuais.isNotEmpty() ->
+                    "Montagem local concluída após reprovação da IA$avisoOpcoes. Você pode escolher entre os vídeos gerados na conferência."
+                else -> if (totalCandidatos > 1) "$totalCandidatos opções de vídeo disponíveis na conferência." else null
+            }
             check(dao.salvarMontagemFlow(id, exportado.toString(), sha, System.currentTimeMillis(), detalhe) == 1) {
                 "A postagem foi removida durante a montagem."
             }

@@ -10,6 +10,8 @@ import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.util.concurrent.TimeUnit
 
+internal class ProdutoIndisponivelShopeeException(msg: String) : IllegalStateException(msg)
+
 internal object ExtratorShopee {
     private val http = OkHttpClient.Builder().followRedirects(false).callTimeout(15, TimeUnit.SECONDS).build()
 
@@ -52,6 +54,9 @@ internal object ExtratorShopee {
             val json = doc.select("script[type=application/ld+json]").firstNotNullOfOrNull {
                 runCatching { acharProduto(JSONObject(it.data())) }.getOrNull()
             }
+            verificarDisponibilidadePublica(html, json)?.let { motivo ->
+                throw ProdutoIndisponivelShopeeException("Produto indisponível na Shopee ($motivo) — cancelado antes de gerar vídeo.")
+            }
             val canonica = doc.selectFirst("link[rel=canonical]")?.absUrl("href")?.toHttpUrlOrNull()
                 ?.takeIf(LinkShopee::anuncio)?.takeIf { LinkShopee.ids(it) != null } ?: url
             val (loja, item) = LinkShopee.ids(canonica) ?: error("A página não informou os IDs do anúncio.")
@@ -83,7 +88,11 @@ internal object ExtratorShopee {
             }.mapNotNull(canonica::resolve).filter(LinkShopee::imagem).map(HttpUrl::toString).distinct().take(8)
             require(fotos.isNotEmpty()) { "A Shopee não retornou fotos públicas do anúncio." }
             origem.copy(urlCanonica = "https://shopee.com.br/product/$loja/$item", lojaId = loja, itemId = item,
-                titulo = titulo, imagens = JSONArray(fotos).toString())
+                titulo = titulo, imagens = JSONArray(fotos).toString(),
+                descricao = json?.optString("description")?.takeIf(String::isNotBlank)
+                    ?: doc.selectFirst("meta[property=og:description]")?.attr("content")?.takeIf(String::isNotBlank)
+                    ?: doc.selectFirst("meta[name=description]")?.attr("content")?.takeIf(String::isNotBlank)
+                    ?: origem.descricao)
         }
     }
 
@@ -102,6 +111,44 @@ internal object ExtratorShopee {
         if (tipo == "Product" || (tipo is JSONArray && (0 until tipo.length()).any { tipo.optString(it) == "Product" })) return o
         val grafo = o.optJSONArray("@graph") ?: return null
         for (i in 0 until grafo.length()) grafo.optJSONObject(i)?.let { acharProduto(it) }?.let { return it }
+        return null
+    }
+
+    /**
+     * Detecta anúncios esgotados, pausados ou removidos antes de gastar tempo/cota de IA gerando vídeo.
+     */
+    internal fun verificarDisponibilidadePublica(html: String, jsonLd: JSONObject?): String? {
+        val offers = jsonLd?.opt("offers")
+        val availabilities = buildList {
+            when (offers) {
+                is JSONObject -> add(offers.optString("availability"))
+                is JSONArray -> for (i in 0 until offers.length()) {
+                    offers.optJSONObject(i)?.optString("availability")?.let(::add)
+                }
+            }
+        }
+        if (availabilities.any {
+                it.contains("OutOfStock", true) ||
+                    it.contains("Discontinued", true) ||
+                    it.contains("SoldOut", true)
+            }
+        ) {
+            return "jsonld_out_of_stock"
+        }
+        val compact = html.replace("\\s+".toRegex(), " ")
+        val markers = listOf(
+            "\"is_sold_out\":true" to "is_sold_out",
+            "\"normal_stock\":0" to "normal_stock_zero",
+            "\"item_status\":\"DELETED\"" to "item_deleted",
+            "\"item_status\":\"BANNED\"" to "item_banned",
+            "\"item_status\":\"UNLIST\"" to "item_unlisted",
+            "Produto indisponível" to "produto_indisponivel",
+            "Anúncio encerrado" to "anuncio_encerrado",
+            "Item não encontrado" to "item_nao_encontrado",
+        )
+        for ((needle, code) in markers) {
+            if (compact.contains(needle, ignoreCase = true)) return code
+        }
         return null
     }
 
@@ -205,6 +252,7 @@ internal object ExtratorShopee {
         for (url in candidatas) {
             try {
                 val extraido = extrair(Produto(origem = url))
+                check(FiltroRelevanciaProduto.avaliar(extraido).podeGarimpar) { "Produto de risco ignorado no garimpo." }
                 FabricaLog.i(
                     "ExtratorShopee",
                     "Produto aleatório minerado com sucesso: '${extraido.titulo}' (${extraido.urlCanonica})"

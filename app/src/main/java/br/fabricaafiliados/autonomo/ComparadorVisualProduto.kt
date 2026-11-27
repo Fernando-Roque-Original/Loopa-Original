@@ -196,7 +196,7 @@ internal object ComparadorVisualProduto {
     /** Limiar muito alto (foto praticamente idêntica mesmo com título editado pelo vendedor). */
     const val LIMIAR_VISUAL_EXATO = 0.85
     /** Limiar mínimo de confiança quando o desempate vem da visão de IA. */
-    const val LIMIAR_CONFIANCA_IA = 0.65
+    const val LIMIAR_CONFIANCA_IA = 0.85
 
     /**
      * Localiza a caixa da miniatura do produto no card (à esquerda do texto e do botão Adicionar).

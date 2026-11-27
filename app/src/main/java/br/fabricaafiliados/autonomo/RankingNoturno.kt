@@ -26,9 +26,12 @@ internal object RankingNoturno {
                 .firstOrNull { it.texto.matches(Regex("[0-9]+(?:[.,][0-9]+)?%")) }
                 ?.texto?.removeSuffix("%")?.replace(',', '.')?.toDoubleOrNull() ?: return@mapNotNull null
             val vendas = quantidade(vendido.texto) ?: return@mapNotNull null
-            if (nota < 4.5 || vendas < 20 || comissao <= 0 || titulo.caixa.top < 0 || titulo.caixa.bottom >= altura) null
+            if (!FiltroRelevanciaProduto.avaliar(titulo.texto).podeGarimpar || nota < 4.5 || vendas < 20 || comissao <= 0 || titulo.caixa.top < 0 || titulo.caixa.bottom >= altura) null
             else CandidatoNoturno(titulo.texto.trim(), titulo, vendas, nota, comissao)
-        }.distinctBy { it.titulo }.sortedByDescending { it.vendas }
+        }.distinctBy { it.titulo }.sortedWith(compareBy<CandidatoNoturno> {
+            val risco = FiltroRelevanciaProduto.avaliar(it.titulo)
+            risco.alertas.size * 100 + if (risco.quantidade != null) 10 else 0
+        }.thenByDescending { it.vendas })
     }
     fun compartilharAnuncio(nos: List<CandidatoNo>, largura: Int): CandidatoNo? {
         // Só depois de confirmar a página normal; nunca o botão "Compartilhe para Ganhar".

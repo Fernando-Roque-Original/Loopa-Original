@@ -27,12 +27,14 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
     )
     private var cardConfirmadoNaBusca: CardConfirmadoBusca? = null
     private var usandoCurtidos = false
+    private var curtidaRenovada = false
     var publicacaoIniciada: Boolean = false
         private set
 
     suspend fun reproduzir(macro: Macro, passos: List<PassoMacro>, variaveis: Map<String, String> = emptyMap()) {
         perfilMacroId = macro.id
         usandoCurtidos = false
+        curtidaRenovada = false
         cardConfirmadoNaBusca = null
         publicacaoIniciada = false
         require(passos.isNotEmpty() && passos.size <= 100)
@@ -274,6 +276,7 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         check(!CurtidaProduto.jaCurtido(descurtido)) { "A curtida mudou antes da renovação; confira o produto." }
         tocarCoracao(descurtido)
         confirmarCurtida(true)
+        curtidaRenovada = true
         // Volta à página inicial para iniciar os passos de publicação já calibrados.
         svc.reiniciarAplicativo(MacroPadraoShopee.PACOTE_SHOPEE)
         esperarJanela(MacroPadraoShopee.PACOTE_SHOPEE)
@@ -1014,12 +1017,23 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         val alvo: BuscaProgressivaProduto.CardProdutoResultado? = when {
             usandoCurtidos -> {
                 check(abaCurtidosConfirmada(pacote)) { "A aba Curtidos deixou de estar selecionada." }
-                avaliacao.primeiroBotao ?: error("Nenhum produto apareceu na aba Curtidos.")
+                val primeiro = avaliacao.primeiroBotao ?: error("Nenhum produto apareceu na aba Curtidos.")
+                check(VinculoExatoProduto.textoCompativel(primeiro.textoCard, tituloProduto)) {
+                    "O curtido mais recente não corresponde ao anúncio. Nenhum produto será vinculado."
+                }
+                check(fotosBase.isNotEmpty()) { "Sem foto aprovada para conferir o curtido. Confira o anúncio antes de publicar." }
+                val visual = svc.identificarProdutoVisualmente(tituloProduto, listOf(primeiro), candidatosAtuais, fotosBase)
+                check(VinculoExatoProduto.podeSelecionar(primeiro.textoCard, tituloProduto,
+                    vars["LOJA_ID"], vars["ITEM_ID"], curtidaRenovada = curtidaRenovada,
+                    confirmadoVisual = visual.confirmado, nomeLoja = vars["NOME_LOJA"])) {
+                    "O curtido não confirmou identidade visual e anúncio. Publicação interrompida."
+                }
+                primeiro
             }
             confirmadoAntes != null && avaliacao.botoesAdicionar.isNotEmpty() -> {
                 avaliacao.botoesAdicionar.firstOrNull {
                     confirmadoAntes.textoCard.isNotBlank() && it.textoCard == confirmadoAntes.textoCard
-                } ?: avaliacao.botoesAdicionar.minByOrNull { abs(it.botao.caixa.centerY - confirmadoAntes.centerY) }
+                } ?: error("O card confirmado mudou de posição ou conteúdo. Selecione novamente o anúncio.")
             }
             fotosBase.isNotEmpty() && avaliacao.botoesAdicionar.isNotEmpty() -> {
                 val decisao = svc.identificarProdutoVisualmente(
@@ -1035,13 +1049,21 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                 decisao.escolhido.card
             }
             else -> {
-                avaliacao.melhorCorrespondente
-                    ?: avaliacao.melhorParcial
-                    ?: avaliacao.primeiroBotao
+                avaliacao.melhorCorrespondente?.takeIf {
+                    VinculoExatoProduto.podeSelecionar(it.textoCard, tituloProduto, vars["LOJA_ID"], vars["ITEM_ID"],
+                        curtidaRenovada = false, confirmadoVisual = false, nomeLoja = vars["NOME_LOJA"])
+                }
             }
         }
 
         if (alvo != null) {
+            check(!VinculoExatoProduto.contradizIds(alvo.textoCard, vars["LOJA_ID"], vars["ITEM_ID"])) {
+                "O card aponta para outro item ou vendedor."
+            }
+            if (!usandoCurtidos) check(VinculoExatoProduto.podeSelecionar(alvo.textoCard, tituloProduto,
+                vars["LOJA_ID"], vars["ITEM_ID"], false, confirmadoAntes?.metodo != "TEXTO" && fotosBase.isNotEmpty(), vars["NOME_LOJA"])) {
+                "Vendedor exato não confirmado na busca. Use a curtida renovada do anúncio original."
+            }
             FabricaLog.sessaoAtual.registrarDeteccaoBox("adicionar_produto", true, MetodoDeteccao.ACCESSIBILITY_TEXT.name)
             if (alvo.jaAdicionado) {
                 FabricaLog.i("MacroEngine", "Produto já estava marcado como Adicionado: '${alvo.textoCard.take(60)}'")
@@ -1067,26 +1089,6 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         if (fotosBase.isNotEmpty()) {
             svc.salvarScreenshotFalha("produto_nao_encontrado")
             error("Produto exato não encontrado na busca da Shopee mesmo encurtando o nome e comparando imagens.")
-        }
-
-        // Fallback apenas quando não há fotos de referência (nunca coordenada cega).
-        val box = svc.detectarBox(
-            macroId = perfilMacroId,
-            nomeBox = "adicionar_produto",
-            pacote = pacote,
-            timeoutMs = 2_000L,
-            fallbackX = p.x,
-            fallbackY = p.y,
-        )
-        if (box != null && box.metodo != MetodoDeteccao.COORDENADA_RELATIVA) {
-            val tocou = if (box.usarGestoDireto || box.no == null) {
-                esperarTelaEstavel(450)
-                gesto(pacote, box.centroX, box.centroY, box.centroX, box.centroY, p.duracaoMs.coerceIn(35, 900))
-            } else {
-                tocarNo(pacote, box.no) || gesto(pacote, box.centroX, box.centroY, box.centroX, box.centroY, p.duracaoMs.coerceIn(35, 900))
-            }
-            check(tocou) { "Não foi possível clicar em 'adicionar_produto'." }
-            return
         }
 
         error("Nenhum produto encontrado na busca da Shopee mesmo após encurtar o nome.")

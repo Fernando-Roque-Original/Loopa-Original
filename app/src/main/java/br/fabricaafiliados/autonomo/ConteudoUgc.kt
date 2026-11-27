@@ -22,34 +22,20 @@ data class ConteudoUgc(val roteiro: String, val legenda: String, val promptVisua
 internal object RegrasUgc {
     val ctas = listOf("Clica no carrinho laranja aqui embaixo", "Clica no carrinho para garantir o seu")
 
-    /**
-     * Menção a preço.
-     *
-     * O ramo `\b\d{1,5}\s*[x×]\s*\d` existia para pegar "3x de 10 reais", mas
-     * casava também **dimensão de produto**: "Tapete 60x40", "Caixa 30x20x15".
-     * Como `titulo` é passado ao validador, títulos reais da Shopee com medidas
-     * faziam a legenda ser recusada com "Roteiro ou legenda contém menção a
-     * preço", e a produção ia para ERRO por um motivo falso.
-     *
-     * O `x` de parcelamento agora exige contexto explícito: "3x de", "3x sem
-     * juros", "em 3x" ou "3x R$". Dimensão isolada deixa de casar.
-     */
-    private val preco = Regex(
-        """(?iu)(?:[\p{Sc}]""" +
-            """|\b(?:reais?|centavos?|dólares?|dolares?|preços?|precos?|cust(?:a|am|o|os|ando)|parcelas?|parcelad[oa]s?|barat[oa]s?)\b""" +
-            """|\b\d{1,3}\s*[x×]\s*(?:de\s+|sem\s+juros|com\s+juros|R\$|[dD]e\b)""" +
-            """|\b(?:[1-9]|1[0-2])\s*[x×]\s+\d+(?:[,.]\d{2})?\b""" +
-            """|\bem\s+\d{1,3}\s*[x×]\b""" +
-            """|\b\d{1,5},\d{2}\b)"""
-    )
     private val saudacao = Regex("""(?iu)^\s*(?:olá|ola|oi|e aí|bom dia|boa tarde|boa noite|tudo bem|hoje vou)\b""")
     private val formatoLegenda = Regex("""^[^#\r\n]+(?:\s+#[\p{L}\p{N}_]+){2,3}$""")
     private val palavras = Regex("""[\p{L}\p{N}]+(?:[-'][\p{L}\p{N}]+)*""")
 
     fun validar(c: ConteudoUgc, titulo: String? = null) {
         if (c.cenas.isNotEmpty()) PlanoNarracao.validar(c.roteiro, c.cenas)
-        require(!preco.containsMatchIn(c.roteiro) && !preco.containsMatchIn(c.legenda)) {
+        require(!SanitizadorComercial.contem(c.roteiro) && !SanitizadorComercial.contem(c.legenda)) {
             "Roteiro ou legenda contém menção a preço."
+        }
+        SanitizadorComercial.exigirSeguro(c.promptVisual)
+        SanitizadorComercial.exigirSeguro(c.direcaoVoz)
+        FiltroRelevanciaProduto.avaliar(titulo).quantidade?.let {
+            FiltroRelevanciaProduto.validarQuantidade(c.roteiro, it)
+            FiltroRelevanciaProduto.validarQuantidade(c.legenda, it)
         }
         require(!Regex("(?iu)^\\s*(?:voz\\s+(?:masculina|feminina|pt-br)|direção de voz|direcao de voz)\\b").containsMatchIn(c.roteiro)) { "A direção de voz deve ficar no cabeçalho separado, fora do texto narrado." }
         exigirNomeDoProduto(c.legenda, titulo)
@@ -82,7 +68,7 @@ internal object RegrasUgc {
         }
         val candidata = montar(legenda)
         return if (hash.replace(candidata, "").isBlank() ||
-            runCatching { exigirNomeDoProduto(candidata, titulo) }.isFailure) montar(titulo.orEmpty()) else candidata
+            runCatching { exigirNomeDoProduto(candidata, titulo) }.isFailure) montar(SanitizadorComercial.nomeSeguro(titulo)) else candidata
     }
 
     /**
@@ -148,7 +134,7 @@ internal object RegrasUgc {
      * conectivos) com o texto da legenda. Exige que a maioria apareca.
      */
     private fun exigirNomeDoProduto(legenda: String, titulo: String?) {
-        val t = titulo?.takeIf { it.isNotBlank() } ?: return
+        val t = SanitizadorComercial.nomeSeguro(titulo).takeIf { it.isNotBlank() } ?: return
         val daLegenda = palavras.findAll(removerAcentos(legenda).lowercase()).map { it.value }.toSet()
         val distintivas = palavras.findAll(removerAcentos(t).lowercase())
             .map { it.value }
@@ -189,7 +175,7 @@ internal object RegrasUgc {
         Faça frases curtas e comerciais. Não afirme cor, material, elasticidade, resistência, compatibilidade ou funcionamento que não estejam comprovados. O título sozinho não comprova características visuais.
         Prefira um roteiro objetivo com 20 a 45 palavras. A duração acompanha a locução, com vídeo de pelo menos 10 segundos. Termine exatamente com uma destas frases:
         ${ctas.joinToString(" ou ")}.
-        Em nenhuma parte mencione preço, moeda, centavos, parcelas, custo, barato ou desconto.
+        Em nenhuma parte mencione preço, moeda, centavos, parcelas, custo, barato, desconto, porcentagens, oferta relâmpago, promoção imperdível ou cupons. Isso vale para fala, legenda, direção de voz e prompt_visual. Não inclua nem instruções negativas com esses termos no JSON. Use somente especificações técnicas verificáveis fornecidas, sem promessas de saúde nem avaliações inventadas.
         A legenda tem de citar o nome do produto como ele aparece no anúncio: use as
         primeiras palavras do título recebido, na mesma ordem e com a mesma grafia.
         Nunca troque por um nome genérico (ex: se o título é "Organizador Móvel Com 4

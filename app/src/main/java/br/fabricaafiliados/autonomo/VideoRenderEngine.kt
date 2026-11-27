@@ -56,26 +56,46 @@ internal class VideoRenderEngine(private val contexto: Context) {
         val caminhoAss = legenda.path.also { require(it.matches(Regex("[a-zA-Z0-9/_.-]+"))) }
         val camadas = MotionDesignLocal.prepararCamadas(imagens, pasta)
         val planoCenas = RitmoCenas.planejar(imagens.size, total)
-        val duracaoSlideStr = String.format(Locale.ROOT, "%.3f", planoCenas.maxOf { it.duracaoSeg } + .10)
-        val grafico = MotionDesignLocal.montarFiltroGrafico(
-            quantidadeSlides = imagens.size,
-            caminhoAss = caminhoAss,
-            tempoAudio = tempo,
-            duracaoTotalSeg = total,
-        )
-        val args = buildList {
-            addAll(listOf("-nostdin", "-y", "-threads", "2"))
-            camadas.slides.forEach { slide ->
-                addAll(listOf("-loop", "1", "-framerate", "30", "-t", duracaoSlideStr, "-i", slide.fundo.path))
-                addAll(listOf("-loop", "1", "-framerate", "30", "-t", duracaoSlideStr, "-i", slide.card.path))
-            }
-            addAll(listOf("-loop", "1", "-framerate", "30", "-t", duracaoSlideStr, "-i", camadas.brilho.path))
-            addAll(listOf("-i", semSilencio.path, "-filter_complex_threads", "2", "-filter_complex", grafico,
-                "-map", "[v]", "-map", "[a]", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12",
-                "-b:v", "5M", "-r", "30", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
-                "-map_metadata", "-1", "-t", totalStr, saida.path))
+        fun num(v: Double) = String.format(Locale.ROOT, "%.5f", v)
+
+        // Renderiza cada cena isoladamente (3 entradas, sem split/concat simultâneo)
+        // para impedir o acúmulo de centenas de quadros 1080x1920 em RAM no FFmpeg.
+        val arquivosCena = planoCenas.mapIndexed { idx, cena ->
+            val slide = camadas.slides[cena.foto]
+            val durIn = String.format(Locale.ROOT, "%.3f", cena.duracaoSeg + 0.12)
+            val durOut = num(cena.duracaoSeg)
+            val arquivoCena = File(pasta, "cena-$idx.mp4")
+            val filtroCena = MotionDesignLocal.montarFiltroCena(cena.foto, cena.duracaoSeg)
+            ffmpeg(listOf(
+                "-nostdin", "-y", "-threads", "2",
+                "-loop", "1", "-framerate", "30", "-t", durIn, "-i", slide.fundo.path,
+                "-loop", "1", "-framerate", "30", "-t", durIn, "-i", slide.card.path,
+                "-loop", "1", "-framerate", "30", "-t", durIn, "-i", camadas.brilho.path,
+                "-filter_complex_threads", "2", "-filter_complex", filtroCena,
+                "-map", "[v]", "-an", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12",
+                "-b:v", "5M", "-r", "30", "-t", durOut, arquivoCena.path,
+            ))
+            arquivoCena
         }
-        ffmpeg(args)
+        val listaCenas = File(pasta, "cenas.txt").apply {
+            writeText(arquivosCena.joinToString("\n") { "file '${it.path.replace("'", "'\\''")}'" })
+        }
+        val fadeOutSt = (total - 0.22).coerceAtLeast(0.5)
+        val filtroFinal = "[0:v]fps=30,setpts=PTS-STARTPTS,ass=filename=$caminhoAss:fontsdir=/system/fonts," +
+            "fade=t=out:st=${num(fadeOutSt)}:d=0.22[v];" +
+            "[1:a]atempo=${num(tempo)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000," +
+            "alimiter=limit=0.84:level=false,apad,atrim=duration=${num(total)}[a]"
+        ffmpeg(listOf(
+            "-nostdin", "-y", "-threads", "2",
+            "-f", "concat", "-safe", "0", "-i", listaCenas.path,
+            "-i", semSilencio.path,
+            "-filter_complex_threads", "2", "-filter_complex", filtroFinal,
+            "-map", "[v]", "-map", "[a]", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12",
+            "-b:v", "5M", "-r", "30", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+            "-map_metadata", "-1", "-t", totalStr, saida.path,
+        ))
+        arquivosCena.forEach { it.delete() }
+        listaCenas.delete()
         verificarSaida(saida)
         return adicionarTrilha(saida, pasta, roteiro)
     }
@@ -283,14 +303,38 @@ internal class VideoRenderEngine(private val contexto: Context) {
 
     fun exportar(arquivo: File, nome: String): Uri {
         val cr = contexto.contentResolver
+        val colecao = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val rel = "${Environment.DIRECTORY_MOVIES}/FabricaAfiliados/"
+        runCatching {
+            val baseSemExt = nome.substringBeforeLast('.')
+            val ext = nome.substringAfterLast('.', "mp4")
+            cr.query(
+                colecao,
+                arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+                "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=?",
+                arrayOf(rel, contexto.packageName),
+                null,
+            )?.use { cur ->
+                val duplicatas = mutableListOf<Uri>()
+                while (cur.moveToNext()) {
+                    val disp = cur.getString(1).orEmpty()
+                    if (disp.equals(nome, true) ||
+                        (disp.startsWith("$baseSemExt (", true) && disp.endsWith(").$ext", true))
+                    ) {
+                        duplicatas += android.content.ContentUris.withAppendedId(colecao, cur.getLong(0))
+                    }
+                }
+                duplicatas.forEach { runCatching { cr.delete(it, null, null) } }
+            }
+        }
         val valores = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, nome)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/FabricaAfiliados/")
+            put(MediaStore.Video.Media.RELATIVE_PATH, rel)
             put(MediaStore.Video.Media.IS_PENDING, 1)
             put(MediaStore.Video.Media.OWNER_PACKAGE_NAME, contexto.packageName)
         }
-        val uri = cr.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), valores)
+        val uri = cr.insert(colecao, valores)
             ?: error("O Android não criou o arquivo na galeria.")
         try {
             arquivo.inputStream().use { entrada -> requireNotNull(cr.openOutputStream(uri)).use { saida -> entrada.copyTo(saida) } }

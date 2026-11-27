@@ -1,5 +1,6 @@
 package br.fabricaafiliados.autonomo
 
+import android.app.ActivityManager
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -27,39 +28,51 @@ internal class Narrador private constructor(private val c: Context, val escolha:
         require(texto.isNotBlank() && texto.length <= 2000) { "Use um texto de 1 a 2000 caracteres por trecho." }
         currentCoroutineContext().ensureActive()
         destino.parentFile?.mkdirs()
-        if (cena.voz == VozNarracao.ANDROID) narrarAndroid(texto, destino, cena.velocidade)
-        else withContext(Dispatchers.IO) {
-            // eSpeak usa estado global; serializa sessões também durante inicialização/liberação.
-            run {
-                currentCoroutineContext().ensureActive()
-                val motor = kokoro ?: run {
-                    val pasta = ModelosKokoro.preparar(c)
-                    OfflineTts(config = OfflineTtsConfig(model = OfflineTtsModelConfig(
-                        kokoro = OfflineTtsKokoroModelConfig(model = File(pasta, "model.onnx").path,
-                            voices = File(pasta, "voices.bin").path, tokens = File(pasta, "tokens.txt").path,
-                            dataDir = File(pasta, "espeak-ng-data").path, lang = "pt-br"),
-                        numThreads = 2, debug = false, provider = "cpu"), maxNumSentences = 1)).also {
-                        if (it.sampleRate() != 24000 || it.numSpeakers() <= 43) {
-                            it.release(); error("Pacote de vozes Kokoro incompatível.")
-                        }
-                        kokoro = it
-                    }
-                }
-                val contexto = currentCoroutineContext()
-                val audio = motor.generateWithCallback(texto, requireNotNull(cena.voz.speaker), cena.velocidade) {
-                    if (contexto.isActive) 1 else 0
-                }
-                contexto.ensureActive()
-                check(audio.sampleRate == 24000 && audio.samples.isNotEmpty() && audio.samples.all { it.isFinite() }) {
-                    "A voz ${escolha.voz.rotulo} não produziu áudio válido."
-                }
-                val tmp = File(destino.parentFile, "${destino.name}.${UUID.randomUUID()}.tmp")
-                try {
-                    check(audio.save(tmp.path) && tmp.length() > 44) { "Não foi possível salvar a narração." }
-                    contexto.ensureActive()
-                    check(tmp.renameTo(destino)) { "Não foi possível guardar a narração." }
-                } finally { tmp.delete() }
+        if (cena.voz == VozNarracao.ANDROID || ehDispositivoMemoriaRestrita(c)) {
+            if (cena.voz != VozNarracao.ANDROID) {
+                FabricaLog.i("Narrador", "Dispositivo com RAM restrita (<= 3,1 GB); usando voz do Android para evitar OOM.")
             }
+            narrarAndroid(texto, destino, cena.velocidade)
+            return
+        }
+        try {
+            withContext(Dispatchers.IO) {
+                // eSpeak usa estado global; serializa sessões também durante inicialização/liberação.
+                run {
+                    currentCoroutineContext().ensureActive()
+                    val motor = kokoro ?: run {
+                        val pasta = ModelosKokoro.preparar(c)
+                        OfflineTts(config = OfflineTtsConfig(model = OfflineTtsModelConfig(
+                            kokoro = OfflineTtsKokoroModelConfig(model = File(pasta, "model.onnx").path,
+                                voices = File(pasta, "voices.bin").path, tokens = File(pasta, "tokens.txt").path,
+                                dataDir = File(pasta, "espeak-ng-data").path, lang = "pt-br"),
+                            numThreads = 2, debug = false, provider = "cpu"), maxNumSentences = 1)).also {
+                            if (it.sampleRate() != 24000 || it.numSpeakers() <= 43) {
+                                it.release(); error("Pacote de vozes Kokoro incompatível.")
+                            }
+                            kokoro = it
+                        }
+                    }
+                    val contexto = currentCoroutineContext()
+                    val audio = motor.generateWithCallback(texto, requireNotNull(cena.voz.speaker), cena.velocidade) {
+                        if (contexto.isActive) 1 else 0
+                    }
+                    contexto.ensureActive()
+                    check(audio.sampleRate == 24000 && audio.samples.isNotEmpty() && audio.samples.all { it.isFinite() }) {
+                        "A voz ${escolha.voz.rotulo} não produziu áudio válido."
+                    }
+                    val tmp = File(destino.parentFile, "${destino.name}.${UUID.randomUUID()}.tmp")
+                    try {
+                        check(audio.save(tmp.path) && tmp.length() > 44) { "Não foi possível salvar a narração." }
+                        contexto.ensureActive()
+                        check(tmp.renameTo(destino)) { "Não foi possível guardar a narração." }
+                    } finally { tmp.delete() }
+                }
+            }
+        } catch (oom: OutOfMemoryError) {
+            close()
+            FabricaLog.w("Narrador", "Memória insuficiente no Kokoro (${oom.message}); alternando para voz offline do Android.")
+            narrarAndroid(texto, destino, cena.velocidade)
         }
     }
 
@@ -93,7 +106,17 @@ internal class Narrador private constructor(private val c: Context, val escolha:
     }
 
     companion object {
+        // Protege aparelhos de 2–3 GB (ex: Galaxy A20), mantendo Dora/Alex ativas em 4 GB+ (ex: Redmi Note 8).
+        private const val LIMITE_RAM_RESTRITA_BYTES = 3_100L * 1024L * 1024L
         private val travaMotor = Mutex()
+
+        internal fun ehDispositivoMemoriaRestrita(c: Context): Boolean = runCatching {
+            val am = c.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+            val info = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            am.isLowRamDevice || (info.totalMem > 0L && info.totalMem <= LIMITE_RAM_RESTRITA_BYTES)
+        }.getOrDefault(false)
+
         /** eSpeak tem estado global: nunca há dois modelos vivos, incluindo prévias. */
         suspend fun <T> comSessao(c: Context, escolha: EscolhaVoz = ConfigVoz(c).obter(),
             bloco: suspend (Narrador) -> T): T = travaMotor.withLock {
