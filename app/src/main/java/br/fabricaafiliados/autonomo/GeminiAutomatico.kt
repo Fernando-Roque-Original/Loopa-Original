@@ -85,6 +85,11 @@ internal object GeminiAutomatico {
 
         try {
             conferir()
+            if (sessao.concluida && FlowRepositorio.completos(svc, id)) {
+                svc.atualizarPopupTrabalho("Clipe já baixado; iniciando montagem final…")
+                FlowRepositorio.montar(svc, id)
+                return
+            }
             ContasGemini.preparar(svc, pacote, cena.fase == FaseCenaFlow.PREPARAR)
             val projeto = cena.projeto
             val marca = "Referência da solicitação: $projeto."

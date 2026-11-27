@@ -12,22 +12,54 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
+internal object DecisaoMontagemFlow {
+    const val MAX_TENTATIVAS = 3
+
+    private val ERROS_PERMANENTES = listOf(
+        "já existe na fila",
+        "bloqueou a montagem",
+        "foi removida",
+        "importe os dois clipes",
+        "foto real do produto indisponível",
+        "fotos de base indisponíveis",
+        "pacote de geração indisponível",
+    )
+
+    fun deveSeguirSemAnaliseIa(runAttemptCount: Int): Boolean =
+        runAttemptCount + 1 >= MAX_TENTATIVAS
+
+    fun deveTentarNovamente(runAttemptCount: Int, mensagemErro: String?): Boolean {
+        if (runAttemptCount + 1 >= MAX_TENTATIVAS) return false
+        val msg = mensagemErro.orEmpty().lowercase()
+        return ERROS_PERMANENTES.none { msg.contains(it) }
+    }
+}
+
 class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val c = applicationContext; val id = inputData.getLong("id", 0)
         val db = FabricaDb.obter(c)
         val dao = db.dao()
-        val pacote = requireNotNull(FlowRepositorio.carregar(c, id))
-        val motor = OrdemGeracao.nome(pacote.motor)
         // O trabalho único do WorkManager pode retomar após o Android encerrar o processo.
         val estado = dao.postagem(id)?.estado
         if (estado !in setOf(Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name)) return@withContext Result.success()
-        if (dao.producaoAtual()?.id != id) return@withContext Result.retry()
+        val pacote = FlowRepositorio.carregar(c, id) ?: run {
+            val agora = System.currentTimeMillis()
+            val msg = "Pacote de geração indisponível para montagem."
+            dao.mudarEstado(id, Estado.MONTANDO_FLOW.name, Estado.ERRO.name, msg, agora)
+            dao.mudarEstado(id, Estado.AGUARDANDO_FLOW.name, Estado.ERRO.name, msg, agora)
+            FilaLocal.avancar(c)
+            return@withContext Result.failure()
+        }
+        val motor = OrdemGeracao.nome(pacote.motor)
+        if (dao.producaoAtual()?.id != id) {
+            return@withContext if (runAttemptCount + 1 < DecisaoMontagemFlow.MAX_TENTATIVAS) Result.retry() else Result.failure()
+        }
         val retomando = estado == Estado.MONTANDO_FLOW.name
         if (!retomando && dao.mudarEstado(id, Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name,
                 "Montando vídeo do $motor com narração e legendas.", System.currentTimeMillis()) != 1) return@withContext Result.success()
         val pasta = File(c.cacheDir, "montagem-flow-$id").apply { mkdirs() }
-        var exportado: Uri? = null; var salvo = false
+        var exportado: Uri? = null; var salvo = false; var vaiRetentar = false
         try {
             FilaLocal.canais(c)
             val n = NotificationCompat.Builder(c, FilaLocal.CH_EXEC).setContentTitle("Montando vídeo do $motor")
@@ -54,8 +86,21 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             val semFallbackLocal = item.metodoGeracao != null || !FlowRepositorio.ativo(c, "local")
             val acaoRevisao = parecer?.let { RevisaoVisual.decidir(it, pacote.correcoesVisuais, semFallbackLocal) }
 
-            if (acaoRevisao == AcaoRevisaoVisual.AGUARDAR_ANALISE) {
-                error(requireNotNull(parecer).motivo)
+            val seguirSemAnaliseIa = acaoRevisao == AcaoRevisaoVisual.AGUARDAR_ANALISE &&
+                DecisaoMontagemFlow.deveSeguirSemAnaliseIa(runAttemptCount)
+            if (acaoRevisao == AcaoRevisaoVisual.AGUARDAR_ANALISE && !seguirSemAnaliseIa) {
+                val tentativaAtual = runAttemptCount + 1
+                val aviso = "Análise visual indisponível; tentando novamente ($tentativaAtual/${DecisaoMontagemFlow.MAX_TENTATIVAS})…"
+                FabricaLog.w("MontagemFlow", "Postagem $id: $aviso (${parecer.motivo})")
+                dao.detalhar(id, Estado.MONTANDO_FLOW.name, aviso, System.currentTimeMillis())
+                vaiRetentar = true
+                return@withContext Result.retry()
+            }
+            if (seguirSemAnaliseIa) {
+                FabricaLog.w(
+                    "MontagemFlow",
+                    "Postagem $id: análise visual por IA indisponível após ${DecisaoMontagemFlow.MAX_TENTATIVAS} tentativas; montando vídeo para conferência manual."
+                )
             }
 
             // Sempre monta o vídeo com produto + áudio/legendas (mesmo se a IA reprovou)
@@ -99,7 +144,10 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                 error("Conferência Produto×Vídeo bloqueou a montagem: ${verifVideo.motivo}")
             }
 
-            val seraSelecionadoAgora = acaoRevisao == null || acaoRevisao == AcaoRevisaoVisual.APROVAR || acaoRevisao == AcaoRevisaoVisual.PARAR
+            val seraSelecionadoAgora = acaoRevisao == null ||
+                acaoRevisao == AcaoRevisaoVisual.APROVAR ||
+                acaoRevisao == AcaoRevisaoVisual.PARAR ||
+                seguirSemAnaliseIa
             runCatching {
                 CandidatosVideo.registrar(
                     c = c,
@@ -107,8 +155,8 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                     motor = pacote.motor,
                     arquivoOrigem = video,
                     sha256 = sha,
-                    aprovadoIa = parecer?.aprovado,
-                    motivoIa = parecer?.motivo,
+                    aprovadoIa = if (seguirSemAnaliseIa) null else parecer?.aprovado,
+                    motivoIa = if (seguirSemAnaliseIa) "Análise visual por IA indisponível; aguardando conferência manual." else parecer?.motivo,
                     selecionado = seraSelecionadoAgora,
                 )
             }.onFailure { FabricaLog.w("CandidatosVideo", "Não foi possível salvar candidato da postagem $id: ${it.message}") }
@@ -123,6 +171,8 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             val totalCandidatos = CandidatosVideo.listar(c, id).size
             val avisoOpcoes = if (totalCandidatos > 1) " ($totalCandidatos opções de vídeo disponíveis na conferência)" else ""
             val detalhe = when {
+                seguirSemAnaliseIa ->
+                    "Análise visual por IA indisponível; vídeo montado para sua conferência manual.$avisoOpcoes"
                 acaoRevisao == AcaoRevisaoVisual.PARAR && parecer != null ->
                     "IA reprovou $motor (${parecer.motivo}), mas o vídeo foi preservado para você decidir na conferência.$avisoOpcoes"
                 parecer != null ->
@@ -143,21 +193,30 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             Result.success()
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
-            FabricaLog.w("MontagemFlow", "Falha na postagem $id: ${e.message}", e)
+            FabricaLog.w("MontagemFlow", "Falha na postagem $id (tentativa ${runAttemptCount + 1}/${DecisaoMontagemFlow.MAX_TENTATIVAS}): ${e.message}", e)
+            if (DecisaoMontagemFlow.deveTentarNovamente(runAttemptCount, e.message)) {
+                val aviso = "Falha temporária na montagem; tentando novamente (${runAttemptCount + 1}/${DecisaoMontagemFlow.MAX_TENTATIVAS}): ${(e.message ?: "erro").take(130)}"
+                dao.detalhar(id, Estado.MONTANDO_FLOW.name, aviso, System.currentTimeMillis())
+                vaiRetentar = true
+                return@withContext Result.retry()
+            }
             if (FlowRepositorio.carregar(c, id)?.versao == pacote.versao) {
                 runCatching {
                     FlowAutoStore.iniciar(c, pacote)
                     FlowAutoStore.alterar(c, id, pacote.versao) { it.copy(ultimoErro = e.message ?: "Falha na montagem.") }
                 }
             }
-            dao.mudarEstado(id, Estado.MONTANDO_FLOW.name, Estado.AGUARDANDO_FLOW.name,
-                (e.message ?: "Erro ao montar clipes do Flow.").take(220), System.currentTimeMillis())
+            val msgFinal = (e.message ?: "Erro ao montar clipes do Flow.").take(220)
+            // Move para ERRO (e não de volta para AGUARDANDO_FLOW) para nunca travar o restante da fila.
+            // Os clipes já baixados permanecem preservados em disco para nova tentativa sem regerar no Gemini/Flow.
+            dao.mudarEstado(id, Estado.MONTANDO_FLOW.name, Estado.ERRO.name, msgFinal, System.currentTimeMillis())
+            FilaLocal.notificar(c, "Montagem #$id falhou: ${msgFinal.take(120)}")
             Result.failure()
         } finally {
             ShopeeAutoPosterService.instancia?.ocultarMontagemSeLivre()
             if (!salvo) exportado?.let { c.contentResolver.delete(it, null, null) }
             pasta.deleteRecursively()
-            FilaLocal.avancar(c)
+            if (!vaiRetentar) FilaLocal.avancar(c)
         }
     }
 }

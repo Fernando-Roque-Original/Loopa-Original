@@ -129,19 +129,15 @@ class ShopeeAutoPosterService : AccessibilityService() {
                         ?.takeIf { it.estado == Estado.AGUARDANDO_FLOW.name })
                     for (item in pendentes) {
                       try {
-                        if (!telaLivre() && !item.modoNoturno) continue
                         val pacote = FlowRepositorio.carregar(this@ShopeeAutoPosterService, item.id) ?: continue
                         val sessao = if (pacote.automatico) FlowAutoStore.iniciar(this@ShopeeAutoPosterService, pacote)
                             else FlowAutoStore.obter(this@ShopeeAutoPosterService, item.id)
                         // Pacotes do modo guiado anterior só entram quando o usuário solicita Retomar.
                         if (!pacote.automatico && sessao == null) continue
                         if (sessao?.cancelada == true || sessao?.ultimoErro != null || sessao?.proximaCena?.ultimoErro != null) continue
-                        if (sessao?.concluida == true || pacote.motor == "local") {
-                            val trabalhos = withContext(Dispatchers.IO) {
-                                androidx.work.WorkManager.getInstance(this@ShopeeAutoPosterService).getWorkInfosForUniqueWork("montagem-flow-${item.id}").get()
-                            }
-                            if (trabalhos.any { !it.state.isFinished || it.state == androidx.work.WorkInfo.State.FAILED || it.state == androidx.work.WorkInfo.State.CANCELLED }) continue
-                        }
+                        // Montagem de clipe já concluído ou motor local roda em segundo plano via FilaLocal.avancar (sem precisar desbloquear tela).
+                        if (sessao?.concluida == true || pacote.motor == "local") continue
+                        if (!telaLivre() && !item.modoNoturno) continue
                         if (iniciarFlow(item.id, despertar = item.modoNoturno)) break
                       } catch (e: CancellationException) { throw e }
                       catch (e: Exception) { FabricaLog.w("FlowAuto", "Sessão ${item.id} preservada: ${e.message}") }
@@ -387,6 +383,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 if (energia.isHeld) energia.release()
                 flowId = null
                 if (apagarAoFinal) desligarTela()
+                escopo.launch(Dispatchers.IO) { runCatching { FilaLocal.avancar(this@ShopeeAutoPosterService) } }
             }
         }
         return true

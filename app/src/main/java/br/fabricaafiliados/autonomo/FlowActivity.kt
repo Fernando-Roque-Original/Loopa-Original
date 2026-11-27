@@ -55,8 +55,14 @@ class FlowActivity : Tela() {
             return
         }
         if (item.estado == Estado.MONTANDO_FLOW.name) { raiz.texto("Montando o vídeo com voz e legendas. Você receberá um aviso ao concluir."); return }
-        if (item.estado != Estado.AGUARDANDO_FLOW.name) { raiz.texto("Aguarde a preparação do anúncio."); return }
-        raiz.texto(if (local) "Montando o vídeo com motion design local, fotos do produto, voz e legendas." else if (executando) "O app está operando o $nomeMotor. Deixe o celular desbloqueado e aguarde."
+        if (item.estado != Estado.AGUARDANDO_FLOW.name && !(item.estado == Estado.ERRO.name && pacoteAtual != null)) {
+            raiz.texto("Aguarde a preparação do anúncio.")
+            return
+        }
+        val jaTemClipePronto = !local && sessao?.concluida == true && FlowRepositorio.completos(this, id)
+        raiz.texto(if (local) "Montando o vídeo com motion design local, fotos do produto, voz e legendas."
+            else if (jaTemClipePronto) "O vídeo do $nomeMotor já foi baixado e está preservado. Toque abaixo para montar a versão final."
+            else if (executando) "O app está operando o $nomeMotor. Deixe o celular desbloqueado e aguarde."
             else "O app anexa a foto, gera e baixa ${if (gemini) "um vídeo de 10s no Gemini" else "duas cenas de 6s no Flow"} e monta o vídeo final. Deixe o celular desbloqueado e a conta conectada.")
         pacoteAtual?.ordem?.takeIf { it.isNotEmpty() }?.let { ordem ->
             raiz.textoMuted("Ordem deste vídeo: " + ordem.joinToString(" → ", transform = OrdemGeracao::nome))
@@ -113,32 +119,45 @@ class FlowActivity : Tela() {
         }
         if (!executando) {
             raiz.botaoPrimario(
-                if (local) "🎬 Iniciar montagem local agora"
-                else "▶ Iniciar ou retomar geração automática"
+                when {
+                    local -> "🎬 Iniciar montagem local agora"
+                    jaTemClipePronto -> "🎬 Montar vídeo já gerado agora"
+                    else -> "▶ Iniciar ou retomar geração automática"
+                }
             ) {
                 if (!exigirModoTrabalho()) return@botaoPrimario
                 tarefas.launch {
                     try {
-                        val pacoteAtualizado = withContext(Dispatchers.IO) {
+                        val (pacoteAtualizado, clipePronto) = withContext(Dispatchers.IO) {
+                            val dao = db.dao()
+                            if (dao.postagem(id)?.estado == Estado.ERRO.name) {
+                                check(dao.producoesAtivas() == 0) {
+                                    "Outro vídeo está sendo produzido agora. Aguarde terminar para retomar este."
+                                }
+                                check(dao.mudarEstado(id, Estado.ERRO.name, Estado.AGUARDANDO_FLOW.name,
+                                    "Retomando geração do vídeo…", System.currentTimeMillis()) == 1) {
+                                    "Não foi possível retomar esta postagem."
+                                }
+                            }
                             val sincronizado = OrdemGeracao.sincronizarComPreferencia(
                                 this@FlowActivity,
-                                db.dao(),
+                                dao,
                                 id,
                                 permitirComErro = true,
                             ) ?: FlowRepositorio.carregar(this@FlowActivity, id)
                                 ?: error("Pacote indisponível.")
                             val s = FlowAutoStore.obter(this@FlowActivity, id)
-                            if (s != null && s.versaoPacote == sincronizado.versao && !s.cancelada) {
+                            val limpa = if (s != null && s.versaoPacote == sincronizado.versao && !s.cancelada) {
                                 FlowAutoStore.alterar(this@FlowActivity, id, sincronizado.versao) { atual ->
                                     val semErroCena = atual.proximaCena?.let { atual.atualizar(it.copy(ultimoErro = null)) } ?: atual
                                     semErroCena.copy(ultimoErro = null)
                                 }
-                            }
-                            sincronizado
+                            } else s
+                            sincronizado to (limpa?.concluida == true && FlowRepositorio.completos(this@FlowActivity, id))
                         }
-                        if (pacoteAtualizado.motor == "local") {
+                        if (pacoteAtualizado.motor == "local" || clipePronto) {
                             FlowRepositorio.montar(this@FlowActivity, id)
-                            aviso("Montagem local iniciada.")
+                            aviso(if (pacoteAtualizado.motor == "local") "Montagem local iniciada." else "Montagem do vídeo iniciada.")
                             return@launch
                         }
                         val svc = ShopeeAutoPosterService.instancia ?: error("Ative a acessibilidade da Fábrica nas configurações do Android.")

@@ -166,7 +166,7 @@ class SetupWizardActivity : Tela() {
                         endpoint.isEnabled = false
                     }
                     1 -> { // NVIDIA NIM
-                        modelo.setText("meta/llama-3.2-90b-vision-instruct")
+                        modelo.setText("nvidia/nemotron-3.5-super-vl-120b-a12b")
                         endpoint.setText("https://integrate.api.nvidia.com/v1")
                         endpoint.isEnabled = true
                     }

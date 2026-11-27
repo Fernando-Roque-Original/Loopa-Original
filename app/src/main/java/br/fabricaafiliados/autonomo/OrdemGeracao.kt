@@ -55,11 +55,15 @@ internal object OrdemGeracao {
                     val mensagem = e.message ?: "Gerador indisponível."
                     FlowAutoStore.iniciar(svc, pacoteAtual)
                     FlowAutoStore.alterar(svc, id, pacoteAtual.versao) { it.copy(ultimoErro = mensagem) }
-                    val sessaoAtual = FlowAutoStore.obter(svc, id)
-                    val parar = dao.postagem(id)?.metodoGeracao != null &&
-                        (sessaoAtual == null || podeAlternar(sessaoAtual.cenas))
-                    dao.mudarEstado(id, Estado.AGUARDANDO_FLOW.name, if (parar) Estado.ERRO.name else Estado.AGUARDANDO_FLOW.name,
-                        mensagem, System.currentTimeMillis())
+                    // Move para ERRO (preservando pacote.json e sessao-auto.json em disco)
+                    // para nunca travar os demais itens pendentes da fila de produção.
+                    dao.mudarEstado(
+                        id,
+                        Estado.AGUARDANDO_FLOW.name,
+                        Estado.ERRO.name,
+                        mensagem.take(220),
+                        System.currentTimeMillis(),
+                    )
                     throw e
                 }
             }
@@ -205,6 +209,8 @@ internal object RecusaGeracao {
         "fazer upgrade", "faca upgrade", "upgrade to", "google ai pro", "google ai ultra",
         "you've reached your", "you have reached your", "reached your limit", "reached the limit",
         "video generation limit", "daily limit", "generation limit", "quota exceeded", "quota reached",
+        "limit resets", "as soon as your limit", "check your usage",
+        "seu limite for redefinido", "assim que seu limite", "redefinicao do limite", "verifique seu uso",
         "can't generate more video", "cannot generate more video", "not available for your account",
         "creditos insuficientes", "sem creditos", "creditos acabaram", "acabaram seus creditos",
         "out of credits", "insufficient credits", "no credits left",

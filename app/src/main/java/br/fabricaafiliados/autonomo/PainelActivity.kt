@@ -633,6 +633,13 @@ class PainelActivity : Tela() {
                         }
 
                         if (item.estado == Estado.ERRO.name) {
+                            val pacoteErro = FlowRepositorio.carregar(this@PainelActivity, item.id)
+                            if (pacoteErro != null) {
+                                val jaTemClipe = pacoteErro.motor == "local" || FlowRepositorio.completos(this@PainelActivity, item.id)
+                                sub.botaoPrimario(if (jaTemClipe) "🎬 Montar vídeo já gerado" else "🎥 Ver / retomar geração") {
+                                    startActivity(Intent(this@PainelActivity, FlowActivity::class.java).putExtra("id", item.id))
+                                }
+                            }
                             sub.botao("Tentar preparar novamente") {
                                 if (!exigirModoTrabalho()) return@botao
                                 tarefas.launch {

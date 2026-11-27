@@ -209,7 +209,10 @@ internal object FlowRepositorio {
 
     fun montar(c: Context, id: Long) {
         require(carregar(c, id)?.motor == "local" || completos(c, id)) { "Importe as duas cenas antes de montar." }
-        val req = OneTimeWorkRequestBuilder<MontagemFlowWorker>().setInputData(workDataOf("id" to id)).build()
+        val req = OneTimeWorkRequestBuilder<MontagemFlowWorker>()
+            .setInputData(workDataOf("id" to id))
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 15L, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
         WorkManager.getInstance(c).enqueueUniqueWork("montagem-flow-$id", ExistingWorkPolicy.REPLACE, req)
     }
 

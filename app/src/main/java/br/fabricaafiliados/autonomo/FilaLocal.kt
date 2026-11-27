@@ -120,56 +120,179 @@ internal object FilaLocal {
             enfileirarPreparacao(c, reservada, substituir)
             return
         }
-        val atual = db.dao().producaoAtual()?.takeIf { it.estado == Estado.PREPARANDO.name } ?: return
+        val atual = db.dao().producaoAtual() ?: return
         val id = atual.id
-        var forcarSubstituir = substituir
-        var presoEmPreparando = false
-        if (!forcarSubstituir) {
-            val trabalhos = runCatching {
-                withContext(Dispatchers.IO) {
-                    WorkManager.getInstance(c).getWorkInfosForUniqueWork("producao-$id").get()
-                }
-            }.getOrNull()
-            if (trabalhos != null) {
-                val ativos = trabalhos.filter { !it.state.isFinished }
-                val emExecucao = ativos.any { it.state == WorkInfo.State.RUNNING }
-                if (emExecucao) return
-                when {
-                    // Item ficou em PREPARANDO sem nenhum worker vivo (órfão após crash/cancelamento).
-                    ativos.isEmpty() -> {
-                        FabricaLog.w("FilaLocal", "Postagem $id presa em PREPARANDO sem worker ativo; reenfileirando.")
-                        forcarSubstituir = true
-                    }
-                    // Worker preso em loop de retries (ex: OOM/sistema matando) — libera a fila em vez de travar por horas.
-                    ativos.any { it.runAttemptCount >= MAX_TENTATIVAS_PREPARACAO } -> {
-                        val tentativas = ativos.maxOf { it.runAttemptCount }
-                        FabricaLog.w("FilaLocal", "Postagem $id atingiu $tentativas tentativas sem concluir; liberando fila.")
-                        runCatching {
-                            withContext(Dispatchers.IO) {
-                                WorkManager.getInstance(c).cancelUniqueWork("producao-$id").result.get()
+        when (atual.estado) {
+            Estado.PREPARANDO.name -> {
+                var forcarSubstituir = substituir
+                var presoEmPreparando = false
+                if (!forcarSubstituir) {
+                    val trabalhos = runCatching {
+                        withContext(Dispatchers.IO) {
+                            WorkManager.getInstance(c).getWorkInfosForUniqueWork("producao-$id").get()
+                        }
+                    }.getOrNull()
+                    if (trabalhos != null) {
+                        val ativos = trabalhos.filter { !it.state.isFinished }
+                        val emExecucao = ativos.any { it.state == WorkInfo.State.RUNNING }
+                        if (emExecucao) return
+                        when {
+                            // Item ficou em PREPARANDO sem nenhum worker vivo (órfão após crash/cancelamento).
+                            ativos.isEmpty() -> {
+                                FabricaLog.w("FilaLocal", "Postagem $id presa em PREPARANDO sem worker ativo; reenfileirando.")
+                                forcarSubstituir = true
+                            }
+                            // Worker preso em loop de retries (ex: OOM/sistema matando) — libera a fila em vez de travar por horas.
+                            ativos.any { it.runAttemptCount >= MAX_TENTATIVAS_PREPARACAO } -> {
+                                val tentativas = ativos.maxOf { it.runAttemptCount }
+                                FabricaLog.w("FilaLocal", "Postagem $id atingiu $tentativas tentativas sem concluir; liberando fila.")
+                                runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        WorkManager.getInstance(c).cancelUniqueWork("producao-$id").result.get()
+                                    }
+                                }
+                                db.dao().mudarEstado(
+                                    id,
+                                    Estado.PREPARANDO.name,
+                                    Estado.ERRO.name,
+                                    "Preparação interrompida repetidamente ($tentativas tentativas). Toque para tentar novamente.",
+                                    agora,
+                                )
+                                val proxima = reservarProxima(db)
+                                if (proxima != null) enfileirarPreparacao(c, proxima, substituir = false)
+                                return
+                            }
+                            // Worker enfileirado mas parado em backoff por >25s: substitui imediatamente sem exigir bateria alta.
+                            (agora - atual.atualizadoEm) >= 25_000L -> {
+                                presoEmPreparando = true
                             }
                         }
+                    }
+                }
+                // KEEP recupera a janela entre reserva no Room e gravação no WorkManager;
+                // REPLACE destrava itens órfãos ou presos em backoff do WorkManager.
+                enfileirarPreparacao(c, id, forcarSubstituir, presoEmPreparando = presoEmPreparando)
+            }
+
+            Estado.MONTANDO_FLOW.name -> {
+                val trabalhos = runCatching {
+                    withContext(Dispatchers.IO) {
+                        WorkManager.getInstance(c).getWorkInfosForUniqueWork("montagem-flow-$id").get()
+                    }
+                }.getOrNull() ?: return
+                val ativos = trabalhos.filter { !it.state.isFinished }
+                if (ativos.any { it.state == WorkInfo.State.RUNNING }) return
+                if (ativos.isNotEmpty()) {
+                    if ((agora - atual.atualizadoEm) >= 120_000L) {
+                        val pacote = FlowRepositorio.carregar(c, id)
+                        if (pacote != null && (pacote.motor == "local" || FlowRepositorio.completos(c, id))) {
+                            FabricaLog.w("FilaLocal", "Postagem $id presa em MONTANDO_FLOW (backoff longo); reenfileirando montagem.")
+                            db.dao().detalhar(id, Estado.MONTANDO_FLOW.name, "Retomando montagem do vídeo…", agora)
+                            FlowRepositorio.montar(c, id)
+                        }
+                    }
+                    return
+                }
+                if (trabalhos.any { it.state == WorkInfo.State.FAILED }) {
+                    FabricaLog.w("FilaLocal", "Postagem $id ficou em MONTANDO_FLOW após falha do worker; movendo para ERRO para destravar a fila.")
+                    db.dao().mudarEstado(
+                        id,
+                        Estado.MONTANDO_FLOW.name,
+                        Estado.ERRO.name,
+                        "A montagem falhou e foi movida para atenção para não travar a fila.",
+                        agora,
+                    )
+                    reservarProxima(db)?.let { enfileirarPreparacao(c, it) }
+                    return
+                }
+                val pacote = FlowRepositorio.carregar(c, id)
+                if (pacote != null && (pacote.motor == "local" || FlowRepositorio.completos(c, id))) {
+                    FabricaLog.w("FilaLocal", "Postagem $id órfã em MONTANDO_FLOW sem worker ativo; reenfileirando montagem.")
+                    db.dao().detalhar(id, Estado.MONTANDO_FLOW.name, "Retomando montagem do vídeo…", agora)
+                    FlowRepositorio.montar(c, id)
+                } else {
+                    FabricaLog.w("FilaLocal", "Postagem $id em MONTANDO_FLOW sem clipes disponíveis; movendo para ERRO.")
+                    db.dao().mudarEstado(
+                        id,
+                        Estado.MONTANDO_FLOW.name,
+                        Estado.ERRO.name,
+                        "Clipes indisponíveis para montagem; item movido para atenção.",
+                        agora,
+                    )
+                    reservarProxima(db)?.let { enfileirarPreparacao(c, it) }
+                }
+            }
+
+            Estado.AGUARDANDO_FLOW.name -> {
+                if (ShopeeAutoPosterService.instancia?.flowEmExecucao(id) == true) return
+                val pacote = FlowRepositorio.carregar(c, id)
+                if (pacote == null) {
+                    FabricaLog.w("FilaLocal", "Postagem $id em AGUARDANDO_FLOW sem pacote.json; movendo para ERRO.")
+                    db.dao().mudarEstado(
+                        id,
+                        Estado.AGUARDANDO_FLOW.name,
+                        Estado.ERRO.name,
+                        "Pacote de geração ausente; item movido para atenção.",
+                        agora,
+                    )
+                    reservarProxima(db)?.let { enfileirarPreparacao(c, it) }
+                    return
+                }
+                val sessao = runCatching { FlowAutoStore.obter(c, id) }.getOrNull()
+                if (sessao?.cancelada == true) {
+                    FabricaLog.w("FilaLocal", "Postagem $id em AGUARDANDO_FLOW com sessão cancelada; devolvendo para espera.")
+                    db.dao().mudarEstado(
+                        id,
+                        Estado.AGUARDANDO_FLOW.name,
+                        Estado.AGUARDANDO_INICIO.name,
+                        "Sessão cancelada. Toque em Começar para produzir.",
+                        agora,
+                    )
+                    reservarProxima(db)?.let { enfileirarPreparacao(c, it) }
+                    return
+                }
+                val erroSessao = sessao?.ultimoErro ?: sessao?.proximaCena?.ultimoErro
+                if (erroSessao != null && (agora - atual.atualizadoEm) >= 15_000L) {
+                    FabricaLog.w("FilaLocal", "Postagem $id presa em AGUARDANDO_FLOW com erro ('$erroSessao'); movendo para ERRO para destravar a fila.")
+                    db.dao().mudarEstado(
+                        id,
+                        Estado.AGUARDANDO_FLOW.name,
+                        Estado.ERRO.name,
+                        erroSessao.take(220),
+                        agora,
+                    )
+                    reservarProxima(db)?.let { enfileirarPreparacao(c, it) }
+                    return
+                }
+                if (erroSessao == null && (sessao?.concluida == true || pacote.motor == "local")) {
+                    val trabalhos = runCatching {
+                        withContext(Dispatchers.IO) {
+                            WorkManager.getInstance(c).getWorkInfosForUniqueWork("montagem-flow-$id").get()
+                        }
+                    }.getOrNull() ?: return
+                    val ativos = trabalhos.filter { !it.state.isFinished }
+                    if (ativos.any { it.state == WorkInfo.State.RUNNING }) return
+                    if (ativos.isNotEmpty() && (agora - atual.atualizadoEm) < 120_000L) return
+                    if (ativos.isEmpty() && trabalhos.any { it.state == WorkInfo.State.FAILED }) {
+                        FabricaLog.w("FilaLocal", "Postagem $id em AGUARDANDO_FLOW com montagem FAILED; movendo para ERRO para destravar a fila.")
                         db.dao().mudarEstado(
                             id,
-                            Estado.PREPARANDO.name,
+                            Estado.AGUARDANDO_FLOW.name,
                             Estado.ERRO.name,
-                            "Preparação interrompida repetidamente ($tentativas tentativas). Toque para tentar novamente.",
+                            "Montagem falhou anteriormente; toque para tentar montar novamente.",
                             agora,
                         )
-                        val proxima = reservarProxima(db)
-                        if (proxima != null) enfileirarPreparacao(c, proxima, substituir = false)
+                        reservarProxima(db)?.let { enfileirarPreparacao(c, it) }
                         return
                     }
-                    // Worker enfileirado mas parado em backoff por >25s: substitui imediatamente sem exigir bateria alta.
-                    (agora - atual.atualizadoEm) >= 25_000L -> {
-                        presoEmPreparando = true
+                    if (pacote.motor == "local" || FlowRepositorio.completos(c, id)) {
+                        FabricaLog.i("FilaLocal", "Postagem $id pronta para montagem em segundo plano; enfileirando MontagemFlowWorker.")
+                        db.dao().detalhar(id, Estado.AGUARDANDO_FLOW.name, "Iniciando montagem final do vídeo…", agora)
+                        FlowRepositorio.montar(c, id)
                     }
                 }
             }
         }
-        // KEEP recupera a janela entre reserva no Room e gravação no WorkManager;
-        // REPLACE destrava itens órfãos ou presos em backoff do WorkManager.
-        enfileirarPreparacao(c, id, forcarSubstituir, presoEmPreparando = presoEmPreparando)
     }
 
     internal fun enfileirarPreparacao(
