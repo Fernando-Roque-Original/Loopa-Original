@@ -36,6 +36,10 @@ class PainelActivity : Tela() {
     private lateinit var macros: LinearLayout
     private var macrosCadastradas = emptyList<Macro>()
     private lateinit var cardNoturno: LinearLayout
+    private lateinit var cardMotorIa: LinearLayout
+    private lateinit var statusMotorIa: TextView
+    private val logosIa = mutableListOf<Triple<android.widget.ImageView, android.widget.ImageView, TextView>>()
+    private lateinit var opcoesPublicar: LinearLayout
     private val gruposAbertos = mutableMapOf<GrupoFila, Boolean>().apply {
         GrupoFila.entries.forEach { put(it, it.abertoPorPadrao) }
     }
@@ -43,7 +47,7 @@ class PainelActivity : Tela() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val limiteInicial = Configuracoes.limiteDiario(this)
-        val raiz = layout("ShopeeMachine", "Automação no próprio celular · $limiteInicial vídeos por dia")
+        val raiz = layout("loopa", "Vídeos que vendem, no automático", sobreposicaoDp = 44, marca = true)
 
         // CARD 1: Status Geral e Controle da Agenda (Hero)
         val cardHero = raiz.card()
@@ -98,7 +102,7 @@ class PainelActivity : Tela() {
             }
             dialogo.show()
         }
-        cardHero.botaoSecundario("⚙️ Configurar Chaves de IA (River / Gemini / NVIDIA)") {
+        val botaoChavesIa = cardHero.botaoSecundario("⚙️ Configurar Chaves de IA (River / Gemini / NVIDIA)") {
             startActivity(Intent(this, SetupWizardActivity::class.java).putExtra("editar", true))
         }
         fun rotuloOrdem() = "🎥 Ordem: " + FlowRepositorio.ordem(this).joinToString(" → ", transform = OrdemGeracao::nome)
@@ -205,67 +209,61 @@ class PainelActivity : Tela() {
 
         // CARD 2: Publicação Automática Shopee (Boxes Nomeados + Teste Completo)
         val cardShopee = raiz.card()
-        cardShopee.tituloSecao("🎬 Publicação Automática Shopee (BoxDetector)")
+        cardShopee.tituloSecao("🎬 Publicação automática na Shopee")
         statusTeste = cardShopee.textoMuted("Pronto para executar testes ou publicações com detecção por boxes.")
         publicacao = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardShopee::addView)
 
+        opcoesPublicar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardShopee::addView)
         val parar = android.widget.Switch(this).apply {
             text = "Preparar postagens sem clicar em Publicar"
             isChecked = Configuracoes.pararAntesPublicar(this@PainelActivity)
             setTextColor(COR_TEXTO_PADRAO)
             setOnCheckedChangeListener { _, ativo -> Configuracoes.definirPararAntesPublicar(this@PainelActivity, ativo) }
         }
-        cardShopee.addView(parar)
-        cardShopee.textoMuted("Quando ligado, a Shopee fica aberta para revisar o produto e publicar manualmente.")
+        estilizarChave(parar)
+        opcoesPublicar.addView(parar)
+        opcoesPublicar.textoMuted("Quando ligado, a Shopee fica aberta para revisar o produto e publicar manualmente.")
 
-        cardShopee.addView(android.widget.Switch(this).apply {
+        opcoesPublicar.addView(android.widget.Switch(this).apply {
             text = "Rolar Shopee Vídeo por 1 minuto após postar"
             isChecked = Configuracoes.rolarVideoAposPostar(this@PainelActivity)
             setTextColor(COR_TEXTO_PADRAO)
             setOnCheckedChangeListener { _, ativo -> Configuracoes.definirRolarVideoAposPostar(this@PainelActivity, ativo) }
+            estilizarChave(this)
         })
-        cardShopee.textoMuted("Desligado: encerra após postar, fecha a Shopee e apaga a tela sem navegar no feed.")
+        opcoesPublicar.textoMuted("Desligado: encerra após postar, fecha a Shopee e apaga a tela sem navegar no feed.")
 
         // CARD 3: Radar de Achadinhos & Mineração com IA
         val cardRadar = raiz.card()
-        cardRadar.tituloSecao("🔥 Descobrir Produtos (Radar de Achadinhos)")
-        cardRadar.textoMuted("Encontre produtos virais por nicho ou cole um link da Shopee diretamente sem precisar compartilhar.")
-        cardRadar.botaoPrimario("🔍 Minerar Achadinhos em Alta (Radar de IA)") {
+        cardRadar.tituloSecao("🛍 Como trazer produtos")
+        cardRadar.textoMuted("Escolha um dos caminhos. Todo produto entra na fila em espera até você tocar em Começar.")
+        caminhoProduto(cardRadar, "🔥", "Radar de achadinhos", "A IA encontra produtos virais por nicho para você.", destaque = true) {
             startActivity(Intent(this, RadarActivity::class.java))
         }
-
-        cardRadar.botaoSecundario("🔗 Colar link de um produto") {
-            val campo = EditText(this).apply { hint = "https://shopee.com.br/product/…"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
-            val dialogo = AlertDialog.Builder(this).setTitle("Adicionar produto por link").setView(campo)
-                .setNegativeButton("Cancelar", null).setPositiveButton("Adicionar", null).create()
-            dialogo.setOnShowListener {
-                dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                    val link = LinkShopee.doTexto(campo.text.toString())
-                    if (link == null) { campo.error = "Cole um link válido de produto da Shopee"; return@setOnClickListener }
-                    FilaCompartilhamento.enfileirar(this, link.toString(), link.toString())
-                    tarefas.launch { processarFilaCompartilhamento() }
-                    dialogo.dismiss()
-                }
-            }
-            dialogo.show()
+        caminhoProduto(cardRadar, "🔗", "Colar link de um produto", "Copiou um link da Shopee? Cole aqui e pronto.") { colarLinkProduto() }
+        caminhoProduto(cardRadar, "📤", "Compartilhar pela Shopee", "No anúncio, toque em Compartilhar e escolha Loopa. Toque para abrir a Shopee.") {
+            val abrir = packageManager.getLaunchIntentForPackage(MacroPadraoShopee.PACOTE_SHOPEE)
+            if (abrir != null) startActivity(abrir) else aviso("Instale o app da Shopee para compartilhar produtos.")
         }
 
         // CARD 4: Como Usar (Guia Rápido Intuitivo)
         val cardGuia = raiz.card()
         cardGuia.tituloSecao("💡 Como postar qualquer produto:")
-        cardGuia.texto("1. Abra a Shopee e escolha qualquer produto.")
-        cardGuia.texto("2. Toque no ícone de Compartilhar do anúncio.")
-        cardGuia.texto("3. Escolha 'Fábrica Shopee Autônoma'.")
+        desenharPassos(cardGuia, listOf(
+            "Abra a Shopee e escolha qualquer produto.",
+            "Toque no ícone de Compartilhar do anúncio.",
+            "Escolha 'Loopa' na lista.",
+        ))
         cardGuia.textoMuted("Compartilhe ou cole o anúncio. Ele aguardará você tocar em Começar. Use Começar todos em espera para produzir um vídeo por vez. Deixe o celular desbloqueado. Confira e aprove o resultado antes do agendamento.")
 
         // CARD 5: Conferência (Vídeos Aguardando Aprovação)
         val cardConferir = raiz.card()
-        cardConferir.tituloSecao("🔍 Vídeos para Conferência")
+        cardConferir.tituloSecao("👀 Vídeos para você conferir")
         conferir = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardConferir::addView)
 
         // CARD 6: Fila de Postagens do Dia
         val cardFila = raiz.card()
-        cardFila.tituloSecao("📦 Fila de Postagens de Hoje")
+        cardFila.tituloSecao("📦 Sua fila de vídeos")
         comecarTodos = cardFila.botaoPrimario("▶ Começar todos em espera") {
             if (!exigirModoTrabalho()) return@botaoPrimario
             tarefas.launch {
@@ -288,6 +286,112 @@ class PainelActivity : Tela() {
         cardExtras.botaoSecundario("Gravar macro para outro app") { escolherApp() }
         macros = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardExtras::addView)
 
+        // Resumo flutuante sobre o cabeçalho: status do sistema + contadores da fila
+        val cardResumo = raiz.card().apply { elevation = dp(4).toFloat() }
+        (statusBadge.parent as? android.view.ViewGroup)?.removeView(statusBadge)
+        (statusTexto.parent as? android.view.ViewGroup)?.removeView(statusTexto)
+        cardResumo.addView(statusBadge)
+        cardResumo.addView(statusTexto)
+        val grade = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        cardResumo.addView(grade)
+        val dicaResumo = TextView(this).apply {
+            textSize = 13f
+            typeface = fonteMedia
+            setTextColor(COR_TEXTO_PADRAO)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat(); setColor(COR_SUBCARD)
+            }
+        }
+        cardResumo.addView(dicaResumo, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+
+        // Motor de IA à vista na primeira tela: logos com ✓/✕; tocar abre a configuração das chaves
+        cardMotorIa = raiz.card()
+        cardMotorIa.tituloSecao("🤖 Motor de IA")
+        val linhaIa = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        cardMotorIa.addView(linhaIa)
+        logosIa.clear()
+        LogoIa.nomes.forEachIndexed { i, nome ->
+            val logo = android.widget.ImageView(this)
+            val selo = android.widget.ImageView(this)
+            val rotulo = TextView(this).apply {
+                text = nome; textSize = 12f; typeface = fonteMedia; gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0)
+            }
+            val moldura = android.widget.FrameLayout(this).apply {
+                addView(logo, android.widget.FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER))
+                addView(selo, android.widget.FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP or Gravity.END))
+            }
+            val coluna = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(moldura, LinearLayout.LayoutParams(dp(54), dp(52)))
+                addView(rotulo)
+            }
+            linhaIa.addView(coluna, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            logo.layoutParams = android.widget.FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER)
+            LogoIa.aplicar(this, logo, i, ::dp)
+            logosIa += Triple(logo, selo, rotulo)
+        }
+        statusMotorIa = cardMotorIa.texto("", tamanhoSp = 13f).apply { setPadding(0, dp(10), 0, 0); gravity = Gravity.CENTER }
+        cardMotorIa.isClickable = true
+        cardMotorIa.background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(Color.parseColor("#1FEE4D2D")), cardMotorIa.background, null)
+        cardMotorIa.setOnClickListener { botaoChavesIa.performClick() }
+        atualizarMotorIa()
+
+        // Organiza os cartões em abas (Início · Produtos · Vídeos · Postar), na ordem do trabalho
+        val abrirAba = organizarEmAbas(raiz, listOf(
+            Aba("Início", R.drawable.ic_aba_inicio, "COMECE AQUI",
+                "Veja se o sistema está pronto, ligue a agenda e ajuste as configurações.",
+                listOf(cardMotorIa, cardHero, cardGuia), destaque = cardResumo),
+            Aba("Produtos", R.drawable.ic_aba_produtos, "PASSO 1 · ESCOLHER PRODUTOS",
+                "Encontre produtos com o Radar, cole um link ou deixe o modo noturno buscar enquanto você dorme.",
+                listOf(cardRadar, cardNoturno)),
+            Aba("Vídeos", R.drawable.ic_aba_videos, "PASSO 2 · PRODUZIR E CONFERIR",
+                "Toque em Começar para produzir os vídeos. Assista e aprove cada um antes de ele ir para a agenda.",
+                listOf(cardConferir, cardFila)),
+            Aba("Postar", R.drawable.ic_aba_postar, "PASSO 3 · PUBLICAR NA SHOPEE",
+                "Escolha a macro do seu celular e como a publicação deve terminar.",
+                listOf(cardShopee, cardExtras)),
+        ), inicial = intent.getIntExtra("aba", 0).coerceIn(0, 3))
+
+        // Contadores do resumo: só leem a fila; tocar leva para a aba Vídeos
+        // O caminho do vídeo: Na fila › Conferir › Agendados › Publicados
+        val etapas = listOf(
+            Triple("⏳", "Na fila", COR_TEXTO_TITULO), Triple("👀", "Conferir", COR_SHOPEE),
+            Triple("📅", "Agendados", COR_AZUL_TEXTO), Triple("✅", "Publicados", COR_EMERALD_TEXTO),
+        ).mapIndexed { i, (emoji, rotulo, cor) -> etapa(grade, emoji, rotulo, cor, ultimo = i == 3) { abrirAba(2) } }
+        val contadores = etapas.map { it.numero }
+        tarefas.launch {
+            db.dao().fila().collectLatest { itens ->
+                val e = itens.groupingBy { it.estado }.eachCount()
+                fun soma(vararg est: Estado) = est.sumOf { e[it.name] ?: 0 }
+                val valores = listOf(
+                    soma(Estado.AGUARDANDO_INICIO, Estado.PENDENTE, Estado.PREPARANDO, Estado.AGUARDANDO_FLOW,
+                        Estado.MONTANDO_FLOW, Estado.IMPORTANDO_VIDEO),
+                    soma(Estado.PRONTO, Estado.CONFERIR_PUBLICACAO),
+                    soma(Estado.APROVADO, Estado.AGENDADO, Estado.AGUARDA_DESBLOQUEIO, Estado.EXECUTANDO),
+                    soma(Estado.PUBLICADO),
+                )
+                contadores.zip(valores).forEach { (tv, v) -> animarNumero(tv, v) }
+                etapas.forEachIndexed { i, et -> et.destacar(i == 1 && valores[1] > 0, valores[i] > 0) }
+                val (fila, conferir, agendados, publicados) = valores
+                fun pl(n: Int, um: String, varios: String) = if (n == 1) "1 $um" else "$n $varios"
+                dicaResumo.text = when {
+                    conferir > 0 -> "👀  ${pl(conferir, "vídeo espera", "vídeos esperam")} sua revisão. Toque em Conferir."
+                    fila > 0 -> "⏳  ${pl(fila, "produto está", "produtos estão")} na fila de produção."
+                    agendados > 0 -> "📅  ${pl(agendados, "vídeo aprovado aguarda", "vídeos aprovados aguardam")} o horário de postar."
+                    publicados > 0 -> "✅  Tudo em dia: ${pl(publicados, "vídeo publicado", "vídeos publicados")}."
+                    else -> "👋  Comece pela aba Produtos: encontre ou cole o link de um produto."
+                }
+            }
+        }
+
         // Garante que a macro da Shopee com 20 boxes nomeados esteja criada e ativa no banco
         tarefas.launch {
             MacroPadraoShopee.garantirMacroPadrao(this@PainelActivity)
@@ -301,7 +405,7 @@ class PainelActivity : Tela() {
                 fila.removeAllViews()
                 val fuso = ZoneId.of(db.dao().config()?.fuso ?: "America/Bahia")
                 if (itens.isEmpty()) {
-                    fila.textoMuted("Nenhum produto na fila ainda. Compartilhe um link da Shopee para começar.")
+                    fila.estadoVazio("📦", "Sua fila está vazia", "Compartilhe um anúncio da Shopee com a Loopa ou cole um link na aba Produtos.")
                     return@collectLatest
                 }
                 val secoes = AgrupamentoFila.agrupar(itens)
@@ -412,31 +516,43 @@ class PainelActivity : Tela() {
 
                     for (item in secao.itens) {
                         val produto = db.dao().produto(item.produtoId) ?: continue
-                        val sub = corpoGrupo.subcard()
+                        val sub = corpoGrupo.subcard(paddingDp = 14)
                         val horario = item.horario?.let { FORMATAR.format(Instant.ofEpochMilli(it).atZone(fuso)) }.orEmpty()
+                        val (rotuloEstado, corEstado) = descreverEstado(item.estado, horario)
 
-                        val corT: Int
-                        val corF: Int
-                        when (item.estado) {
-                            Estado.PUBLICADO.name -> { corT = COR_EMERALD_TEXTO; corF = COR_EMERALD_FUNDO }
-                            Estado.AGENDADO.name -> { corT = COR_AZUL_TEXTO; corF = COR_AZUL_FUNDO }
-                            Estado.PREPARANDO.name -> { corT = COR_AMBER_TEXTO; corF = COR_AMBER_FUNDO }
-                            Estado.ERRO.name -> { corT = Color.parseColor("#FCA5A5"); corF = Color.parseColor("#7F1D1D") }
-                            else -> { corT = COR_TEXTO_MUTED; corF = COR_CARD }
+                        // Cabeçalho do item, como um pedido na Shopee: foto, título, status e lixeira
+                        val linha = LinearLayout(this@PainelActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.TOP
                         }
-
-                        val linha = LinearLayout(this@PainelActivity).apply { gravity = Gravity.CENTER_VERTICAL }
-                        val estado = LinearLayout(this@PainelActivity).apply {
+                        linha.addView(miniatura(FotosBase.Conjunto.de(item.fotosBase).usadas, emojiDoGrupo(secao.grupo)))
+                        val textos = LinearLayout(this@PainelActivity).apply {
                             orientation = LinearLayout.VERTICAL
-                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                            setPadding(dp(12), 0, dp(4), 0)
                         }
-                        estado.badge("${if (item.estado == Estado.AGUARDANDO_INICIO.name) "EM ESPERA" else if (item.estado == Estado.PENDENTE.name) "NA FILA" else item.estado} $horario".trim(), corT, corF)
-                        linha.addView(estado)
+                        textos.addView(TextView(this@PainelActivity).apply {
+                            text = produto.titulo ?: produto.origem
+                            textSize = 14.5f
+                            typeface = fonteSemi
+                            setTextColor(COR_TEXTO_TITULO)
+                            maxLines = 2
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                        })
+                        textos.addView(TextView(this@PainelActivity).apply {
+                            text = "●  $rotuloEstado"
+                            textSize = 12.5f
+                            typeface = fonteMedia
+                            setTextColor(corEstado)
+                            setPadding(0, dp(4), 0, 0)
+                        })
+                        linha.addView(textos, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                         linha.addView(ImageButton(this@PainelActivity).apply {
-                            setImageResource(android.R.drawable.ic_menu_delete)
-                            imageTintList = android.content.res.ColorStateList.valueOf(COR_AMBER_TEXTO)
-                            setBackgroundColor(Color.TRANSPARENT)
-                            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                            setImageResource(R.drawable.ic_lixeira)
+                            imageTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#9E9E9E"))
+                            background = android.graphics.drawable.RippleDrawable(
+                                android.content.res.ColorStateList.valueOf(Color.parseColor("#1FEE4D2D")), null,
+                                android.graphics.drawable.ColorDrawable(Color.WHITE))
+                            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
                             contentDescription = "Remover da fila: ${produto.titulo ?: "anúncio ${item.id}"}"
                             isEnabled = item.estado != Estado.EXECUTANDO.name
                             alpha = if (isEnabled) 1f else .35f
@@ -452,7 +568,14 @@ class PainelActivity : Tela() {
                             }
                         })
                         sub.addView(linha)
-                        sub.texto(produto.titulo ?: produto.origem, tamanhoSp = 14f)
+                        if (item.estado in EM_PRODUCAO) {
+                            sub.addView(android.widget.ProgressBar(this@PainelActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
+                                isIndeterminate = true
+                                indeterminateTintList = android.content.res.ColorStateList.valueOf(COR_SHOPEE)
+                            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4)).apply { topMargin = dp(10) })
+                        }
+                        sub.addView(rastreio(etapaDe(item.estado), item.estado == Estado.ERRO.name,
+                            item.estado == Estado.DESCARTADO.name || item.estado == Estado.CANCELADO.name))
                         if (!item.detalhe.isNullOrBlank()) sub.textoMuted(item.detalhe)
                         if (item.estado == Estado.AGUARDANDO_INICIO.name) {
                             sub.botaoPrimario("▶ Começar") {
@@ -525,13 +648,40 @@ class PainelActivity : Tela() {
             db.dao().paraConferir().collectLatest { itens ->
                 conferir.removeAllViews()
                 if (itens.isEmpty()) {
-                    conferir.textoMuted("Nenhum vídeo aguardando aprovação no momento.")
+                    conferir.estadoVazio("🎉", "Nada para conferir agora", "Quando um vídeo ficar pronto, ele aparece aqui para você assistir e aprovar.")
                 }
                 for (item in itens) {
                     val produto = db.dao().produto(item.produtoId) ?: continue
-                    val sub = conferir.subcard()
-                    sub.badge("AGUARDANDO SUA REVISÃO", COR_AMBER_TEXTO, COR_AMBER_FUNDO)
-                    sub.texto(produto.titulo ?: produto.origem, tamanhoSp = 14f)
+                    val sub = conferir.subcard(paddingDp = 14)
+                    sub.background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat(); setColor(COR_SHOPEE_CLARO); setStroke(dp(1), Color.parseColor("#F6C3B5"))
+                    }
+                    val linha = LinearLayout(this@PainelActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, 0, 0, dp(10))
+                    }
+                    linha.addView(miniatura(FotosBase.Conjunto.de(item.fotosBase).usadas, "🎬", 72))
+                    val ponto = TextView(this@PainelActivity).apply {
+                        text = "●  NOVO · ESPERANDO SUA REVISÃO"
+                        textSize = 11.5f
+                        typeface = fonteSemi
+                        letterSpacing = 0.03f
+                        setTextColor(COR_SHOPEE_PRESS)
+                    }
+                    ponto.animate().alpha(0.35f).setDuration(700).withEndAction { ponto.animate().alpha(1f).setDuration(700).start() }.start()
+                    linha.addView(LinearLayout(this@PainelActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(12), 0, 0, 0)
+                        addView(ponto)
+                        addView(TextView(this@PainelActivity).apply {
+                            text = produto.titulo ?: produto.origem
+                            textSize = 14.5f; typeface = fonteSemi; setTextColor(COR_TEXTO_TITULO)
+                            maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding(0, dp(4), 0, 0)
+                        })
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    sub.addView(linha)
                     sub.botao("👁️ Conferir Vídeo e Roteiro") {
                         startActivity(Intent(this@PainelActivity, ConferenciaActivity::class.java).putExtra("id", item.id))
                     }
@@ -567,6 +717,310 @@ class PainelActivity : Tela() {
 
     }
 
+    /** Uma etapa do caminho do vídeo: ícone, número e rótulo; seta para a próxima. */
+    private inner class Etapa(val bloco: LinearLayout, val icone: android.widget.ImageView, val numero: TextView,
+                              val rotulo: TextView, val cor: Int) {
+        private var pulsando = false
+        fun destacar(precisaDeVoce: Boolean, temItens: Boolean) {
+            numero.setTextColor(if (temItens) cor else Color.parseColor("#B0B0B0"))
+            rotulo.setTextColor(if (precisaDeVoce) COR_SHOPEE_PRESS else COR_TEXTO_MUTED)
+            rotulo.typeface = if (precisaDeVoce) fonteSemi else fonteRegular
+            bloco.background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Color.parseColor("#1FEE4D2D")),
+                android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(if (precisaDeVoce) COR_SHOPEE_CLARO else Color.TRANSPARENT)
+                    if (precisaDeVoce) setStroke(dp(1), Color.parseColor("#F6B5A4"))
+                }, android.graphics.drawable.ColorDrawable(Color.WHITE))
+            if (precisaDeVoce && !pulsando) {
+                pulsando = true
+                pulsar()
+            } else if (!precisaDeVoce) pulsando = false
+        }
+        private fun pulsar() {
+            if (!pulsando) { icone.scaleX = 1f; icone.scaleY = 1f; return }
+            icone.animate().scaleX(1.15f).scaleY(1.15f).setDuration(550).withEndAction {
+                icone.animate().scaleX(1f).scaleY(1f).setDuration(550).withEndAction { pulsar() }.start()
+            }.start()
+        }
+    }
+
+    private fun etapa(grade: LinearLayout, emoji: String, rotulo: String, cor: Int, ultimo: Boolean, aoTocar: () -> Unit): Etapa {
+        val icone = android.widget.ImageView(this).apply {
+            setImageDrawable(IconeEmoji.drawable(this@PainelActivity, emoji, 30))
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val numero = TextView(this).apply {
+            text = "0"
+            textSize = 22f
+            typeface = fonteNegrito
+            setTextColor(cor)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setPadding(0, dp(6), 0, 0)
+            tag = 0
+        }
+        val txt = TextView(this).apply {
+            text = rotulo
+            textSize = 11.5f
+            setTextColor(COR_TEXTO_MUTED)
+            gravity = Gravity.CENTER
+            maxLines = 1
+        }
+        val bloco = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(8))
+            contentDescription = rotulo
+            addView(icone, LinearLayout.LayoutParams(dp(30), dp(30)))
+            addView(numero)
+            addView(txt)
+            setOnClickListener {
+                animate().scaleX(0.94f).scaleY(0.94f).setDuration(80).withEndAction {
+                    animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                    aoTocar()
+                }.start()
+            }
+        }
+        grade.addView(bloco, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        if (!ultimo) {
+            grade.addView(android.widget.ImageView(this).apply {
+                setImageDrawable(getDrawable(R.drawable.ic_seta)!!.mutate().apply { setTint(Color.parseColor("#C8C8C8")) })
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(12), dp(14)))
+        }
+        return Etapa(bloco, icone, numero, txt, cor)
+    }
+
+    private fun colarLinkProduto() {
+            val campo = EditText(this).apply { hint = "https://shopee.com.br/product/…"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+            val dialogo = AlertDialog.Builder(this).setTitle("Adicionar produto por link").setView(campo)
+                .setNegativeButton("Cancelar", null).setPositiveButton("Adicionar", null).create()
+            dialogo.setOnShowListener {
+                dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val link = LinkShopee.doTexto(campo.text.toString())
+                    if (link == null) { campo.error = "Cole um link válido de produto da Shopee"; return@setOnClickListener }
+                    FilaCompartilhamento.enfileirar(this, link.toString(), link.toString())
+                    tarefas.launch { processarFilaCompartilhamento() }
+                    dialogo.dismiss()
+                }
+            }
+            dialogo.show()
+    }
+
+    /** Um caminho para trazer produtos: ícone grande, título, frase e seta; o principal em laranja. */
+    private fun caminhoProduto(destino: LinearLayout, emoji: String, titulo: String, desc: String,
+                               destaque: Boolean = false, acao: () -> Unit) {
+        destino.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(14), dp(12), dp(14))
+            contentDescription = titulo
+            val fundo = if (destaque) android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#F05330"), Color.parseColor("#D2371A"))).apply { cornerRadius = dp(12).toFloat() }
+            else android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat(); setColor(COR_CARD); setStroke(dp(1), COR_BORDA)
+            }
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Color.parseColor(if (destaque) "#33FFFFFF" else "#1FEE4D2D")), fundo, null)
+            elevation = if (destaque) dp(3).toFloat() else 0f
+            addView(android.widget.ImageView(this@PainelActivity).apply {
+                setImageDrawable(IconeEmoji.drawable(this@PainelActivity, emoji, 46))
+                if (destaque) background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat(); setColor(Color.WHITE)
+                }
+            }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { rightMargin = dp(12) })
+            addView(LinearLayout(this@PainelActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@PainelActivity).apply {
+                    text = titulo; textSize = 15.5f; typeface = fonteSemi
+                    setTextColor(if (destaque) Color.WHITE else COR_TEXTO_TITULO)
+                })
+                addView(TextView(this@PainelActivity).apply {
+                    text = desc; textSize = 12.5f; typeface = fonteRegular
+                    setTextColor(if (destaque) Color.parseColor("#FFF1EC") else COR_TEXTO_MUTED)
+                    setPadding(0, dp(2), 0, 0)
+                })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(android.widget.ImageView(this@PainelActivity).apply {
+                setImageDrawable(getDrawable(R.drawable.ic_seta)!!.mutate().apply {
+                    setTint(if (destaque) Color.WHITE else Color.parseColor("#A6A6A6"))
+                })
+            }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { leftMargin = dp(6) })
+            setOnClickListener {
+                animate().scaleX(0.97f).scaleY(0.97f).setDuration(80).withEndAction {
+                    animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                }.start()
+                acao()
+            }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+    }
+
+    /** Status do item em português claro, com a cor do grupo. */
+    private fun descreverEstado(estado: String, horario: String): Pair<String, Int> = when (estado) {
+        Estado.AGUARDANDO_INICIO.name -> "Em espera · toque em Começar" to COR_TEXTO_MUTED
+        Estado.PENDENTE.name -> "Na fila de produção" to COR_AMBER_TEXTO
+        Estado.PREPARANDO.name -> "Preparando roteiro e fotos…" to COR_AMBER_TEXTO
+        Estado.AGUARDANDO_FLOW.name -> "Gerando o vídeo…" to COR_AMBER_TEXTO
+        Estado.MONTANDO_FLOW.name -> "Montando o vídeo…" to COR_AMBER_TEXTO
+        Estado.IMPORTANDO_VIDEO.name -> "Importando o vídeo…" to COR_AMBER_TEXTO
+        Estado.PRONTO.name -> "Pronto para você conferir" to COR_SHOPEE_PRESS
+        Estado.ERRO.name -> "Erro na produção" to COR_ERRO_TEXTO
+        Estado.APROVADO.name -> "Aprovado · esperando horário" to COR_AZUL_TEXTO
+        Estado.AGENDADO.name -> (if (horario.isBlank()) "Agendado" else "Agendado · $horario") to COR_AZUL_TEXTO
+        Estado.AGUARDA_DESBLOQUEIO.name -> "Esperando o celular desbloquear" to COR_AMBER_TEXTO
+        Estado.EXECUTANDO.name -> "Publicando agora…" to COR_SHOPEE_PRESS
+        Estado.CONFERIR_PUBLICACAO.name -> "Confira se publicou na Shopee" to COR_SHOPEE_PRESS
+        Estado.PUBLICADO.name -> (if (horario.isBlank()) "Publicado" else "Publicado · $horario") to COR_EMERALD_TEXTO
+        Estado.DESCARTADO.name -> "Descartado" to COR_TEXTO_MUTED
+        else -> estado to COR_TEXTO_MUTED
+    }
+
+    private fun emojiDoGrupo(g: GrupoFila) = when (g) {
+        GrupoFila.EM_ANDAMENTO -> "🎬"; GrupoFila.ATENCAO -> "👀"; GrupoFila.EM_ESPERA -> "⏳"
+        GrupoFila.AGENDADOS -> "📅"; GrupoFila.PUBLICADOS -> "✅"; GrupoFila.DESCARTADOS -> "🗑"
+    }
+
+    /** Em que ponto do caminho o vídeo está: 0 Fila · 1 Produção · 2 Conferência · 3 Agenda · 4 Publicado. */
+    private fun etapaDe(estado: String) = when (estado) {
+        Estado.AGUARDANDO_INICIO.name, Estado.PENDENTE.name -> 0
+        Estado.PREPARANDO.name, Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name,
+        Estado.IMPORTANDO_VIDEO.name, Estado.ERRO.name -> 1
+        Estado.PRONTO.name -> 2
+        Estado.APROVADO.name, Estado.AGENDADO.name, Estado.AGUARDA_DESBLOQUEIO.name,
+        Estado.EXECUTANDO.name, Estado.CONFERIR_PUBLICACAO.name -> 3
+        Estado.PUBLICADO.name -> 4
+        else -> 0
+    }
+
+    /** Linha de rastreio do vídeo, como o rastreio de entrega da Shopee. */
+    private fun rastreio(atual: Int, erro: Boolean, inativo: Boolean): android.view.View {
+        val nomes = listOf("Fila", "Produção", "Conferência", "Agenda", "Publicado")
+        val cinza = Color.parseColor("#D6D6D6")
+        val corAtiva = when { inativo -> Color.parseColor("#BDBDBD"); else -> COR_SHOPEE }
+        val tabela = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, dp(2))
+        }
+        nomes.forEachIndexed { i, nome ->
+            val feito = i <= atual
+            val corPonto = when {
+                erro && i == atual -> COR_ERRO_TEXTO
+                feito -> corAtiva
+                else -> cinza
+            }
+            val coluna = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+            val trilho = android.widget.FrameLayout(this)
+            // linha que liga as etapas: metade esquerda (vinda da anterior) e metade direita (indo à próxima)
+            trilho.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(android.view.View(this@PainelActivity).apply {
+                    setBackgroundColor(if (feito) corAtiva else cinza)
+                    visibility = if (i > 0) android.view.View.VISIBLE else android.view.View.INVISIBLE
+                }, LinearLayout.LayoutParams(0, dp(2), 1f))
+                addView(android.view.View(this@PainelActivity).apply {
+                    setBackgroundColor(if (i + 1 <= atual) corAtiva else cinza)
+                    visibility = if (i < nomes.lastIndex) android.view.View.VISIBLE else android.view.View.INVISIBLE
+                }, LinearLayout.LayoutParams(0, dp(2), 1f))
+            }, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, dp(2), Gravity.CENTER_VERTICAL))
+            val tamanho = if (i == atual) 14 else 10
+            trilho.addView(android.view.View(this).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(corPonto)
+                    if (i == atual) setStroke(dp(3), Color.argb(70, Color.red(corPonto), Color.green(corPonto), Color.blue(corPonto)))
+                }
+            }, android.widget.FrameLayout.LayoutParams(dp(tamanho + if (i == atual) 6 else 0), dp(tamanho + if (i == atual) 6 else 0), Gravity.CENTER))
+            coluna.addView(trilho, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(20)))
+            coluna.addView(TextView(this).apply {
+                text = nome
+                textSize = 10f
+                typeface = if (i == atual) fonteSemi else fonteRegular
+                setTextColor(if (i == atual) (if (erro) COR_ERRO_TEXTO else COR_TEXTO_TITULO) else COR_TEXTO_MUTED)
+                gravity = Gravity.CENTER
+                maxLines = 1
+            })
+            tabela.addView(coluna, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        return tabela
+    }
+
+    /** Colorido + ✓ verde na IA conectada; cinza + ✕ nas outras. */
+    private fun atualizarMotorIa() {
+        tarefas.launch {
+            val ativo = LogoIa.ativo(withContext(Dispatchers.IO) { db.dao().config() })
+            val cinza = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
+            logosIa.forEachIndexed { i, (logo, selo, rotulo) ->
+                val ligado = i == ativo
+                logo.colorFilter = if (ligado) null else cinza
+                logo.background?.colorFilter = if (ligado) null else cinza
+                logo.alpha = if (ligado) 1f else 0.45f
+                selo.setImageResource(if (ligado) R.drawable.ic_status_ok else R.drawable.ic_status_off)
+                rotulo.setTextColor(if (ligado) COR_TEXTO_TITULO else COR_TEXTO_MUTED)
+                rotulo.typeface = if (ligado) fonteSemi else fonteMedia
+            }
+            if (ativo >= 0) {
+                statusMotorIa.text = "✓ ${LogoIa.nomes[ativo]} conectada · toque para trocar ou testar"
+                statusMotorIa.setTextColor(Color.parseColor("#00875A"))
+            } else {
+                statusMotorIa.text = "Nenhuma IA conectada · toque para colocar sua chave"
+                statusMotorIa.setTextColor(COR_SHOPEE_PRESS)
+            }
+        }
+    }
+
+    /** Conta do valor anterior até o novo, para o número "andar" na tela. */
+    private fun animarNumero(tv: TextView, novo: Int) {
+        val antigo = tv.tag as? Int ?: 0
+        tv.tag = novo
+        if (antigo == novo) { tv.text = novo.toString(); return }
+        android.animation.ValueAnimator.ofInt(antigo, novo).apply {
+            duration = 600
+            interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+            addUpdateListener { tv.text = (it.animatedValue as Int).toString() }
+            start()
+        }
+    }
+
+    /** "Como postar" como passo a passo: círculos numerados ligados por uma linha. */
+    private fun desenharPassos(destino: LinearLayout, passos: List<String>) {
+        passos.forEachIndexed { i, frase ->
+            val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val coluna = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+            coluna.addView(TextView(this).apply {
+                text = (i + 1).toString()
+                textSize = 13f
+                typeface = fonteSemi
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(COR_SHOPEE)
+                }
+            }, LinearLayout.LayoutParams(dp(26), dp(26)))
+            if (i < passos.lastIndex) {
+                coluna.addView(android.view.View(this).apply { setBackgroundColor(Color.parseColor("#F6C3B5")) },
+                    LinearLayout.LayoutParams(dp(2), dp(22)))
+            }
+            linha.addView(coluna, LinearLayout.LayoutParams(dp(26), LinearLayout.LayoutParams.WRAP_CONTENT))
+            linha.addView(TextView(this).apply {
+                text = frase
+                textSize = 14.5f
+                setTextColor(COR_TEXTO_TITULO)
+                setPadding(dp(12), dp(3), 0, 0)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            destino.addView(linha)
+        }
+        destino.addView(android.view.View(this), LinearLayout.LayoutParams(1, dp(10)))
+    }
+
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -574,6 +1028,7 @@ class PainelActivity : Tela() {
 
     override fun onResume() {
         super.onResume()
+        if (::cardMotorIa.isInitialized) atualizarMotorIa()
         atualizarBotaoModoTrabalho()
         if (::cardNoturno.isInitialized) desenharModoNoturno()
         atualizarStatusGeminiCota()
@@ -606,7 +1061,13 @@ class PainelActivity : Tela() {
                 statusBadge.text = "⚠️ CONFIGURAÇÃO PENDENTE"
                 statusBadge.background = badgeDrawable(COR_AMBER_FUNDO)
                 statusBadge.setTextColor(COR_AMBER_TEXTO)
-                statusTexto.text = "Toque em 'Configurar Chaves' para validar sua API."
+                // Diz exatamente o que falta (antes sempre culpava a chave, mesmo já validada)
+                val faltam = Permissoes.faltam(this@PainelActivity, cfg)
+                statusTexto.text = when {
+                    faltam.isEmpty() -> "Tudo pronto. Abra 'Configurar Chaves de IA' e toque em 'Concluir Configuração'."
+                    faltam.size == 1 && faltam[0] == "chave de IA validada" -> "Toque no Motor de IA abaixo para colocar e validar sua chave."
+                    else -> "Falta: " + faltam.joinToString(", ") + ". Toque em 'Configurar Chaves de IA' para concluir."
+                }
             }
         }
     }
@@ -614,18 +1075,18 @@ class PainelActivity : Tela() {
     private fun atualizarBotaoModoTrabalho() {
         if (!::botaoModoTrabalho.isInitialized) return
         val ativo = ModoTrabalho.ativo(this)
-        val corFundo = if (ativo) Color.parseColor("#B91C1C") else Color.parseColor("#059669")
+        val corFundo = if (ativo) Color.parseColor("#C62828") else COR_EMERALD_TEXTO
         botaoModoTrabalho.text = if (ativo) "🚪 Sair do Modo Trabalho" else "💼 Modo Trabalho"
         botaoModoTrabalho.setTextColor(Color.WHITE)
         botaoModoTrabalho.background = android.graphics.drawable.GradientDrawable().apply {
             setColor(corFundo)
-            cornerRadius = dp(12).toFloat()
+            cornerRadius = dp(6).toFloat()
         }
     }
 
     private fun abrirAcessibilidadeModoTrabalho() {
         aviso(ModoTrabalho.motivoBloqueio(this)
-            ?: "Desative a acessibilidade do ShopeeMachine para sair do Modo Trabalho.")
+            ?: "Desative a acessibilidade da Loopa para sair do Modo Trabalho.")
         runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             .onFailure { aviso("Abra Configurações → Acessibilidade manualmente.") }
     }
@@ -635,17 +1096,57 @@ class PainelActivity : Tela() {
     private fun desenharModoNoturno() {
         val cfg = ModoNoturno.config(this)
         cardNoturno.removeAllViews()
-        cardNoturno.tituloSecao("Modo noturno · preparar para amanhã")
+        // Cartão em tons de noite: azul-escuro com texto claro
+        cardNoturno.background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.parseColor("#1B2444"), Color.parseColor("#2E3D6E"))).apply { cornerRadius = dp(10).toFloat() }
+        val claro = Color.parseColor("#E8ECFF")
+        val suave = Color.parseColor("#B7C0E6")
+
+        val topo = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        topo.addView(TextView(this).apply { text = "🌙"; textSize = 26f }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        topo.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@PainelActivity).apply {
+                text = "Modo noturno"; textSize = 17f; typeface = fonteNegrito; setTextColor(Color.WHITE)
+            })
+            addView(TextView(this@PainelActivity).apply {
+                text = "Prepara vídeos enquanto você dorme"; textSize = 12.5f; typeface = fonteRegular; setTextColor(suave)
+            })
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        cardNoturno.addView(topo)
+
         val ligar = android.widget.Switch(this).apply {
             text = "Buscar e preparar produtos à noite"
-            setTextColor(COR_TEXTO_PADRAO)
             isChecked = cfg.ativo
         }
-        cardNoturno.addView(ligar)
-        cardNoturno.texto("${horaNoturna(cfg.inicioMin)} até ${horaNoturna(cfg.fimMin)} · a cada 30 minutos\n${MetodoGeracao.nome(cfg.metodo)}", tamanhoSp = 14f)
-        cardNoturno.textoMuted("Prioriza Tendências e Mais vendidos da Shopee, com vendas e avaliações observadas. Pula produtos já recebidos e horários com produção em andamento. Não publica.")
-        cardNoturno.textoMuted("Novas buscas param no fim da janela; o vídeo já iniciado pode concluir depois. A busca na Shopee e os geradores nos apps precisam da acessibilidade ativa. PIN, padrão ou senha impedem o despertar automático.")
-        val resumo = cardNoturno.textoMuted("Consultando o próximo horário…")
+        estilizarChave(ligar)
+        ligar.setTextColor(Color.WHITE)
+        cardNoturno.addView(ligar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+
+        // Janela de horário em destaque
+        cardNoturno.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat(); setColor(Color.parseColor("#26FFFFFF"))
+            }
+            addView(TextView(this@PainelActivity).apply {
+                text = "${horaNoturna(cfg.inicioMin)}  →  ${horaNoturna(cfg.fimMin)}"
+                textSize = 20f; typeface = fonteNegrito; setTextColor(Color.WHITE)
+            })
+            addView(TextView(this@PainelActivity).apply {
+                text = "a cada 30 min\n${MetodoGeracao.nome(cfg.metodo)}"
+                textSize = 12f; typeface = fonteMedia; setTextColor(claro)
+                gravity = Gravity.END
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(8) })
+
+        val resumo = cardNoturno.texto("Consultando o próximo horário…", cor = claro, tamanhoSp = 13f)
         tarefas.launch { resumo.text = ModoNoturno.resumo(this@PainelActivity) }
         ligar.setOnCheckedChangeListener { _, ativo ->
             tarefas.launch {
@@ -654,7 +1155,36 @@ class PainelActivity : Tela() {
                 desenharModoNoturno()
             }
         }
-        cardNoturno.botaoSecundario("Configurar horário e método noturno") { configurarModoNoturno() }
+
+        // Detalhes recolhidos em "Como funciona"
+        val detalhes = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
+        detalhes.texto("Prioriza Tendências e Mais vendidos da Shopee, com vendas e avaliações observadas. Pula produtos já recebidos e horários com produção em andamento. Não publica.", cor = suave, tamanhoSp = 12.5f)
+        detalhes.texto("Novas buscas param no fim da janela; o vídeo já iniciado pode concluir depois. A busca na Shopee e os geradores nos apps precisam da acessibilidade ativa. PIN, padrão ou senha impedem o despertar automático.", cor = suave, tamanhoSp = 12.5f)
+        val comoFunciona = TextView(this).apply {
+            text = "Como funciona  ›"
+            textSize = 13f; typeface = fonteSemi; setTextColor(Color.WHITE)
+            setPadding(0, dp(6), 0, dp(6))
+            setOnClickListener {
+                val abrir = detalhes.visibility != android.view.View.VISIBLE
+                detalhes.visibility = if (abrir) android.view.View.VISIBLE else android.view.View.GONE
+                text = if (abrir) "Como funciona  ⌄" else "Como funciona  ›"
+            }
+        }
+        cardNoturno.addView(comoFunciona)
+        cardNoturno.addView(detalhes)
+
+        cardNoturno.addView(android.widget.Button(this).apply {
+            text = "🕐  Configurar horário e método noturno"
+            isAllCaps = false; textSize = 14f; typeface = fonteSemi
+            setTextColor(Color.WHITE); stateListAnimator = null
+            minHeight = dp(48); minimumHeight = dp(48)
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Color.parseColor("#33FFFFFF")),
+                android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat(); setColor(Color.TRANSPARENT); setStroke(dp(1), Color.parseColor("#80FFFFFF"))
+                }, null)
+            setOnClickListener { configurarModoNoturno() }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
     }
 
     private fun configurarModoNoturno() {
@@ -944,7 +1474,48 @@ class PainelActivity : Tela() {
         val macroAtual = macros.firstOrNull { it.id == escolhida }
             ?: macros.firstOrNull { it.nome == MacroPadraoShopee.NOME_MACRO_PADRAO }
 
-        publicacao.botaoSecundario("Escolher macro ativa") {
+        // Celular ativo em destaque: qual macro está valendo e como está a calibração
+        val calibrados = macroAtual?.let { BoxRepositorio.quantidadeCalibrados(this, it.id) } ?: 0
+        publicacao.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(if (macroAtual != null) COR_SUBCARD else COR_AMBER_FUNDO)
+                setStroke(dp(1), COR_BORDA)
+            }
+            addView(android.widget.ImageView(this@PainelActivity).apply {
+                setImageDrawable(IconeEmoji.drawable(this@PainelActivity, if (macroAtual != null) "📱" else "⚠️", 46))
+            }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { rightMargin = dp(12) })
+            addView(LinearLayout(this@PainelActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@PainelActivity).apply {
+                    text = if (macroAtual != null) "MACRO ATIVA NESTE CELULAR" else "NENHUMA MACRO ATIVA"
+                    textSize = 11f; typeface = fonteSemi; letterSpacing = 0.05f
+                    setTextColor(if (macroAtual != null) COR_TEXTO_MUTED else COR_AMBER_TEXTO)
+                })
+                addView(TextView(this@PainelActivity).apply {
+                    text = macroAtual?.nome ?: "Escolha ou adicione uma macro abaixo"
+                    textSize = if (macroAtual != null) 18f else 14f
+                    typeface = fonteNegrito
+                    setTextColor(COR_TEXTO_TITULO)
+                })
+                if (macroAtual != null) addView(TextView(this@PainelActivity).apply {
+                    val calibrada = calibrados > 0
+                    text = when {
+                        calibrada -> "✓ $calibrados boxes calibrados neste celular"
+                        macroAtual.nome == MacroPadraoShopee.NOME_MACRO_PADRAO -> "Usando os boxes de referência do Redmi Note 8"
+                        else -> "Ainda não calibrada: calibre e teste antes de usar"
+                    }
+                    textSize = 12.5f; typeface = fonteMedia
+                    setTextColor(if (calibrada) COR_EMERALD_TEXTO else COR_AMBER_TEXTO)
+                    setPadding(0, dp(2), 0, 0)
+                })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+
+        publicacao.botaoSecundario("📱 Escolher macro ativa") {
             if (!exigirModoTrabalho()) return@botaoSecundario
             val shopee = macrosCadastradas.filter { it.pacote == MacroPadraoShopee.PACOTE_SHOPEE }
             if (shopee.isEmpty()) { aviso("Cadastre uma macro da Shopee primeiro."); return@botaoSecundario }
@@ -966,18 +1537,63 @@ class PainelActivity : Tela() {
                     }
                 }.setNegativeButton("Cancelar", null).show()
         }
-        publicacao.botaoSecundario("Adicionar macro para outro celular") { adicionarMacroShopee() }
+        publicacao.botaoSecundario("➕ Adicionar macro para outro celular") { adicionarMacroShopee() }
         publicacao.textoMuted("Cada macro guarda seus próprios passos e calibração. Selecione o perfil e calibre no celular em que ele será usado.")
 
-        if (macroAtual != null) {
-            val calibrados = BoxRepositorio.quantidadeCalibrados(this, macroAtual.id)
-            publicacao.badge("ATIVA · ${macroAtual.nome}", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
-            publicacao.textoMuted(when {
-                calibrados > 0 -> "$calibrados boxes com calibração própria neste celular."
-                macroAtual.nome == MacroPadraoShopee.NOME_MACRO_PADRAO -> "Usando os boxes de referência do Redmi Note 8 e os passos salvos."
-                else -> "Base cadastrada. Calibre e teste no celular de destino antes de usar."
+        // Como publicar: duas opções lado a lado (toque para escolher)
+        publicacao.rotuloGrupo("COMO PUBLICAR")
+        val manual = Configuracoes.confirmacaoManual(this)
+        val modos = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun opcaoModo(emoji: String, titulo: String, desc: String, ativo: Boolean, valorManual: Boolean) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            contentDescription = titulo
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Color.parseColor("#1FEE4D2D")),
+                android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(if (ativo) COR_SHOPEE_CLARO else COR_CARD)
+                    setStroke(dp(if (ativo) 2 else 1), if (ativo) COR_SHOPEE else COR_BORDA)
+                }, null)
+            addView(LinearLayout(this@PainelActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(android.widget.ImageView(this@PainelActivity).apply {
+                    setImageDrawable(IconeEmoji.drawable(this@PainelActivity, emoji, 30))
+                }, LinearLayout.LayoutParams(dp(30), dp(30)))
+                addView(android.view.View(this@PainelActivity), LinearLayout.LayoutParams(0, 1, 1f))
+                addView(android.widget.ImageView(this@PainelActivity).apply {
+                    setImageResource(R.drawable.ic_status_ok)
+                    alpha = if (ativo) 1f else 0f
+                }, LinearLayout.LayoutParams(dp(20), dp(20)))
             })
+            addView(TextView(this@PainelActivity).apply {
+                text = titulo; textSize = 14f; typeface = fonteSemi
+                setTextColor(if (ativo) COR_SHOPEE_PRESS else COR_TEXTO_TITULO)
+                setPadding(0, dp(8), 0, dp(2))
+            })
+            addView(TextView(this@PainelActivity).apply {
+                text = desc; textSize = 12f; typeface = fonteRegular; setTextColor(COR_TEXTO_MUTED)
+            })
+            setOnClickListener {
+                if (manual == valorManual) return@setOnClickListener
+                Configuracoes.definirConfirmacaoManual(this@PainelActivity, valorManual)
+                aviso(if (valorManual) "Você confirmará cada postagem." else "Modo 100% automático ativado.")
+                desenharPublicacao(macros)
+            }
+        }
+        modos.addView(opcaoModo("⚡", "100% automático", "A macro posta direto no perfil.", !manual, false),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { rightMargin = dp(8) })
+        modos.addView(opcaoModo("✋", "Com minha confirmação", "Você confere antes de finalizar.", manual, true),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        publicacao.addView(modos, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+        if (::opcoesPublicar.isInitialized) {
+            (opcoesPublicar.parent as? android.view.ViewGroup)?.removeView(opcoesPublicar)
+            publicacao.addView(opcoesPublicar)
+        }
 
+        if (macroAtual != null) {
+            publicacao.rotuloGrupo("TESTAR")
             publicacao.botaoPrimario("🧪 Teste Completo (Produto Aleatório)") {
                 dispararTesteCompleto()
             }
@@ -999,18 +1615,14 @@ class PainelActivity : Tela() {
                     }
                 }
             }
-        } else {
-            publicacao.badge("⚠️ NENHUMA MACRO ATIVA", COR_AMBER_TEXTO, COR_AMBER_FUNDO)
-            publicacao.texto("Nenhuma macro da Shopee selecionada.")
-        }
 
-        if (macroAtual != null) {
-            publicacao.botaoSecundario("Editar passos de ${macroAtual.nome}") {
+            publicacao.rotuloGrupo("AJUSTAR A MACRO")
+            publicacao.botaoSecundario("✏️ Editar passos de ${macroAtual.nome}") {
                 if (!exigirModoTrabalho()) return@botaoSecundario
                 startActivity(Intent(this, MacroEditorActivity::class.java).putExtra("id", macroAtual.id))
             }
             publicacao.botaoSecundario("🎯 Calibrar ${macroAtual.nome} passo a passo") { iniciarCalibracao(macroAtual) }
-            publicacao.botaoSecundario("Restaurar sequência e boxes desta macro") {
+            publicacao.botaoSecundario("↩️ Restaurar sequência e boxes desta macro") {
                 if (!exigirModoTrabalho()) return@botaoSecundario
                 AlertDialog.Builder(this).setTitle("Restaurar ${macroAtual.nome}?")
                     .setMessage("Os passos e a calibração deste perfil voltarão à base padrão. As outras macros serão preservadas.")
@@ -1039,23 +1651,14 @@ class PainelActivity : Tela() {
             }
         }
 
-        val manual = Configuracoes.confirmacaoManual(this)
-        val subConf = publicacao.subcard()
-        subConf.texto(
-            if (manual) "Modo com confirmação: você confere antes de finalizar."
-            else "Modo 100% automático: a macro posta direto no perfil sem intervenção manual.",
-            tamanhoSp = 13f,
-            cor = COR_TEXTO_MUTED
-        )
-        subConf.botaoSecundario(if (manual) "⚡ Mudar para 100% Automático" else "✋ Pedir minha confirmação antes de postar") {
-            Configuracoes.definirConfirmacaoManual(this, !manual)
-            aviso(if (manual) "Modo 100% automático ativado." else "Você confirmará cada postagem.")
-            desenharPublicacao(macros)
-        }
     }
 
     companion object {
         private val FORMATAR = DateTimeFormatter.ofPattern("dd/MM HH:mm")
+        private val EM_PRODUCAO = setOf(
+            Estado.PREPARANDO.name, Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name,
+            Estado.IMPORTANDO_VIDEO.name, Estado.EXECUTANDO.name,
+        )
 
         /**
          * Consome um item pendente da `share_queue`, valida a URL Shopee,

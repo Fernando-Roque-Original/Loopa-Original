@@ -1,0 +1,18 @@
+<resources>
+    <!-- Tema da Loopa, no estilo Shopee: página cinza-clara, barra de status laranja, acento laranja nos diálogos. -->
+    <style name="Tema.Loopa" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#EE4D2D</item>
+        <item name="android:colorPrimaryDark">#EE4D2D</item>
+        <item name="android:colorAccent">#EE4D2D</item>
+        <item name="android:colorControlActivated">#EE4D2D</item>
+        <item name="android:textColorPrimary">#222222</item>
+        <item name="android:textColorSecondary">#6B6B6B</item>
+        <item name="android:windowBackground">@color/fundo_pagina</item>
+        <item name="android:statusBarColor">#EE4D2D</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:textColorHighlight">#33EE4D2D</item>
+        <item name="android:fontFamily">@font/poppins</item>
+    </style>
+    <color name="fundo_pagina">#F5F5F5</color>
+</resources>

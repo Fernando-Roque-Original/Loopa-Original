@@ -5,8 +5,8 @@ import android.content.Context
 /** Uma permissão marcada no Android não garante que o serviço esteja respondendo. */
 internal object ModoTrabalho {
     fun motivoBloqueio(habilitada: Boolean, conectado: Boolean, respondendo: Boolean): String? = when {
-        !habilitada -> "Entre no Modo Trabalho: ative a acessibilidade do ShopeeMachine antes de usar qualquer macro."
-        !conectado || !respondendo -> "A acessibilidade do ShopeeMachine não está respondendo. Desative e ative o serviço novamente para entrar no Modo Trabalho."
+        !habilitada -> "Entre no Modo Trabalho: ative a acessibilidade da Loopa antes de usar qualquer macro."
+        !conectado || !respondendo -> "A acessibilidade da Loopa não está respondendo. Desative e ative o serviço novamente para entrar no Modo Trabalho."
         else -> null
     }
 

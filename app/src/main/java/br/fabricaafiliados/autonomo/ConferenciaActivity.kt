@@ -99,7 +99,7 @@ class ConferenciaActivity : Tela() {
             Estado.AGUARDANDO_FLOW.name -> Triple("AGUARDANDO GERAÇÃO", COR_AMBER_TEXTO, COR_AMBER_FUNDO)
             Estado.MONTANDO_FLOW.name, Estado.IMPORTANDO_VIDEO.name -> Triple("MONTANDO VÍDEO", COR_AZUL_TEXTO, COR_AZUL_FUNDO)
             Estado.PUBLICADO.name -> Triple("PUBLICADO", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
-            Estado.ERRO.name -> Triple("ERRO NA PRODUÇÃO", Color.parseColor("#FCA5A5"), Color.parseColor("#7F1D1D"))
+            Estado.ERRO.name -> Triple("ERRO NA PRODUÇÃO", COR_ERRO_TEXTO, COR_ERRO_FUNDO)
             else -> Triple(atual.estado, COR_TEXTO_PADRAO, COR_SUBCARD)
         }
         cardProduto.badge(badgeTxt, corTexto = badgeCor, corFundo = badgeBg)

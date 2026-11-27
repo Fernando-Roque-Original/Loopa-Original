@@ -214,7 +214,7 @@ class RadarActivity : Tela() {
         }
         try {
             startActivity(intent)
-            aviso("Abra o anúncio que preferir e toque em Compartilhar -> Fábrica Shopee Autônoma!")
+            aviso("Abra o anúncio que preferir e toque em Compartilhar -> Loopa!")
         } catch (_: Exception) {
             // Se o app não estiver instalado ou falhar a intent direta, abre no navegador
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
