@@ -60,6 +60,9 @@ class RemontagemVozWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, 
                 NarracaoRepositorio.carregar(c, id, roteiro)), fotos.first(), pasta)
             val sha = render.hash(video)
             check(dao.postagem(id)?.estado == Estado.IMPORTANDO_VIDEO.name) { "Postagem removida." }
+            runCatching {
+                CandidatosVideo.registrar(c, id, "local", video, sha, aprovadoIa = null, motivoIa = null, selecionado = true)
+            }.onFailure { FabricaLog.w("CandidatosVideo", "Falha ao registrar remontagem local da postagem $id: ${it.message}") }
             uri = render.exportar(video, "FAB-$id-VOZ.mp4")
             check(dao.salvarVideoImportado(id, uri.toString(), sha, System.currentTimeMillis(),
                 "Vídeo remontado com fotos reais, voz offline e climas por cena. Confira antes de aprovar.") == 1)

@@ -1,6 +1,6 @@
 # Arquitetura do aplicativo Android
 
-Estado da implementação revisado em **21/11/2026**. O [README](README.md)
+Estado da implementação revisado em **26/11/2026**. O [README](README.md)
 descreve a operação; os [ajustes de produção](docs/ajustes-producao-e-conferencia.md)
 registram a validação mais recente. Os executores operam as interfaces Google e
 Shopee no Android; a geração de roteiro e as análises usam o provedor de IA configurado.
@@ -28,7 +28,7 @@ Os arquivos Kotlin abaixo estão em `app/src/main/java/br/fabricaafiliados/auton
 
 ## Dados e arquivos
 
-Room está na versão **2**, com migração aditiva 1→2. Os esquemas versionados
+Room está na versão **5**, com migrações aditivas 1→2→3→4→5, sem fallback destrutivo. Os esquemas versionados
 ficam em `app/schemas/br.fabricaafiliados.autonomo.FabricaDb/`.
 
 | Entidade | Função e restrições |
@@ -134,11 +134,10 @@ automático aceitando 5,5–8,5s por cena. Esses números são pedidos/validaç�
 entrada, não limites fixos do MP4 final. Vídeo importado pode preservar áudio
 e/ou legendas conforme a escolha na conferência.
 
-A triagem de fotos aceita catálogo e demonstração; pede rejeitar rosto frontal
-nítido e banners que sejam somente cupons/frete ou sem produto. No código atual,
-indisponibilidade dessa triagem não reprova a foto, e se todas as até quatro fotos
-avaliadas forem reprovadas, `ProducaoWorker` ainda aproveita até três imagens
-baixadas diretamente do anúncio. Já a análise das cenas geradas compara a
+A triagem aceita catálogo e demonstração quando a visão aprova; recusa rostos,
+banners sem produto e screenshots com interface/preço. Indisponibilidade não
+aprova uma foto, e fotos reprovadas não são reutilizadas por fallback.
+A análise das cenas geradas compara a
 referência (até três fotos no Gemini) com quadros de 15%, 50% e 85% do vídeo.
 A primeira reprovação corrige o prompt e inicia uma segunda geração no mesmo
 motor; a segunda reprovação segue para montagem local. Análise indisponível pausa
@@ -204,3 +203,24 @@ A homologação está ligada à interface e ao aparelho observados. Não comprov
 15 publicações reais por dia, operação em qualquer versão, fidelidade de toda
 geração futura ou publicação efetiva apenas pela execução da macro. Consulte
 o [guia de testes](docs/testes.md) antes de reproduzir ensaios no aparelho de uso.
+
+## API Shopee opcional e conformidade — 26/11/2026
+
+ConfigShopeeApi alterna SEM_API (padrão sem credenciais) e COM_API (após teste).
+Credenciais por instalação ficam cifradas em Segredos. ShopeeGraphql e
+CatalogoShopee separam assinatura, queries e parsers do HTTP de ClienteShopeeApi.
+ExtracaoHibridaShopee preserva catálogo oficial e complementa pela página/visão.
+
+GarimpoShopeeApiWorker consulta feeds/ofertas em background; CursorFeed,
+GarimpoCatalogo e RankingCatalogo contêm as regras puras. O caminho legado de
+GarimpoNoturno permanece em Sem API. Nenhum garimpo aprova, agenda ou publica.
+
+FiltroRelevanciaProduto, SanitizadorComercial, EspecificacoesProduto,
+FidelidadeVisual e VinculoExatoProduto protegem os dois modos.
+GuardaPublicacaoShopee valida conteúdo e, em Com API, a oferta sem cache antes
+de reservar tela. Falhas retornam AGENDADO/APROVADO a PRONTO sem horário nem
+aprovação, com motivo; a fila segue. O schema v5 é aditivo.
+
+SincronizadorShopee persiste ConversaoShopee e cruza com postagens publicadas;
+RoiShopee agrega sem duplicar comissão. O trabalho de 12 horas é opcional.
+Veja [API e conformidade](docs/api-afiliados-shopee.md).

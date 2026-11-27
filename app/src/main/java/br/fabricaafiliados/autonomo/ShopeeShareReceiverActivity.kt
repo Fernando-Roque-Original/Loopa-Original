@@ -24,12 +24,23 @@ class ShopeeShareReceiverActivity : Activity() {
             .trim(':', '-', '!', '|', '·')
             .takeIf { it.length >= 3 && it.length <= 350 }) ?: origem.toString()
 
+        val silencioso = intent.getBooleanExtra("silencioso_teste", false)
+        if (LinkShopee.ehLinkLoja(origem) && !silencioso) {
+            FabricaLog.i("ShopeeShare", "Link de loja detectado; encaminhando para importação de loja: $origem")
+            val painelIntent = Intent(this, PainelActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra("link_loja", origem.toString())
+            }
+            startActivity(painelIntent)
+            finish()
+            return
+        }
+
         FabricaLog.i("ShopeeShare", "Salvando na share_queue: url=$origem titulo=${tituloCompartilhado.take(80)}")
         // Fila FIFO: compartilhar outro anuncio antes de o painel consumir nao
         // pode mais sobrescrever o primeiro (era `pending_url`, campo unico).
         FilaCompartilhamento.enfileirar(this, origem.toString(), tituloCompartilhado)
 
-        val silencioso = intent.getBooleanExtra("silencioso_teste", false)
         if (!silencioso) {
             val painelIntent = Intent(this, PainelActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)

@@ -7,6 +7,12 @@ plugins {
 android {
     namespace = "br.fabricaafiliados.autonomo"
     compileSdk = 34
+    providers.gradleProperty("androidCompileSdkExtension").orNull?.toIntOrNull()?.let {
+        compileSdkExtension = it
+    }
+    providers.gradleProperty("androidBuildTools").orNull?.takeIf(String::isNotBlank)?.let {
+        buildToolsVersion = it
+    }
     defaultConfig {
         applicationId = "br.fabricaafiliados.autonomo"
         minSdk = 30

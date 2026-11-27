@@ -68,11 +68,44 @@ class ImportacaoVideoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c
                 manterAudio = inputData.getBoolean("audio", false), manterLegendas = inputData.getBoolean("legendas", false),
                 cenas = NarracaoRepositorio.carregar(c, id, item.roteiro.orEmpty()))
             val fotos = FotosBase.Conjunto.de(item.fotosBase)
-            val foto = (fotos.usadas + fotos.aprovadas).map(::File).first(File::isFile)
+            val fotosLista = (fotos.usadas + fotos.aprovadas).distinct().map(::File).filter(File::isFile)
+            val foto = fotosLista.first()
+            val produtoObj = dao.produto(item.produtoId)
+            // Confere o vídeo importado ANTES de embutir a foto fixa (sem IA + IA se inconclusivo)
+            // para impedir que um vídeo de outro produto seja importado por engano.
+            val verifImportado = if (produtoObj != null) {
+                VerificadorVideoProduto.conferirArquivo(
+                    c = c,
+                    postagemId = id,
+                    produto = produtoObj,
+                    arquivoVideo = fonte,
+                    fotosProduto = fotosLista,
+                    permitirIa = true,
+                    usarCache = false,
+                )
+            } else null
+            if (verifImportado != null && !verifImportado.aprovado && verifImportado.usouIa) {
+                error("Vídeo importado não corresponde ao produto: ${verifImportado.motivo}")
+            }
             val video = render.incorporarProduto(montado, foto, pasta)
             val hash = render.hash(video)
             check(dao.duplicados(hash, id) == 0) { "Este vídeo já existe na fila." }
             check(dao.postagem(id)?.estado == Estado.IMPORTANDO_VIDEO.name) { "Postagem removida durante a importação." }
+            if (produtoObj != null) {
+                VerificadorVideoProduto.conferirArquivo(
+                    c = c,
+                    postagemId = id,
+                    produto = produtoObj,
+                    arquivoVideo = video,
+                    fotosProduto = fotosLista,
+                    shaEsperado = hash,
+                    permitirIa = false,
+                    usarCache = false,
+                )
+            }
+            runCatching {
+                CandidatosVideo.registrar(c, id, "importado", video, hash, aprovadoIa = verifImportado?.aprovado, motivoIa = verifImportado?.motivo, selecionado = true)
+            }.onFailure { FabricaLog.w("CandidatosVideo", "Falha ao registrar vídeo importado da postagem $id: ${it.message}") }
             uriExportado = render.exportar(video, "FAB-$id-IMPORTADO.mp4")
             check(dao.salvarVideoImportado(id, uriExportado.toString(), hash, System.currentTimeMillis()) == 1)
             salvo = true

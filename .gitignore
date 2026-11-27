@@ -69,3 +69,7 @@ vendor/
 *.aar
 *.onnx
 *.bin
+
+# Python
+__pycache__/
+*.pyc

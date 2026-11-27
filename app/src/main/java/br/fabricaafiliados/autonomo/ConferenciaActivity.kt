@@ -41,6 +41,8 @@ class ConferenciaActivity : Tela() {
     private var produto: Produto? = null
     private var player: MediaPlayer? = null
     private var video: VideoView? = null
+    private var candidatoEmPreviaId: String? = null
+    private var fusoAtual: ZoneId = ZoneId.of("America/Bahia")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,8 +64,8 @@ class ConferenciaActivity : Tela() {
             if (atual == null) { aviso("Postagem não encontrada."); finish(); return@launch }
             item = atual
             produto = dao.produto(atual.produtoId)
-            val fuso = ZoneId.of(dao.config()?.fuso ?: "America/Bahia")
-            desenhar(atual, fuso)
+            fusoAtual = ZoneId.of(dao.config()?.fuso ?: "America/Bahia")
+            desenhar(atual, fusoAtual)
         }
     }
 
@@ -76,6 +78,23 @@ class ConferenciaActivity : Tela() {
         cardProduto.tituloSecao("1. Anúncio na Shopee")
         cardProduto.texto(p?.titulo ?: "Anúncio sem título", cor = COR_TEXTO_TITULO, tamanhoSp = 16f).setTextIsSelectable(true)
         p?.let { prod ->
+            FiltroRelevanciaProduto.avaliar(prod).badges.forEach {
+                cardProduto.badge(it, COR_AMBER_TEXTO, COR_AMBER_FUNDO)
+            }
+            if (ConfigShopeeApi.ativa(this)) {
+                cardProduto.textoMuted(ResumoFinanceiroShopee.texto(prod))
+                cardProduto.botaoSecundario("Gerar e copiar link rastreável") {
+                    tarefas.launch {
+                        try {
+                            val curto = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                requireNotNull(ConfigShopeeApi.cliente(this@ConferenciaActivity)).linkCurto(
+                                    prod.urlCanonica ?: prod.origem, listOf("fabrica", "post_$id"))
+                            }
+                            copiar("Link rastreável", curto)
+                        } catch (e: Exception) { aviso(e.message ?: "Link curto indisponível.") }
+                    }
+                }
+            }
             cardProduto.botaoSecundario("Copiar título") { copiar("Título", prod.titulo.orEmpty()) }
             val link = prod.urlCanonica?.takeIf { LinkShopee.doTexto(it) != null } ?: prod.origem
             cardProduto.botaoSecundario("Copiar link do produto") { copiar("Link do produto", link) }
@@ -99,7 +118,7 @@ class ConferenciaActivity : Tela() {
             Estado.AGUARDANDO_FLOW.name -> Triple("AGUARDANDO GERAÇÃO", COR_AMBER_TEXTO, COR_AMBER_FUNDO)
             Estado.MONTANDO_FLOW.name, Estado.IMPORTANDO_VIDEO.name -> Triple("MONTANDO VÍDEO", COR_AZUL_TEXTO, COR_AZUL_FUNDO)
             Estado.PUBLICADO.name -> Triple("PUBLICADO", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
-            Estado.ERRO.name -> Triple("ERRO NA PRODUÇÃO", COR_ERRO_TEXTO, COR_ERRO_FUNDO)
+            Estado.ERRO.name -> Triple("ERRO NA PRODUÇÃO", Color.parseColor("#FCA5A5"), Color.parseColor("#7F1D1D"))
             else -> Triple(atual.estado, COR_TEXTO_PADRAO, COR_SUBCARD)
         }
         cardProduto.badge(badgeTxt, corTexto = badgeCor, corFundo = badgeBg)
@@ -131,12 +150,32 @@ class ConferenciaActivity : Tela() {
         // MediaMetadataRetriever, e o vídeo é desenhado como CENTER_CROP — como o
         // próprio app da Shopee exibe o vídeo vertical.
         cardVideo.removeAllViews()
+        video?.stopPlayback()
+        player?.release()
+        player = null
+        video = null
         cardVideo.tituloSecao("2. Vídeo Vertical UGC (9:16)")
-        val uriVideo = atual.videoUri?.let(Uri::parse)
+        val candidatos = CandidatosVideo.listar(this, id)
+        val candidatoSelecionado = candidatos.firstOrNull { it.selecionado }
+        val candidatoEmPrevia = candidatos.firstOrNull { it.id == candidatoEmPreviaId }
+            ?: if (atual.videoUri.isNullOrBlank()) candidatos.lastOrNull() else null
+        val uriVideo = candidatoEmPrevia?.let { Uri.fromFile(File(it.arquivo)) }
+            ?: atual.videoUri?.let(Uri::parse)
         val metadados = uriVideo?.let(::medirVideo)
-        val existeVideo = metadados != null
+        val existeVideo = !atual.videoUri.isNullOrBlank() && atual.videoUri.let(Uri::parse).let(::medirVideo) != null
 
-        if (metadados != null) {
+        if (candidatoEmPrevia != null) {
+            val emUso = candidatoEmPrevia.selecionado && !atual.videoUri.isNullOrBlank()
+            cardVideo.badge(
+                if (emUso) "EM USO: ${candidatoEmPrevia.rotulo}" else "PRÉVIA: ${candidatoEmPrevia.rotulo}",
+                if (emUso) COR_EMERALD_TEXTO else COR_AZUL_TEXTO,
+                if (emUso) COR_EMERALD_FUNDO else COR_AZUL_FUNDO,
+            )
+        } else if (candidatoSelecionado != null && candidatos.size > 1) {
+            cardVideo.badge("EM USO: ${candidatoSelecionado.rotulo}", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
+        }
+
+        if (metadados != null && uriVideo != null) {
             val proporcao = proporcaoVideo(metadados)
             cardVideo.textoMuted(
                 "${metadados.largura}x${metadados.altura} · " +
@@ -195,16 +234,48 @@ class ConferenciaActivity : Tela() {
             moldura.addView(vv)
             cardVideo.addView(moldura)
 
-            cardVideo.botaoSecundario("▶ Abrir no player do sistema") {
-                runCatching {
-                    startActivity(
-                        android.content.Intent(android.content.Intent.ACTION_VIEW)
-                            .setDataAndType(uriVideo, "video/mp4")
-                            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    )
-                }.onFailure { aviso("Nenhum player disponível para abrir o vídeo.") }
+            if (candidatoEmPrevia != null && (!candidatoEmPrevia.selecionado || atual.videoUri.isNullOrBlank())) {
+                cardVideo.botaoPrimario("✓ Usar este vídeo (${candidatoEmPrevia.rotulo}) para postar") {
+                    selecionarCandidato(atual, candidatoEmPrevia)
+                }
             }
-            cardVideo.textoMuted("Gancho nos 2 primeiros segundos, zoom cinético e locução em PT-BR.")
+
+            if (uriVideo.scheme == "content") {
+                cardVideo.botaoSecundario("▶ Abrir no player do sistema") {
+                    runCatching {
+                        startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW)
+                                .setDataAndType(uriVideo, "video/mp4")
+                                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        )
+                    }.onFailure { aviso("Nenhum player disponível para abrir o vídeo.") }
+                }
+            }
+            val seloAtual = VerificadorVideoProduto.carregarSelo(this, atual.id, atual.produtoId, atual.videoSha256)
+            if (seloAtual != null) {
+                if (seloAtual.aprovado) {
+                    cardVideo.badge("✓ Produto × Vídeo conferido (${seloAtual.metodo})", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
+                } else {
+                    cardVideo.badge("⚠ Alerta Produto × Vídeo (${seloAtual.metodo})", COR_AMBER_TEXTO, COR_AMBER_FUNDO)
+                }
+                if (seloAtual.motivo.isNotBlank()) cardVideo.textoMuted(seloAtual.motivo)
+            }
+            cardVideo.botaoSecundario("🔍 Conferir se vídeo bate com o produto (Local + IA)") {
+                aviso("Conferindo vídeo × produto (assinatura local + IA)…")
+                tarefas.launch {
+                    val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val prod = FabricaDb.obter(this@ConferenciaActivity).dao().produto(atual.produtoId)
+                        if (prod == null) {
+                            ResultadoVerificacaoVideoProduto(false, "ERRO", "Produto não encontrado.")
+                        } else {
+                            VerificadorVideoProduto.conferirPostagemAntesDePublicar(this@ConferenciaActivity, atual, prod, permitirIa = true)
+                        }
+                    }
+                    aviso(if (res.aprovado) "✓ Conferência OK (${res.metodo}): ${res.motivo}" else "⚠ Divergência (${res.metodo}): ${res.motivo}")
+                    desenhar(atual, fuso)
+                }
+            }
+            cardVideo.textoMuted("Produto inteiro, transições suaves, trilha animada CC0 e legendas sincronizadas com a voz PT-BR.")
         } else {
             val aguardandoVideo = atual.estado in listOf(
                 Estado.AGUARDANDO_INICIO.name, Estado.PENDENTE.name, Estado.PREPARANDO.name, Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name, Estado.ERRO.name
@@ -217,6 +288,39 @@ class ConferenciaActivity : Tela() {
             if (atual.estado in listOf(Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name)) {
                 cardVideo.botaoPrimario("🎥 Abrir geração do vídeo") {
                     startActivity(Intent(this, FlowActivity::class.java).putExtra("id", id))
+                }
+            }
+        }
+
+        if (candidatos.size > 1 || (candidatos.isNotEmpty() && atual.videoUri.isNullOrBlank())) {
+            cardVideo.texto("🎬 Vídeos gerados — escolha qual usar (${candidatos.size})", cor = COR_TEXTO_TITULO, tamanhoSp = 15f)
+            cardVideo.textoMuted("Mesmo quando a IA reprova um vídeo do Gemini ou Flow e segue para outro método, todas as versões ficam salvas aqui para você assistir e escolher.")
+            val ativoNaPreviaId = candidatoEmPrevia?.id ?: candidatoSelecionado?.id
+            for (cand in candidatos) {
+                val sc = cardVideo.subcard()
+                val emUso = cand.selecionado && !atual.videoUri.isNullOrBlank()
+                val naPrevia = cand.id == ativoNaPreviaId
+                sc.texto(cand.rotulo, cor = COR_TEXTO_TITULO, tamanhoSp = 14f)
+                if (emUso) sc.badge("✓ SELECIONADO PARA POSTAR", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
+                if (naPrevia && !emUso) sc.badge("▶ ASSISTINDO AGORA", COR_AZUL_TEXTO, COR_AZUL_FUNDO)
+                when (cand.aprovadoIa) {
+                    true -> sc.badge("IA aprovou", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
+                    false -> sc.badge("IA reprovou (salvo para sua escolha)", COR_AMBER_TEXTO, COR_AMBER_FUNDO)
+                    null -> Unit
+                }
+                if (!cand.motivoIa.isNullOrBlank()) {
+                    sc.textoMuted("Análise IA: ${cand.motivoIa}")
+                }
+                if (!naPrevia) {
+                    sc.botaoSecundario("▶ Assistir na prévia") {
+                        candidatoEmPreviaId = cand.id
+                        desenhar(atual, fuso)
+                    }
+                }
+                if (!emUso) {
+                    sc.botaoPrimario("✓ Escolher este vídeo para postar") {
+                        selecionarCandidato(atual, cand)
+                    }
                 }
             }
         }
@@ -334,13 +438,22 @@ class ConferenciaActivity : Tela() {
                 tarefas.launch { FilaLocal.preparar(this@ConferenciaActivity, id); aviso("Anúncio na fila para produção."); finish() }
             }
         }
+        if (atual.estado == Estado.PREPARANDO.name) {
+            cardAcoes.botaoSecundario("🔄 Reiniciar preparação agora") {
+                if (!exigirModoTrabalho()) return@botaoSecundario
+                tarefas.launch {
+                    FilaLocal.avancar(this@ConferenciaActivity, substituir = true)
+                    aviso("Preparação reiniciada agora.")
+                }
+            }
+        }
         if (atual.estado == Estado.ERRO.name) {
             cardAcoes.botaoPrimario("Tentar preparar novamente") {
                 if (!exigirModoTrabalho()) return@botaoPrimario
                 tarefas.launch {
                     val mudado = db.dao().mudarEstado(id, Estado.ERRO.name, Estado.PENDENTE.name, null, System.currentTimeMillis())
                     if (mudado == 1) {
-                        FilaLocal.preparar(this@ConferenciaActivity, id)
+                        FilaLocal.preparar(this@ConferenciaActivity, id, substituir = true)
                         aviso("Preparação reiniciada.")
                         finish()
                     } else aviso("A postagem mudou de estado.")
@@ -366,6 +479,48 @@ class ConferenciaActivity : Tela() {
                             } else aviso("Não foi possível remover no estado atual.")
                         }
                     }.show()
+            }
+        }
+    }
+
+    private fun selecionarCandidato(atual: PostagemAgendada, cand: CandidatoVideo) {
+        if (ShopeeAutoPosterService.instancia?.estaOcupado() == true) {
+            aviso("Aguarde a automação terminar antes de trocar o vídeo.")
+            return
+        }
+        tarefas.launch {
+            var novoUri: Uri? = null
+            var atualizado = false
+            try {
+                val uriAnterior = atual.videoUri
+                val escolhido = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val arquivo = File(cand.arquivo)
+                    check(arquivo.isFile && arquivo.length() > 0L) { "Arquivo do vídeo escolhido não está mais disponível." }
+                    val render = VideoRenderEngine(this@ConferenciaActivity)
+                    val sha = cand.sha256.ifBlank { render.hash(arquivo) }
+                    val dao = db.dao()
+                    check(dao.duplicados(sha, id) == 0) { "Este vídeo já está em outra postagem da fila." }
+                    val exportado = render.exportar(arquivo, "FAB-$id.mp4")
+                    novoUri = exportado
+                    val detalhe = "Vídeo escolhido na conferência: ${cand.rotulo}."
+                    val alterou = dao.atualizarVideoEscolhido(id, exportado.toString(), sha, detalhe, System.currentTimeMillis())
+                    check(alterou == 1) { "A postagem mudou de estado e não pôde trocar o vídeo." }
+                    atualizado = true
+                    CandidatosVideo.marcarSelecionado(this@ConferenciaActivity, id, cand.id)
+                    if (!uriAnterior.isNullOrBlank() && uriAnterior != exportado.toString()) {
+                        runCatching { contentResolver.delete(Uri.parse(uriAnterior), null, null) }
+                    }
+                    dao.postagem(id)
+                }
+                if (escolhido != null) {
+                    item = escolhido
+                    candidatoEmPreviaId = cand.id
+                    desenhar(escolhido, fusoAtual)
+                    aviso("Vídeo escolhido: ${cand.rotulo}.")
+                }
+            } catch (e: Exception) {
+                if (!atualizado) novoUri?.let { runCatching { contentResolver.delete(it, null, null) } }
+                aviso(e.message ?: "Não foi possível selecionar este vídeo.")
             }
         }
     }
@@ -404,11 +559,18 @@ class ConferenciaActivity : Tela() {
             }.show()
     }
 
-    internal fun medirVideo(uri: Uri): MetadadosVideo? = try {
-        contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+    internal fun medirVideo(uri: Uri): MetadadosVideo? {
+        return try {
             val extrator = android.media.MediaExtractor()
             try {
-                extrator.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                if (uri.scheme == "file") {
+                    val caminho = uri.path ?: return null
+                    if (!File(caminho).isFile) return null
+                    extrator.setDataSource(caminho)
+                } else {
+                    val afd = contentResolver.openAssetFileDescriptor(uri, "r") ?: return null
+                    afd.use { extrator.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+                }
                 val formatos = (0 until extrator.trackCount).map(extrator::getTrackFormat)
                 val faixa = formatos.firstOrNull {
                     it.getString(android.media.MediaFormat.KEY_MIME)?.startsWith("video/") == true
@@ -426,10 +588,10 @@ class ConferenciaActivity : Tela() {
             } finally {
                 extrator.release()
             }
+        } catch (e: Exception) {
+            FabricaLog.w("Conferencia", "Não foi possível medir o vídeo $uri: ${e.message}")
+            null
         }
-    } catch (e: Exception) {
-        FabricaLog.w("Conferencia", "Não foi possível medir o vídeo $uri: ${e.message}")
-        null
     }
 
     private fun copiar(rotulo: String, texto: String) {
@@ -553,7 +715,7 @@ class ConferenciaActivity : Tela() {
             AlertDialog.Builder(this).setTitle("Publicação Automática")
                 .setMessage(if (macro == null)
                     "Nenhuma macro de publicação configurada. No painel, selecione a macro da Shopee."
-                else "O serviço de acessibilidade está desativado. Ative 'Fábrica Shopee' nas configurações do Android.")
+                else "O serviço de acessibilidade está desativado. Ative 'Loopa' nas configurações do Android.")
                 .setPositiveButton("Entendi", null).show()
             return
         }

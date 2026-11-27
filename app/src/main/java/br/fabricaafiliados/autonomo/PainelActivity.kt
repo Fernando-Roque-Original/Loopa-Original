@@ -24,6 +24,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 class PainelActivity : Tela() {
+    private lateinit var botaoApiShopee: android.widget.Button
+    private lateinit var cardRoi: LinearLayout
     private lateinit var statusBadge: TextView
     private lateinit var statusTexto: TextView
     private lateinit var botaoModoTrabalho: android.widget.Button
@@ -204,6 +206,13 @@ class PainelActivity : Tela() {
             }
         }
 
+        botaoApiShopee = cardHero.botaoSecundario("🔗 API de Afiliados Shopee · " + ConfigShopeeApi.modo(this).name) {
+            startActivity(Intent(this, ShopeeApiActivity::class.java))
+        }
+
+        cardRoi = raiz.card()
+        atualizarRoiShopee()
+
         cardNoturno = raiz.card()
         desenharModoNoturno()
 
@@ -239,6 +248,9 @@ class PainelActivity : Tela() {
         cardRadar.textoMuted("Escolha um dos caminhos. Todo produto entra na fila em espera até você tocar em Começar.")
         caminhoProduto(cardRadar, "🔥", "Radar de achadinhos", "A IA encontra produtos virais por nicho para você.", destaque = true) {
             startActivity(Intent(this, RadarActivity::class.java))
+        }
+        caminhoProduto(cardRadar, "🏪", "Importar loja inteira da Shopee", "Cole o link de uma loja e monte a fila com todos os produtos ranqueados para vídeo.") {
+            abrirImportacaoLoja()
         }
         caminhoProduto(cardRadar, "🔗", "Colar link de um produto", "Copiou um link da Shopee? Cole aqui e pronto.") { colarLinkProduto() }
         caminhoProduto(cardRadar, "📤", "Compartilhar pela Shopee", "No anúncio, toque em Compartilhar e escolha Loopa. Toque para abrir a Shopee.") {
@@ -348,7 +360,7 @@ class PainelActivity : Tela() {
         val abrirAba = organizarEmAbas(raiz, listOf(
             Aba("Início", R.drawable.ic_aba_inicio, "COMECE AQUI",
                 "Veja se o sistema está pronto, ligue a agenda e ajuste as configurações.",
-                listOf(cardMotorIa, cardHero, cardGuia), destaque = cardResumo),
+                listOf(cardMotorIa, cardHero, cardRoi, cardGuia), destaque = cardResumo),
             Aba("Produtos", R.drawable.ic_aba_produtos, "PASSO 1 · ESCOLHER PRODUTOS",
                 "Encontre produtos com o Radar, cole um link ou deixe o modo noturno buscar enquanto você dorme.",
                 listOf(cardRadar, cardNoturno)),
@@ -586,6 +598,15 @@ class PainelActivity : Tela() {
                                 }
                             }
                         }
+                        if (item.estado == Estado.PREPARANDO.name) {
+                            sub.botaoSecundario("🔄 Reiniciar preparação agora") {
+                                if (!exigirModoTrabalho()) return@botaoSecundario
+                                tarefas.launch {
+                                    FilaLocal.avancar(this@PainelActivity, substituir = true)
+                                    aviso("Preparação reiniciada agora.")
+                                }
+                            }
+                        }
                         if (item.estado == Estado.AGUARDANDO_FLOW.name || item.estado == Estado.MONTANDO_FLOW.name) {
                             val motorAtual = FlowRepositorio.carregar(this@PainelActivity, item.id)?.motor
                                 ?: FlowRepositorio.motor(this@PainelActivity)
@@ -608,7 +629,7 @@ class PainelActivity : Tela() {
                                 if (!exigirModoTrabalho()) return@botao
                                 tarefas.launch {
                                     val mudado = db.dao().mudarEstado(item.id, Estado.ERRO.name, Estado.PENDENTE.name, null, System.currentTimeMillis())
-                                    if (mudado == 1) FilaLocal.preparar(this@PainelActivity, item.id)
+                                    if (mudado == 1) FilaLocal.preparar(this@PainelActivity, item.id, substituir = true)
                                 }
                             }
                         }
@@ -800,6 +821,11 @@ class PainelActivity : Tela() {
                 dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                     val link = LinkShopee.doTexto(campo.text.toString())
                     if (link == null) { campo.error = "Cole um link válido de produto da Shopee"; return@setOnClickListener }
+                    if (LinkShopee.ehLinkLoja(link)) {
+                        dialogo.dismiss()
+                        abrirImportacaoLoja(link.toString())
+                        return@setOnClickListener
+                    }
                     FilaCompartilhamento.enfileirar(this, link.toString(), link.toString())
                     tarefas.launch { processarFilaCompartilhamento() }
                     dialogo.dismiss()
@@ -1030,9 +1056,16 @@ class PainelActivity : Tela() {
         super.onResume()
         if (::cardMotorIa.isInitialized) atualizarMotorIa()
         atualizarBotaoModoTrabalho()
+        if (::botaoApiShopee.isInitialized) botaoApiShopee.text = "🔗 API de Afiliados Shopee · " + ConfigShopeeApi.modo(this).name
+        if (::cardRoi.isInitialized) atualizarRoiShopee()
         if (::cardNoturno.isInitialized) desenharModoNoturno()
         atualizarStatusGeminiCota()
         if (::publicacao.isInitialized && macrosCadastradas.isNotEmpty()) desenharPublicacao(macrosCadastradas)
+        val linkLojaPendente = intent?.getStringExtra("link_loja")
+        if (!linkLojaPendente.isNullOrBlank()) {
+            intent?.removeExtra("link_loja")
+            abrirImportacaoLoja(linkLojaPendente)
+        }
         tarefas.launch {
             // Processa fila de compartilhamento se houver (exceto se o TesteAutomatico estiver controlando a fila)
             if (!TesteAutomatico.estaExecutando()) {
@@ -1069,6 +1102,22 @@ class PainelActivity : Tela() {
                     else -> "Falta: " + faltam.joinToString(", ") + ". Toque em 'Configurar Chaves de IA' para concluir."
                 }
             }
+        }
+    }
+
+    private fun atualizarRoiShopee() {
+        cardRoi.removeAllViews()
+        cardRoi.visibility = if (ConfigShopeeApi.ativa(this)) android.view.View.VISIBLE else android.view.View.GONE
+        if (!ConfigShopeeApi.ativa(this)) return
+        cardRoi.tituloSecao("Desempenho Shopee · 30 dias")
+        val resumo = cardRoi.textoMuted("Carregando comissões…")
+        cardRoi.botaoSecundario("Ver produtos, motores e sincronizar") { startActivity(Intent(this, RoiShopeeActivity::class.java)) }
+        tarefas.launch {
+            runCatching { SincronizadorShopee.resumo(this@PainelActivity, 30) }.onSuccess {
+                resumo.text = "Pendentes: " + ResumoFinanceiroShopee.dinheiro(it.pendentes) +
+                    " · validadas: " + ResumoFinanceiroShopee.dinheiro(it.validadas) +
+                    " · produtos que converteram: " + it.produtos.size
+            }.onFailure { resumo.text = "Relatório salvo indisponível." }
         }
     }
 
@@ -1158,8 +1207,20 @@ class PainelActivity : Tela() {
 
         // Detalhes recolhidos em "Como funciona"
         val detalhes = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
-        detalhes.texto("Prioriza Tendências e Mais vendidos da Shopee, com vendas e avaliações observadas. Pula produtos já recebidos e horários com produção em andamento. Não publica.", cor = suave, tamanhoSp = 12.5f)
-        detalhes.texto("Novas buscas param no fim da janela; o vídeo já iniciado pode concluir depois. A busca na Shopee e os geradores nos apps precisam da acessibilidade ativa. PIN, padrão ou senha impedem o despertar automático.", cor = suave, tamanhoSp = 12.5f)
+        detalhes.texto(
+            if (ConfigShopeeApi.ativa(this))
+                "Catálogo oficial em background, sem abrir a Shopee. Prioriza comissão, vendas, avaliações e evita duplicados ou horários com produção em andamento. Não publica."
+            else
+                "Prioriza Tendências e Mais vendidos da Shopee, com vendas e avaliações observadas. Pula produtos já recebidos e horários com produção em andamento. Não publica.",
+            cor = suave, tamanhoSp = 12.5f
+        )
+        detalhes.texto(
+            if (ConfigShopeeApi.ativa(this))
+                "Novas buscas param no fim da janela; o vídeo já iniciado pode concluir depois. Os geradores nos apps (Gemini/Flow) precisam da acessibilidade ativa; o vídeo local roda 100% em background."
+            else
+                "Novas buscas param no fim da janela; o vídeo já iniciado pode concluir depois. A busca na Shopee e os geradores nos apps precisam da acessibilidade ativa. PIN, padrão ou senha impedem o despertar automático.",
+            cor = suave, tamanhoSp = 12.5f
+        )
         val comoFunciona = TextView(this).apply {
             text = "Como funciona  ›"
             textSize = 13f; typeface = fonteSemi; setTextColor(Color.WHITE)
@@ -1256,6 +1317,7 @@ class PainelActivity : Tela() {
             val detalhes = buildList {
                 if (resumo.videosGaleria > 0) add("• ${resumo.videosGaleria} vídeo(s) na galeria (já postados, descartados ou antigos)")
                 if (resumo.fotosReferenciaGaleria > 0) add("• ${resumo.fotosReferenciaGaleria} foto(s) temporárias do Flow/Gemini")
+                if (resumo.downloadsTemporariosFlow > 0) add("• ${resumo.downloadsTemporariosFlow} download(s) temporários do Flow/Gemini")
                 if (resumo.arquivosInternos > 0) add("• ${resumo.arquivosInternos} pasta(s)/arquivo(s) internos de clipes e fotos antigos")
                 if (resumo.pastasCache > 0) add("• ${resumo.pastasCache} pasta(s) de cache temporário")
             }.joinToString("\n")
@@ -1651,6 +1713,139 @@ class PainelActivity : Tela() {
             }
         }
 
+    }
+
+    private fun abrirImportacaoLoja(linkInicial: String? = null) {
+        val campo = EditText(this).apply {
+            hint = "https://shopee.com.br/nomedaloja ou https://s.shopee.com.br/..."
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            if (!linkInicial.isNullOrBlank()) {
+                setText(linkInicial)
+                setSelection(text.length)
+            }
+        }
+        val dialogo = AlertDialog.Builder(this)
+            .setTitle("🏪 Importar produtos de uma loja")
+            .setMessage("Cole o link da loja na Shopee (link direto, link curto s.shopee.com.br, link de um produto da loja ou ID da loja) para buscar todos os produtos ranqueados para vídeo e montar sua fila.")
+            .setView(campo)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Buscar produtos", null)
+            .create()
+        dialogo.setOnShowListener {
+            dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val entrada = campo.text.toString().trim()
+                if (entrada.isBlank()) {
+                    campo.error = "Cole o link ou ID da loja da Shopee"
+                    return@setOnClickListener
+                }
+                dialogo.dismiss()
+                buscarEExibirProdutosLoja(entrada)
+            }
+        }
+        dialogo.show()
+    }
+
+    private fun buscarEExibirProdutosLoja(entrada: String) {
+        val statusView = TextView(this).apply {
+            text = "Conectando à Shopee…"
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            textSize = 14f
+        }
+        val carregando = AlertDialog.Builder(this)
+            .setTitle("Buscando produtos da loja…")
+            .setView(statusView)
+            .setCancelable(false)
+            .create()
+        carregando.show()
+
+        tarefas.launch {
+            try {
+                val (resultado, jaNaFilaChaves) = withContext(Dispatchers.IO) {
+                    val res = ImportacaoLojaShopee.buscarProdutosDaLoja(this@PainelActivity, entrada) { msg ->
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) statusView.text = msg
+                        }
+                    }
+                    val ativos = ImportacaoLojaShopee.filtrarJaNaFila(db, res.produtos)
+                    res to ativos
+                }
+                if (carregando.isShowing) carregando.dismiss()
+                if (!isFinishing && !isDestroyed) {
+                    mostrarSelecaoProdutosLoja(resultado, jaNaFilaChaves)
+                }
+            } catch (e: Exception) {
+                if (carregando.isShowing) carregando.dismiss()
+                if (!isFinishing && !isDestroyed) {
+                    AlertDialog.Builder(this@PainelActivity)
+                        .setTitle("Não foi possível importar a loja")
+                        .setMessage(e.message ?: "Erro ao buscar os produtos da loja.")
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+        }
+    }
+
+    private fun mostrarSelecaoProdutosLoja(resultado: ResultadoLojaShopee, jaNaFilaChaves: Set<String>) {
+        val novos = resultado.produtos.filter { ImportacaoLojaShopee.chaveProduto(it) !in jaNaFilaChaves }
+        val qtdJaNaFila = resultado.produtos.size - novos.size
+        if (novos.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("🏪 ${resultado.nomeLoja}")
+                .setMessage("Todos os ${resultado.produtos.size} produto(s) encontrados desta loja já estão na sua fila.")
+                .setPositiveButton("Entendi", null)
+                .show()
+            return
+        }
+
+        val marcados = BooleanArray(novos.size) { true }
+        val rotulos = novos.map { p ->
+            val score = InteligenciaOfertasShopee.pontuarProduto(p).score.toInt()
+            val detalhes = buildList {
+                if (score > 0) add("★ $score/100")
+                p.precoMin?.let { add("R$ ${"%.2f".format(java.util.Locale("pt", "BR"), it)}") }
+                p.vendas?.takeIf { it > 0 }?.let { add("$it vendas") }
+                p.comissaoPct?.takeIf { it > 0 }?.let { add("${"%.0f".format(it * 100)}% com.") }
+            }
+            val sufixo = if (detalhes.isNotEmpty()) "\n${detalhes.joinToString(" · ")}" else ""
+            (p.titulo ?: p.urlCanonica ?: p.origem).take(85) + sufixo
+        }.toTypedArray()
+
+        fun executarImportacao(iniciarProducao: Boolean) {
+            if (iniciarProducao && !exigirModoTrabalho()) return
+            val escolhidos = novos.indices.filter { marcados[it] }.map { novos[it] }
+            if (escolhidos.isEmpty()) {
+                aviso("Marque pelo menos um produto para adicionar à fila.")
+                return
+            }
+            tarefas.launch {
+                try {
+                    val resumo = withContext(Dispatchers.IO) {
+                        ImportacaoLojaShopee.enfileirar(db, escolhidos, iniciarProducao = iniciarProducao)
+                    }
+                    if (iniciarProducao && resumo.adicionados > 0) {
+                        FilaLocal.avancar(this@PainelActivity)
+                    }
+                    val acaoTxt = if (iniciarProducao) "e produção iniciada" else "em espera (toque em Começar todos na aba Vídeos)"
+                    aviso("🏪 ${resultado.nomeLoja}: ${resumo.adicionados} produto(s) adicionados $acaoTxt!")
+                } catch (e: Exception) {
+                    aviso("Erro ao salvar fila da loja: ${e.message}")
+                }
+            }
+        }
+
+        val tituloResumo = "🏪 ${resultado.nomeLoja} (${novos.size} novos" +
+            (if (qtdJaNaFila > 0) ", $qtdJaNaFila já na fila)" else ")")
+
+        AlertDialog.Builder(this)
+            .setTitle(tituloResumo)
+            .setMultiChoiceItems(rotulos, marcados) { _, idx, isChecked ->
+                marcados[idx] = isChecked
+            }
+            .setNegativeButton("Cancelar", null)
+            .setNeutralButton("Adicionar à fila") { _, _ -> executarImportacao(iniciarProducao = false) }
+            .setPositiveButton("Adicionar e começar") { _, _ -> executarImportacao(iniciarProducao = true) }
+            .show()
     }
 
     companion object {

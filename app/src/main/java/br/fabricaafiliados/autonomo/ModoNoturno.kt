@@ -26,6 +26,7 @@ internal object ModoNoturno {
     suspend fun salvar(c: Context, cfg: AgendaNoturna.Config) {
         check(c.getSharedPreferences("modo_noturno", Context.MODE_PRIVATE).edit().putBoolean("ativo", cfg.ativo)
             .putInt("inicio", cfg.inicioMin).putInt("fim", cfg.fimMin).putString("metodo", cfg.metodo).commit())
+        if (!cfg.ativo) androidx.work.WorkManager.getInstance(c).cancelAllWorkByTag("garimpo-shopee-api")
         if (!cfg.ativo) withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.cancelarBuscaNoturna() }
         agendar(c)
     }
@@ -50,11 +51,15 @@ internal object ModoNoturno {
         val agora = System.currentTimeMillis()
         if (!AgendaNoturna.vigente(slot, agora, fuso(c), config(c))) return
         val dao = FabricaDb.obter(c).dao()
-        if (dao.reservarCiclo(CicloNoturno(slot)) == -1L) return
+        if (dao.reservarCiclo(CicloNoturno(slot, evidencia = if (ConfigShopeeApi.ativa(c)) "api_catalogo" else null)) == -1L) return
         val cfg = dao.config()
         val ocupado = dao.producoesAtivas() > 0 || dao.proximaProducao() != null
         if (cfg?.setupCompleto != true || ocupado) {
             concluir(c, slot, if (ocupado) "OCUPADO" else "ERRO", if (ocupado) "Produção anterior em andamento; horário pulado." else "Complete a configuração do aplicativo.")
+            return
+        }
+        if (ConfigShopeeApi.ativa(c)) {
+            GarimpoShopeeApi.enfileirar(c, slot)
             return
         }
         val iniciou = withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.iniciarBuscaNoturna(slot) == true }

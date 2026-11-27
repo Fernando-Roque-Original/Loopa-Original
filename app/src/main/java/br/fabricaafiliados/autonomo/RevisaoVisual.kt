@@ -15,6 +15,22 @@ internal object RevisaoVisual {
         else -> AcaoRevisaoVisual.LOCAL
     }
 
+    /**
+     * Escolhe o próximo motor de fallback seguindo a ordem configurada pelo usuário
+     * (por exemplo: Gemini → Flow → Montagem local), ignorando motores já reprovados ou indisponíveis.
+     */
+    internal fun proximoMotorFallback(
+        ordem: List<String>,
+        motorAtual: String,
+        motoresReprovados: List<String>,
+        disponivel: (String) -> Boolean,
+    ): String {
+        val excluidos = motoresReprovados.toSet() + motorAtual
+        val aposAtual = ordem.dropWhile { it != motorAtual }.drop(1)
+        val candidatos = (aposAtual + ordem).distinct().filter { it !in excluidos }
+        return candidatos.firstOrNull(disponivel) ?: "local"
+    }
+
     internal suspend fun encaminhar(c: Context, db: FabricaDb, pacote: PacoteFlow, parecer: ParecerVideoProduto): PacoteFlow = db.withTransaction {
         val acao = decidir(parecer, pacote.correcoesVisuais)
         require(acao in setOf(AcaoRevisaoVisual.REPETIR, AcaoRevisaoVisual.LOCAL))
@@ -26,15 +42,37 @@ internal object RevisaoVisual {
         check(sessao == null || (sessao.versaoPacote == pacote.versao && sessao.concluida)) {
             "Existe envio sem conclusão confirmada. Confira o resultado antes de repetir."
         }
-        val destino = if (acao == AcaoRevisaoVisual.REPETIR) pacote.motor else "local"
+        val destino = if (acao == AcaoRevisaoVisual.REPETIR) {
+            pacote.motor
+        } else {
+            val ordemEfetiva = pacote.ordem.ifEmpty { FlowRepositorio.ordem(c) }
+            proximoMotorFallback(ordemEfetiva, pacote.motor, pacote.motoresReprovados) { motor ->
+                OrdemGeracao.motivoIndisponivel(c, motor) == null
+            }
+        }
+        val trocouMotor = destino != pacote.motor
+        val novosReprovados = if (trocouMotor) (pacote.motoresReprovados + pacote.motor).distinct() else pacote.motoresReprovados
         FlowRepositorio.arquivarTentativa(c, pacote)
-        val novo = FlowRepositorio.preparar(c, pacote.id, dao.produto(item.produtoId)?.titulo.orEmpty(),
-            ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(), pacote.visual, pacote.direcaoVoz),
-            destino, pacote.ordem, pacote.indisponiveis, pacote.contasGeminiTentadas,
-            pacote.correcoesVisuais + parecer.motivo)
+        val novo = FlowRepositorio.preparar(
+            c = c,
+            id = pacote.id,
+            produto = dao.produto(item.produtoId)?.titulo.orEmpty(),
+            conteudo = ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(), pacote.visual, pacote.direcaoVoz),
+            motor = destino,
+            ordem = pacote.ordem,
+            indisponiveis = pacote.indisponiveis,
+            contasGeminiTentadas = pacote.contasGeminiTentadas,
+            correcoesVisuais = pacote.correcoesVisuais + parecer.motivo,
+            motoresReprovados = novosReprovados,
+            aplicarCorrecoesNoPrompt = !trocouMotor,
+        )
         FlowAutoStore.iniciar(c, novo)
-        val motivo = if (destino == "local") "Segunda tentativa reprovada. Montagem local: ${parecer.motivo}"
-            else "Primeira tentativa reprovada. Prompt corrigido; preparando segunda tentativa: ${parecer.motivo}"
+        val nomeDestino = OrdemGeracao.nome(destino)
+        val motivo = when {
+            !trocouMotor -> "Primeira tentativa reprovada (vídeo guardado para conferência). Preparando segunda tentativa: ${parecer.motivo}"
+            destino == "local" -> "Reprovado pela IA (vídeo guardado para conferência). Seguindo para Montagem local: ${parecer.motivo}"
+            else -> "Reprovado pela IA (vídeo guardado para conferência). Seguindo para $nomeDestino: ${parecer.motivo}"
+        }
         check(dao.mudarEstado(item.id, Estado.MONTANDO_FLOW.name, Estado.AGUARDANDO_FLOW.name,
             motivo, System.currentTimeMillis()) == 1)
         FabricaLog.w("AnaliseVideo", "Postagem ${item.id}: $motivo")

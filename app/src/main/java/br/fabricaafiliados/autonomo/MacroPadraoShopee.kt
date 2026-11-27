@@ -20,6 +20,7 @@ object MacroPadraoShopee {
     const val NOME_MOTO_G54 = "Moto G54"
     const val NOME_POCO_M6_PRO_4G = "Poco M6 Pro 4G"
     const val NOME_REDMI_13C = "Redmi 13C"
+    const val NOME_GALAXY_A20 = "Galaxy A20"
     internal const val NOME_LEGADO = "Publicação Shopee Vídeo (Calibração PC)"
     const val PACOTE_SHOPEE = "com.shopee.br"
 
@@ -331,9 +332,15 @@ object MacroPadraoShopee {
                 ?: banco.salvarMacro(Macro(nome = NOME_REDMI_13C, pacote = PACOTE_SHOPEE), passos)
             BoxRepositorio.semearDeAssetSeVazio(c, redmi13c, "perfis_macro/redmi_13c.json")
 
+            val galaxyA20 = dao.macroPorNomeEPacote(NOME_GALAXY_A20, PACOTE_SHOPEE)?.id
+                ?: banco.salvarMacro(Macro(nome = NOME_GALAXY_A20, pacote = PACOTE_SHOPEE), passos)
+            BoxRepositorio.semearDeAssetSeVazio(c, galaxyA20, "perfis_macro/galaxy_a20.json")
+
             if (selecionada == null || forcarRecriar) {
                 val inicial = when {
                     forcarRecriar -> id
+                    modelo.contains("sm-a205", true) || modelo.contains("a205", true) ||
+                        (modelo.contains("galaxy", true) && modelo.contains("a20", true)) -> galaxyA20
                     modelo.contains("moto", true) && modelo.contains("g54", true) -> moto
                     modelo.contains("2312fpca6g", true) || (modelo.contains("poco", true) && modelo.contains("m6", true)) -> poco
                     modelo.contains("23106rn0da", true) || modelo.contains("23100rn82l", true) ||

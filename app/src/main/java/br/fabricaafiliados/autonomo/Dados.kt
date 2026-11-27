@@ -26,6 +26,22 @@ data class Produto(
     val titulo: String? = null,
     val imagens: String = "[]",
     val recebidoEm: Long = System.currentTimeMillis(),
+    val descricao: String? = null,
+    val precoMin: Double? = null,
+    val precoMax: Double? = null,
+    val descontoPct: Int? = null,
+    val comissaoPct: Double? = null,
+    val comissaoLojaPct: Double? = null,
+    val comissaoShopeePct: Double? = null,
+    val comissaoValor: Double? = null,
+    val vendas: Int? = null,
+    val nota: Double? = null,
+    val nomeLoja: String? = null,
+    val tipoLoja: String? = null,
+    val categoriasJson: String? = null,
+    val ofertaExpiraEm: Long? = null,
+    val linkAfiliado: String? = null,
+    val dadosApiAtualizadosEm: Long? = null,
 )
 
 enum class Estado {
@@ -73,6 +89,19 @@ data class PostagemAgendada(
     /** Nulo usa a ordem geral; uma escolha explícita não troca automaticamente de motor. */
     val metodoGeracao: String? = null,
     @androidx.room.ColumnInfo(defaultValue = "0") val modoNoturno: Boolean = false,
+)
+
+@Entity(primaryKeys = ["conversionId", "itemId"])
+data class ConversaoShopee(
+    val conversionId: String,
+    val itemId: String,
+    val orderId: String,
+    val itemName: String,
+    val itemCommission: Double,
+    val totalCommission: Double,
+    val conversionStatus: String,
+    val purchaseTime: Long,
+    val sincronizadoEm: Long,
 )
 
 @Entity
@@ -131,6 +160,17 @@ data class ConfiguracaoApp(
 
 @Dao
 interface FabricaDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun salvarConversoes(itens: List<ConversaoShopee>)
+    @Query("SELECT * FROM ConversaoShopee WHERE purchaseTime >= :inicio AND purchaseTime < :fim")
+    suspend fun conversoes(inicio: Long, fim: Long): List<ConversaoShopee>
+    @Query("SELECT * FROM Produto") suspend fun todosProdutos(): List<Produto>
+    @Query("SELECT itemId FROM Produto WHERE itemId IS NOT NULL") suspend fun itensShopeeConhecidos(): List<String>
+    @Query("""UPDATE PostagemAgendada SET estado='PRONTO', horario=NULL, aprovadaEm=NULL,
+        detalhe=:motivo, atualizadoEm=:agora WHERE id=:id AND estado=:anterior
+        AND estado IN ('PRONTO','APROVADO','AGENDADO','AGUARDA_DESBLOQUEIO','CONFERIR_PUBLICACAO')""")
+    suspend fun devolverPorOferta(id: Long, anterior: String, motivo: String, agora: Long): Int
+    @Query("UPDATE PostagemAgendada SET detalhe=:motivo, atualizadoEm=:agora WHERE id=:id AND estado=:anterior")
+    suspend fun detalhar(id: Long, anterior: String, motivo: String, agora: Long): Int
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun reservarCiclo(ciclo: CicloNoturno): Long
     @Query("UPDATE CicloNoturno SET resultado=:resultado, postagemId=:postagemId, evidencia=:evidencia, detalhe=:detalhe, atualizadoEm=:agora WHERE slot=:slot AND resultado='BUSCANDO'")
     suspend fun concluirCiclo(slot: Long, resultado: String, postagemId: Long?, evidencia: String?, detalhe: String?, agora: Long): Int
@@ -323,6 +363,15 @@ interface FabricaDao {
     """)
     suspend fun falharRemontagemVoz(id: Long, detalhe: String, agora: Long): Int
 
+    /** Troca o vídeo ativo da postagem por outro candidato gerado (Gemini, Flow, Local ou importado). */
+    @Query("""
+        UPDATE PostagemAgendada SET
+            estado = CASE WHEN estado = 'ERRO' THEN 'PRONTO' ELSE estado END,
+            videoUri = :uri, videoSha256 = :sha, detalhe = :detalhe, atualizadoEm = :agora
+        WHERE id = :id AND estado IN ('PRONTO','APROVADO','AGENDADO','AGUARDA_DESBLOQUEIO','CONFERIR_PUBLICACAO','ERRO')
+    """)
+    suspend fun atualizarVideoEscolhido(id: Long, uri: String, sha: String, detalhe: String?, agora: Long): Int
+
     @Query("""
         UPDATE PostagemAgendada SET estado = 'AGENDADO', horario = :horario, atualizadoEm = :agora
         WHERE id = :id AND estado = 'APROVADO'
@@ -469,8 +518,8 @@ interface FabricaDao {
     @Query("DELETE FROM Macro WHERE id = :id") suspend fun apagarMacro(id: Long)
 }
 
-@Database(entities = [Produto::class, PostagemAgendada::class, Macro::class, PassoMacro::class, ConfiguracaoApp::class, CicloNoturno::class],
-    version = 4, exportSchema = true)
+@Database(entities = [Produto::class, PostagemAgendada::class, Macro::class, PassoMacro::class, ConfiguracaoApp::class, CicloNoturno::class, ConversaoShopee::class],
+    version = 5, exportSchema = true)
 abstract class FabricaDb : RoomDatabase() {
     abstract fun dao(): FabricaDao
 
@@ -578,9 +627,21 @@ abstract class FabricaDb : RoomDatabase() {
             }
         }
 
+        internal val MIGRACAO_4_5 = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                for (coluna in listOf("descricao", "nomeLoja", "tipoLoja", "categoriasJson", "linkAfiliado"))
+                    db.execSQL("ALTER TABLE Produto ADD COLUMN $coluna TEXT")
+                for (coluna in listOf("precoMin", "precoMax", "comissaoPct", "comissaoLojaPct", "comissaoShopeePct", "comissaoValor", "nota"))
+                    db.execSQL("ALTER TABLE Produto ADD COLUMN $coluna REAL")
+                for (coluna in listOf("descontoPct", "vendas", "ofertaExpiraEm", "dadosApiAtualizadosEm"))
+                    db.execSQL("ALTER TABLE Produto ADD COLUMN $coluna INTEGER")
+                db.execSQL("CREATE TABLE IF NOT EXISTS ConversaoShopee (conversionId TEXT NOT NULL, itemId TEXT NOT NULL, orderId TEXT NOT NULL, itemName TEXT NOT NULL, itemCommission REAL NOT NULL, totalCommission REAL NOT NULL, conversionStatus TEXT NOT NULL, purchaseTime INTEGER NOT NULL, sincronizadoEm INTEGER NOT NULL, PRIMARY KEY(conversionId, itemId))")
+            }
+        }
+
         fun obter(context: Context): FabricaDb = instancia ?: synchronized(this) {
             instancia ?: Room.databaseBuilder(context.applicationContext, FabricaDb::class.java, "fabrica-autonoma.db")
-                .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3, MIGRACAO_3_4)
+                .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3, MIGRACAO_3_4, MIGRACAO_4_5)
                 .build().also { instancia = it }
         }
     }

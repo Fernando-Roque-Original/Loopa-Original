@@ -12,7 +12,22 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-internal data class PacoteFlow(val id: Long, val versao: Long, val prompts: List<String>, val automatico: Boolean = false, val motor: String = "flow", val ordem: List<String> = emptyList(), val visual: String = "", val indisponiveis: List<String> = emptyList(), val direcaoVoz: String = "", val contasGeminiTentadas: List<String> = emptyList(), val correcoesVisuais: List<String> = emptyList(), val vozNoGemini: Boolean = false, val referenciasMultiplas: Boolean = false)
+internal data class PacoteFlow(
+    val id: Long,
+    val versao: Long,
+    val prompts: List<String>,
+    val automatico: Boolean = false,
+    val motor: String = "flow",
+    val ordem: List<String> = emptyList(),
+    val visual: String = "",
+    val indisponiveis: List<String> = emptyList(),
+    val direcaoVoz: String = "",
+    val contasGeminiTentadas: List<String> = emptyList(),
+    val correcoesVisuais: List<String> = emptyList(),
+    val vozNoGemini: Boolean = false,
+    val referenciasMultiplas: Boolean = false,
+    val motoresReprovados: List<String> = emptyList(),
+)
 
 internal object FlowRepositorio {
     const val PACOTE_GOOGLE = "com.google.android.apps.labs.whisk"
@@ -88,17 +103,60 @@ internal object FlowRepositorio {
         runCatching {
             val o = JSONObject(f.readText()); val a = o.getJSONArray("prompts")
             require(a.length() == if (o.optString("motor", "flow") == "gemini") 1 else 2)
-            PacoteFlow(id, o.getLong("versao"), (0 until a.length()).map(a::getString), o.optBoolean("automatico", false), o.optString("motor", "flow"), o.lista("ordem"), o.optString("visual", ""), o.lista("indisponiveis"), o.optString("direcao_voz", ""), o.lista("contas_gemini_tentadas"), o.lista("correcoes_visuais"), o.optBoolean("voz_no_gemini", false), o.optBoolean("referencias_multiplas", false))
+            PacoteFlow(
+                id = id,
+                versao = o.getLong("versao"),
+                prompts = (0 until a.length()).map(a::getString),
+                automatico = o.optBoolean("automatico", false),
+                motor = o.optString("motor", "flow"),
+                ordem = o.lista("ordem"),
+                visual = o.optString("visual", ""),
+                indisponiveis = o.lista("indisponiveis"),
+                direcaoVoz = o.optString("direcao_voz", ""),
+                contasGeminiTentadas = o.lista("contas_gemini_tentadas"),
+                correcoesVisuais = o.lista("correcoes_visuais"),
+                vozNoGemini = o.optBoolean("voz_no_gemini", false),
+                referenciasMultiplas = o.optBoolean("referencias_multiplas", false),
+                motoresReprovados = o.lista("motores_reprovados"),
+            )
         }.getOrNull()
     }
     private fun JSONObject.lista(chave: String): List<String> = optJSONArray(chave)?.let { a -> (0 until a.length()).map(a::getString) } ?: emptyList()
-    fun preparar(c: Context, id: Long, produto: String, conteudo: ConteudoUgc, motor: String = motor(c), ordem: List<String> = ordem(c), indisponiveis: List<String> = emptyList(), contasGeminiTentadas: List<String> = emptyList(), correcoesVisuais: List<String> = emptyList()): PacoteFlow = synchronized(trava) {
+    fun preparar(
+        c: Context,
+        id: Long,
+        produto: String,
+        conteudo: ConteudoUgc,
+        motor: String = motor(c),
+        ordem: List<String> = ordem(c),
+        indisponiveis: List<String> = emptyList(),
+        contasGeminiTentadas: List<String> = emptyList(),
+        correcoesVisuais: List<String> = emptyList(),
+        motoresReprovados: List<String> = emptyList(),
+        aplicarCorrecoesNoPrompt: Boolean = true,
+    ): PacoteFlow = synchronized(trava) {
         val gemini = motor == "gemini"
         val prompts = PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro)
-        val promptsCorrigidos = (if (gemini) listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz)) else prompts).map { PromptFlow.corrigir(it, correcoesVisuais) }
-        val pacote = PacoteFlow(id, maxOf(System.currentTimeMillis(), (carregar(c, id)?.versao ?: 0) + 1), promptsCorrigidos, automatico = true, motor = motor, ordem = ordem, visual = conteudo.promptVisual, indisponiveis = indisponiveis, direcaoVoz = conteudo.direcaoVoz, contasGeminiTentadas = contasGeminiTentadas.distinct(), correcoesVisuais = correcoesVisuais, vozNoGemini = gemini, referenciasMultiplas = motor == "flow")
+        val correcoesPrompt = if (aplicarCorrecoesNoPrompt) correcoesVisuais else emptyList()
+        val promptsCorrigidos = (if (gemini) listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz)) else prompts).map { PromptFlow.corrigir(it, correcoesPrompt) }
+        val pacote = PacoteFlow(
+            id = id,
+            versao = maxOf(System.currentTimeMillis(), (carregar(c, id)?.versao ?: 0) + 1),
+            prompts = promptsCorrigidos,
+            automatico = true,
+            motor = motor,
+            ordem = ordem,
+            visual = conteudo.promptVisual,
+            indisponiveis = indisponiveis,
+            direcaoVoz = conteudo.direcaoVoz,
+            contasGeminiTentadas = contasGeminiTentadas.distinct(),
+            correcoesVisuais = correcoesVisuais,
+            vozNoGemini = gemini,
+            referenciasMultiplas = motor == "flow",
+            motoresReprovados = motoresReprovados.distinct(),
+        )
         (0..1).forEach { clipe(c, id, it).delete() }
-        val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts)).put("automatico", pacote.automatico).put("motor", pacote.motor).put("ordem", JSONArray(pacote.ordem)).put("visual", pacote.visual).put("indisponiveis", JSONArray(pacote.indisponiveis)).put("direcao_voz", pacote.direcaoVoz).put("contas_gemini_tentadas", JSONArray(pacote.contasGeminiTentadas)).put("correcoes_visuais", JSONArray(pacote.correcoesVisuais)).put("voz_no_gemini", pacote.vozNoGemini).put("referencias_multiplas", pacote.referenciasMultiplas)
+        val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts)).put("automatico", pacote.automatico).put("motor", pacote.motor).put("ordem", JSONArray(pacote.ordem)).put("visual", pacote.visual).put("indisponiveis", JSONArray(pacote.indisponiveis)).put("direcao_voz", pacote.direcaoVoz).put("contas_gemini_tentadas", JSONArray(pacote.contasGeminiTentadas)).put("correcoes_visuais", JSONArray(pacote.correcoesVisuais)).put("voz_no_gemini", pacote.vozNoGemini).put("referencias_multiplas", pacote.referenciasMultiplas).put("motores_reprovados", JSONArray(pacote.motoresReprovados))
         val atomico = AtomicFile(File(pasta(c, id), "pacote.json"))
         val stream = atomico.startWrite()
         try { stream.write(o.toString().toByteArray()); atomico.finishWrite(stream) }
@@ -155,34 +213,93 @@ internal object FlowRepositorio {
         WorkManager.getInstance(c).enqueueUniqueWork("montagem-flow-$id", ExistingWorkPolicy.REPLACE, req)
     }
 
-    /** Álbum e nome com hash permitem ao executor escolher a referência exata no seletor nativo. */
-    @Synchronized fun exportarFoto(c: Context, id: Long, foto: File, preservarOutras: Boolean = false): Uri {
+    /**
+     * Álbum e nome com hash permitem ao executor escolher a referência exata no seletor nativo.
+     * Quando [forcarTopo] está ativo, reexporta com timestamp novo para que a foto apareça no topo
+     * do seletor e limpa álbuns `FAB-FLOW-*` obsoletos de outros anúncios.
+     */
+    @Synchronized fun exportarFoto(
+        c: Context,
+        id: Long,
+        foto: File,
+        preservarOutras: Boolean = false,
+        forcarTopo: Boolean = !preservarOutras,
+    ): Uri {
         require(foto.isFile)
         val cr = c.contentResolver
         val colecao = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val hash = VideoRenderEngine(c).hash(foto).take(12)
         val nome = "FAB-FLOW-$id-$hash.${foto.extension}"
         val rel = "Pictures/FAB-FLOW-$id/"
-        val antigas = mutableListOf<Uri>()
-        cr.query(colecao, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
-            "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=?",
-            arrayOf(rel, c.packageName), null)?.use { cur ->
+        val antigasMesmoAlbum = mutableListOf<Uri>()
+        val antigasOutrosAlbuns = mutableListOf<Uri>()
+        cr.query(
+            colecao,
+            arrayOf(
+                MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.RELATIVE_PATH,
+            ),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=?",
+            arrayOf("Pictures/FAB-FLOW-%", c.packageName),
+            null,
+        )?.use { cur ->
             while (cur.moveToNext()) {
                 val u = android.content.ContentUris.withAppendedId(colecao, cur.getLong(0))
-                if (cur.getString(1) == nome) return u
-                antigas.add(u)
+                val disp = cur.getString(1).orEmpty()
+                val path = cur.getString(2).orEmpty()
+                if (path == rel) {
+                    if (!forcarTopo && disp == nome) return u
+                    antigasMesmoAlbum.add(u)
+                } else if (!preservarOutras) {
+                    antigasOutrosAlbuns.add(u)
+                }
             }
+        }
+        if (forcarTopo) {
+            antigasMesmoAlbum.forEach { runCatching { cr.delete(it, null, null) } }
+            antigasMesmoAlbum.clear()
         }
         val mime = when (foto.extension.lowercase()) { "png" -> "image/png"; "webp" -> "image/webp"; else -> "image/jpeg" }
         val uri = cr.insert(colecao, ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, nome); put(MediaStore.MediaColumns.RELATIVE_PATH, rel)
-            put(MediaStore.MediaColumns.MIME_TYPE, mime); put(MediaStore.MediaColumns.IS_PENDING, 1)
+            put(MediaStore.MediaColumns.DISPLAY_NAME, nome)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, rel)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
         }) ?: error("Não foi possível criar o álbum de referência.")
         try {
             foto.inputStream().use { entrada -> cr.openOutputStream(uri)!!.use { entrada.copyTo(it) } }
             check(cr.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1)
-            if (!preservarOutras) antigas.forEach { cr.delete(it, null, null) }
+            if (!preservarOutras) {
+                antigasMesmoAlbum.forEach { runCatching { cr.delete(it, null, null) } }
+                antigasOutrosAlbuns.forEach { runCatching { cr.delete(it, null, null) } }
+            }
             return uri
-        } catch (e: Exception) { cr.delete(uri, null, null); throw e }
+        } catch (e: Exception) {
+            runCatching { cr.delete(uri, null, null) }
+            throw e
+        }
+    }
+
+    @Synchronized fun limparFotoReferencia(c: Context, id: Long): Int {
+        val cr = c.contentResolver
+        val colecao = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val rel = "Pictures/FAB-FLOW-$id/"
+        var removidas = 0
+        runCatching {
+            cr.query(
+                colecao,
+                arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=?",
+                arrayOf(rel, c.packageName),
+                null,
+            )?.use { cur ->
+                while (cur.moveToNext()) {
+                    val u = android.content.ContentUris.withAppendedId(colecao, cur.getLong(0))
+                    if (runCatching { cr.delete(u, null, null) > 0 }.getOrDefault(false)) removidas++
+                }
+            }
+        }
+        return removidas
     }
 }

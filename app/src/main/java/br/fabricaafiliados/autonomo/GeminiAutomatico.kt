@@ -4,7 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** Uma intenção de envio persistida impede gerar novamente após interrupção. */
 internal object GeminiAutomatico {
@@ -376,6 +378,10 @@ internal object GeminiAutomatico {
                 FlowRepositorio.importar(svc, pacote, 0, Uri.parse(cena.videoUri))
                 val arquivo = FlowRepositorio.clipe(svc, id, 0)
                 VideoRenderEngine.validarClipeFlow(arquivo, proporcaoEsperada = 9.0 / 16.0)
+                withContext(Dispatchers.IO) {
+                    LimpezaArmazenamento.removerDownloadTemporarioFlow(svc, cena.videoUri)
+                    FlowRepositorio.limparFotoReferencia(svc, id)
+                }
                 salvar(cena.concluir(VideoRenderEngine(svc).hash(arquivo)))
             }
             check(sessao.concluida) { "A sessão do Gemini não foi concluída corretamente." }

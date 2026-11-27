@@ -11,7 +11,7 @@ internal object CurtidaProduto {
 
     fun paginaConfirmada(nos: List<CandidatoNo>, titulo: String): Boolean = nos.any {
         it.visible && it.resourceId.substringAfterLast('/') == "labelProductPageProductName" &&
-            RegrasUgc.validarProdutoNoTexto(it.texto, titulo).valido
+            VinculoExatoProduto.textoCompativel(it.texto, titulo)
     }
 
     /** O layout internacional muda de altura enquanto preço/impostos carregam. */

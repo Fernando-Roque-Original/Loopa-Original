@@ -56,7 +56,9 @@ internal class ClienteIa(
 
     fun criar(produto: Produto): ConteudoUgc {
         val inicio = System.currentTimeMillis()
-        val dados = JSONObject().put("titulo", produto.titulo).put("url", produto.urlCanonica)
+        val dados = JSONObject().put("titulo", SanitizadorComercial.nomeSeguro(produto.titulo)).put("url", produto.urlCanonica)
+            .put("especificacoes_verificaveis", EspecificacoesProduto.extrair(produto.descricao))
+            .put("quantidade_obrigatoria", FiltroRelevanciaProduto.avaliar(produto).instrucaoQuantidade)
         var erroAnterior: String? = null
         repeat(2) { tentativa ->
             val instrucaoAtual = if (erroAnterior == null) {
@@ -87,6 +89,15 @@ internal class ClienteIa(
         }
         error("Não foi possível gerar conteúdo UGC válido.")
     }
+
+    fun lerEspecificacoes(imagem: ByteArray, mime: String): String = try {
+        val r = perguntar(
+            "Leia somente especificações técnicas literalmente legíveis nesta foto aprovada do produto. " +
+                "Nunca infira pelo aspecto. Ignore preço, desconto, promoção, avaliações e promessas de resultado. " +
+                "Responda JSON {\"especificacoes\":\"Material: ...\\nDimensões: ...\"}; use vazio se ilegível.",
+            "Transcreva material, medidas, capacidade, voltagem e itens inclusos comprovados.", imagem, mime, maxTokens = 512)
+        EspecificacoesProduto.extrair(r.optString("especificacoes"))
+    } catch (_: Exception) { "" }
 
     fun extrairTextoOcr(imagem: ByteArray, mime: String = "image/jpeg"): String = try {
         val resposta = perguntar(
@@ -150,25 +161,50 @@ internal class ClienteIa(
         val r = perguntar(
             """
             Compare as FOTOS REAIS DO ANÚNCIO na linha superior com os três QUADROS DO VÍDEO na linha inferior.
-            Examine todas as FOTOS REAIS e aceite como referência principal a foto mais condizente com o produto do anúncio que permita reconhecê-lo inteiro e nítido. A posição 1 não define obrigatoriamente a variante.
-            Compare os três quadros à mesma variante escolhida entre as fotos; ignore variantes diferentes e nunca aceite misturá-las.
-            Um detalhe pode aparecer em qualquer foto da mesma variante; não reprove porque ele está oculto em outra foto.
-            Não exija lados não demonstrados nem invente características pelo título.
-            Aprove somente se o MESMO produto aparecer nos três quadros, preservando formato,
-            modelo, peças, estampa e cor, sem transformações em objetos diferentes.
-            Não basta ser da mesma categoria. Produto ausente, parecido ou dúvida devem reprovar.
-            Reprove QUALQUER close, inclusive moderado, zoom ou recorte de partes do produto, mesmo que reconhecíveis. O produto inteiro deve permanecer enquadrado. Se nenhuma foto mostrar o item inteiro, aceite somente o enquadramento mais amplo comprovado, sem reconstruir partes ausentes.
-            Reprove roupas ou objetos flutuando ou levitando no ar sem apoio físico.
-            Aceite manequim simples sem rosto ou apoio neutro (cama, mesa, bancada ou prateleira) usados apenas para sustentar o produto naturalmente sem fazê-lo flutuar.
-            Reprove partes, lados, acessórios extras, mãos, pessoas reais ou demonstrações inventadas que não aparecem nas fotos.
-            A foto estática só comprova aparência, não comprova funcionamento, elasticidade ou uma ação.
-            Aceite cortes secos e múltiplas cenas entre as vistas completas fotografadas da mesma variante. Cada quadro pode corresponder a uma foto diferente; não exija uma única pose/enquadramento durante todo o vídeo. Mantenha a silhueta e as proporções da referência correspondente a cada cena.
-            Ignore apenas textos de interface e marcas d'água da referência; não exija que sejam reproduzidos. Responda JSON:
-            {"aprovado":false,"confianca":0.0,"motivo":"explicação curta em português"}.
-            """.trimIndent(), JSONObject().put("produto", titulo).toString(), colagem, "image/jpeg", maxTokens = 300)
+            Seu objetivo é confirmar se o vídeo mostra o MESMO produto anunciado com boa fidelidade visual para divulgação na Shopee, sem reprovar vídeos bons por rigidez excessiva.
+            Examine todas as FOTOS REAIS e use como referência a variante mais condizente com o vídeo (a foto 1 não é obrigatoriamente a única variante).
+            Um detalhe presente em qualquer foto da mesma variante é válido; não reprove só porque está oculto em outra foto ou em outro ângulo.
+
+            O QUE É NORMAL E DEVE SER APROVADO:
+            - Variações naturais de iluminação, brilho, reflexos, sombras, temperatura de cor e cenário/fundo entre foto de catálogo e vídeo.
+            - Ângulos diferentes, planos médios, pequenos movimentos de câmera ou close moderado que ainda permitam reconhecer claramente o mesmo produto.
+            - Mostrar o produto fora da caixa/embalagem (ou sem a caixa visível em todos os quadros).
+            - Apoios naturais (mesa, cama, bancada, prateleira, manequim sem rosto, ou mãos segurando/apresentando o item) e decoração neutra de ambiente (como cadeiras perto de uma mesa, objetos de fundo desfocados) desde que não confundam o que vem incluído.
+            - Múltiplas cenas/cortes mostrando vistas diferentes do mesmo produto.
+
+            O QUE DEVE REPROVAR:
+            - Produto diferente do anunciado (outro modelo, outra categoria, cor principal totalmente errada ou estampa completamente diferente).
+            - Produto ausente do vídeo ou irreconhecível.
+            - Distorção severa de IA (derretimento, deformação grotesca, produto se transformando em outro objeto).
+            - Produto flutuando/levitando bizarramente no ar sem nenhum apoio.
+            - Interface da Shopee/TikTok, selos de preço/promoção, marcas d'água de plataforma ou telas de anúncio reproduzidas dentro do vídeo.
+            - Acessórios ou itens extras enganosos claramente apresentados como parte do kit sem existir no anúncio.
+
+            REGRAS PARA OS CAMPOS BOOLEANOS (MUITO IMPORTANTE — "não se aplica" = true):
+            - cor_fiel: true se a cor principal corresponde (tolerando variação normal de luz/sombra).
+            - formato_fiel: true se o formato/design principal corresponde ao mesmo produto.
+            - estampa_fiel: true se a estampa/detalhe corresponde OU se o produto é liso/sem estampa.
+            - embalagem_fiel: true se a embalagem corresponde OU se o vídeo mostra apenas o produto sem inventar uma caixa errada/corrompida.
+            - proporcao_fiel: true se as proporções gerais são coerentes com o produto real (tolerando perspectiva de câmera).
+            - sem_extras: true se não há itens extras enganosos (cenário neutro, móveis de ambiente, apoio ou mãos NÃO contam como extras).
+
+            Responda exclusivamente em JSON:
+            {"aprovado":true,"cor_fiel":true,"formato_fiel":true,"estampa_fiel":true,"embalagem_fiel":true,"proporcao_fiel":true,"sem_extras":true,"confianca":0.0,"motivo":"explicação curta em português"}.
+            """.trimIndent(), JSONObject().put("produto", titulo).toString(), colagem, "image/jpeg", maxTokens = 320)
         val confianca = r.optDouble("confianca", 0.0)
-        return ParecerVideoProduto(r.optBoolean("aprovado", false) && confianca.isFinite() && confianca >= .85,
-            r.optString("motivo", "Correspondência não confirmada.").take(220))
+        val fiel = FidelidadeVisual(
+            cor = r.optBoolean("cor_fiel", false),
+            formato = r.optBoolean("formato_fiel", false),
+            estampa = r.optBoolean("estampa_fiel", true),
+            embalagem = r.optBoolean("embalagem_fiel", true),
+            proporcao = r.optBoolean("proporcao_fiel", false),
+            semExtras = r.optBoolean("sem_extras", true),
+        )
+        val aprovadoIa = r.optBoolean("aprovado", false)
+        return ParecerVideoProduto(
+            aprovado = fiel.aprovadaParaVideo(aprovadoIa, confianca),
+            motivo = r.optString("motivo", "Correspondência não confirmada.").take(220),
+        )
     }
 
     data class AvaliacaoImagem(val aprovada: Boolean, val adequacao: Int)
@@ -186,13 +222,14 @@ internal class ClienteIa(
             CRITÉRIOS DE APROVAÇÃO:
             1. Aprove se a imagem mostrar o produto informado (visão do item, detalhes, peças ou aplicação).
             2. REPROVE apenas se houver rostos humanos frontais ou retratos nítidos de pessoas.
-            3. REPROVE banners que sejam somente cupons, tabelas de frete ou que não mostrem o produto.
+            3. REPROVE screenshots da página com interface da Shopee e imagens com preço/promoção sobre o produto.
+            4. REPROVE banners que sejam somente cupons, tabelas de frete ou que não mostrem o produto.
             Fotos de catálogo e demonstração são APROVADAS.
             """.trimIndent(), JSONObject().put("produto", titulo).toString(), imagem, mime, maxTokens = 256
         )
-        AvaliacaoImagem(resposta.optBoolean("aprovada", true), resposta.optInt("adequacao", 0).coerceIn(0, 100))
+        AvaliacaoImagem(resposta.optBoolean("aprovada", false), resposta.optInt("adequacao", 0).coerceIn(0, 100))
     } catch (_: Exception) {
-        AvaliacaoImagem(true, 0)
+        AvaliacaoImagem(false, 0)
     }
 
     private fun perguntar(instrucao: String, entrada: String, imagem: ByteArray? = null,

@@ -41,6 +41,19 @@ internal object FlowAutoStore {
     fun cancelar(c: Context, id: Long) = synchronized(trava) {
         obter(c, id)?.let { escrever(arquivo(c, id), it.cancelar()) }
     }
+
+    /** Retorna MediaStore IDs já importados em outras cenas da mesma sessão para evitar clipe duplicado. */
+    fun mediaIdsJaImportados(c: Context, id: Long, ignorarCena: Int = -1): Set<Long> = synchronized(trava) {
+        val sessao = runCatching { obter(c, id) }.getOrNull() ?: return@synchronized emptySet()
+        sessao.cenas.filter { it.indice != ignorarCena }
+            .mapNotNull { cena ->
+                cena.videoUri?.let { uriStr ->
+                    runCatching { android.content.ContentUris.parseId(android.net.Uri.parse(uriStr)) }.getOrNull()
+                }
+            }
+            .filter { it > 0L }
+            .toSet()
+    }
     private fun escrever(arquivo: AtomicFile, sessao: SessaoFlowAuto) {
         val stream = arquivo.startWrite()
         try { stream.write(codificar(sessao).toByteArray(Charsets.UTF_8)); arquivo.finishWrite(stream) }

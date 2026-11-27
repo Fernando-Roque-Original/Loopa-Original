@@ -1688,9 +1688,27 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 // Aguarda PainelActivity estabilizar no primeiro plano e o WakeLock liberar antes de apagar a tela.
                 delay(1_000L)
                 desligarTela()
+            } else if (desfecho.isSuccess || desfecho.exceptionOrNull()?.message?.contains("produto_exato_nao_encontrado", ignoreCase = true) == true) {
+                withContext(Dispatchers.Main.immediate) { voltarParaTelaInicialApp() }
             }
         }
         return true
+    }
+
+    internal fun voltarParaTelaInicialApp() {
+        runCatching {
+            val intent = Intent(this, PainelActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                )
+            }
+            startActivity(intent)
+            FabricaLog.i("ShopeeAutoPoster", "Retornado à tela inicial do aplicativo (PainelActivity).")
+        }.onFailure {
+            FabricaLog.w("ShopeeAutoPoster", "Não foi possível retornar à tela inicial do app: ${it.message}")
+        }
     }
 
     internal fun testarPasso(pacote: String, passo: PassoMacro, macroId: Long? = Configuracoes.macroDePublicacao(this)): Boolean {

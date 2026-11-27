@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.room.withTransaction
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.Data
@@ -21,11 +22,13 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -34,12 +37,14 @@ import org.json.JSONArray
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.TimeUnit
 
 internal object FilaLocal {
     const val CH_CANAL = "fabrica_fila"
     const val CH_EXEC = "fabrica_producao"
     private const val COD_AGENDA = 8100
     const val ACAO_ALARME = "br.fabricaafiliados.autonomo.AGENDA"
+    internal const val MAX_TENTATIVAS_PREPARACAO = 4
 
     suspend fun remover(c: Context, id: Long): Boolean = withContext(Dispatchers.IO) {
         // Marque primeiro: um worker atrasado não pode salvar nem reagendar um item removido.
@@ -89,20 +94,87 @@ internal object FilaLocal {
     suspend fun avancar(c: Context, substituir: Boolean = false) {
         if (!ModoTrabalho.ativo(c)) return
         val db = FabricaDb.obter(c)
-        val id = reservarProxima(db) ?: db.dao().producaoAtual()
-            ?.takeIf { it.estado == Estado.PREPARANDO.name }?.id ?: return
-        // KEEP também recupera a janela entre a reserva no Room e a gravação no WorkManager.
-        enfileirarPreparacao(c, id, substituir)
+        val agora = System.currentTimeMillis()
+        val reservada = reservarProxima(db)
+        if (reservada != null) {
+            enfileirarPreparacao(c, reservada, substituir)
+            return
+        }
+        val atual = db.dao().producaoAtual()?.takeIf { it.estado == Estado.PREPARANDO.name } ?: return
+        val id = atual.id
+        var forcarSubstituir = substituir
+        var presoEmPreparando = false
+        if (!forcarSubstituir) {
+            val trabalhos = runCatching {
+                withContext(Dispatchers.IO) {
+                    WorkManager.getInstance(c).getWorkInfosForUniqueWork("producao-$id").get()
+                }
+            }.getOrNull()
+            if (trabalhos != null) {
+                val ativos = trabalhos.filter { !it.state.isFinished }
+                val emExecucao = ativos.any { it.state == WorkInfo.State.RUNNING }
+                if (emExecucao) return
+                when {
+                    // Item ficou em PREPARANDO sem nenhum worker vivo (órfão após crash/cancelamento).
+                    ativos.isEmpty() -> {
+                        FabricaLog.w("FilaLocal", "Postagem $id presa em PREPARANDO sem worker ativo; reenfileirando.")
+                        forcarSubstituir = true
+                    }
+                    // Worker preso em loop de retries (ex: OOM/sistema matando) — libera a fila em vez de travar por horas.
+                    ativos.any { it.runAttemptCount >= MAX_TENTATIVAS_PREPARACAO } -> {
+                        val tentativas = ativos.maxOf { it.runAttemptCount }
+                        FabricaLog.w("FilaLocal", "Postagem $id atingiu $tentativas tentativas sem concluir; liberando fila.")
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                WorkManager.getInstance(c).cancelUniqueWork("producao-$id").result.get()
+                            }
+                        }
+                        db.dao().mudarEstado(
+                            id,
+                            Estado.PREPARANDO.name,
+                            Estado.ERRO.name,
+                            "Preparação interrompida repetidamente ($tentativas tentativas). Toque para tentar novamente.",
+                            agora,
+                        )
+                        val proxima = reservarProxima(db)
+                        if (proxima != null) enfileirarPreparacao(c, proxima, substituir = false)
+                        return
+                    }
+                    // Worker enfileirado mas parado em backoff por >25s: substitui imediatamente sem exigir bateria alta.
+                    (agora - atual.atualizadoEm) >= 25_000L -> {
+                        presoEmPreparando = true
+                    }
+                }
+            }
+        }
+        // KEEP recupera a janela entre reserva no Room e gravação no WorkManager;
+        // REPLACE destrava itens órfãos ou presos em backoff do WorkManager.
+        enfileirarPreparacao(c, id, forcarSubstituir, presoEmPreparando = presoEmPreparando)
     }
 
-    private fun enfileirarPreparacao(c: Context, id: Long, substituir: Boolean = false) {
+    internal fun enfileirarPreparacao(
+        c: Context,
+        id: Long,
+        substituir: Boolean = false,
+        presoEmPreparando: Boolean = false,
+    ) {
+        val workName = "producao-$id"
+        val wm = WorkManager.getInstance(c)
+        val emExecucaoAgora = runCatching {
+            wm.getWorkInfosForUniqueWork(workName).get().any { it.state == WorkInfo.State.RUNNING }
+        }.getOrDefault(false)
+        if (emExecucaoAgora && !substituir) return
         val req = OneTimeWorkRequestBuilder<ProducaoWorker>()
             .setInputData(Data.Builder().putLong("id", id).build())
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 15L, TimeUnit.SECONDS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
-                .setRequiresBatteryNotLow(!substituir).build())
+                .setRequiresBatteryNotLow(!substituir && !presoEmPreparando).build())
             .build()
-        val politica = if (substituir) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
-        WorkManager.getInstance(c).enqueueUniqueWork("producao-$id", politica, req)
+        val politica = if (substituir || presoEmPreparando) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+        if (presoEmPreparando) {
+            FabricaLog.w("FilaLocal", "Destravando item #$id preso em PREPARANDO via WorkManager REPLACE.")
+        }
+        wm.enqueueUniqueWork(workName, politica, req)
     }
 
     /**
@@ -428,19 +500,54 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
         val dao = db.dao()
         val id = inputData.getLong("id", 0)
         val item = dao.postagem(id) ?: return@withContext Result.success()
+        if (runAttemptCount >= FilaLocal.MAX_TENTATIVAS_PREPARACAO) {
+            val msg = "Preparação interrompida repetidamente (${runAttemptCount + 1}ª tentativa). Toque para tentar novamente."
+            FabricaLog.w("ProducaoWorker", "Postagem $id: $msg")
+            dao.mudarEstado(id, Estado.PREPARANDO.name, Estado.ERRO.name, msg, System.currentTimeMillis())
+            FilaLocal.avancar(c)
+            return@withContext Result.failure()
+        }
         ModoTrabalho.motivoBloqueio(c)?.let { motivo ->
             dao.mudarEstado(id, Estado.PREPARANDO.name, Estado.PENDENTE.name, motivo, System.currentTimeMillis())
             return@withContext Result.success()
         }
         val cfg = dao.config()
-        if (cfg?.setupCompleto != true || Permissoes.faltam(c, cfg).isNotEmpty()) return@withContext Result.retry()
-        if (c.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE)
+        val faltando = Permissoes.faltam(c, cfg)
+        if (cfg?.setupCompleto != true || faltando.isNotEmpty()) {
+            val motivo = if (cfg?.setupCompleto != true) "Configuração inicial pendente."
+                else "Aguardando permissões: ${faltando.joinToString(", ")}."
+            FabricaLog.w("ProducaoWorker", "Postagem $id adiada (tentativa ${runAttemptCount + 1}): $motivo")
+            dao.detalhar(id, Estado.PREPARANDO.name, motivo, System.currentTimeMillis())
             return@withContext Result.retry()
+        }
+        if (c.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
+            val motivo = "Aguardando o aparelho esfriar para continuar a preparação."
+            FabricaLog.w("ProducaoWorker", "Postagem $id adiada por temperatura elevada.")
+            dao.detalhar(id, Estado.PREPARANDO.name, motivo, System.currentTimeMillis())
+            return@withContext Result.retry()
+        }
+        // Evita rodar Kokoro + FFmpeg simultaneamente com a macro da Shopee (evita OOM no aparelho).
+        if (ShopeeAutoPosterService.instancia?.estaOcupado() == true) {
+            dao.detalhar(id, Estado.PREPARANDO.name, "Aguardando fim da automação em andamento na Shopee…", System.currentTimeMillis())
+            FabricaLog.i("ProducaoWorker", "Postagem $id aguardando serviço de automação ficar livre.")
+            var esperou = 0
+            while (ShopeeAutoPosterService.instancia?.estaOcupado() == true && esperou < 90) {
+                delay(3_000)
+                esperou += 3
+            }
+            if (ShopeeAutoPosterService.instancia?.estaOcupado() == true) {
+                FabricaLog.w("ProducaoWorker", "Postagem $id adiada: automação ainda em andamento após ${esperou}s.")
+                return@withContext Result.retry()
+            }
+        }
         val inicio = db.withTransaction {
             val ativa = dao.producaoAtual()
             if (ativa != null && ativa.id != id) -1 else dao.iniciarPreparacao(id, System.currentTimeMillis())
         }
-        if (inicio < 0) return@withContext Result.retry()
+        if (inicio < 0) {
+            FabricaLog.i("ProducaoWorker", "Postagem $id aguardando outra produção ativa terminar.")
+            return@withContext Result.retry()
+        }
         if (inicio == 0) return@withContext Result.success()
 
         val pasta = File(c.cacheDir, "producao-$id").apply { mkdirs() }
@@ -451,10 +558,10 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             val n = NotificationCompat.Builder(c, FilaLocal.CH_EXEC).setContentTitle("Preparando vídeo para a Shopee")
                 .setOngoing(true).setOnlyAlertOnce(true).setSmallIcon(android.R.drawable.ic_menu_slideshow).build()
             setForeground(ForegroundInfo(8300 + (id % 900).toInt(), n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
+            dao.detalhar(id, Estado.PREPARANDO.name, "Extraindo dados do anúncio…", System.currentTimeMillis())
             val anterior = requireNotNull(dao.produto(item.produtoId))
-            val precisaExtrair = anterior.titulo.isNullOrBlank() || anterior.imagens.isBlank() || anterior.imagens == "[]"
             val inicioExtracao = System.currentTimeMillis()
-            val produto = if (!precisaExtrair) anterior else ExtratorShopee.extrair(anterior).also { extraido ->
+            val produto = ExtracaoProdutoShopee.extrair(c, anterior).also { extraido ->
                 if (!db.registrarProdutoExtraido(id, extraido, System.currentTimeMillis())) {
                     FilaLocal.notificar(c, "Anúncio já cadastrado; produção duplicada interrompida.")
                     return@withContext Result.success()
@@ -462,12 +569,10 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             }
             FabricaLog.sessaoAtual.registrarEtapa("extracao_shopee", System.currentTimeMillis() - inicioExtracao, true, produto.titulo.orEmpty().take(50))
 
+            if (item.modoNoturno) check(FiltroRelevanciaProduto.avaliar(produto).podeGarimpar) { "Produto de risco bloqueado no garimpo." }
+            dao.detalhar(id, Estado.PREPARANDO.name, "Avaliando fotos do anúncio com IA…", System.currentTimeMillis())
             val inicioIa = System.currentTimeMillis()
             val ia = ClienteIa.deConfiguracao(c, cfg)
-            val conteudo = ia.criar(produto)
-            NarracaoRepositorio.salvar(c, id, conteudo.roteiro, conteudo.cenas)
-            FabricaLog.sessaoAtual.registrarEtapa("gerar_conteudo_ia", System.currentTimeMillis() - inicioIa, true, "legenda=${conteudo.legenda.length} chars")
-
             val baseAnterior = FotosBase.Conjunto.de(item.fotosBase)
             val existentes = baseAnterior.aprovadas.filter(FotosBase::existe)
             val caminhos = if (existentes.isNotEmpty()) existentes else {
@@ -481,18 +586,23 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
                     }
                 }
                 val aprovadas = avaliadas.sortedByDescending { it.second }.map { it.first }.toMutableList()
-                if (aprovadas.isEmpty()) {
-                    for (i in 0 until minOf(3, imagemBytes.length())) {
-                        runCatching { ExtratorShopee.baixarImagem(imagemBytes.getString(i)) }.getOrNull()?.let {
-                            aprovadas += it
-                        }
-                    }
-                }
                 check(aprovadas.isNotEmpty()) { "O anúncio não trouxe imagens utilizáveis para a demonstração UGC." }
                 FotosBase.salvar(c, id, aprovadas)
             }
             val usadas = (baseAnterior.usadas.filter { it in caminhos } + caminhos).distinct().take(3)
             val fotos = usadas.map(::File).onEach { check(it.isFile) }
+
+            dao.detalhar(id, Estado.PREPARANDO.name, "Criando roteiro e legenda com IA…", System.currentTimeMillis())
+            val especificacoes = EspecificacoesProduto.extrair(produto.descricao).ifBlank {
+                fotos.take(3).map { foto ->
+                    val mime = when (foto.extension) { "png" -> "image/png"; "webp" -> "image/webp"; else -> "image/jpeg" }
+                    ia.lerEspecificacoes(foto.readBytes(), mime)
+                }.filter(String::isNotBlank).joinToString("\n")
+            }
+            val conteudo = ia.criar(produto.copy(descricao = especificacoes))
+            NarracaoRepositorio.salvar(c, id, conteudo.roteiro, conteudo.cenas)
+            FabricaLog.sessaoAtual.registrarEtapa("gerar_conteudo_ia", System.currentTimeMillis() - inicioIa, true, "legenda=${conteudo.legenda.length} chars")
+
 
             val inicioVideo = System.currentTimeMillis()
             val ordem = MetodoGeracao.ordem(item.metodoGeracao, FlowRepositorio.ordem(c), FlowRepositorio.desativados(c))
@@ -512,10 +622,14 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
                 if (item.modoNoturno) ModoNoturno.status(c, mensagem) else FilaLocal.notificar(c, mensagem)
                 return@withContext Result.success()
             }
+            dao.detalhar(id, Estado.PREPARANDO.name, "Renderizando vídeo local…", System.currentTimeMillis())
             val render = VideoRenderEngine(c)
             val video = render.incorporarProduto(render.renderizar(fotos, conteudo.roteiro, pasta, conteudo.cenas), fotos.first(), pasta)
             val sha = render.hash(video)
             val fotosJson = FotosBase.Conjunto(aprovadas = caminhos, usadas = usadas).toJson()
+            runCatching {
+                CandidatosVideo.registrar(c, id, "local", video, sha, aprovadoIa = null, motivoIa = null, selecionado = true)
+            }.onFailure { FabricaLog.w("CandidatosVideo", "Falha ao salvar cópia local da postagem $id: ${it.message}") }
             db.withTransaction {
                 check(dao.duplicados(sha, id) == 0) { "Este vídeo já está na fila." }
                 val exportado = render.exportar(video, "FAB-$id.mp4")
@@ -528,6 +642,17 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             ConclusaoVideo.notificar(c, id, "local", noturno = item.modoNoturno)
             withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.mostrarConferenciaPronta(id) }
             FilaLocal.distribuir(c)
+            Result.success()
+        } catch (e: ProdutoIndisponivelShopeeException) {
+            FabricaLog.w("Producao", "Postagem #$id cancelada antes de gerar vídeo: ${e.message}")
+            dao.mudarEstado(
+                id,
+                Estado.PREPARANDO.name,
+                Estado.CANCELADO.name,
+                (e.message ?: "Produto indisponível/esgotado na Shopee.").take(220),
+                System.currentTimeMillis(),
+            )
+            FilaLocal.notificar(c, "Item #$id pulado antes de gerar vídeo (produto esgotado/indisponível na Shopee).")
             Result.success()
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             FabricaLog.sessaoAtual.registrarFalha("producao_timeout", "Postagem $id excedeu tempo limite.")

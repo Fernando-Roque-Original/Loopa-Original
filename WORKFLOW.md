@@ -1,6 +1,6 @@
 # ShopeeMachine · do produto à publicação
 
-**Guia para quem está chegando** · Revisado em **24/11/2026**
+**Guia para quem está chegando** · Revisado em **26/11/2026**
 
 O ShopeeMachine transforma um link de produto da Shopee em um vídeo vertical,
 organiza a conferência e pode executar a postagem no próprio Android. Você
@@ -116,13 +116,14 @@ os itens na fila; a preparação, geração, análise e montagem são sequenciai
 
 ### Conteúdo e imagens
 
-O app extrai título, URL e imagens do anúncio. O provedor de IA escreve
+O app extrai título, URL, descrição disponível e imagens do anúncio. O provedor de IA escreve
 roteiro, legenda, direção visual e trechos da narração. O conteúdo passa por
 regras de validação, incluindo identificação do produto e chamada para ação.
 
-As fotos são avaliadas e até três são usadas como base. A triagem é uma ajuda:
-se a análise não responder ou não selecionar fotos, o código pode aproveitar
-imagens baixadas do anúncio. A conferência humana continua necessária.
+As fotos são avaliadas e até três aprovadas são usadas como base. Sem triagem
+disponível ou aprovação, a produção para; fotos reprovadas não são reutilizadas.
+A visão lê especificações nas fotos quando a descrição não traz esses dados.
+A conferência humana continua necessária.
 
 ### Escolha do gerador
 
@@ -223,8 +224,9 @@ o produto e executa **19 passos**. Em termos práticos:
 2. Abre a criação de vídeo e seleciona o álbum exato `FabricaAfiliados`, com
    somente o vídeo correto isolado e uma seleção confirmada.
 3. Preenche a legenda e fecha teclado e camada de edição, preservando o texto.
-4. Vincula o produto em **Minhas Curtidas → Mais Recente**, usando o primeiro
-   produto após a renovação da curtida.
+4. Vincula o produto em **Minhas Curtidas → Mais Recente**, conferindo título e
+   foto do primeiro curtido após renovar a curtida do anúncio original.
+   Sem correspondência, para sem vincular um produto parecido.
 5. Confirma produto, carrinho e rótulo de IA; segue o modo de publicação escolhido.
 
 O nome do álbum e o pacote Android continuam usando nomes internos anteriores
@@ -358,3 +360,21 @@ APK e validar o funcionamento em um aparelho são etapas diferentes.
 Os fluxogramas usam Mermaid e podem ser lidos diretamente na visualização
 Markdown do GitHub. Ao mudar estados, decisões ou comportamento de publicação,
 atualize este guia junto com a implementação.
+
+
+## 10. API de Afiliados Shopee (opcional)
+
+Em **API de Afiliados Shopee**, teste e salve AppID/Secret e selecione **Com API**.
+Cada instalação configura sua conta; o APK não contém credenciais. Sem API
+permanece o padrão e pode ser reativado imediatamente.
+
+Com API usa título/capa oficiais, descrição e galeria do catálogo e garimpo
+noturno por HTTP em background. Antes da macro, revalida oferta e comissão.
+Oferta inválida ou validação indisponível devolve o item à conferência sem
+consumir horário. Publicação, rótulo IA, curtida e carrinho continuam na macro.
+
+Os dois modos bloqueiam conteúdo comercial em roteiro/legenda, classificam
+riscos e exigem quantidade correta para kits idênticos. Métricas financeiras
+aparecem somente na conferência interna. Painel/Radar mostram comissões em
+Com API; sincronização manual ou opcional a cada 12 horas.
+Veja [configuração, filtros e limites](docs/api-afiliados-shopee.md).

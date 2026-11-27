@@ -3,8 +3,11 @@ package br.fabricaafiliados.autonomo
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,13 +18,14 @@ internal data class ResumoLimpeza(
     val bytesTotal: Long = 0L,
     val videosGaleria: Int = 0,
     val fotosReferenciaGaleria: Int = 0,
+    val downloadsTemporariosFlow: Int = 0,
     val arquivosInternos: Int = 0,
     val pastasCache: Int = 0,
     val postagensFinalizadas: Int = 0,
 ) {
     val vazio: Boolean
         get() = bytesTotal <= 0L && videosGaleria == 0 && fotosReferenciaGaleria == 0 &&
-            arquivosInternos == 0 && pastasCache == 0
+            downloadsTemporariosFlow == 0 && arquivosInternos == 0 && pastasCache == 0
 }
 
 /**
@@ -55,6 +59,101 @@ internal object LimpezaArmazenamento {
     internal fun ehFinalizado(estado: String): Boolean = estado in ESTADOS_FINALIZADOS
 
     private val REGEX_VIDEO_URI = Regex("""^content://media/(?:external|external_primary)/video/media/(\d+)$""")
+    private val REGEX_DOWNLOAD_FLOW_MP4 = Regex(
+        """^(?:Create|Creating|Generating|Product_video)_.+_[0-9a-f]{8}(?: \(\d+\))?\.mp4$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val REGEX_DOWNLOAD_GEMINI_MP4 = Regex(
+        """^gemini_generated_video.*(?: \(\d+\))?\.mp4$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val REGEX_DOWNLOAD_FLOW_FOTO = Regex(
+        """^FAB-FLOW-\d+-[0-9a-f]{6,}.*\.(?:jpg|jpeg|png|webp)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    internal const val CARENCIA_DOWNLOAD_FLOW_ORFAO_MS = 10L * 60L * 1000L
+
+    internal fun ehDownloadTemporarioFlowOuGemini(displayName: String?): Boolean {
+        val nome = displayName?.trim().orEmpty()
+        if (nome.isBlank()) return false
+        return REGEX_DOWNLOAD_FLOW_MP4.matches(nome) ||
+            REGEX_DOWNLOAD_GEMINI_MP4.matches(nome) ||
+            REGEX_DOWNLOAD_FLOW_FOTO.matches(nome)
+    }
+
+    internal fun coletarDownloadsTemporariosRemoviveis(
+        pastaDownload: File,
+        agoraMs: Long = System.currentTimeMillis(),
+        carenciaMs: Long = CARENCIA_DOWNLOAD_FLOW_ORFAO_MS,
+    ): List<File> {
+        if (!pastaDownload.isDirectory) return emptyList()
+        return pastaDownload.listFiles().orEmpty()
+            .filter { f ->
+                f.isFile &&
+                    ehDownloadTemporarioFlowOuGemini(f.name) &&
+                    (agoraMs - f.lastModified()) >= carenciaMs
+            }
+            .sortedBy { it.lastModified() }
+    }
+
+    internal fun removerDownloadTemporarioFlow(c: Context, uriStr: String?): Boolean {
+        if (uriStr.isNullOrBlank()) return false
+        return runCatching {
+            val uri = Uri.parse(uriStr)
+            val cr = c.contentResolver
+            var displayName: String? = null
+            var dataPath: String? = null
+            var relativePath: String? = null
+            cr.query(
+                uri,
+                arrayOf(
+                    MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    MediaStore.MediaColumns.DATA,
+                ),
+                null,
+                null,
+                null,
+            )?.use { cur ->
+                if (cur.moveToFirst()) {
+                    displayName = cur.getString(0)
+                    relativePath = cur.getString(1)
+                    dataPath = cur.getString(2)
+                }
+            }
+            val nome = displayName?.trim().orEmpty()
+            if (!ehDownloadTemporarioFlowOuGemini(nome)) return@runCatching false
+
+            val apagouMediaStore = runCatching { cr.delete(uri, null, null) > 0 }.getOrDefault(false)
+            if (apagouMediaStore) {
+                FabricaLog.i("Limpeza", "Download temporário do Flow removido via MediaStore: $nome")
+                return@runCatching true
+            }
+
+            val podeGerenciarArquivos = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+            if (!podeGerenciarArquivos) return@runCatching false
+
+            val candidatosArquivo = buildList {
+                if (!dataPath.isNullOrBlank()) add(File(dataPath!!))
+                val relLimpo = relativePath.orEmpty().trim('/')
+                if (relLimpo.startsWith("Download", ignoreCase = true)) {
+                    @Suppress("DEPRECATION")
+                    add(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), nome))
+                }
+            }.distinctBy { it.absolutePath }
+
+            val removido = candidatosArquivo.firstOrNull { f -> f.isFile && f.delete() }
+            if (removido != null) {
+                runCatching { MediaScannerConnection.scanFile(c, arrayOf(removido.absolutePath), null, null) }
+                FabricaLog.i("Limpeza", "Download temporário do Flow removido de Download/: ${removido.name}")
+                true
+            } else {
+                false
+            }
+        }.onFailure {
+            FabricaLog.w("Limpeza", "Falha não bloqueante ao remover download temporário do Flow: ${it.message}")
+        }.getOrDefault(false)
+    }
 
     internal fun extrairIdVideo(uriStr: String?): Long? {
         if (uriStr.isNullOrBlank()) return null
@@ -161,6 +260,7 @@ internal object LimpezaArmazenamento {
             var bytes = 0L
             var qtdVideos = 0
             var qtdFotosRef = 0
+            var qtdDownloadsFlow = 0
             var qtdInternos = 0
             var qtdCache = 0
 
@@ -252,6 +352,31 @@ internal object LimpezaArmazenamento {
                 }
             }
 
+            // 2.5. Downloads temporários órfãos do Flow/Gemini acumulados em Download/ (>10 min)
+            val podeLimparDownloads = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+            if (podeLimparDownloads) {
+                @Suppress("DEPRECATION")
+                val pastaDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val alvosDownloads = coletarDownloadsTemporariosRemoviveis(pastaDownloads)
+                val caminhosEscaneamento = mutableListOf<String>()
+                for (alvo in alvosDownloads) {
+                    val tam = alvo.length().coerceAtLeast(0L)
+                    if (!apagar) {
+                        qtdDownloadsFlow++
+                        bytes += tam
+                    } else if (runCatching { alvo.delete() }.getOrDefault(false)) {
+                        qtdDownloadsFlow++
+                        bytes += tam
+                        caminhosEscaneamento += alvo.absolutePath
+                    }
+                }
+                if (apagar && caminhosEscaneamento.isNotEmpty()) {
+                    runCatching {
+                        MediaScannerConnection.scanFile(c, caminhosEscaneamento.toTypedArray(), null, null)
+                    }
+                }
+            }
+
             // 3. Pastas internas (fotos base, clipes Flow/Gemini e narrações) de finalizadas/órfãs
             val alvosInternos = coletarArquivosInternosRemoviveis(c.filesDir, idsAtivos, idsProducao)
             for (alvo in alvosInternos) {
@@ -288,7 +413,7 @@ internal object LimpezaArmazenamento {
                 }
                 FabricaLog.i(
                     "Limpeza",
-                    "Armazenamento limpo: ${formatarBytes(bytes)} ($qtdVideos vídeos, $qtdFotosRef fotos ref, $qtdInternos internos, $qtdCache cache).",
+                    "Armazenamento limpo: ${formatarBytes(bytes)} ($qtdVideos vídeos, $qtdFotosRef fotos ref, $qtdDownloadsFlow downloads Flow, $qtdInternos internos, $qtdCache cache).",
                 )
             }
 
@@ -296,6 +421,7 @@ internal object LimpezaArmazenamento {
                 bytesTotal = bytes,
                 videosGaleria = qtdVideos,
                 fotosReferenciaGaleria = qtdFotosRef,
+                downloadsTemporariosFlow = qtdDownloadsFlow,
                 arquivosInternos = qtdInternos,
                 pastasCache = qtdCache,
                 postagensFinalizadas = finalizadas.size,

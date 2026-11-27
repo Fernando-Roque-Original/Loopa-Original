@@ -69,4 +69,15 @@ class MotionDesignELegendasTest {
             assertThrows(IllegalArgumentException::class.java) { PlanejamentoAudioLocal.calcular(invalido) }
         }
     }
+
+    @Test fun filtroCenaIsoladaNaoUsaSplitNemConcatParaEvitarEstourosDeMemoria() {
+        val cena = MotionDesignLocal.montarFiltroCena(indiceFoto = 1, duracaoSeg = 2.4)
+        assertTrue(cena.contains("crop=1080:1920"))
+        assertTrue(cena.contains("overlay="))
+        assertTrue(cena.contains("trim=duration=2.40000"))
+        assertFalse(cena.contains("split="))
+        assertFalse(cena.contains("concat="))
+        assertFalse(cena.contains("zoompan"))
+        assertFalse(cena.contains("color=black"))
+    }
 }

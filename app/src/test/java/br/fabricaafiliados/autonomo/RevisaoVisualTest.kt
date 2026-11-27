@@ -27,4 +27,26 @@ class RevisaoVisualTest {
             assertTrue(corrigido.contains("Build every scene directly from these uploaded images"))
         }
     }
+
+    @Test fun fallbackVisualSegueOrdemConfiguradaSemLoop() {
+        // Ordem Gemini -> Flow -> Local: Gemini reprovado vai para Flow; Flow reprovado vai para Local
+        assertEquals(
+            "flow",
+            RevisaoVisual.proximoMotorFallback(listOf("gemini", "flow", "local"), "gemini", emptyList()) { true },
+        )
+        assertEquals(
+            "local",
+            RevisaoVisual.proximoMotorFallback(listOf("gemini", "flow", "local"), "flow", listOf("gemini")) { true },
+        )
+        // Se Flow estiver indisponível, pula direto para Local
+        assertEquals(
+            "local",
+            RevisaoVisual.proximoMotorFallback(listOf("gemini", "flow", "local"), "gemini", emptyList()) { it != "flow" },
+        )
+        // Ordem Gemini -> Local -> Flow: segue para Local
+        assertEquals(
+            "local",
+            RevisaoVisual.proximoMotorFallback(listOf("gemini", "local", "flow"), "gemini", emptyList()) { true },
+        )
+    }
 }
