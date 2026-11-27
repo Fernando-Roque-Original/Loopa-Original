@@ -28,7 +28,7 @@ internal class BolhaShopee(
     private val main = Handler(Looper.getMainLooper())
     private var view: TextView? = null
     private var params: WindowManager.LayoutParams? = null
-    private val textoPadrao = "＋ Loopa"
+    private var textoPadrao = "＋ Loopa"
 
     val visivel get() = view != null
 
@@ -93,6 +93,12 @@ internal class BolhaShopee(
         view = null
         params = null
         runCatching { svc.getSystemService(WindowManager::class.java)?.removeViewImmediate(atual) }
+    }
+
+    /** Quantos produtos já foram enviados hoje pela bolha. */
+    fun contador(enviados: Int) = naMain {
+        textoPadrao = if (enviados > 0) "＋ Loopa · $enviados" else "＋ Loopa"
+        view?.text = textoPadrao
     }
 
     /** Texto temporário na bolha (ex.: "Pegando link…"); null volta ao padrão. */
