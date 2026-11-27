@@ -356,6 +356,11 @@ class PainelActivity : Tela() {
         cardMotorIa.setOnClickListener { botaoChavesIa.performClick() }
         atualizarMotorIa()
 
+        val cardAgenda = raiz.card()
+        cardAgenda.tituloSecao("📅 Agenda de postagens")
+        cardAgenda.textoMuted("Veja o dia e o horário em que cada vídeo vai ser postado e mude quando quiser.")
+        cardAgenda.botaoPrimario("📅 Abrir agenda") { startActivity(Intent(this, AgendaActivity::class.java)) }
+
         // Organiza os cartões em abas (Início · Produtos · Vídeos · Postar), na ordem do trabalho
         val abrirAba = organizarEmAbas(raiz, listOf(
             Aba("Início", R.drawable.ic_aba_inicio, "COMECE AQUI",
@@ -369,7 +374,7 @@ class PainelActivity : Tela() {
                 listOf(cardConferir, cardFila)),
             Aba("Postar", R.drawable.ic_aba_postar, "PASSO 3 · PUBLICAR NA SHOPEE",
                 "Escolha a macro do seu celular e como a publicação deve terminar.",
-                listOf(cardShopee, cardExtras)),
+                listOf(cardAgenda, cardShopee, cardExtras)),
         ), inicial = intent.getIntExtra("aba", 0).coerceIn(0, 3))
 
         // Contadores do resumo: só leem a fila; tocar leva para a aba Vídeos
@@ -377,7 +382,10 @@ class PainelActivity : Tela() {
         val etapas = listOf(
             Triple("⏳", "Na fila", COR_TEXTO_TITULO), Triple("👀", "Conferir", COR_SHOPEE),
             Triple("📅", "Agendados", COR_AZUL_TEXTO), Triple("✅", "Publicados", COR_EMERALD_TEXTO),
-        ).mapIndexed { i, (emoji, rotulo, cor) -> etapa(grade, emoji, rotulo, cor, ultimo = i == 3) { abrirAba(2) } }
+        ).mapIndexed { i, (emoji, rotulo, cor) -> etapa(grade, emoji, rotulo, cor, ultimo = i == 3) {
+            // "Agendados" abre a agenda; as outras etapas levam à aba Vídeos.
+            if (i == 2) startActivity(Intent(this, AgendaActivity::class.java)) else abrirAba(2)
+        } }
         val contadores = etapas.map { it.numero }
         tarefas.launch {
             db.dao().fila().collectLatest { itens ->

@@ -26,6 +26,7 @@ internal object PausaAcao {
         (ms * fator.coerceIn(0.60f, 2.00f)).toLong().coerceAtLeast(100L)
 
     suspend fun aguardar(minMs: Long, maxMs: Long) {
+        PausaAutomacao.aguardarLiberacao()
         delay(aplicarEscala(sortear(minMs, maxMs)))
     }
 

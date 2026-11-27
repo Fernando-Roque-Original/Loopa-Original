@@ -172,6 +172,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
     }
 
     suspend fun tocar(c: CandidatoNo, pkg: String = google) {
+        PausaAutomacao.aguardarLiberacao()
         var ultimoErro = "Controle indisponível antes do toque."
         repeat(3) { tentativa ->
             val (atuais, mapa) = svc.coletarCandidatosComMapa(pkg)
@@ -401,6 +402,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
     }
 
     private suspend fun gesto(x: Float, y: Float, pkg: String) {
+        PausaAutomacao.aguardarLiberacao()
         check(svc.raizAlvo(pkg) != null) { "O app alvo saiu da tela antes do gesto." }
         val tamanho = Point().also { @Suppress("DEPRECATION") svc.getSystemService(WindowManager::class.java).defaultDisplay.getRealSize(it) }
         check(x > 0 && y > 0 && x < tamanho.x && y < tamanho.y) { "O controle está fora da tela atual." }
@@ -420,6 +422,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
     }
 
     private suspend fun arrastar(x1Frac: Float, y1Frac: Float, x2Frac: Float, y2Frac: Float, duracaoMs: Long = 380L, pkg: String = google) {
+        PausaAutomacao.aguardarLiberacao()
         if (svc.raizAlvo(pkg) == null) return
         val tamanho = Point().also { @Suppress("DEPRECATION") svc.getSystemService(WindowManager::class.java).defaultDisplay.getRealSize(it) }
         val path = Path().apply {

@@ -34,7 +34,11 @@ import kotlin.math.sin
  * Usa FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE para nunca interceptar gestos,
  * cliques de acessibilidade nem controles nas extremidades superiores.
  */
-internal class PopupTrabalhoOverlay(private val contexto: Context) {
+internal class PopupTrabalhoOverlay(
+    private val contexto: Context,
+    /** Cancela a automação em andamento; quando nulo, o controle de pausa não aparece. */
+    private val aoParar: (() -> Unit)? = null,
+) {
     enum class Modo {
         /** Automação controlando a tela (Gemini, Flow, Shopee): destaque forte "NÃO MEXA". */
         AUTOMACAO,
@@ -45,12 +49,16 @@ internal class PopupTrabalhoOverlay(private val contexto: Context) {
     private val main = Handler(Looper.getMainLooper())
     private var view: PilulaTrabalhoView? = null
     private var visivel = false
+    private var controles: android.widget.LinearLayout? = null
+    private var botaoPausa: android.widget.TextView? = null
+    private var confirmarParadaAte = 0L
 
     fun mostrar(titulo: String, subtitulo: String, modo: Modo = Modo.AUTOMACAO) {
         executarNaMain {
             val atual = view
             if (atual != null && visivel) {
                 atual.atualizar(titulo, subtitulo, modo)
+                if (modo != Modo.AUTOMACAO) removerControles()
                 return@executarNaMain
             }
             val wm = contexto.getSystemService(WindowManager::class.java) ?: return@executarNaMain
@@ -90,6 +98,12 @@ internal class PopupTrabalhoOverlay(private val contexto: Context) {
                 wm.addView(novaView, params)
                 view = novaView
                 visivel = true
+                if (modo == Modo.AUTOMACAO) {
+                    mostrarControles(wm, tipoJanela)
+                    if (PausaAutomacao.pausado.value) novaView.atualizar(
+                        "PARADO · fila em espera", "Toque em Continuar para seguir com a fila", null,
+                    )
+                }
                 novaView.iniciarAnimacao()
                 novaView.animate()
                     .alpha(1f)
@@ -116,6 +130,8 @@ internal class PopupTrabalhoOverlay(private val contexto: Context) {
 
     fun ocultar() {
         executarNaMain {
+            removerControles()
+            PausaAutomacao.continuar()
             val atual = view ?: return@executarNaMain
             visivel = false
             view = null
@@ -124,6 +140,102 @@ internal class PopupTrabalhoOverlay(private val contexto: Context) {
             runCatching { wm?.removeViewImmediate(atual) }
                 .onFailure { runCatching { wm?.removeView(atual) } }
         }
+    }
+
+    /**
+     * Botões Pausar/Continuar e Parar na borda esquerda da tela.
+     *
+     * Ao contrário da pílula, esta janela recebe toques, mas só na própria área
+     * (FLAG_NOT_TOUCH_MODAL): o resto da tela segue livre para a automação. Fica
+     * colada na borda, longe do centro dos controles que as macros tocam.
+     */
+    private fun mostrarControles(wm: WindowManager, tipoJanela: Int) {
+        if (aoParar == null || controles != null) return
+        val d = contexto.resources.displayMetrics.density
+        fun botao(texto: String, cor: String, acao: (android.widget.TextView) -> Unit) =
+            android.widget.TextView(contexto).apply {
+                text = texto
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding((10 * d).toInt(), (10 * d).toInt(), (10 * d).toInt(), (10 * d).toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.parseColor(cor))
+                    cornerRadius = 12 * d
+                }
+                setOnClickListener { acao(this) }
+            }
+        val pausa = botao("⏸\nPausar", "#EE4D2D") { alternarPausa() }
+        val parar = botao("⏹\nParar", "#B42318") { b ->
+            val agora = android.os.SystemClock.elapsedRealtime()
+            if (agora < confirmarParadaAte) {
+                aoParar.invoke()
+            } else {
+                confirmarParadaAte = agora + 3_000L
+                b.text = "Tocar\nde novo"
+                main.postDelayed({ if (android.os.SystemClock.elapsedRealtime() >= confirmarParadaAte) b.text = "⏹\nParar" }, 3_100L)
+            }
+        }
+        val caixa = android.widget.LinearLayout(contexto).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#E60E1117"))
+                cornerRadii = floatArrayOf(0f, 0f, 16 * d, 16 * d, 16 * d, 16 * d, 0f, 0f)
+            }
+            addView(pausa, android.widget.LinearLayout.LayoutParams((64 * d).toInt(), android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(parar, android.widget.LinearLayout.LayoutParams((64 * d).toInt(), android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = (4 * d).toInt()
+            })
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            tipoJanela,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            x = 0
+            y = -(contexto.resources.displayMetrics.heightPixels / 8)
+        }
+        runCatching {
+            wm.addView(caixa, params)
+            controles = caixa
+            botaoPausa = pausa
+            atualizarBotaoPausa()
+        }.onFailure { e -> FabricaLog.w("PopupTrabalho", "Controles de pausa indisponíveis: ${e.message}") }
+    }
+
+    private fun alternarPausa() {
+        PausaAutomacao.alternar()
+        atualizarBotaoPausa()
+        val pausado = PausaAutomacao.pausado.value
+        view?.atualizar(
+            if (pausado) "PAUSADO · pode mexer" else "NÃO MEXA · Trabalhando",
+            if (pausado) "Volte à mesma tela e toque em Continuar" else "Continuando de onde parou…",
+            null,
+        )
+        FabricaLog.i("PopupTrabalho", if (pausado) "Automação pausada pelo operador." else "Automação retomada pelo operador.")
+    }
+
+    private fun atualizarBotaoPausa() {
+        val b = botaoPausa ?: return
+        val pausado = PausaAutomacao.pausado.value
+        b.text = if (pausado) "▶\nContinuar" else "⏸\nPausar"
+        (b.background as? android.graphics.drawable.GradientDrawable)
+            ?.setColor(Color.parseColor(if (pausado) "#00796B" else "#EE4D2D"))
+    }
+
+    private fun removerControles() {
+        val c = controles ?: return
+        controles = null
+        botaoPausa = null
+        val wm = contexto.getSystemService(WindowManager::class.java)
+        runCatching { wm?.removeViewImmediate(c) }
     }
 
     private fun alturaBarraStatus(): Int {

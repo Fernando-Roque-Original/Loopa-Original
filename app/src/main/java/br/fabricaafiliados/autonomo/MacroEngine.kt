@@ -1394,6 +1394,7 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
     }
 
     suspend fun tocarNo(pacote: String, n: AccessibilityNodeInfo): Boolean {
+        PausaAutomacao.aguardarLiberacao()
         if (!n.refresh() || !n.isVisibleToUser) return false
         if (modoTesteSeguro && pacote == MacroPadraoShopee.PACOTE_SHOPEE) {
             // Evita ACTION_CLICK em um ancestral amplo que possa postar.
@@ -1416,6 +1417,7 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
     }
 
     private suspend fun gesto(pacote: String, x: Float, y: Float, x2: Float, y2: Float, ms: Long): Boolean {
+        PausaAutomacao.aguardarLiberacao()
         require(listOf(x, y, x2, y2).all { it in 0f..1f }) { "Coordenadas fora da tela." }
         check(svc.raizAlvo(pacote) != null) { "O aplicativo alvo saiu do primeiro plano." }
         val tela = svc.tamanhoTela()
