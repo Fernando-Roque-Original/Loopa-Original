@@ -85,7 +85,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instancia = this
-        if (popupTrabalho == null) popupTrabalho = PopupTrabalhoOverlay(this) { pararAutomacao() }
+        if (popupTrabalho == null) popupTrabalho = PopupTrabalhoOverlay(this, aoCancelarFila = { cancelarFilaInteira() }) { pararAutomacao() }
         // O MIUI reinicia o serviço com a Shopee já aberta; sem novo evento de janela a bolha não voltaria.
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             atualizarBolhaShopee(runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull())
@@ -190,7 +190,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         modo: PopupTrabalhoOverlay.Modo = PopupTrabalhoOverlay.Modo.AUTOMACAO,
     ) {
         popupExternoAtivo = false
-        (popupTrabalho ?: PopupTrabalhoOverlay(this) { pararAutomacao() }.also { popupTrabalho = it })
+        (popupTrabalho ?: PopupTrabalhoOverlay(this, aoCancelarFila = { cancelarFilaInteira() }) { pararAutomacao() }.also { popupTrabalho = it })
             .mostrar(titulo, subtitulo, modo)
     }
 
@@ -276,6 +276,22 @@ class ShopeeAutoPosterService : AccessibilityService() {
         android.os.Handler(android.os.Looper.getMainLooper()).post { PausaAutomacao.pausar() }
     }
 
+    /** Botão Cancelar: interrompe a automação e devolve a fila inteira para "em espera". */
+    internal fun cancelarFilaInteira() {
+        FabricaLog.i("ShopeeAutoPoster", "Fila cancelada pelo operador.")
+        ocultarPopupTrabalho()
+        escopo.launch {
+            // Marca a fila antes de cancelar a tarefa: ao terminar ela não acha o que retomar.
+            val total = runCatching { FilaLocal.cancelarFila(this@ShopeeAutoPosterService) }.getOrDefault(0)
+            tarefa?.cancelAndJoin()
+            PausaAutomacao.continuar()
+            ocultarPopupTrabalho()
+            android.widget.Toast.makeText(this@ShopeeAutoPosterService,
+                "Fila cancelada: $total vídeo(s) em espera. Toque em Começar na Loopa para retomar.",
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
     internal fun atualizarPopupTrabalho(subtitulo: String, titulo: String? = null) {
         popupTrabalho?.atualizar(titulo, subtitulo)
     }
@@ -288,7 +304,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
     internal fun mostrarMontagemSeLivre(subtitulo: String) {
         if (estaOcupado() || !telaLivre()) return
         popupExternoAtivo = true
-        (popupTrabalho ?: PopupTrabalhoOverlay(this) { pararAutomacao() }.also { popupTrabalho = it })
+        (popupTrabalho ?: PopupTrabalhoOverlay(this, aoCancelarFila = { cancelarFilaInteira() }) { pararAutomacao() }.also { popupTrabalho = it })
             .mostrar("Montando vídeo…", subtitulo, PopupTrabalhoOverlay.Modo.MONTAGEM)
     }
 
