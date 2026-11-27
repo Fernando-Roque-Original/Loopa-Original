@@ -75,6 +75,10 @@ class ShopeeAutoPosterService : AccessibilityService() {
     override fun onServiceConnected() {
         instancia = this
         if (popupTrabalho == null) popupTrabalho = PopupTrabalhoOverlay(this) { pararAutomacao() }
+        // O MIUI reinicia o serviço com a Shopee já aberta; sem novo evento de janela a bolha não voltaria.
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            atualizarBolhaShopee(runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull())
+        }, 1_500L)
         if (!desbloqueioRegistrado) {
             ContextCompat.registerReceiver(this, desbloqueioReceiver,
                 IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_EXPORTED)
@@ -199,26 +203,26 @@ class ShopeeAutoPosterService : AccessibilityService() {
             val pacote = MacroPadraoShopee.PACOTE_SHOPEE
             val mensagem = try {
                 val ui = FlowInterface(this@ShopeeAutoPosterService, pacote)
-                val nome = ui.nos(pacote).firstOrNull {
-                    it.visible && it.resourceId.substringAfterLast('/') == "labelProductPageProductName"
-                } ?: error("Abra a página de um produto na Shopee e toque de novo.")
+                // Página normal do anúncio ou oferta da área de Criadores/Afiliados.
                 val limite = SystemClock.elapsedRealtime() + 6_000
-                var compartilhar = RankingNoturno.compartilharAnuncio(ui.nos(pacote), tamanhoTela().x)
-                while (compartilhar == null && SystemClock.elapsedRealtime() < limite) {
+                var pagina = PaginaProdutoShopee.identificar(ui.nos(pacote), tamanhoTela().x)
+                    ?: error("Abra a página de um produto na Shopee e toque de novo.")
+                while (pagina.compartilhar == null && SystemClock.elapsedRealtime() < limite) {
                     delay(300)
-                    compartilhar = RankingNoturno.compartilharAnuncio(ui.nos(pacote), tamanhoTela().x)
+                    pagina = PaginaProdutoShopee.identificar(ui.nos(pacote), tamanhoTela().x) ?: pagina
                 }
-                ui.tocar(checkNotNull(compartilhar) { "Não achei o botão Compartilhar desta página." }, pacote)
+                val nome = pagina
+                ui.tocar(checkNotNull(pagina.compartilhar) { "Não achei o botão Compartilhar desta página." }, pacote)
                 val copiar = ui.esperar("A Shopee não mostrou Copiar Link.", 10_000, pacote) {
                     it.texto.equals("Copiar Link", true) || it.contentDesc.equals("Copiar Link", true)
                 }
                 ui.tocar(copiar, pacote)
                 val link = LinkShopee.doTexto(LeituraLinkNoturno.ler(this@ShopeeAutoPosterService))
                     ?: error("A Shopee não copiou um link válido.")
-                FilaCompartilhamento.enfileirar(this@ShopeeAutoPosterService, link.toString(), nome.texto)
+                FilaCompartilhamento.enfileirar(this@ShopeeAutoPosterService, link.toString(), nome.titulo)
                 val item = PainelActivity.processarFilaCompartilhamentoSincrono(this@ShopeeAutoPosterService)
                 FabricaLog.i("BolhaShopee", "Produto enviado pela bolha: $link (postagem ${item?.id})")
-                "✓ Enviado para a Loopa: ${nome.texto.take(40)}"
+                "✓ Enviado para a Loopa: ${nome.titulo.take(40)}"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1817,7 +1821,11 @@ class ShopeeAutoPosterService : AccessibilityService() {
     internal fun terminarGravacao(): List<PassoMacro> = (gravando?.passos?.toList() ?: emptyList()).also { gravando = null }
 
     override fun onAccessibilityEvent(evento: AccessibilityEvent) {
-        if (evento.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) atualizarBolhaShopee(evento.packageName?.toString())
+        if (evento.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // O app em primeiro plano decide; diálogos e avisos do sistema não escondem a bolha.
+            atualizarBolhaShopee(runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+                ?: evento.packageName?.toString())
+        }
         if (evento.packageName?.toString() == "com.shopee.br") {
             if (evento.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED ||
                 evento.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
