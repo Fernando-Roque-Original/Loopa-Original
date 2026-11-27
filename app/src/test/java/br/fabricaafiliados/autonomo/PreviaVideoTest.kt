@@ -43,7 +43,7 @@ class PreviaVideoTest {
 
         val (largura, altura) = PreviaVideo.moldura(larguraDisponivel, alturaMaxima, proporcao)
 
-        assertEquals("a largura é a variável independente", larguraDisponivel, largura)
+        assertTrue("a largura cabe no card", largura <= larguraDisponivel)
         assertTrue("a prévia precisa caber na tela: $altura > $alturaMaxima", altura <= alturaMaxima)
 
         // Antes: janela de 898 x dp(280)=770 px exibindo 898x1597 px de conteúdo,
@@ -54,13 +54,11 @@ class PreviaVideoTest {
             altura > alturaAntiga * 1.8f
         )
 
-        // O 9:16 puro pediria 1.597 px e estouraria o limite de 1.450 px, que é o
-        // que mantém os botões de decisão visíveis. A proporção final fica em
-        // 0,62 — a moldura antiga tinha 1,17 (mais larga que alta), e é essa
-        // inversão que produzia a faixa preta.
-        val proporcaoFinal = largura.toFloat() / altura
-        assertTrue("moldura ainda larga demais: $proporcaoFinal", proporcaoFinal < 0.7f)
-        assertTrue("moldura estreita demais: $proporcaoFinal", proporcaoFinal > 0.55f)
+        // O 9:16 puro pediria 1.597 px e estouraria o limite de 1.450 px. A
+        // largura encolhe junto para a moldura continuar exatamente 9:16; uma
+        // moldura mais larga que o vídeo deixava faixa preta na lateral.
+        assertEquals(alturaMaxima, altura)
+        assertEquals(9f / 16f, largura.toFloat() / altura, 0.002f)
     }
 
     @Test
