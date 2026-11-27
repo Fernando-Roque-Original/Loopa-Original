@@ -175,7 +175,7 @@ class RadarActivity : Tela() {
 
         tarefas.launch {
             val cfg = db.dao().config()
-            if (cfg?.setupCompleto != true) {
+            if (cfg?.chaveValidadaEm == null || cfg.credencialAlias.isEmpty()) {
                 aviso("Configure suas credenciais de IA antes de usar o radar.")
                 return@launch
             }

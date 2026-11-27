@@ -261,7 +261,7 @@ internal object MotionDesignLocal {
             "[0:v]crop=1080:1920:x='72+62*sin(2*PI*t/4.6+$fase)':y='128+68*cos(2*PI*t/5.8+$fase)',setsar=1[bg]",
             "[bg][1:v]overlay=x='$exprX':y='$exprY':shortest=1[c]",
             "[c][2:v]overlay=x='if(between(t,$sweepInicio,$sweepFim),-w+(W+w)*(t-$sweepInicio)/$sweepDur,-w-100)':y='(H-h)/2+110':shortest=1," +
-                "eq=contrast=1.03:saturation=1.06,fps=30,format=yuv420p,trim=duration=${num(duracaoSeg)},setpts=PTS-STARTPTS[v]",
+                "hue=s=1.06,fps=30,format=yuv420p,trim=duration=${num(duracaoSeg)},setpts=PTS-STARTPTS[v]",
         ).joinToString(";")
     }
 

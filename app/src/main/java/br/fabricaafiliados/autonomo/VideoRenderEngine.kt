@@ -219,15 +219,15 @@ internal class VideoRenderEngine(private val contexto: Context) {
             val durC1 = (total + overlapFlow - durC0).coerceAtLeast(1.5)
             val offset = (durC0 - overlapFlow).coerceAtLeast(0.5)
             "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
-                "eq=contrast=1.03:saturation=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
+                "hue=s=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
                 "tpad=stop_mode=clone:stop_duration=${numero(durC0)},trim=duration=${numero(durC0)}[v0];" +
                 "[1:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
-                "eq=contrast=1.03:saturation=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
+                "hue=s=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
                 "tpad=stop_mode=clone:stop_duration=${numero(durC1)},trim=duration=${numero(durC1)}[v1];" +
                 "[v0][v1]xfade=transition=smoothleft:duration=${numero(overlapFlow)}:offset=${numero(offset)},format=yuv420p[j]"
         } else {
             "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
-                "eq=contrast=1.03:saturation=1.06,setsar=1,setpts=PTS-STARTPTS," +
+                "hue=s=1.06,setsar=1,setpts=PTS-STARTPTS," +
                 "tpad=stop_mode=clone:stop_duration=${numero(total)},trim=duration=${numero(total)}[j]"
         }
         val filtros = "$filtroVideo;[j]" +
