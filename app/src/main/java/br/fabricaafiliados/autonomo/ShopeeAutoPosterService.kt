@@ -65,6 +65,8 @@ class ShopeeAutoPosterService : AccessibilityService() {
     private val desbloqueioReceiver = DesbloqueioReceiver()
     private var desbloqueioRegistrado = false
     private var popupTrabalho: PopupTrabalhoOverlay? = null
+    private val bolhaShopee by lazy { BolhaShopee(this) { enviarProdutoAbertoParaLoopa() } }
+    @Volatile private var enviandoDaBolha = false
     @Volatile private var popupExternoAtivo = false
 
     @Volatile internal var ultimoResultadoCarrinho: ResultadoValidacaoCarrinho? = null
@@ -72,7 +74,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instancia = this
-        if (popupTrabalho == null) popupTrabalho = PopupTrabalhoOverlay(this)
+        if (popupTrabalho == null) popupTrabalho = PopupTrabalhoOverlay(this) { pararAutomacao() }
         if (!desbloqueioRegistrado) {
             ContextCompat.registerReceiver(this, desbloqueioReceiver,
                 IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_EXPORTED)
@@ -154,6 +156,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         wakeLockCalibracao = null
         popupTrabalho?.ocultar()
         popupTrabalho = null
+        bolhaShopee.ocultar()
         popupExternoAtivo = false
         if (desbloqueioRegistrado) {
             unregisterReceiver(desbloqueioReceiver)
@@ -172,8 +175,74 @@ class ShopeeAutoPosterService : AccessibilityService() {
         modo: PopupTrabalhoOverlay.Modo = PopupTrabalhoOverlay.Modo.AUTOMACAO,
     ) {
         popupExternoAtivo = false
-        (popupTrabalho ?: PopupTrabalhoOverlay(this).also { popupTrabalho = it })
+        (popupTrabalho ?: PopupTrabalhoOverlay(this) { pararAutomacao() }.also { popupTrabalho = it })
             .mostrar(titulo, subtitulo, modo)
+    }
+
+    /**
+     * Mostra a bolha "+ Loopa" só com a Shopee em primeiro plano e sem automação
+     * rodando. Janelas do sistema, do teclado e da própria Loopa não mudam o estado.
+     */
+    private fun atualizarBolhaShopee(pacote: String?) {
+        if (pacote.isNullOrBlank() || pacote == packageName || pacote == "com.android.systemui" ||
+            tecladoAberto()) return
+        if (pacote == MacroPadraoShopee.PACOTE_SHOPEE && !estaOcupado()) bolhaShopee.mostrar()
+        else if (!enviandoDaBolha) bolhaShopee.ocultar()
+    }
+
+    /** Toque na bolha: Compartilhar → Copiar Link na página aberta e envia o anúncio para a fila da Loopa. */
+    private fun enviarProdutoAbertoParaLoopa() {
+        if (enviandoDaBolha || estaOcupado()) return
+        enviandoDaBolha = true
+        bolhaShopee.estado("Pegando link…")
+        escopo.launch {
+            val pacote = MacroPadraoShopee.PACOTE_SHOPEE
+            val mensagem = try {
+                val ui = FlowInterface(this@ShopeeAutoPosterService, pacote)
+                val nome = ui.nos(pacote).firstOrNull {
+                    it.visible && it.resourceId.substringAfterLast('/') == "labelProductPageProductName"
+                } ?: error("Abra a página de um produto na Shopee e toque de novo.")
+                val limite = SystemClock.elapsedRealtime() + 6_000
+                var compartilhar = RankingNoturno.compartilharAnuncio(ui.nos(pacote), tamanhoTela().x)
+                while (compartilhar == null && SystemClock.elapsedRealtime() < limite) {
+                    delay(300)
+                    compartilhar = RankingNoturno.compartilharAnuncio(ui.nos(pacote), tamanhoTela().x)
+                }
+                ui.tocar(checkNotNull(compartilhar) { "Não achei o botão Compartilhar desta página." }, pacote)
+                val copiar = ui.esperar("A Shopee não mostrou Copiar Link.", 10_000, pacote) {
+                    it.texto.equals("Copiar Link", true) || it.contentDesc.equals("Copiar Link", true)
+                }
+                ui.tocar(copiar, pacote)
+                val link = LinkShopee.doTexto(LeituraLinkNoturno.ler(this@ShopeeAutoPosterService))
+                    ?: error("A Shopee não copiou um link válido.")
+                FilaCompartilhamento.enfileirar(this@ShopeeAutoPosterService, link.toString(), nome.texto)
+                val item = PainelActivity.processarFilaCompartilhamentoSincrono(this@ShopeeAutoPosterService)
+                FabricaLog.i("BolhaShopee", "Produto enviado pela bolha: $link (postagem ${item?.id})")
+                "✓ Enviado para a Loopa: ${nome.texto.take(40)}"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                FabricaLog.w("BolhaShopee", "Falha ao enviar pela bolha: ${e.message}")
+                e.message ?: "Não foi possível pegar o link."
+            } finally {
+                enviandoDaBolha = false
+                bolhaShopee.estado(null)
+            }
+            withContext(Dispatchers.Main) {
+                android.widget.Toast.makeText(this@ShopeeAutoPosterService, mensagem, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** Botão Parar do controle flutuante: cancela a automação em andamento. */
+    internal fun pararAutomacao() {
+        FabricaLog.i("ShopeeAutoPoster", "Automação interrompida pelo operador.")
+        escopo.launch { tarefa?.cancelAndJoin() }
+        ocultarPopupTrabalho()
+        // A fila reinicia a próxima automação em segundos; ela nasce pausada e
+        // espera o operador tocar em Continuar (ocultar() libera a pausa, por isso
+        // a pausa é reaplicada depois dele, na mesma fila da thread principal).
+        android.os.Handler(android.os.Looper.getMainLooper()).post { PausaAutomacao.pausar() }
     }
 
     internal fun atualizarPopupTrabalho(subtitulo: String, titulo: String? = null) {
@@ -188,7 +257,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
     internal fun mostrarMontagemSeLivre(subtitulo: String) {
         if (estaOcupado() || !telaLivre()) return
         popupExternoAtivo = true
-        (popupTrabalho ?: PopupTrabalhoOverlay(this).also { popupTrabalho = it })
+        (popupTrabalho ?: PopupTrabalhoOverlay(this) { pararAutomacao() }.also { popupTrabalho = it })
             .mostrar("Montando vídeo…", subtitulo, PopupTrabalhoOverlay.Modo.MONTAGEM)
     }
 
@@ -379,6 +448,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         y2: Float,
         duracaoMs: Long,
     ): Boolean {
+        PausaAutomacao.aguardarLiberacao()
         if (listOf(x1, y1, x2, y2).any { it !in 0f..1f }) return false
         val tela = tamanhoTela()
         fun escalar(v: Float, limite: Int) = (v * (limite - 1)).roundToInt().toFloat()
@@ -1747,6 +1817,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
     internal fun terminarGravacao(): List<PassoMacro> = (gravando?.passos?.toList() ?: emptyList()).also { gravando = null }
 
     override fun onAccessibilityEvent(evento: AccessibilityEvent) {
+        if (evento.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) atualizarBolhaShopee(evento.packageName?.toString())
         if (evento.packageName?.toString() == "com.shopee.br") {
             if (evento.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED ||
                 evento.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {

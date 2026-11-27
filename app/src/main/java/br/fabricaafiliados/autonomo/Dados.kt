@@ -246,6 +246,17 @@ interface FabricaDao {
     @Query("SELECT * FROM PostagemAgendada WHERE estado = 'AGENDADO' ORDER BY horario LIMIT 1")
     suspend fun proximo(): PostagemAgendada?
 
+    /** Tela Agenda: o que já tem horário, o que está postando agora e o que aguarda horário. */
+    @Query("""SELECT * FROM PostagemAgendada
+        WHERE estado IN ('AGENDADO','EXECUTANDO','AGUARDA_DESBLOQUEIO','APROVADO')
+           OR (estado = 'PUBLICADO' AND horario >= :desde)
+        ORDER BY horario IS NULL, horario, id""")
+    suspend fun agenda(desde: Long): List<PostagemAgendada>
+
+    /** Tela Agenda: o operador muda o horário de um vídeo já agendado. */
+    @Query("UPDATE PostagemAgendada SET horario = :horario, atualizadoEm = :agora WHERE id = :id AND estado = 'AGENDADO'")
+    suspend fun moverHorario(id: Long, horario: Long, agora: Long): Int
+
     /**
      * Itens que ficaram esperando o desbloqueio, do mais antigo para o mais novo.
      *

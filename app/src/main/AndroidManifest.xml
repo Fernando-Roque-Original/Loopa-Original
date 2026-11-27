@@ -67,6 +67,7 @@
         <activity android:name=".LinkNoturnoActivity" android:exported="false" android:excludeFromRecents="true"/>
         <activity android:name=".FlowActivity" android:exported="false"/>
         <activity android:name=".RadarActivity" android:exported="false"/>
+        <activity android:name=".AgendaActivity" android:exported="false"/>
         <activity android:name=".MacroEditorActivity" android:exported="false"/>
         <activity android:name=".DespertarAgendaActivity" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity=""
