@@ -37,6 +37,8 @@ import kotlin.math.sin
 internal class PopupTrabalhoOverlay(
     private val contexto: Context,
     /** Cancela a automação em andamento; quando nulo, o controle de pausa não aparece. */
+    /** Cancela a fila de produção inteira (os itens voltam para "em espera"). */
+    private val aoCancelarFila: (() -> Unit)? = null,
     private val aoParar: (() -> Unit)? = null,
 ) {
     enum class Modo {
@@ -52,6 +54,7 @@ internal class PopupTrabalhoOverlay(
     private var controles: android.widget.LinearLayout? = null
     private var botaoPausa: android.widget.TextView? = null
     private var confirmarParadaAte = 0L
+    private var confirmarCancelarAte = 0L
 
     fun mostrar(titulo: String, subtitulo: String, modo: Modo = Modo.AUTOMACAO) {
         executarNaMain {
@@ -155,7 +158,8 @@ internal class PopupTrabalhoOverlay(
         fun botao(texto: String, cor: String, acao: (android.widget.TextView) -> Unit) =
             android.widget.TextView(contexto).apply {
                 text = texto
-                textSize = 12f
+                textSize = 11.5f
+                maxLines = 2
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
@@ -177,6 +181,16 @@ internal class PopupTrabalhoOverlay(
                 main.postDelayed({ if (android.os.SystemClock.elapsedRealtime() >= confirmarParadaAte) b.text = "⏹\nParar" }, 3_100L)
             }
         }
+        val cancelar = botao("✖\nCancelar", "#6B6B6B") { b ->
+            val agora = android.os.SystemClock.elapsedRealtime()
+            if (agora < confirmarCancelarAte) {
+                aoCancelarFila?.invoke()
+            } else {
+                confirmarCancelarAte = agora + 3_000L
+                b.text = "Cancelar\na fila?"
+                main.postDelayed({ if (android.os.SystemClock.elapsedRealtime() >= confirmarCancelarAte) b.text = "✖\nCancelar" }, 3_100L)
+            }
+        }
         val caixa = android.widget.LinearLayout(contexto).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding((4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt())
@@ -184,8 +198,11 @@ internal class PopupTrabalhoOverlay(
                 setColor(Color.parseColor("#E60E1117"))
                 cornerRadii = floatArrayOf(0f, 0f, 16 * d, 16 * d, 16 * d, 16 * d, 0f, 0f)
             }
-            addView(pausa, android.widget.LinearLayout.LayoutParams((64 * d).toInt(), android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(parar, android.widget.LinearLayout.LayoutParams((64 * d).toInt(), android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            addView(pausa, android.widget.LinearLayout.LayoutParams((76 * d).toInt(), android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(parar, android.widget.LinearLayout.LayoutParams((76 * d).toInt(), android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = (4 * d).toInt()
+            })
+            if (aoCancelarFila != null) addView(cancelar, android.widget.LinearLayout.LayoutParams((76 * d).toInt(), android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = (4 * d).toInt()
             })
         }

@@ -75,6 +75,26 @@ internal object FilaLocal {
         avancar(c, substituir)
     }
 
+    /**
+     * Cancela a fila de produção inteira: os itens voltam para "em espera"
+     * (nada é apagado) e os trabalhos em segundo plano são cancelados.
+     */
+    suspend fun cancelarFila(c: Context): Int = withContext(Dispatchers.IO) {
+        val dao = FabricaDb.obter(c).dao()
+        val ids = dao.idsNaFilaDeProducao()
+        // Marca primeiro: um worker atrasado não pode continuar um item cancelado.
+        val total = dao.cancelarFilaDeProducao(System.currentTimeMillis())
+        val wm = WorkManager.getInstance(c)
+        for (id in ids) {
+            runCatching { FlowAutoStore.cancelar(c, id) }
+            listOf("producao-$id", "montagem-flow-$id", "importar-video-$id", "remontar-voz-$id")
+                .forEach { runCatching { wm.cancelUniqueWork(it).result.get() } }
+        }
+        ResumoAgenda.atualizar(c)
+        FabricaLog.i("FilaLocal", "Fila cancelada pelo operador: $total item(ns) voltaram para espera.")
+        total
+    }
+
     suspend fun comecarTodos(c: Context): Int {
         ModoTrabalho.motivoBloqueio(c)?.let { notificar(c, it); return 0 }
         val total = FabricaDb.obter(c).dao().autorizarTodos(System.currentTimeMillis())

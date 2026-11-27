@@ -253,6 +253,14 @@ interface FabricaDao {
         ORDER BY horario IS NULL, horario, id""")
     suspend fun agenda(desde: Long): List<PostagemAgendada>
 
+    /** Botão Cancelar: tudo que está em produção ou na fila volta a esperar o operador. */
+    @Query("SELECT id FROM PostagemAgendada WHERE estado IN ('PENDENTE','PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW')")
+    suspend fun idsNaFilaDeProducao(): List<Long>
+    @Query("""UPDATE PostagemAgendada SET estado = 'AGUARDANDO_INICIO',
+        detalhe = 'Fila cancelada. Toque em Começar para produzir.', atualizadoEm = :agora
+        WHERE estado IN ('PENDENTE','PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW')""")
+    suspend fun cancelarFilaDeProducao(agora: Long): Int
+
     /** Tela Agenda: o operador muda o horário de um vídeo já agendado. */
     @Query("UPDATE PostagemAgendada SET horario = :horario, atualizadoEm = :agora WHERE id = :id AND estado = 'AGENDADO'")
     suspend fun moverHorario(id: Long, horario: Long, agora: Long): Int
