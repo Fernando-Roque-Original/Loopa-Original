@@ -193,6 +193,7 @@ class ConferenciaActivity : Tela() {
             val moldura = android.widget.FrameLayout(this).apply {
                 layoutParams = LinearLayout.LayoutParams(larguraCaixa, alturaCaixa).apply {
                     bottomMargin = dp(8)
+                    gravity = android.view.Gravity.CENTER_HORIZONTAL
                 }
                 background = GradientDrawable().apply {
                     setColor(Color.BLACK)
@@ -828,9 +829,12 @@ internal object PreviaVideo {
      * botões de decisão do operador.
      */
     fun moldura(larguraDisponivel: Int, alturaMaxima: Int, proporcao: Float): Pair<Int, Int> {
-        val largura = larguraDisponivel.coerceAtLeast(1)
         val p = if (proporcao > 0f) proporcao else PROPORCAO_PADRAO
-        val altura = (largura / p).toInt().coerceIn(1, alturaMaxima.coerceAtLeast(1))
-        return largura to altura
+        val larguraMax = larguraDisponivel.coerceAtLeast(1)
+        val alturaMax = alturaMaxima.coerceAtLeast(1)
+        // Quando a altura bate no limite, a largura encolhe junto: a moldura mantém
+        // a proporção do arquivo e o vídeo preenche tudo, sem faixa preta lateral.
+        if (larguraMax / p <= alturaMax) return larguraMax to (larguraMax / p).toInt().coerceAtLeast(1)
+        return (alturaMax * p).toInt().coerceIn(1, larguraMax) to alturaMax
     }
 }
