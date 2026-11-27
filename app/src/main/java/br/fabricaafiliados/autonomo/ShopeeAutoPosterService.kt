@@ -67,6 +67,17 @@ class ShopeeAutoPosterService : AccessibilityService() {
     private var popupTrabalho: PopupTrabalhoOverlay? = null
     private val bolhaShopee by lazy { BolhaShopee(this) { enviarProdutoAbertoParaLoopa() } }
     @Volatile private var enviandoDaBolha = false
+    /** Produtos enviados pela bolha começam a produção quando o operador sai da Shopee. */
+    @Volatile private var producaoPendenteDaBolha = false
+
+    /** Envios da bolha no dia, para o contador "+ Loopa · N". */
+    private fun enviadosHojePelaBolha(somar: Int = 0): Int {
+        val prefs = getSharedPreferences("bolha_shopee", MODE_PRIVATE)
+        val hoje = java.time.LocalDate.now().toString()
+        val atual = if (prefs.getString("dia", null) == hoje) prefs.getInt("enviados", 0) else 0
+        if (somar != 0) prefs.edit().putString("dia", hoje).putInt("enviados", atual + somar).apply()
+        return atual + somar
+    }
     @Volatile private var popupExternoAtivo = false
 
     @Volatile internal var ultimoResultadoCarrinho: ResultadoValidacaoCarrinho? = null
@@ -190,8 +201,16 @@ class ShopeeAutoPosterService : AccessibilityService() {
     private fun atualizarBolhaShopee(pacote: String?) {
         if (pacote.isNullOrBlank() || pacote == packageName || pacote == "com.android.systemui" ||
             tecladoAberto()) return
-        if (pacote == MacroPadraoShopee.PACOTE_SHOPEE && !estaOcupado()) bolhaShopee.mostrar()
-        else if (!enviandoDaBolha) bolhaShopee.ocultar()
+        if (pacote == MacroPadraoShopee.PACOTE_SHOPEE && !estaOcupado()) {
+            bolhaShopee.mostrar()
+            bolhaShopee.contador(enviadosHojePelaBolha())
+        } else if (!enviandoDaBolha) {
+            bolhaShopee.ocultar()
+            if (producaoPendenteDaBolha) {
+                producaoPendenteDaBolha = false
+                escopo.launch { runCatching { FilaLocal.avancar(this@ShopeeAutoPosterService) } }
+            }
+        }
     }
 
     /** Toque na bolha: Compartilhar → Copiar Link na página aberta e envia o anúncio para a fila da Loopa. */
@@ -221,8 +240,16 @@ class ShopeeAutoPosterService : AccessibilityService() {
                     ?: error("A Shopee não copiou um link válido.")
                 FilaCompartilhamento.enfileirar(this@ShopeeAutoPosterService, link.toString(), nome.titulo)
                 val item = PainelActivity.processarFilaCompartilhamentoSincrono(this@ShopeeAutoPosterService)
+                // Já autoriza a produção; ela começa quando o operador sair da Shopee,
+                // para o Gemini não tomar a tela enquanto ele ainda escolhe produtos.
+                if (item != null) {
+                    FabricaDb.obter(this@ShopeeAutoPosterService).dao().autorizarInicio(item.id, System.currentTimeMillis())
+                    producaoPendenteDaBolha = true
+                }
+                val total = enviadosHojePelaBolha(somar = 1)
+                bolhaShopee.contador(total)
                 FabricaLog.i("BolhaShopee", "Produto enviado pela bolha: $link (postagem ${item?.id})")
-                "✓ Enviado para a Loopa: ${nome.titulo.take(40)}"
+                "✓ Enviado para a Loopa (${total} hoje): ${nome.titulo.take(36)}. Vira vídeo quando você sair da Shopee."
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
