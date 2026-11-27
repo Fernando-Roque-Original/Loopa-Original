@@ -62,31 +62,51 @@ internal object LegendasAss {
         val blocos = agruparPalavras(roteiro)
         val totalCentesimosLegenda = centesimosLegenda.coerceAtLeast(100)
         val totalCentesimosVideo = centesimosVideo.coerceAtLeast(totalCentesimosLegenda)
-        return buildString {
+        val cues = SincronizadorLegendaVoz.distribuirBlocosNaJanela(
+            blocos = blocos,
+            inicioSeg = 0.0,
+            fimSeg = totalCentesimosLegenda / 100.0,
+            maxCentVideo = totalCentesimosVideo,
+        )
+        return montarAss(cues, fechamento, totalCentesimosVideo)
+    }
+
+    /**
+     * Gera legendas ASS ancoradas cena-a-cena nos tempos reais de fala medidos nos WAVs
+     * do narrador (zero deriva acumulada e texto 100% fiel ao que foi efetivamente falado).
+     */
+    fun gerarSincronizado(
+        trechos: List<TrechoSincronizado>,
+        fechamento: Boolean = false,
+        centesimosVideo: Int,
+    ): String {
+        val totalCentesimosVideo = centesimosVideo.coerceAtLeast(100)
+        val cues = SincronizadorLegendaVoz.planejarCuesPorTrechos(trechos, totalCentesimosVideo)
+        return montarAss(cues, fechamento, totalCentesimosVideo)
+    }
+
+    private fun montarAss(cues: List<CueLegenda>, fechamento: Boolean, totalCentesimosVideo: Int): String =
+        buildString {
             appendLine("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0")
             appendLine("[V4+ Styles]")
             appendLine("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding")
             appendLine("Style: Default,Roboto,$TAMANHO_FONTE,&H00FFFFFF,&H0000FFFF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,7,4,$ALINHAMENTO,$MARGEM_LATERAL,$MARGEM_LATERAL,$MARGEM_VERTICAL,1")
             appendLine("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text")
-            if (blocos.isNotEmpty()) {
-                val pesos = blocos.map { it.length.coerceAtLeast(4) }
-                val somaPesos = pesos.sum().coerceAtLeast(1)
-                var acumulado = 0
-                blocos.forEachIndexed { i, texto ->
-                    val inicio = acumulado * totalCentesimosLegenda / somaPesos
-                    acumulado += pesos[i]
-                    val fim = if (i == blocos.lastIndex) totalCentesimosLegenda else acumulado * totalCentesimosLegenda / somaPesos
-                    val fimSeguro = fim.coerceAtLeast(inicio + 12).coerceAtMost(totalCentesimosVideo)
-                    appendLine("Dialogue: 0,${assTempo(inicio)},${assTempo(fimSeguro)},Default,,0,0,0,,{\\fscx92\\fscy92\\t(0,75,\\fscx100\\fscy100)\\fad(40,40)}$texto")
-                }
+            for (cue in cues) {
+                val textoEstilizado = SincronizadorLegendaVoz.estilizarBlocoAss(cue.texto)
+                appendLine(
+                    "Dialogue: 0,${assTempo(cue.inicioCent)},${assTempo(cue.fimCent)},Default,,0,0,0,," +
+                        "{\\fscx90\\fscy90\\t(0,65,\\fscx104\\fscy104)\\t(65,130,\\fscx100\\fscy100)\\fad(35,35)}$textoEstilizado"
+                )
             }
             if (fechamento) {
-                val inicio = totalCentesimosVideo * 7 / 10
+                val ultimoFimFala = cues.lastOrNull()?.fimCent ?: 0
+                val inicio = maxOf(totalCentesimosVideo * 7 / 10, (ultimoFimFala - 90).coerceAtLeast(totalCentesimosVideo * 7 / 10))
+                    .coerceAtMost((totalCentesimosVideo - 40).coerceAtLeast(0))
                 val fim = (totalCentesimosVideo - 22).coerceAtLeast(inicio + 30)
-                appendLine("Dialogue: 1,${assTempo(inicio)},${assTempo(fim)},Default,,0,0,0,,{\\an5\\pos(540,960)\\fs$TAMANHO_FECHAMENTO\\b1\\bord7\\shad4\\fad(80,80)}CONFIRA JÁ")
+                appendLine("Dialogue: 1,${assTempo(inicio)},${assTempo(fim)},Default,,0,0,0,,{\\an5\\pos(540,960)\\fs$TAMANHO_FECHAMENTO\\b1\\bord7\\shad4\\fscx92\\fscy92\\t(0,90,\\fscx104\\fscy104)\\t(90,170,\\fscx100\\fscy100)\\fad(80,80)}CONFIRA JÁ")
             }
         }
-    }
 
     internal fun assTempo(cent: Int): String {
         val total = cent.coerceAtLeast(0)
@@ -207,25 +227,61 @@ internal object MotionDesignLocal {
         return partes.joinToString(";")
     }
 
+    const val DURACAO_TRANSICAO_SEG = 0.30
+    val TRANSICOES_DINAMICAS = listOf("smoothleft", "slideleft", "wipeleft", "smoothright", "dissolve")
+
+    fun escolherTransicao(indiceTransicao: Int): String =
+        TRANSICOES_DINAMICAS[indiceTransicao.coerceAtLeast(0) % TRANSICOES_DINAMICAS.size]
+
     /**
      * Filtro de cena isolada (3 entradas: 0=fundo, 1=card, 2=brilho), sem `split` nem `concat`.
      *
      * O grafo completo com `split` + `concat` força o FFmpeg a enfileirar centenas de quadros
      * 1080x1920 descomprimidos em RAM enquanto o `concat` consome as cenas anteriores — causando
      * SIGKILL pelo lowmemorykiller (~1,9 GB) em aparelhos de 4 GB. Renderizar cada cena curta
-     * isoladamente e depois concatenar pelo demuxer reduz o pico de memória para ~80 MB.
+     * isoladamente e depois encadear em pares reduz o pico de memória para ~80–120 MB.
+     *
+     * Varia a coreografia do card e a paralaxe do fundo por cena para dar dinamismo editorial
+     * mantendo a foto inteira e nítida desde t=0.
      */
-    fun montarFiltroCena(indiceFoto: Int, duracaoSeg: Double): String {
+    fun montarFiltroCena(indiceFoto: Int, duracaoSeg: Double, indiceCena: Int = indiceFoto): String {
         require(indiceFoto >= 0 && duracaoSeg.isFinite() && duracaoSeg > 0.0)
         fun num(v: Double) = String.format(Locale.ROOT, "%.5f", v)
-        val fase = String.format(Locale.ROOT, "%.2f", indiceFoto * 1.7)
-        val dir = if (indiceFoto % 2 == 0) "1" else "-1"
+        val fase = String.format(Locale.ROOT, "%.2f", (indiceCena * 1.85 + indiceFoto * 0.9))
+        val dir = if (indiceCena % 2 == 0) "1" else "-1"
+        val (exprX, exprY) = when (indiceCena % 3) {
+            0 -> "(W-w)/2+$dir*24*sin(2*PI*t/2.9)" to "(H-h)/2+112+16*sin(2*PI*t/2.2)"
+            1 -> "(W-w)/2+$dir*28*cos(2*PI*t/3.2)" to "(H-h)/2+118-18*sin(2*PI*t/2.5)"
+            else -> "(W-w)/2+$dir*20*sin(2*PI*t/2.4)" to "(H-h)/2+108+20*cos(2*PI*t/2.8)"
+        }
+        val sweepInicio = if (duracaoSeg <= 1.2) "0.18" else "0.35"
+        val sweepFim = if (duracaoSeg <= 1.2) "0.95" else "1.35"
+        val sweepDur = if (duracaoSeg <= 1.2) "0.77" else "1.00"
         return listOf(
-            "[0:v]crop=1080:1920:x='72+52*sin(2*PI*t/6.0+$fase)':y='128+58*cos(2*PI*t/7.5+$fase)',setsar=1[bg]",
-            "[bg][1:v]overlay=x='(W-w)/2+$dir*16*sin(2*PI*t/3.6)':y='(H-h)/2+115+14*sin(2*PI*t/2.6)':shortest=1[c]",
-            "[c][2:v]overlay=x='if(between(t,0.55,1.65),-w+(W+w)*(t-0.55)/1.10,-w-100)':y='(H-h)/2+110':shortest=1," +
-                "fps=30,format=yuv420p,trim=duration=${num(duracaoSeg)},setpts=PTS-STARTPTS[v]",
+            "[0:v]crop=1080:1920:x='72+62*sin(2*PI*t/4.6+$fase)':y='128+68*cos(2*PI*t/5.8+$fase)',setsar=1[bg]",
+            "[bg][1:v]overlay=x='$exprX':y='$exprY':shortest=1[c]",
+            "[c][2:v]overlay=x='if(between(t,$sweepInicio,$sweepFim),-w+(W+w)*(t-$sweepInicio)/$sweepDur,-w-100)':y='(H-h)/2+110':shortest=1," +
+                "eq=contrast=1.03:saturation=1.06,fps=30,format=yuv420p,trim=duration=${num(duracaoSeg)},setpts=PTS-STARTPTS[v]",
         ).joinToString(";")
+    }
+
+    /**
+     * Filtro de transição `xfade` entre apenas 2 clipes pré-renderizados (máximo 2 decodificadores
+     * simultâneos em RAM). Normaliza `fps=30` e `settb=AVTB` para evitar erro de timebase.
+     */
+    fun montarFiltroTransicaoPar(
+        duracaoPrimeiroSeg: Double,
+        duracaoTransicaoSeg: Double = DURACAO_TRANSICAO_SEG,
+        transicao: String = "smoothleft",
+    ): String {
+        require(duracaoPrimeiroSeg.isFinite() && duracaoPrimeiroSeg > 0.2)
+        require(duracaoTransicaoSeg.isFinite() && duracaoTransicaoSeg in 0.1..1.0)
+        fun num(v: Double) = String.format(Locale.ROOT, "%.5f", v)
+        val d = minOf(duracaoTransicaoSeg, duracaoPrimeiroSeg * 0.40)
+        val offset = (duracaoPrimeiroSeg - d).coerceAtLeast(0.05)
+        return "[0:v]fps=30,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v0];" +
+            "[1:v]fps=30,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v1];" +
+            "[v0][v1]xfade=transition=$transicao:duration=${num(d)}:offset=${num(offset)},format=yuv420p[v]"
     }
 
     private fun decodificarSeguro(arquivo: File, maxLado: Int): Bitmap {

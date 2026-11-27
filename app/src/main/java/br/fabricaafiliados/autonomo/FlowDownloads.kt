@@ -27,13 +27,18 @@ internal object FlowDownloads {
      */
     fun listar(c: Context): List<VideoBaixadoFlow> {
         val colecao = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-        val argumentos = android.os.Bundle().apply {
-            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+        val projecao = arrayOf("_id", "_display_name", "owner_package_name", "date_added", "is_pending", "_size")
+        val cursor = if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val argumentos = android.os.Bundle().apply {
+                putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            }
+            c.contentResolver.query(colecao, projecao, argumentos, null)
+        } else {
+            @Suppress("DEPRECATION")
+            c.contentResolver.query(MediaStore.setIncludePending(colecao), projecao, null, null, null)
         }
         return buildList {
-            c.contentResolver.query(colecao,
-                arrayOf("_id", "_display_name", "owner_package_name", "date_added", "is_pending", "_size"),
-                argumentos, null)?.use { cur ->
+            cursor?.use { cur ->
                 while (cur.moveToNext()) {
                     val id = cur.getLong(0)
                     add(VideoBaixadoFlow(id, ContentUris.withAppendedId(colecao, id).toString(), cur.getString(1).orEmpty(), cur.getString(2), cur.getLong(3), cur.getInt(4) != 0, cur.getLong(5)))
@@ -41,7 +46,8 @@ internal object FlowDownloads {
             }
         }
     }
-    fun candidato(c: Context, cena: CenaFlowAuto) = selecionar(listar(c), cena)
+    fun candidato(c: Context, cena: CenaFlowAuto, jaImportados: Set<Long> = emptySet()) =
+        selecionar(listar(c), cena, jaImportados = jaImportados)
 
     fun candidatoWebChrome(c: Context, cena: CenaFlowAuto) = selecionarWebChrome(listar(c), cena)
 
@@ -78,10 +84,15 @@ internal object FlowDownloads {
         return (nowMs - startedAt) >= FLOW_WEB_ZOMBIE_DOWNLOAD_MS
     }
 
-    internal fun selecionar(videos: List<VideoBaixadoFlow>, cena: CenaFlowAuto): VideoBaixadoFlow? {
+    internal fun selecionar(
+        videos: List<VideoBaixadoFlow>,
+        cena: CenaFlowAuto,
+        jaImportados: Set<Long> = emptySet(),
+    ): VideoBaixadoFlow? {
         check(cena.fase == FaseCenaFlow.BAIXANDO)
         val novos = videos.filter {
             it.id !in cena.videosAntesDownload &&
+                it.id !in jaImportados &&
                 it.criado >= cena.downloadIniciadoEm!! / 1000 &&
                 !it.pendente &&
                 it.bytes > 0 &&

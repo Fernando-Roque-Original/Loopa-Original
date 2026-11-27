@@ -4,6 +4,51 @@
   "commit": "51ab767ca32558ae5686344fc3b29c7a4498b145",
   "faixas": [
     {
+      "id": "upbeat-pop-groove",
+      "autor": "Loopa / FabricaAfiliados (composição instrumental original)",
+      "fonte": "Sintetizada localmente no repositório (obra original livre de direitos)",
+      "licenca": "CC0-1.0",
+      "instrumental": true,
+      "alteracao": "Pop tropical house animado 122 BPM (marimba + groove limpo); MP3 estéreo 44,1 kHz / 128 kbps, loop sem emendas",
+      "sha256_asset": "60424bfa2dae14e4527244a3ee916cacbb188a626b799d08001984871d40bbd1"
+    },
+    {
+      "id": "funky-shop-bounce",
+      "autor": "Loopa / FabricaAfiliados (composição instrumental original)",
+      "fonte": "Sintetizada localmente no repositório (obra original livre de direitos)",
+      "licenca": "CC0-1.0",
+      "instrumental": true,
+      "alteracao": "Nu-disco funky contagiante 118 BPM (gancho curioso e alegre); MP3 estéreo 44,1 kHz / 128 kbps, loop sem emendas",
+      "sha256_asset": "df03ca83bca880d7703747b3985b9a7f6886974b78648c8cef641effb9406b64"
+    },
+    {
+      "id": "energy-drop-promo",
+      "autor": "Loopa / FabricaAfiliados (composição instrumental original)",
+      "fonte": "Sintetizada localmente no repositório (obra original livre de direitos)",
+      "licenca": "CC0-1.0",
+      "instrumental": true,
+      "alteracao": "Future-house comercial vibrante 126 BPM (ofertas e destaque); MP3 estéreo 44,1 kHz / 128 kbps, loop sem emendas",
+      "sha256_asset": "5a8e8e7cd006c1d055fece482f2936a267a02ccfa84eed9f397a71ac1f8ccfbc"
+    },
+    {
+      "id": "bright-tech-pulse",
+      "autor": "Loopa / FabricaAfiliados (composição instrumental original)",
+      "fonte": "Sintetizada localmente no repositório (obra original livre de direitos)",
+      "licenca": "CC0-1.0",
+      "instrumental": true,
+      "alteracao": "Tech-pop limpo e preciso 120 BPM (detalhes e demonstração); MP3 estéreo 44,1 kHz / 128 kbps, loop sem emendas",
+      "sha256_asset": "785254a825ba9f9f627b61b28f18092a8ca52141a6b1cbc1ecb19e312fbbf590"
+    },
+    {
+      "id": "happy-cta-spark",
+      "autor": "Loopa / FabricaAfiliados (composição instrumental original)",
+      "fonte": "Sintetizada localmente no repositório (obra original livre de direitos)",
+      "licenca": "CC0-1.0",
+      "instrumental": true,
+      "alteracao": "Feel-good pop comercial 124 BPM (conclusão e chamada pro carrinho); MP3 estéreo 44,1 kHz / 128 kbps, loop sem emendas",
+      "sha256_asset": "4f422940c8d198b1f1a72c00037833e84efbc155c82e64ea8d400e1085099dc8"
+    },
+    {
       "id": "evergreen-open-road",
       "autor": "AERIS MUSIC",
       "fonte": "https://raw.githubusercontent.com/farmmer938-lgtm/aeris-cc0-music/51ab767ca32558ae5686344fc3b29c7a4498b145/tracks/evergreen-open-road.mp3",

@@ -47,6 +47,15 @@ internal object GuardaPublicacaoShopee {
                     else "Não foi possível confirmar a oferta Shopee. Teste a conexão e confira o anúncio."
             }
         }
+        if (motivo == null && !item.videoUri.isNullOrBlank()) {
+            val verif = VerificadorVideoProduto.conferirPostagemAntesDePublicar(c, item, p, permitirIa = true)
+            if (!verif.aprovado) {
+                FabricaLog.w("GuardaPublicacao", "Postagem ${item.id} bloqueada antes de publicar (${verif.metodo}): ${verif.motivo}")
+                motivo = "Conferência Produto×Vídeo bloqueou a publicação (${verif.metodo}): ${verif.motivo}"
+            } else {
+                FabricaLog.i("GuardaPublicacao", "Postagem ${item.id} conferida Produto×Vídeo (${verif.metodo}): ${verif.motivo}")
+            }
+        }
         if (motivo == null) return@withContext true
         val alterou = db.dao().devolverPorOferta(item.id, item.estado, requireNotNull(motivo), System.currentTimeMillis())
         if (alterou == 1) {

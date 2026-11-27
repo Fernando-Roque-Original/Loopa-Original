@@ -251,7 +251,31 @@ class ConferenciaActivity : Tela() {
                     }.onFailure { aviso("Nenhum player disponível para abrir o vídeo.") }
                 }
             }
-            cardVideo.textoMuted("Produto inteiro, movimento contínuo sem zoom e locução fiel em PT-BR.")
+            val seloAtual = VerificadorVideoProduto.carregarSelo(this, atual.id, atual.produtoId, atual.videoSha256)
+            if (seloAtual != null) {
+                if (seloAtual.aprovado) {
+                    cardVideo.badge("✓ Produto × Vídeo conferido (${seloAtual.metodo})", COR_EMERALD_TEXTO, COR_EMERALD_FUNDO)
+                } else {
+                    cardVideo.badge("⚠ Alerta Produto × Vídeo (${seloAtual.metodo})", COR_AMBER_TEXTO, COR_AMBER_FUNDO)
+                }
+                if (seloAtual.motivo.isNotBlank()) cardVideo.textoMuted(seloAtual.motivo)
+            }
+            cardVideo.botaoSecundario("🔍 Conferir se vídeo bate com o produto (Local + IA)") {
+                aviso("Conferindo vídeo × produto (assinatura local + IA)…")
+                tarefas.launch {
+                    val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val prod = FabricaDb.obter(this@ConferenciaActivity).dao().produto(atual.produtoId)
+                        if (prod == null) {
+                            ResultadoVerificacaoVideoProduto(false, "ERRO", "Produto não encontrado.")
+                        } else {
+                            VerificadorVideoProduto.conferirPostagemAntesDePublicar(this@ConferenciaActivity, atual, prod, permitirIa = true)
+                        }
+                    }
+                    aviso(if (res.aprovado) "✓ Conferência OK (${res.metodo}): ${res.motivo}" else "⚠ Divergência (${res.metodo}): ${res.motivo}")
+                    desenhar(atual, fuso)
+                }
+            }
+            cardVideo.textoMuted("Produto inteiro, transições suaves, trilha animada CC0 e legendas sincronizadas com a voz PT-BR.")
         } else {
             val aguardandoVideo = atual.estado in listOf(
                 Estado.AGUARDANDO_INICIO.name, Estado.PENDENTE.name, Estado.PREPARANDO.name, Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name, Estado.ERRO.name

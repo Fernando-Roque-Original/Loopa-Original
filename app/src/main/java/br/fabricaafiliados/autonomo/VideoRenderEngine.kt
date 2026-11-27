@@ -19,8 +19,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 internal class VideoRenderEngine(private val contexto: Context) {
-    private data class TrechoAudio(val clima: ClimaCena, val duracao: Double)
-    private var trechos = emptyList<TrechoAudio>()
+    private var trechos = emptyList<TrechoSincronizado>()
     suspend fun renderizar(imagens: List<File>, roteiro: String, pasta: File, cenas: List<CenaNarracao> = emptyList()): File {
         VolumeAutomacao.zerar(contexto)
         val wav = File(pasta, "fala.wav")
@@ -43,11 +42,23 @@ internal class VideoRenderEngine(private val contexto: Context) {
         val totalStr = String.format(Locale.ROOT, "%.2f", total)
 
         val saida = File(pasta, "video.mp4")
+        val trechosLegenda = trechos.ifEmpty {
+            val env = SincronizadorLegendaVoz.analisarWav(semSilencio)
+            listOf(
+                TrechoSincronizado(
+                    texto = roteiro,
+                    clima = ClimaCena.PROCESSO,
+                    duracaoTotalSeg = duracao,
+                    inicioFalaSeg = env?.inicioFalaSeg ?: 0.0,
+                    fimFalaSeg = env?.fimFalaSeg ?: duracao,
+                    pausasInternasSeg = env?.pausasInternasSeg.orEmpty(),
+                )
+            )
+        }
         val legenda = File(pasta, "legenda.ass").apply {
             writeText(
-                LegendasAss.gerar(
-                    roteiro = roteiro,
-                    centesimosLegenda = (plano.duracaoFalaFinalSeg * 100).toInt(),
+                LegendasAss.gerarSincronizado(
+                    trechos = trechosLegenda,
                     fechamento = true,
                     centesimosVideo = (total * 100).toInt(),
                 )
@@ -59,13 +70,19 @@ internal class VideoRenderEngine(private val contexto: Context) {
         fun num(v: Double) = String.format(Locale.ROOT, "%.5f", v)
 
         // Renderiza cada cena isoladamente (3 entradas, sem split/concat simultâneo)
-        // para impedir o acúmulo de centenas de quadros 1080x1920 em RAM no FFmpeg.
+        // com sobra de overlap para transições xfade em pares (pico de RAM ~90–120 MB).
+        val usarTransicao = planoCenas.size > 1 && planoCenas.all { it.duracaoSeg >= 0.70 }
+        val overlap = if (usarTransicao) MotionDesignLocal.DURACAO_TRANSICAO_SEG else 0.0
+        val duracoesCena = planoCenas.mapIndexed { idx, cena ->
+            cena.duracaoSeg + if (usarTransicao && idx < planoCenas.lastIndex) overlap else 0.0
+        }
         val arquivosCena = planoCenas.mapIndexed { idx, cena ->
             val slide = camadas.slides[cena.foto]
-            val durIn = String.format(Locale.ROOT, "%.3f", cena.duracaoSeg + 0.12)
-            val durOut = num(cena.duracaoSeg)
+            val durCena = duracoesCena[idx]
+            val durIn = String.format(Locale.ROOT, "%.3f", durCena + 0.14)
+            val durOut = num(durCena)
             val arquivoCena = File(pasta, "cena-$idx.mp4")
-            val filtroCena = MotionDesignLocal.montarFiltroCena(cena.foto, cena.duracaoSeg)
+            val filtroCena = MotionDesignLocal.montarFiltroCena(cena.foto, durCena, indiceCena = idx)
             ffmpeg(listOf(
                 "-nostdin", "-y", "-threads", "2",
                 "-loop", "1", "-framerate", "30", "-t", durIn, "-i", slide.fundo.path,
@@ -77,64 +94,143 @@ internal class VideoRenderEngine(private val contexto: Context) {
             ))
             arquivoCena
         }
-        val listaCenas = File(pasta, "cenas.txt").apply {
-            writeText(arquivosCena.joinToString("\n") { "file '${it.path.replace("'", "'\\''")}'" })
-        }
+
+        val videoBase = if (usarTransicao) {
+            runCatching { encadearComTransicoes(arquivosCena, duracoesCena, overlap, pasta) }
+                .onFailure { FabricaLog.w("VideoRenderEngine", "Transição xfade indisponível (${it.message}); usando corte direto.") }
+                .getOrNull()
+        } else null
+
         val fadeOutSt = (total - 0.22).coerceAtLeast(0.5)
         val filtroFinal = "[0:v]fps=30,setpts=PTS-STARTPTS,ass=filename=$caminhoAss:fontsdir=/system/fonts," +
             "fade=t=out:st=${num(fadeOutSt)}:d=0.22[v];" +
             "[1:a]atempo=${num(tempo)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000," +
             "alimiter=limit=0.84:level=false,apad,atrim=duration=${num(total)}[a]"
-        ffmpeg(listOf(
-            "-nostdin", "-y", "-threads", "2",
-            "-f", "concat", "-safe", "0", "-i", listaCenas.path,
-            "-i", semSilencio.path,
-            "-filter_complex_threads", "2", "-filter_complex", filtroFinal,
-            "-map", "[v]", "-map", "[a]", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12",
-            "-b:v", "5M", "-r", "30", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
-            "-map_metadata", "-1", "-t", totalStr, saida.path,
-        ))
+        if (videoBase != null && videoBase.isFile) {
+            ffmpeg(listOf(
+                "-nostdin", "-y", "-threads", "2",
+                "-i", videoBase.path,
+                "-i", semSilencio.path,
+                "-filter_complex_threads", "2", "-filter_complex", filtroFinal,
+                "-map", "[v]", "-map", "[a]", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12",
+                "-b:v", "5M", "-r", "30", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+                "-map_metadata", "-1", "-t", totalStr, saida.path,
+            ))
+            videoBase.delete()
+        } else {
+            val listaCenas = File(pasta, "cenas.txt").apply {
+                writeText(arquivosCena.joinToString("\n") { "file '${it.path.replace("'", "'\\''")}'" })
+            }
+            ffmpeg(listOf(
+                "-nostdin", "-y", "-threads", "2",
+                "-f", "concat", "-safe", "0", "-i", listaCenas.path,
+                "-i", semSilencio.path,
+                "-filter_complex_threads", "2", "-filter_complex", filtroFinal,
+                "-map", "[v]", "-map", "[a]", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12",
+                "-b:v", "5M", "-r", "30", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+                "-map_metadata", "-1", "-t", totalStr, saida.path,
+            ))
+            listaCenas.delete()
+        }
         arquivosCena.forEach { it.delete() }
-        listaCenas.delete()
         verificarSaida(saida)
         return adicionarTrilha(saida, pasta, roteiro)
+    }
+
+    /** Encadeia cenas 2 a 2 com `xfade`, mantendo no máximo 2 decodificadores simultâneos em RAM. */
+    private suspend fun encadearComTransicoes(
+        arquivosCena: List<File>,
+        duracoes: List<Double>,
+        transicaoSeg: Double,
+        pasta: File,
+    ): File {
+        if (arquivosCena.size == 1) return arquivosCena.single()
+        var atual = arquivosCena[0]
+        var durAtual = duracoes[0]
+        for (i in 1 until arquivosCena.size) {
+            val proximo = arquivosCena[i]
+            val durProximo = duracoes[i]
+            val intermediario = File(pasta, "transicao-$i.mp4")
+            val transicao = MotionDesignLocal.escolherTransicao(i - 1)
+            val filtro = MotionDesignLocal.montarFiltroTransicaoPar(durAtual, transicaoSeg, transicao)
+            val novaDur = (durAtual + durProximo - transicaoSeg).coerceAtLeast(0.5)
+            ffmpeg(listOf(
+                "-nostdin", "-y", "-threads", "2",
+                "-i", atual.path,
+                "-i", proximo.path,
+                "-filter_complex_threads", "2", "-filter_complex", filtro,
+                "-map", "[v]", "-an", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12",
+                "-b:v", "5M", "-r", "30", "-t", String.format(Locale.ROOT, "%.5f", novaDur), intermediario.path,
+            ))
+            if (i > 1) atual.delete()
+            atual = intermediario
+            durAtual = novaDur
+        }
+        return atual
     }
 
     suspend fun montarClipesFlow(clipes: List<File>, roteiro: String, pasta: File, manterAudio: Boolean = false, manterLegendas: Boolean = false, cenas: List<CenaNarracao> = emptyList()): File {
         require(clipes.size in 1..2)
         clipes.forEach { validarClipeFlow(it) }
         val wav = File(pasta, "fala-flow.wav")
-        val duracaoFonte = clipes.sumOf { FFprobeKit.getMediaInformation(it.path).mediaInformation?.duration?.toDoubleOrNull()
-            ?: error("Não foi possível medir o vídeo.") }
+        val duracoesClipes = clipes.map {
+            FFprobeKit.getMediaInformation(it.path).mediaInformation?.duration?.toDoubleOrNull()
+                ?: error("Não foi possível medir o vídeo.")
+        }
+        val duracaoFonte = duracoesClipes.sum()
         val duracao: Double
         if (manterAudio) {
             check(clipes.size == 1 && FFprobeKit.getMediaInformation(clipes.single().path).mediaInformation?.streams?.any {
                 it.type == "audio"
             } == true) { "O vídeo não contém áudio para preservar. Refaça a geração com voz ou importe um vídeo com áudio." }
             duracao = duracaoFonte
+            trechos = emptyList()
         } else {
             narrar(roteiro, wav, cenas)
             duracao = FFprobeKit.getMediaInformation(wav.path).mediaInformation?.duration?.toDoubleOrNull()
                 ?: error("A voz não produziu áudio utilizável.")
         }
-        val total = maxOf(10.1, duracaoFonte, duracao + if (manterAudio) 0.0 else 0.15)
+        val overlapFlow = if (clipes.size == 2) 0.35 else 0.0
+        val duracaoFonteUtil = (duracaoFonte - overlapFlow).coerceAtLeast(1.0)
+        val total = maxOf(10.1, duracaoFonteUtil, duracao + if (manterAudio) 0.0 else 0.15)
         val tempo = 1.0
         fun numero(n: Double) = String.format(Locale.ROOT, "%.5f", n)
         val duracaoFalaFinal = (duracao / tempo).coerceAtMost(total)
         val ass = File(pasta, "flow.ass").apply {
             writeText(
-                LegendasAss.gerar(
-                    roteiro = roteiro,
-                    centesimosLegenda = (duracaoFalaFinal * 100).toInt(),
-                    fechamento = true,
-                    centesimosVideo = (total * 100).toInt(),
-                )
+                if (!manterAudio && trechos.isNotEmpty()) {
+                    LegendasAss.gerarSincronizado(
+                        trechos = trechos,
+                        fechamento = true,
+                        centesimosVideo = (total * 100).toInt(),
+                    )
+                } else {
+                    LegendasAss.gerar(
+                        roteiro = roteiro,
+                        centesimosLegenda = (duracaoFalaFinal * 100).toInt(),
+                        fechamento = true,
+                        centesimosVideo = (total * 100).toInt(),
+                    )
+                }
             )
         }
-        val filtros = clipes.indices.joinToString(";") { i ->
-            "[$i:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
-                "setsar=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${numero(total)},trim=duration=${numero(total / clipes.size)}[v$i]"
-        } + ";" + clipes.indices.joinToString("") { "[v$it]" } + "concat=n=${clipes.size}:v=1:a=0[j];[j]" +
+        val filtroVideo = if (clipes.size == 2) {
+            val durC0 = ((total + overlapFlow) / 2.0).coerceAtLeast(1.5)
+            val durC1 = (total + overlapFlow - durC0).coerceAtLeast(1.5)
+            val offset = (durC0 - overlapFlow).coerceAtLeast(0.5)
+            "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
+                "eq=contrast=1.03:saturation=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
+                "tpad=stop_mode=clone:stop_duration=${numero(durC0)},trim=duration=${numero(durC0)}[v0];" +
+                "[1:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
+                "eq=contrast=1.03:saturation=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
+                "tpad=stop_mode=clone:stop_duration=${numero(durC1)},trim=duration=${numero(durC1)}[v1];" +
+                "[v0][v1]xfade=transition=smoothleft:duration=${numero(overlapFlow)}:offset=${numero(offset)},format=yuv420p[j]"
+        } else {
+            "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
+                "eq=contrast=1.03:saturation=1.06,setsar=1,setpts=PTS-STARTPTS," +
+                "tpad=stop_mode=clone:stop_duration=${numero(total)},trim=duration=${numero(total)}[j]"
+        }
+        val filtros = "$filtroVideo;[j]" +
             (if (manterLegendas) "" else "ass=filename=${ass.path}:fontsdir=/system/fonts,") +
             "fade=t=out:st=${numero(total - .22)}:d=0.18[v];" +
             "[${if (manterAudio) 0 else clipes.size}:a]atempo=${numero(tempo)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.84:level=false,apad,atrim=duration=${numero(total)}[a]"
@@ -147,15 +243,17 @@ internal class VideoRenderEngine(private val contexto: Context) {
         return if (manterAudio) saida else adicionarTrilha(saida, pasta, roteiro)
     }
 
-    /** Trilha segue os tempos reais dos WAVs, sem alterar imagens ou fatos do anúncio. */
+    /** Trilha animada CC0 segue os tempos reais dos WAVs, sem alterar imagens ou fatos do anúncio. */
     private suspend fun adicionarTrilha(video: File, pasta: File, roteiro: String): File {
         val duracao = duracaoAudio(video)
         val cenas = if (trechos.isNotEmpty()) trechos else {
             val plano = PlanoNarracao.resolver(roteiro)
-            plano.mapIndexed { i, cena -> TrechoAudio(ClimaCena.resolver(cena, i, plano.size), duracao / plano.size) }
+            plano.mapIndexed { i, cena ->
+                TrechoSincronizado(cena.texto, ClimaCena.resolver(cena, i, plano.size), duracao / plano.size)
+            }
         }
         val faixas = cenas.map { TrilhaInstrumental.paraClima(it.clima) }
-        val duracoes = cenas.map { it.duracao }.toMutableList()
+        val duracoes = cenas.map { it.duracaoTotalSeg }.toMutableList()
         duracoes[duracoes.lastIndex] += (duracao - duracoes.sum()).coerceAtLeast(0.0)
         val blocos = TrilhaInstrumental.agruparBlocos(faixas, duracoes)
         // Mantém evidência da direção e da continuidade da música no diretório da montagem.
@@ -173,7 +271,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
             val bloco = File(pasta, "trilha-bloco-$i.wav")
             val fade = minOf(.12, d / 4)
             ffmpeg(listOf("-nostdin", "-y", "-stream_loop", "-1", "-i", fonte.path, "-af",
-                "loudnorm=I=-34:TP=-9:LRA=7,aresample=48000,aformat=channel_layouts=stereo," +
+                "loudnorm=I=-25:TP=-6:LRA=7,aresample=48000,aformat=channel_layouts=stereo," +
                     "atrim=duration=${n(d)},asetpts=PTS-STARTPTS,afade=t=in:d=${n(fade)}," +
                     "afade=t=out:st=${n(d - fade)}:d=${n(fade)}",
                 "-c:a", "pcm_s16le", bloco.path))
@@ -188,7 +286,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
             "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
             "-t", n(duracao), "-movflags", "+faststart", "-map_metadata", "-1", saida.path))
         verificarSaida(saida)
-        FabricaLog.i("TrilhaInstrumental", "${cenas.size} cenas, ${blocos.size} blocos musicais; ducking pela voz isolada.")
+        FabricaLog.i("TrilhaInstrumental", "${cenas.size} cenas, ${blocos.size} blocos musicais animados; ducking pela voz isolada.")
         return saida
     }
 
@@ -283,7 +381,21 @@ internal class VideoRenderEngine(private val contexto: Context) {
                     "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", ativo.path))
             }
         }
-        trechos = ativos.mapIndexed { i, f -> TrechoAudio(ClimaCena.resolver(plano[i], i, plano.size), duracaoAudio(f)) }
+        trechos = ativos.mapIndexed { i, f ->
+            val durTotal = duracaoAudio(f)
+            val env = SincronizadorLegendaVoz.analisarWav(f)
+            val pausaFinal = if (i == plano.lastIndex) 0.0 else 0.12
+            val inicioFala = env?.inicioFalaSeg ?: 0.0
+            val fimFala = env?.fimFalaSeg ?: (durTotal - pausaFinal).coerceAtLeast(inicioFala + 0.10)
+            TrechoSincronizado(
+                texto = plano[i].texto,
+                clima = ClimaCena.resolver(plano[i], i, plano.size),
+                duracaoTotalSeg = durTotal,
+                inicioFalaSeg = inicioFala,
+                fimFalaSeg = fimFala,
+                pausasInternasSeg = env?.pausasInternasSeg.orEmpty(),
+            )
+        }
         concatenar(ativos, destino, 24000, "mono")
     }
 

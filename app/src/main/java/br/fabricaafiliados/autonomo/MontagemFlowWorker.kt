@@ -42,7 +42,8 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             val foto = (base.usadas + base.aprovadas).map(::File).firstOrNull(File::isFile)
                 ?: error("Foto real do produto indisponível.")
             val referencias = if (pacote.motor == "gemini" || pacote.referenciasMultiplas) ReferenciasGemini.selecionar(base) else listOf(foto)
-            val tituloProduto = dao.produto(item.produtoId)?.titulo.orEmpty()
+            val produtoObj = dao.produto(item.produtoId)
+            val tituloProduto = produtoObj?.titulo.orEmpty()
 
             val clipesBrutos = if (pacote.motor == "local") emptyList()
                 else (0 until pacote.prompts.size).map { FlowRepositorio.clipe(c, id, it) }
@@ -59,6 +60,7 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
 
             // Sempre monta o vídeo com produto + áudio/legendas (mesmo se a IA reprovou)
             // para que o operador possa assistir e escolher qualquer versão gerada na conferência.
+            val usarVozNativaGemini = pacote.motor == "gemini" && pacote.vozNoGemini
             val bruto = if (pacote.motor == "local") {
                 val fotos = base.usadas.map(::File).filter(File::isFile)
                     .ifEmpty { base.aprovadas.map(::File).filter(File::isFile).take(3) }
@@ -69,12 +71,33 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                     clipes = clipesBrutos,
                     roteiro = item.roteiro.orEmpty(),
                     pasta = pasta,
-                    manterAudio = pacote.motor == "gemini" && pacote.vozNoGemini,
+                    manterAudio = usarVozNativaGemini,
+                    // Quando mantém a voz nativa do Gemini, não queima legenda do roteiro escrito para
+                    // impedir divergência entre o texto na tela e a fala gerada pelo modelo.
+                    manterLegendas = usarVozNativaGemini,
                     cenas = cenas,
                 )
             }
             val video = render.incorporarProduto(bruto, foto, pasta)
             val sha = render.hash(video)
+
+            // Camada intermediária determinística (sem IA) + IA quando inconclusivo:
+            // garante que o vídeo montado corresponde fisicamente ao produto da postagem.
+            val verifVideo = if (produtoObj != null) {
+                VerificadorVideoProduto.conferirArquivo(
+                    c = c,
+                    postagemId = id,
+                    produto = produtoObj,
+                    arquivoVideo = video,
+                    fotosProduto = referencias,
+                    shaEsperado = sha,
+                    permitirIa = false,
+                    usarCache = false,
+                )
+            } else null
+            if (verifVideo != null && !verifVideo.aprovado && verifVideo.metodo == "LOCAL_SEM_IA") {
+                error("Conferência Produto×Vídeo bloqueou a montagem: ${verifVideo.motivo}")
+            }
 
             val seraSelecionadoAgora = acaoRevisao == null || acaoRevisao == AcaoRevisaoVisual.APROVAR || acaoRevisao == AcaoRevisaoVisual.PARAR
             runCatching {
@@ -106,6 +129,8 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                     "Análise visual: produto confirmado nas cenas. ${parecer.motivo}$avisoOpcoes"
                 pacote.correcoesVisuais.isNotEmpty() ->
                     "Montagem local concluída após reprovação da IA$avisoOpcoes. Você pode escolher entre os vídeos gerados na conferência."
+                verifVideo?.aprovado == true ->
+                    "Conferência Produto×Vídeo OK (${verifVideo.metodo})$avisoOpcoes."
                 else -> if (totalCandidatos > 1) "$totalCandidatos opções de vídeo disponíveis na conferência." else null
             }
             check(dao.salvarMontagemFlow(id, exportado.toString(), sha, System.currentTimeMillis(), detalhe) == 1) {

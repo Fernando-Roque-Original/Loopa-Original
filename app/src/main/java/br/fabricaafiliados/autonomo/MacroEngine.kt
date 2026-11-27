@@ -1017,18 +1017,52 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
         val alvo: BuscaProgressivaProduto.CardProdutoResultado? = when {
             usandoCurtidos -> {
                 check(abaCurtidosConfirmada(pacote)) { "A aba Curtidos deixou de estar selecionada." }
-                val primeiro = avaliacao.primeiroBotao ?: error("Nenhum produto apareceu na aba Curtidos.")
-                check(VinculoExatoProduto.textoCompativel(primeiro.textoCard, tituloProduto)) {
-                    "O curtido mais recente não corresponde ao anúncio. Nenhum produto será vinculado."
-                }
                 check(fotosBase.isNotEmpty()) { "Sem foto aprovada para conferir o curtido. Confira o anúncio antes de publicar." }
-                val visual = svc.identificarProdutoVisualmente(tituloProduto, listOf(primeiro), candidatosAtuais, fotosBase)
-                check(VinculoExatoProduto.podeSelecionar(primeiro.textoCard, tituloProduto,
-                    vars["LOJA_ID"], vars["ITEM_ID"], curtidaRenovada = curtidaRenovada,
-                    confirmadoVisual = visual.confirmado, nomeLoja = vars["NOME_LOJA"])) {
-                    "O curtido não confirmou identidade visual e anúncio. Publicação interrompida."
+
+                suspend fun procurarNosCurtidosVisiveis(
+                    cards: List<BuscaProgressivaProduto.CardProdutoResultado>,
+                    cands: List<CandidatoNo>,
+                ): BuscaProgressivaProduto.CardProdutoResultado? {
+                    val compativeisTexto = cards.filter { VinculoExatoProduto.textoCompativel(it.textoCard, tituloProduto) }
+                    for (cand in compativeisTexto) {
+                        val visual = svc.identificarProdutoVisualmente(tituloProduto, listOf(cand), cands, fotosBase)
+                        if (VinculoExatoProduto.podeSelecionar(
+                                cand.textoCard, tituloProduto,
+                                vars["LOJA_ID"], vars["ITEM_ID"],
+                                curtidaRenovada = curtidaRenovada,
+                                confirmadoVisual = visual.confirmado,
+                                nomeLoja = vars["NOME_LOJA"],
+                            )
+                        ) {
+                            return cand
+                        }
+                    }
+                    return null
                 }
-                primeiro
+
+                var encontradoCurtido = procurarNosCurtidosVisiveis(avaliacao.botoesAdicionar, candidatosAtuais)
+                if (encontradoCurtido == null) {
+                    // Cache de "Minhas Curtidas" da Shopee pode demorar 1–2s para refletir o coração recém-clicado.
+                    // Toca novamente em "Mais Recente" para forçar recarga e reavalia os cards visíveis.
+                    val recente = candidatosAtuais.firstOrNull {
+                        it.visible && it.enabled && it.texto.equals("Mais Recente", true)
+                    }
+                    if (recente != null) {
+                        val rx = recente.caixa.centerX.toFloat() / tela.x
+                        val ry = recente.caixa.centerY.toFloat() / tela.y
+                        runCatching { gesto(pacote, rx, ry, rx, ry, 85) }
+                        delay(1_600)
+                        val (candsRefresh, mapaRefresh) = svc.coletarCandidatosComMapa(pacote)
+                        candidatosAtuais = candsRefresh
+                        mapaAtual = mapaRefresh
+                        avaliacao = BuscaProgressivaProduto.avaliarTela(candsRefresh, tituloProduto, tela.x, tela.y)
+                        encontradoCurtido = procurarNosCurtidosVisiveis(avaliacao.botoesAdicionar, candsRefresh)
+                    }
+                }
+                encontradoCurtido ?: error(
+                    "produto_exato_nao_encontrado: Produto do anúncio não apareceu na aba Curtidos " +
+                        "(pode estar sem comissão/elegibilidade no Shopee Vídeo). Nenhum produto será vinculado."
+                )
             }
             confirmadoAntes != null && avaliacao.botoesAdicionar.isNotEmpty() -> {
                 avaliacao.botoesAdicionar.firstOrNull {
