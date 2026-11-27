@@ -307,6 +307,35 @@ class SetupWizardActivity : Tela() {
             "Usado para exibir os controles de gravação sobre outros apps.",
             overlayOk
         ) { abrir(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pacoteUri())) }
+
+        if (ehXiaomi()) cardAvisoMiui()
+    }
+
+    /** Xiaomi/Redmi/POCO (MIUI/HyperOS) matam o app e derrubam a acessibilidade mesmo com tudo autorizado. */
+    private fun ehXiaomi() = Build.MANUFACTURER.lowercase() in setOf("xiaomi", "redmi", "poco")
+
+    private fun cardAvisoMiui() {
+        val sc = cardPermissoes.subcard()
+        sc.texto("⚠️ Celular Xiaomi / Redmi / POCO", cor = COR_AMBER_TEXTO, tamanhoSp = 14f)
+        sc.textoMuted(
+            "O MIUI fecha a Loopa sozinho e desliga a acessibilidade, principalmente depois de atualizar o app. " +
+                "Faça uma vez:\n" +
+                "1. Ligue a Inicialização automática da Loopa.\n" +
+                "2. Em Economia de bateria, escolha Sem restrições.\n" +
+                "3. Nos apps recentes, segure a Loopa e toque no cadeado 🔒.\n" +
+                "4. Não arraste a Loopa para fora dos recentes.\n" +
+                "Se a acessibilidade aparecer como pendente após atualizar, desligue e ligue de novo."
+        )
+        sc.botaoSecundario("🚀 Abrir Inicialização automática") {
+            val autostart = Intent().setComponent(ComponentName("com.miui.securitycenter",
+                "com.miui.permcenter.autostart.AutoStartManagementActivity"))
+            try { startActivity(autostart) } catch (_: Exception) {
+                abrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pacoteUri()))
+            }
+        }
+        sc.botaoSecundario("🔋 Abrir configurações do app") {
+            abrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pacoteUri()))
+        }
     }
 
     private fun itemPermissao(titulo: String, desc: String, ok: Boolean, acao: () -> Unit) {
