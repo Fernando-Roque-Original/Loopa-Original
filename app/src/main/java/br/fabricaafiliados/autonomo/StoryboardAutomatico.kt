@@ -79,29 +79,44 @@ internal object StoryboardImagemFlow {
             confirmarDownload()
             StoryboardAutomatico.aguardarDownload(svc, p, conferir); return
         }
-        ui.projeto(projeto, criarSeAusente = r.fase == FaseImagemStoryboard.PREPARAR)
-        ui.imagens()
-        if (r.fase == FaseImagemStoryboard.PREPARAR) {
-            val item = requireNotNull(FabricaDb.obter(svc).dao().postagem(p.id))
-            val foto = withContext(Dispatchers.IO) {
-                ReferenciasGemini.paraFlow(svc, p.id, FotosBase.Conjunto.de(item.fotosBase), multiplas = true)
+        var trocasConta = 0
+        val maxTrocas = RotacaoContasFlow.limiteTrocas(ContasFlow.efetivas(svc).size)
+        while (r.fase == FaseImagemStoryboard.PREPARAR) {
+            try {
+                ui.projeto(projeto, criarSeAusente = true)
+                ui.imagens()
+                val item = requireNotNull(FabricaDb.obter(svc).dao().postagem(p.id))
+                val foto = withContext(Dispatchers.IO) {
+                    ReferenciasGemini.paraFlow(svc, p.id, FotosBase.Conjunto.de(item.fotosBase), multiplas = true)
+                }
+                val hash = withContext(Dispatchers.IO) {
+                    FlowRepositorio.exportarFoto(svc, p.id, foto, preservarOutras = true, forcarTopo = true)
+                    VideoRenderEngine(svc).hash(foto)
+                }
+                var recursos = ui.nos().filter(ui::ehRecursoValido)
+                check(recursos.size <= 1) { "O projeto de imagem tem recursos sem recibo; confira o Storyboard." }
+                if (recursos.isEmpty()) {
+                    ui.anexar("FAB-FLOW-${p.id}-${hash.take(12)}.${foto.extension}")
+                    recursos = ui.nos().filter(ui::ehRecursoValido)
+                }
+                val referencia = recursos.single()
+                check(RecursosFlow.interpretar(referencia.contentDesc)?.quantidade == 1) { "O projeto de imagem já tem resultado sem recibo." }
+                ui.prepararGeracaoStoryboard(p.promptStoryboard, referencia.contentDesc)
+                conferir()
+                salvar(r.armar(setOf(referencia.contentDesc), System.currentTimeMillis()))
+                ui.gerar(p.promptStoryboard)
+            } catch (e: FlowSemCreditosException) {
+                val fasePersistida = withContext(Dispatchers.IO) { StoryboardStore.obter(svc, p).fase }
+                if (fasePersistida == FaseImagemStoryboard.PREPARAR && trocasConta < maxTrocas) {
+                    FabricaLog.w("FlowAuto", "Créditos esgotados no Flow ao preparar imagem Storyboard; tentando alternar conta (${trocasConta + 1}/$maxTrocas).")
+                    val trocou = runCatching { ui.trocarContaFlow(svc, marcarSemCreditos = true) }.getOrDefault(false)
+                    if (trocou) {
+                        trocasConta++
+                        continue
+                    }
+                }
+                throw e
             }
-            val hash = withContext(Dispatchers.IO) {
-                FlowRepositorio.exportarFoto(svc, p.id, foto, preservarOutras = true, forcarTopo = true)
-                VideoRenderEngine(svc).hash(foto)
-            }
-            var recursos = ui.nos().filter(ui::ehRecursoValido)
-            check(recursos.size <= 1) { "O projeto de imagem tem recursos sem recibo; confira o Storyboard." }
-            if (recursos.isEmpty()) {
-                ui.anexar("FAB-FLOW-${p.id}-${hash.take(12)}.${foto.extension}")
-                recursos = ui.nos().filter(ui::ehRecursoValido)
-            }
-            val referencia = recursos.single()
-            check(RecursosFlow.interpretar(referencia.contentDesc)?.quantidade == 1) { "O projeto de imagem já tem resultado sem recibo." }
-            ui.prepararGeracaoStoryboard(p.promptStoryboard, referencia.contentDesc)
-            conferir()
-            salvar(r.armar(setOf(referencia.contentDesc), System.currentTimeMillis()))
-            ui.gerar(p.promptStoryboard)
         }
         if (r.fase == FaseImagemStoryboard.ENVIO_ARMADO) {
             ui.projeto(projeto, criarSeAusente = false)
@@ -109,7 +124,7 @@ internal object StoryboardImagemFlow {
             for (tentativa in 0 until 100) {
                 conferir()
                 val nos = ui.todosNos()
-                val texto = nos.filterNot { it.editable }.joinToString("\n") { it.texto + " " + it.contentDesc }
+                val texto = ui.textoVisivelNaoEditavel(nos)
                 check(!RecusaGeracao.ehLimiteCota(texto)) { "Flow sem créditos para imagem. O envio foi preservado." }
                 check(nos.none { it.contentDesc.startsWith("Failed", true) || it.contentDesc.startsWith("Falhou", true) }) { "Flow não gerou a imagem. Confira o projeto preservado." }
                 val resultados = nos.filter { ui.ehRecursoValido(it) && RecursosFlow.novo(it.contentDesc, r.referencias) }

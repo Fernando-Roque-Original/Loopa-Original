@@ -101,4 +101,54 @@ class ImportacaoLojaShopeeTest {
         }
         assertTrue(ex.message.orEmpty().contains("API de Afiliados Shopee"))
     }
+
+    @Test fun marcaCatalogoParcialQuandoPaginaSeguinteFalhaComSystemError() {
+        val pag1 = (1..50).map { oferta(itemId = (3000 + it).toString(), vendas = it) }
+        val apiParcial = object : CatalogoShopee {
+            override fun ofertas(itemId: String?, shopId: String?, keyword: String?, page: Int, limit: Int, fresco: Boolean, sortType: Int?, listType: Int?, isAMSSeller: Boolean?, isKeySeller: Boolean?, productCatId: Long?): List<OfertaShopee> {
+                if (page == 1) return pag1
+                throw ErroShopeeApi(transitorio = true, mensagem = "Erro temporário na API da Shopee (código 10000). Tente novamente em instantes.")
+            }
+            override fun feeds(modo: String) = emptyList<FeedShopee>()
+            override fun dadosFeed(id: String, offset: Int, limit: Int) = PaginaFeed(emptyList(), offset, limit, 0, false, 0)
+            override fun lojas(keyword: String?, page: Int, sortType: Int?, isKeySeller: Boolean?) = emptyList<LojaOfertaShopee>()
+            override fun conversoes(inicio: Long, fim: Long, scrollId: String?) = PaginaConversoes(emptyList(), false, null)
+            override fun linkCurto(origem: String, subIds: List<String>) = "https://s.shopee.com.br/x"
+        }
+
+        val resultado = ImportacaoLojaShopee.buscarProdutosDaLoja(
+            entradaBruta = "https://shopee.com.br/shop/1592052667",
+            api = apiParcial,
+            resolverLink = { _, _ -> IdentidadeLojaShopee("1592052667") },
+        )
+        assertEquals(50, resultado.produtos.size)
+        assertTrue(resultado.catalogoParcial)
+        assertTrue(resultado.avisoParcial.orEmpty().contains("Catálogo parcial", ignoreCase = true))
+        assertTrue(resultado.avisoParcial.orEmpty().contains("página 2", ignoreCase = true))
+
+        val tituloParcial = DialogoProdutosLoja.formatarTitulo(resultado.nomeLoja, 50, 0, resultado.catalogoParcial)
+        assertTrue(tituloParcial.contains("catálogo parcial", ignoreCase = true))
+        val tituloCompleto = DialogoProdutosLoja.formatarTitulo(resultado.nomeLoja, 50, 0, catalogoParcial = false)
+        assertFalse(tituloCompleto.contains("catálogo parcial", ignoreCase = true))
+    }
+
+    @Test fun falhaNaPrimeiraPaginaPropagaErroSemFingirCatalogoParcial() {
+        val apiQuebrada = object : CatalogoShopee {
+            override fun ofertas(itemId: String?, shopId: String?, keyword: String?, page: Int, limit: Int, fresco: Boolean, sortType: Int?, listType: Int?, isAMSSeller: Boolean?, isKeySeller: Boolean?, productCatId: Long?): List<OfertaShopee> {
+                throw ErroShopeeApi(transitorio = true, mensagem = "Erro temporário na API da Shopee (código 10000).")
+            }
+            override fun feeds(modo: String) = emptyList<FeedShopee>()
+            override fun dadosFeed(id: String, offset: Int, limit: Int) = PaginaFeed(emptyList(), offset, limit, 0, false, 0)
+            override fun lojas(keyword: String?, page: Int, sortType: Int?, isKeySeller: Boolean?) = emptyList<LojaOfertaShopee>()
+            override fun conversoes(inicio: Long, fim: Long, scrollId: String?) = PaginaConversoes(emptyList(), false, null)
+            override fun linkCurto(origem: String, subIds: List<String>) = "https://s.shopee.com.br/x"
+        }
+        assertThrows(ErroShopeeApi::class.java) {
+            ImportacaoLojaShopee.buscarProdutosDaLoja(
+                entradaBruta = "https://shopee.com.br/shop/1592052667",
+                api = apiQuebrada,
+                resolverLink = { _, _ -> IdentidadeLojaShopee("1592052667") },
+            )
+        }
+    }
 }

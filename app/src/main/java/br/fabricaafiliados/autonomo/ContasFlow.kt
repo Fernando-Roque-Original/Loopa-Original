@@ -65,19 +65,27 @@ internal object RotacaoContasFlow {
         emailAlvo: String? = null,
         permitidas: Set<String> = emptySet(),
     ): OpcaoContaFlow? {
-        if (!emailAlvo.isNullOrBlank()) {
-            val chaveAlvo = chave(emailAlvo)
-            val exata = opcoes.firstOrNull { it.chave == chaveAlvo && it.chave !in esgotadas }
-            if (exata != null) return exata
-        }
-        val filtradas = if (permitidas.isNotEmpty()) {
+        val disponiveis = if (permitidas.isNotEmpty()) {
             opcoes.filter { it.chave in permitidas && it.chave !in esgotadas }
         } else {
-            emptyList()
+            opcoes.filter { it.chave !in esgotadas }
         }
-        val disponiveis = filtradas.ifEmpty { opcoes.filter { it.chave !in esgotadas } }
+        if (!emailAlvo.isNullOrBlank()) {
+            val chaveAlvo = chave(emailAlvo)
+            val exata = disponiveis.firstOrNull { it.chave == chaveAlvo }
+            if (exata != null) return exata
+        }
         return disponiveis.firstOrNull { it.googleOne } ?: disponiveis.firstOrNull()
     }
+
+    fun temOutraDisponivel(
+        permitidas: Set<String>,
+        esgotadas: Set<String>,
+        chaveAtual: String?,
+    ): Boolean = if (permitidas.isEmpty()) true else permitidas.any { it != chaveAtual && it !in esgotadas }
+
+    fun limiteTrocas(totalContasConfiguradas: Int): Int =
+        maxOf(4, (totalContasConfiguradas - 1).coerceAtLeast(0))
 }
 
 /**

@@ -2082,9 +2082,10 @@ class PainelActivity : Tela() {
         val novos = resultado.produtos.filter { ImportacaoLojaShopee.chaveProduto(it) !in jaNaFilaChaves }
         val qtdJaNaFila = resultado.produtos.size - novos.size
         if (novos.isEmpty()) {
+            val detalheParcial = resultado.avisoParcial?.let { "\n\n⚠️ $it" }.orEmpty()
             AlertDialog.Builder(this)
-                .setTitle("🏪 ${resultado.nomeLoja}")
-                .setMessage("Todos os ${resultado.produtos.size} produto(s) encontrados desta loja já estão na sua fila.")
+                .setTitle("🏪 ${resultado.nomeLoja}" + if (resultado.catalogoParcial) " · catálogo parcial" else "")
+                .setMessage("Todos os ${resultado.produtos.size} produto(s) encontrados desta loja já estão na sua fila.$detalheParcial")
                 .setPositiveButton("Entendi", null)
                 .show()
             return
@@ -2127,10 +2128,14 @@ class PainelActivity : Tela() {
             return true
         }
 
-        val tituloResumo = "🏪 ${resultado.nomeLoja} (${novos.size} novos" +
-            (if (qtdJaNaFila > 0) ", $qtdJaNaFila já na fila)" else ")")
+        val tituloResumo = DialogoProdutosLoja.formatarTitulo(
+            nomeLoja = resultado.nomeLoja,
+            novos = novos.size,
+            jaNaFila = qtdJaNaFila,
+            catalogoParcial = resultado.catalogoParcial,
+        )
 
-        DialogoProdutosLoja.mostrar(this, tituloResumo, rotulos, marcados, ::executarImportacao)
+        DialogoProdutosLoja.mostrar(this, tituloResumo, rotulos, marcados, resultado.avisoParcial, ::executarImportacao)
     }
 
     companion object {

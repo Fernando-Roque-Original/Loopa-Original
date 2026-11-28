@@ -181,6 +181,7 @@ internal object RegrasUgc {
         Nunca troque por um nome genérico (ex: se o título é "Organizador Móvel Com 4
         Prateleiras", não escreva "organizador multiuso"). Sem o nome real a legenda
         deixa de casar com o produto vinculado no vídeo.
+        Quando o anúncio for um kit ou conjunto com quantidade numérica definida (ex.: Kit 4 ..., 6 unidades), cite essa quantidade exata de forma natural acompanhada de "unidades", "peças" ou da unidade do item (ex.: "4 peças", "4 unidades", "6 copos") TANTO no roteiro (e nas cenas) QUANTO logo na abertura da legenda. Nunca invente outra quantidade nem cite quantidades de atacado da descrição.
         Legenda com até 149 caracteres, zero emojis, frase curta com busca SEO e 2 ou 3 hashtags do nicho.
         Prompt visual em inglês para apresentação fiel do produto, vertical 9:16,
         sem acrescentar rosto, corpo, interface, marcas d'água ou logotipos sobrepostos. Preserve as marcas e estampas já impressas no produto, na posição fotografada.

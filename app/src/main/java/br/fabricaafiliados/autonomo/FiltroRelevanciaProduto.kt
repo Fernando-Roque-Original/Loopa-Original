@@ -6,7 +6,11 @@ internal data class RelevanciaProduto(val bloqueios: List<String>, val alertas: 
     val podeGarimpar: Boolean get() = bloqueios.isEmpty() && alertas.none { it.startsWith("Kit misto") || it.startsWith("Anúncio sortido") }
     val badges: List<String> get() = bloqueios.map { "RISCO RESTRITO: $it" } + alertas + listOfNotNull(quantidade?.let { "Kit com quantidade $it" })
     val instrucaoQuantidade: String get() = quantidade?.let {
-        "O anúncio contém exatamente $it unidades idênticas. Informe exatamente $it unidades na fala E na legenda; nunca invente ou altere a quantidade."
+        val un = if (it == 1) "1 unidade" else "$it unidades"
+        val pc = if (it == 1) "1 peça" else "$it peças"
+        "KIT NUMÉRICO OBRIGATÓRIO: este anúncio vende exatamente $un. " +
+            "Informe a quantidade exata de forma natural escrevendo explicitamente \"$un\", \"$pc\" ou \"$it\" seguido da unidade do produto (ex.: copos, potes, pratos, panos, pares) TANTO no roteiro (e nas cenas) QUANTO logo no início da legenda para não ser cortado. " +
+            "NUNCA mencione nenhuma outra contagem de unidades, peças ou pares (ignore qualquer menção a atacado, como \"a partir de 20 peças\", presente na descrição)."
     }.orEmpty()
 }
 

@@ -85,4 +85,28 @@ class ContasFlowEPausaTest {
         )
         assertEquals(RotacaoContasFlow.chave("gamma@gmail.com"), filtradaPermitida?.chave)
     }
+
+    @Test fun rotacaoContasFlowNaoEscapaDasPermitidasENaoDeslogaSemAlternativa() {
+        val nos = listOf(
+            no(0, desc = "Usar Conta Um a@gmail.com"),
+            no(1, desc = "Usar Conta Dois b@gmail.com"),
+            no(2, desc = "Usar Conta Extra fora@gmail.com Google One"),
+        )
+        val opcoes = RotacaoContasFlow.extrairOpcoes(nos)
+        val chaveA = RotacaoContasFlow.chave("a@gmail.com")
+        val chaveB = RotacaoContasFlow.chave("b@gmail.com")
+        val permitidas = setOf(chaveA, chaveB)
+
+        // Quando todas as permitidas estão esgotadas, não escolhe conta fora da lista.
+        assertNull(RotacaoContasFlow.escolherProxima(opcoes, esgotadas = setOf(chaveA, chaveB), permitidas = permitidas))
+        assertFalse(RotacaoContasFlow.temOutraDisponivel(permitidas, esgotadas = setOf(chaveB), chaveAtual = chaveA))
+        assertTrue(RotacaoContasFlow.temOutraDisponivel(permitidas, esgotadas = emptySet(), chaveAtual = chaveA))
+        assertTrue(RotacaoContasFlow.temOutraDisponivel(emptySet(), esgotadas = setOf(chaveA), chaveAtual = chaveA))
+
+        // Limite dinâmico acompanha quantidade de contas configuradas (ex.: 7 contas -> 6 trocas).
+        assertEquals(4, RotacaoContasFlow.limiteTrocas(0))
+        assertEquals(4, RotacaoContasFlow.limiteTrocas(3))
+        assertEquals(4, RotacaoContasFlow.limiteTrocas(5))
+        assertEquals(6, RotacaoContasFlow.limiteTrocas(7))
+    }
 }

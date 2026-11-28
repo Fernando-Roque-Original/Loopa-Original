@@ -413,23 +413,18 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         PausaAcao.retryCurto()
     }
 
-    /** Verifica créditos esgotados, dispensa alerta de saldo baixo e aceita aviso de política do Flow. */
-    suspend fun aceitarAvisoSePresente(): Boolean {
-        val todos = todosNos()
-        val textoCompleto = todos.filterNot { it.editable }
+    internal fun textoVisivelNaoEditavel(nos: List<CandidatoNo>): String =
+        nos.filter { it.visible && !it.editable }
             .flatMap { listOf(it.contentDesc, it.texto) }
             .filter(String::isNotBlank)
             .joinToString("\n")
+
+    /** Verifica créditos esgotados, dispensa alerta de saldo baixo e aceita aviso de política do Flow. */
+    suspend fun aceitarAvisoSePresente(): Boolean {
+        val todos = todosNos()
+        val textoCompleto = textoVisivelNaoEditavel(todos)
         val norm = RecusaGeracao.normalizar(textoCompleto)
-        if (norm.contains("creditos do google flow acabaram") ||
-            norm.contains("acabaram seus creditos") ||
-            norm.contains("sem creditos") ||
-            norm.contains("0 creditos") ||
-            norm.contains("creditos insuficientes") ||
-            norm.contains("out of credits") ||
-            norm.contains("insufficient credits") ||
-            norm.contains("no credits left")
-        ) {
+        if (RecusaGeracao.ehLimiteCota(textoCompleto)) {
             throw FlowSemCreditosException("Seus créditos diários do Google Flow acabaram nesta conta.")
         }
         val lista = nos()
@@ -1212,7 +1207,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         check(nos().none { it.contentDesc.startsWith("9:16\n") }) { "As configurações do Flow continuam abertas." }
 
         // Verifica explicitamente se o Flow avisou falta de créditos antes de esperar "Gerar"
-        val textosTela = todosNos().flatMap { listOf(it.texto, it.contentDesc) }.filter(String::isNotBlank).joinToString("\n")
+        val textosTela = textoVisivelNaoEditavel(todosNos())
         if (RecusaGeracao.confirmada(textosTela)) {
             if (RecusaGeracao.ehLimiteCota(textosTela)) throw FlowSemCreditosException("Google Flow sem créditos disponíveis.")
             error("Google Flow sem créditos disponíveis: ${textosTela.take(200)}")
@@ -1235,7 +1230,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
                     if (lbl.isBlank()) null else "$lbl(en=${n.enabled},clk=${n.clickable})"
                 }.take(12).joinToString("; ")
                 FabricaLog.w("FlowAuto", "Gerar não habilitou. Nós visíveis: [$resumo]")
-                val textosFinais = todosNos().flatMap { listOf(it.texto, it.contentDesc) }.filter(String::isNotBlank).joinToString("\n")
+                val textosFinais = textoVisivelNaoEditavel(todosNos())
                 if (RecusaGeracao.ehLimiteCota(textosFinais)) {
                     throw FlowSemCreditosException("Google Flow sem créditos disponíveis.")
                 }
@@ -1332,7 +1327,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
 
         configurarModoFlow(modoImagem = true)
 
-        val textosTela = todosNos().flatMap { listOf(it.texto, it.contentDesc) }.filter(String::isNotBlank).joinToString("\n")
+        val textosTela = textoVisivelNaoEditavel(todosNos())
         if (RecusaGeracao.confirmada(textosTela)) {
             if (RecusaGeracao.ehLimiteCota(textosTela)) throw FlowSemCreditosException("Google Flow sem créditos disponíveis.")
             error("Google Flow recusou o Storyboard: ${textosTela.take(200)}")
@@ -1369,7 +1364,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
 
         configurarModoFlow(modoImagem = false)
 
-        val textosTela = todosNos().flatMap { listOf(it.texto, it.contentDesc) }.filter(String::isNotBlank).joinToString("\n")
+        val textosTela = textoVisivelNaoEditavel(todosNos())
         if (RecusaGeracao.confirmada(textosTela)) {
             if (RecusaGeracao.ehLimiteCota(textosTela)) throw FlowSemCreditosException("Google Flow sem créditos disponíveis.")
             error("Google Flow sem créditos disponíveis: ${textosTela.take(200)}")
@@ -1401,7 +1396,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         val fim = SystemClock.elapsedRealtime() + 20_000
         while (SystemClock.elapsedRealtime() < fim) {
             val atuais = todosNos()
-            val texto = atuais.filterNot { it.editable }.flatMap { listOf(it.texto, it.contentDesc) }.joinToString("\n")
+            val texto = textoVisivelNaoEditavel(atuais)
             if (RecusaGeracao.ehLimiteCota(texto)) throw FlowSemCreditosException("O Flow informou falta de créditos.")
             check(!RecusaGeracao.confirmada(texto)) { "O Flow recusou a geração: ${texto.take(240)}" }
             if (atuais.any { it.contentDesc.contains("Gerando", true) || it.contentDesc.contains("Generating", true) } ||
@@ -1489,6 +1484,14 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
                 voltar()
                 FabricaLog.i("ContasFlow", "Google Flow já está na conta alvo (chave=$chaveAnterior); troca dispensada.")
                 return true
+            }
+            val permitidasPrevias = ContasFlow.chavesPermitidas(c)
+            val ignoradasPrevias = ContasFlow.esgotadasHoje(c) + chaveAnterior
+            if (!RotacaoContasFlow.temOutraDisponivel(permitidasPrevias, ignoradasPrevias, chaveAnterior)) {
+                if (marcarSemCreditos) ContasFlow.marcarEsgotadaHoje(c, contaAnterior)
+                voltar()
+                FabricaLog.w("ContasFlow", "Nenhuma outra conta Flow disponível além da atual (chave=$chaveAnterior); mantendo sessão logada.")
+                return false
             }
             if (marcarSemCreditos) ContasFlow.marcarEsgotadaHoje(c, contaAnterior)
             var sair = nos().firstOrNull(::ehBotaoSairFlow)

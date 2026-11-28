@@ -60,6 +60,34 @@ class ConformidadeProdutoTest {
         assertThrows(IllegalArgumentException::class.java) { RegrasUgc.validar(c.copy(direcaoVoz = "barato")) }
         assertThrows(IllegalArgumentException::class.java) { PromptFlow.gemini("Suporte", "Reference", "Custa 20 reais") }
     }
+    @Test fun promptDeKitNumericoGaranteQuantidadeNaInstrucaoDoSistemaENoRetry() {
+        val relevanciaKit = FiltroRelevanciaProduto.avaliar(
+            titulo = "Kit 4 Sungas Estampadas Variadas Moda Praia e Piscina",
+            descricao = "Sunga boxer masculina.\nCOMPRE TAMBÉM NO ATACADO, A PARTIR 20 PEÇAS",
+        )
+        assertEquals(4, relevanciaKit.quantidade)
+        val instrucao = ClienteIa.montarInstrucaoCriacao(relevanciaKit)
+        assertTrue(instrucao.contains("KIT NUMÉRICO OBRIGATÓRIO"))
+        assertTrue(instrucao.contains("4 unidades"))
+        assertTrue(instrucao.contains("4 peças"))
+        assertTrue(instrucao.contains("atacado", ignoreCase = true))
+
+        val retry = ClienteIa.montarInstrucaoCriacao(
+            relevancia = relevanciaKit,
+            erroAnterior = "Informe exatamente 4 unidades do kit na fala e na legenda.",
+        )
+        assertTrue(retry.contains("CORREÇÃO OBRIGATÓRIA"))
+        assertTrue(retry.contains("Inclua literalmente \"4 unidades\" ou \"4 peças\""))
+
+        val semKit = FiltroRelevanciaProduto.avaliar("Tapete Infantil Decorativo 118x68cm")
+        assertNull(semKit.quantidade)
+        assertFalse(ClienteIa.montarInstrucaoCriacao(semKit).contains("KIT NUMÉRICO OBRIGATÓRIO"))
+
+        // Validação original permanece estrita: rejeita ausência de unidade e divergência (20 peças), aceita 4 peças/unidades.
+        assertThrows(IllegalArgumentException::class.java) { FiltroRelevanciaProduto.validarQuantidade("Kit 4 sungas estampadas", 4) }
+        assertThrows(IllegalArgumentException::class.java) { FiltroRelevanciaProduto.validarQuantidade("Kit 4 peças ou atacado 20 peças", 4) }
+        FiltroRelevanciaProduto.validarQuantidade("Kit 4 peças de sungas estampadas para praia e piscina", 4)
+    }
 }
 
 class FidelidadeVisualTest {

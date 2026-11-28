@@ -71,39 +71,25 @@ internal class ClienteIa(
     ): ConteudoUgc {
         val inicio = System.currentTimeMillis()
         val provaSocial = ProvaSocialProduto.montarTexto(produto)
+        val relevancia = FiltroRelevanciaProduto.avaliar(produto)
         val dados = JSONObject()
             .put("titulo", SanitizadorComercial.nomeSeguro(produto.titulo))
             .put("url", produto.urlCanonica)
             .put("especificacoes_verificaveis", EspecificacoesProduto.extrair(produto.descricao))
-            .put("quantidade_obrigatoria", FiltroRelevanciaProduto.avaliar(produto).instrucaoQuantidade)
+            .put("quantidade_obrigatoria", relevancia.instrucaoQuantidade)
             .apply {
                 if (!provaSocial.isNullOrBlank()) put("prova_social_real", provaSocial)
                 if (!padroesVencedoresRoi.isNullOrBlank()) put("padroes_vencedores_canal", padroesVencedoresRoi)
             }
-        val instrucaoBase = buildString {
-            val textoBase = if (colagemFotos != null) {
-                RegrasUgc.instrucao.replace(
-                    "Como você não recebeu a fotografia nesta etapa, não descreva cor, botões, detalhes, estampas ou mecanismos específicos no prompt_visual.",
-                    "Você RECEBEU a colagem das fotos reais aprovadas deste produto (#1 capa principal, #2 e #3 ângulos/detalhes da mesma variante). Observe atentamente as fotos para citar no roteiro e na legenda apenas diferenciais visuais reais e visíveis nas imagens, sem inventar ou alucinar recursos ausentes."
-                )
-            } else {
-                RegrasUgc.instrucao
-            }
-            append(textoBase)
-            if (!provaSocial.isNullOrBlank()) {
-                append("\nPROVA SOCIAL REAL FORNECIDA: quando fizer sentido natural no roteiro, você pode mencionar a prova social real enviada (volume de vendas, nota ou Loja Oficial/Shopee Mall), mantendo ZERO menção a preço, moeda, desconto ou promoção.")
-            }
-            if (!padroesVencedoresRoi.isNullOrBlank()) {
-                append("\nAPRENDIZADO DE CONVERSÃO: use os padrões vencedores do canal apenas como referência de ritmo e gancho para este produto, sem citar outros produtos nem valores monetários.")
-            }
-        }
         var erroAnterior: String? = null
         repeat(2) { tentativa ->
-            val instrucaoAtual = if (erroAnterior == null) {
-                instrucaoBase
-            } else {
-                instrucaoBase + "\n\nCORREÇÃO OBRIGATÓRIA (tentativa anterior recusada por: $erroAnterior). Corrija exatamente este problema."
-            }
+            val instrucaoAtual = montarInstrucaoCriacao(
+                relevancia = relevancia,
+                multimodal = colagemFotos != null,
+                provaSocial = provaSocial,
+                padroesVencedoresRoi = padroesVencedoresRoi,
+                erroAnterior = erroAnterior,
+            )
             val r = perguntar(
                 instrucao = instrucaoAtual,
                 entrada = dados.toString(),
@@ -460,6 +446,47 @@ internal class ClienteIa(
     internal companion object {
         val JSON = "application/json".toMediaType()
         val HTTP = OkHttpClient.Builder().followRedirects(false).callTimeout(60, TimeUnit.SECONDS).build()
+
+        fun montarInstrucaoCriacao(
+            relevancia: RelevanciaProduto,
+            multimodal: Boolean = false,
+            provaSocial: String? = null,
+            padroesVencedoresRoi: String? = null,
+            erroAnterior: String? = null,
+        ): String = buildString {
+            val textoBase = if (multimodal) {
+                RegrasUgc.instrucao.replace(
+                    "Como você não recebeu a fotografia nesta etapa, não descreva cor, botões, detalhes, estampas ou mecanismos específicos no prompt_visual.",
+                    "Você RECEBEU a colagem das fotos reais aprovadas deste produto (#1 capa principal, #2 e #3 ângulos/detalhes da mesma variante). Observe atentamente as fotos para citar no roteiro e na legenda apenas diferenciais visuais reais e visíveis nas imagens, sem inventar ou alucinar recursos ausentes."
+                )
+            } else {
+                RegrasUgc.instrucao
+            }
+            append(textoBase)
+            val instrucaoQtd = relevancia.instrucaoQuantidade
+            if (instrucaoQtd.isNotBlank()) {
+                append("\n")
+                append(instrucaoQtd)
+            }
+            if (!provaSocial.isNullOrBlank()) {
+                append("\nPROVA SOCIAL REAL FORNECIDA: quando fizer sentido natural no roteiro, você pode mencionar a prova social real enviada (volume de vendas, nota ou Loja Oficial/Shopee Mall), mantendo ZERO menção a preço, moeda, desconto ou promoção.")
+            }
+            if (!padroesVencedoresRoi.isNullOrBlank()) {
+                append("\nAPRENDIZADO DE CONVERSÃO: use os padrões vencedores do canal apenas como referência de ritmo e gancho para este produto, sem citar outros produtos nem valores monetários.")
+            }
+            if (!erroAnterior.isNullOrBlank()) {
+                append("\n\nCORREÇÃO OBRIGATÓRIA (tentativa anterior recusada por: ")
+                append(erroAnterior)
+                append("). Corrija exatamente este problema.")
+                relevancia.quantidade?.let { qtd ->
+                    if (erroAnterior.contains("unidades", ignoreCase = true) || erroAnterior.contains("Quantidade divergente", ignoreCase = true)) {
+                        val un = if (qtd == 1) "1 unidade" else "$qtd unidades"
+                        val pc = if (qtd == 1) "1 peça" else "$qtd peças"
+                        append(" Inclua literalmente \"$un\" ou \"$pc\" no roteiro, nas cenas e no início da legenda, e remova qualquer outro número seguido de unidades, peças, pares, copos, potes, pratos, talheres ou panos.")
+                    }
+                }
+            }
+        }
 
         fun deConfiguracao(c: Context, cfg: ConfiguracaoApp): ClienteIa {
             val cadeia = ProvedoresIa.lerCadeiaClientes(c, cfg)

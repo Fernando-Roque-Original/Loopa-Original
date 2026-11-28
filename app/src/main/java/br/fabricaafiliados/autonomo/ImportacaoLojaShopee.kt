@@ -20,6 +20,14 @@ internal data class ResultadoLojaShopee(
     val shopId: String,
     val nomeLoja: String,
     val produtos: List<Produto>,
+    val catalogoParcial: Boolean = false,
+    val avisoParcial: String? = null,
+)
+
+internal data class ColetaApiLoja(
+    val produtos: List<Produto>,
+    val catalogoParcial: Boolean = false,
+    val avisoParcial: String? = null,
 )
 
 internal data class ResumoImportacaoLoja(
@@ -75,15 +83,15 @@ internal object ImportacaoLojaShopee {
         val identidade = resolverLink(entradaBruta, api)
         val shopId = identidade.shopId
 
-        val produtosApi = if (api != null) {
+        val coletaApi = if (api != null) {
             aoProgresso?.invoke("Buscando catálogo da loja #$shopId via API Shopee…")
-            coletarViaApi(api, shopId, agora(), aoProgresso)
+            coletarViaApiDetalhado(api, shopId, agora(), aoProgresso)
         } else {
-            emptyList()
+            ColetaApiLoja(emptyList())
         }
 
-        val produtos = if (produtosApi.isNotEmpty()) {
-            produtosApi
+        val produtos = if (coletaApi.produtos.isNotEmpty()) {
+            coletaApi.produtos
         } else {
             aoProgresso?.invoke("Consultando vitrine pública da loja #$shopId…")
             runCatching { buscarPublico(shopId) }.getOrDefault(emptyList())
@@ -106,6 +114,8 @@ internal object ImportacaoLojaShopee {
             shopId = shopId,
             nomeLoja = nomeFinal,
             produtos = produtos,
+            catalogoParcial = coletaApi.catalogoParcial && coletaApi.produtos.isNotEmpty(),
+            avisoParcial = coletaApi.avisoParcial.takeIf { coletaApi.catalogoParcial && coletaApi.produtos.isNotEmpty() },
         )
     }
 
@@ -114,15 +124,31 @@ internal object ImportacaoLojaShopee {
         shopId: String,
         agora: Long = System.currentTimeMillis(),
         aoProgresso: ((String) -> Unit)? = null,
-    ): List<Produto> {
+    ): List<Produto> = coletarViaApiDetalhado(api, shopId, agora, aoProgresso).produtos
+
+    internal fun coletarViaApiDetalhado(
+        api: CatalogoShopee,
+        shopId: String,
+        agora: Long = System.currentTimeMillis(),
+        aoProgresso: ((String) -> Unit)? = null,
+    ): ColetaApiLoja {
         val vistos = LinkedHashSet<String>()
         val ofertas = mutableListOf<OfertaShopee>()
+        var catalogoParcial = false
+        var avisoParcial: String? = null
         for (pagina in 1..MAX_PAGINAS_API) {
             aoProgresso?.invoke("Carregando produtos da loja (página $pagina, ${ofertas.size} encontrados)…")
             val lote = try {
                 api.ofertas(shopId = shopId, page = pagina, limit = LIMITE_PAGINA_API, fresco = true)
             } catch (e: ErroShopeeApi) {
-                if (ofertas.isNotEmpty()) break else throw e
+                if (ofertas.isNotEmpty()) {
+                    catalogoParcial = true
+                    avisoParcial = "Catálogo parcial: a página $pagina falhou na API Shopee (${e.message ?: "erro temporário"}). Exibindo ${ofertas.size} produto(s) já carregados."
+                    FabricaLog.w("ImportacaoLoja", avisoParcial)
+                    break
+                } else {
+                    throw e
+                }
             }
             if (lote.isEmpty()) break
             var novosNaPagina = 0
@@ -139,7 +165,11 @@ internal object ImportacaoLojaShopee {
             val canonica = "https://shopee.com.br/product/${oferta.shopId}/${oferta.itemId}"
             oferta.aplicar(Produto(origem = canonica, urlCanonica = canonica), agora)
         }
-        return InteligenciaOfertasShopee.ranquearComDiversidade(convertidos).map { it.first }
+        return ColetaApiLoja(
+            produtos = InteligenciaOfertasShopee.ranquearComDiversidade(convertidos).map { it.first },
+            catalogoParcial = catalogoParcial,
+            avisoParcial = avisoParcial,
+        )
     }
 
     internal fun resolverLoja(entradaBruta: String, api: CatalogoShopee? = null): IdentidadeLojaShopee {

@@ -195,16 +195,31 @@ internal object ShopeeGraphql {
         if (erros != null && erros.length() > 0) {
             val codigos = (0 until erros.length()).map { i ->
                 val e = erros.optJSONObject(i)
-                e?.optJSONObject("extensions")?.optString("code") ?: e?.optString("code").orEmpty()
+                val ext = e?.optJSONObject("extensions")?.opt("code")?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty()
+                ext.ifBlank { e?.opt("code")?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty() }
             }
+            val mensagens = (0 until erros.length()).map { i -> erros.optJSONObject(i)?.optString("message").orEmpty() }
             val auth = codigos.any { it in setOf("10020", "10030", "10031", "10032", "UNAUTHENTICATED", "FORBIDDEN") }
             val schema = !auth && (codigos.any { it in setOf("GRAPHQL_VALIDATION_FAILED", "GRAPHQL_PARSE_FAILED") } ||
-                (0 until erros.length()).any { i ->
-                    val mensagem = erros.optJSONObject(i)?.optString("message").orEmpty()
+                mensagens.any { mensagem ->
                     listOf("Unknown argument", "Cannot query field", "Unknown field", "Unknown type", "not defined by type")
                         .any { mensagem.contains(it, ignoreCase = true) }
                 })
-            throw ErroShopeeApi(!auth, if (auth) "Credenciais Shopee recusadas. Teste a conexão nas configurações." else "A Shopee recusou a consulta GraphQL.", schemaIncompativel = schema)
+            val erroSistema = !auth && !schema && (
+                codigos.any { it == "10000" } ||
+                    mensagens.any { it.contains("System Error", ignoreCase = true) }
+                )
+            val mensagem = when {
+                auth -> "Credenciais Shopee recusadas. Teste a conexão nas configurações."
+                schema -> "A API Shopee recusou um campo ou parâmetro da consulta GraphQL."
+                erroSistema -> "Erro temporário na API da Shopee (código 10000). Tente novamente em instantes."
+                else -> "A Shopee recusou a consulta GraphQL."
+            }
+            throw ErroShopeeApi(
+                transitorio = !auth && !schema,
+                mensagem = mensagem,
+                schemaIncompativel = schema,
+            )
         }
         return raiz.optJSONObject("data") ?: throw ErroShopeeApi(true, "Resposta Shopee sem dados.")
     }

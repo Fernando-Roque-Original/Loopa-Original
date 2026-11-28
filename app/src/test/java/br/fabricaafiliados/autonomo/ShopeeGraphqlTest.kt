@@ -69,4 +69,57 @@ class ShopeeGraphqlTest {
         assertThrows(IllegalArgumentException::class.java) { ShopeeGraphql.mutationLink("https://evil.test", emptyList()) }
         assertEquals("https://shope.ee/abc", ShopeeGraphql.link(JSONObject("""{"generateShortLink":{"shortLink":"https://shope.ee/abc"}}""")))
     }
+    @Test fun distingueErroTransitorio10000DeRecusaDeSchemaEAuth() {
+        val sysErr = assertThrows(ErroShopeeApi::class.java) {
+            ShopeeGraphql.dados("""{"errors":[{"message":"System Error","extensions":{"code":10000}}],"data":null}""")
+        }
+        assertTrue(sysErr.transitorio)
+        assertFalse(sysErr.schemaIncompativel)
+        assertTrue(sysErr.message.orEmpty().contains("10000"))
+
+        val schemaErr = assertThrows(ErroShopeeApi::class.java) {
+            ShopeeGraphql.dados("""{"errors":[{"message":"Unknown argument \"isKeySeller\" on field \"shopOfferV2\"","extensions":{"code":"GRAPHQL_VALIDATION_FAILED"}}]}""")
+        }
+        assertFalse(schemaErr.transitorio)
+        assertTrue(schemaErr.schemaIncompativel)
+
+        val authErr = assertThrows(ErroShopeeApi::class.java) {
+            ShopeeGraphql.dados("""{"errors":[{"message":"Invalid signature","extensions":{"code":10020}}]}""")
+        }
+        assertFalse(authErr.transitorio)
+        assertFalse(authErr.schemaIncompativel)
+
+        // Retry repete erro transitório 10000 com espera crescente até 3 tentativas e NÃO aciona fallback de schema.
+        val esperas = mutableListOf<Long>()
+        var tentativasSys = 0
+        var chamouFallbackSys = false
+        assertThrows(ErroShopeeApi::class.java) {
+            consultarShopeeCompativel(
+                estendida = {
+                    repetirConsultaShopee(esperar = { esperas += it }) {
+                        tentativasSys++
+                        throw sysErr
+                    }
+                },
+                base = { chamouFallbackSys = true; "fallback" },
+            )
+        }
+        assertEquals(3, tentativasSys)
+        assertEquals(listOf(1200L, 2400L), esperas)
+        assertFalse(chamouFallbackSys)
+
+        // Recusa de schema NÃO repete 3 vezes e ACIONA fallback compatível.
+        var tentativasSchema = 0
+        val resultadoCompativel = consultarShopeeCompativel(
+            estendida = {
+                repetirConsultaShopee(esperar = { fail("Erro de schema não deve aguardar retry.") }) {
+                    tentativasSchema++
+                    throw schemaErr
+                }
+            },
+            base = { "query-base-ok" },
+        )
+        assertEquals(1, tentativasSchema)
+        assertEquals("query-base-ok", resultadoCompativel)
+    }
 }

@@ -296,20 +296,26 @@ internal object RecusaGeracao {
         "cota de geracao de video", "cota diaria", "cota atingida",
         "nao e possivel gerar mais video", "nao e possivel criar mais video",
         "nao esta disponivel para sua conta", "voce ja gerou o maximo", "maximo de videos",
-        "fazer upgrade", "faca upgrade", "upgrade to", "google ai pro", "google ai ultra",
         "you've reached your", "you have reached your", "reached your limit", "reached the limit",
         "video generation limit", "daily limit", "generation limit", "quota exceeded", "quota reached",
         "limit resets", "as soon as your limit", "check your usage",
         "seu limite for redefinido", "assim que seu limite", "redefinicao do limite", "verifique seu uso",
         "can't generate more video", "cannot generate more video", "not available for your account",
-        "creditos insuficientes", "sem creditos", "creditos acabaram", "acabaram seus creditos",
+        "creditos do google flow acabaram", "creditos insuficientes", "sem creditos", "creditos acabaram", "acabaram seus creditos",
         "out of credits", "insufficient credits", "no credits left",
         "tente novamente em ", "tente novamente as ", "tente novamente apos ", "tente novamente amanha",
         "tente novamente mais tarde", "disponivel novamente em ", "disponivel novamente as ",
         "try again in ", "try again at ", "try again after ", "try again tomorrow", "try again later",
     )
 
-    private val PADROES_RECUSA = PADROES_COTA + listOf(
+    private val PADROES_COTA_REGEX = listOf(
+        Regex("""\b0\s+creditos?\b"""),
+        Regex("""\b0\s+credits?\b"""),
+        Regex("""\b(?:faca|fazer)\s+upgrade\b[^\n]{0,80}\b(?:para continuar|para gerar|para criar|mais creditos|continuar gerando)\b"""),
+        Regex("""\bupgrade\b[^\n]{0,80}\b(?:to continue|to generate|to create|for more credits)\b"""),
+    )
+
+    private val PADROES_RECUSA = listOf(
         "nao posso gerar video", "nao consigo gerar video", "nao posso criar video", "nao consigo criar video",
         "nao posso gerar esse video", "nao consigo gerar esse video", "nao posso criar esse video", "nao consigo criar esse video",
         "nao posso gerar um video", "nao consigo gerar um video", "nao posso criar um video", "nao consigo criar um video",
@@ -339,11 +345,12 @@ internal object RecusaGeracao {
     fun ehLimiteCota(texto: String): Boolean {
         if (texto.isBlank()) return false
         val norm = normalizar(texto)
-        return PADROES_COTA.any { norm.contains(it) }
+        return PADROES_COTA.any { norm.contains(it) } || PADROES_COTA_REGEX.any { it.containsMatchIn(norm) }
     }
 
     fun confirmada(texto: String): Boolean {
         if (texto.isBlank()) return false
+        if (ehLimiteCota(texto)) return true
         val norm = normalizar(texto)
         return PADROES_RECUSA.any { norm.contains(it) }
     }

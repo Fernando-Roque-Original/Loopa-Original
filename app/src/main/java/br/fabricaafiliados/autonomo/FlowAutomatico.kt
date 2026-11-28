@@ -18,7 +18,6 @@ import java.io.File
  * - Pausas humanizadas (`PausaAcao`) e limpeza automática de temporários.
  */
 internal object FlowAutomatico {
-    private const val MAX_TROCAS_CONTA = 4
 
     suspend fun executar(svc: ShopeeAutoPosterService, id: Long) {
         VolumeAutomacao.zerar(svc)
@@ -269,10 +268,11 @@ internal object FlowAutomatico {
                 } catch (e: FlowSemCreditosException) {
                     // O snapshot local pode ser PREPARAR mesmo depois de persistir ENVIO_ARMADO.
                     val cenaPersistida = FlowAutoStore.obter(svc, id)?.cenas?.getOrNull(cena.indice)
+                    val maxTrocas = RotacaoContasFlow.limiteTrocas(ContasFlow.efetivas(svc).size)
                     val podeRotacionar = cenaPersistida?.fase in setOf(FaseCenaFlow.PREPARAR, FaseCenaFlow.FALHOU_CONFIRMADO) &&
-                        trocasConta < MAX_TROCAS_CONTA
+                        trocasConta < maxTrocas
                     if (podeRotacionar) {
-                        FabricaLog.w("FlowAuto", "Créditos esgotados no Flow na cena ${cena.indice + 1}; tentando alternar conta (${trocasConta + 1}/$MAX_TROCAS_CONTA).")
+                        FabricaLog.w("FlowAuto", "Créditos esgotados no Flow na cena ${cena.indice + 1}; tentando alternar conta (${trocasConta + 1}/$maxTrocas).")
                         svc.atualizarPopupTrabalho("$rotuloCena · Sem créditos; trocando conta Flow…")
                         val trocou = runCatching { ui.trocarContaFlow(svc, marcarSemCreditos = true) }.getOrDefault(false)
                         if (trocou) {
@@ -346,7 +346,7 @@ internal object FlowAutomatico {
                 svc.atualizarPopupTrabalho("Etapa 1/2 · Gerando Storyboard 2×3 (${it * 3}s)…")
             }
             val nos = ui.todosNos()
-            val textoTela = nos.filterNot { n -> n.editable }.flatMap { n -> listOf(n.texto, n.contentDesc) }.joinToString("\n")
+            val textoTela = ui.textoVisivelNaoEditavel(nos)
             if (RecusaGeracao.ehLimiteCota(textoTela)) {
                 throw FlowSemCreditosException("Google Flow informou limite de créditos durante o Storyboard 2×3.")
             }
@@ -393,7 +393,7 @@ internal object FlowAutomatico {
                 svc.atualizarPopupTrabalho("Cena ${cena.indice + 1}/${pacote.prompts.size} · Aguardando Flow (${it * 3}s/240s)…")
             }
             val nos = ui.todosNos()
-            val textoTela = nos.filterNot { n -> n.editable }.flatMap { n -> listOf(n.texto, n.contentDesc) }.joinToString("\n")
+            val textoTela = ui.textoVisivelNaoEditavel(nos)
             if (RecusaGeracao.ehLimiteCota(textoTela)) {
                 throw FlowSemCreditosException("Google Flow informou limite de créditos durante a geração.")
             }

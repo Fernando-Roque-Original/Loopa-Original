@@ -44,4 +44,22 @@ class OrdemGeracaoTest {
         assertFalse(RecusaGeracao.confirmada("Seu vídeo está sendo gerado dentro do limite permitido."))
         assertFalse(RecusaGeracao.confirmada("Erro de conexão. Confira o resultado."))
     }
+    @Test fun detectorDeCotaNaoDaFalsoPositivoEmBadgesDoFlowOuSaldosPositivos() {
+        // Falsos positivos reais que bloqueavam contas com créditos disponíveis no Flow:
+        assertFalse(RecusaGeracao.ehLimiteCota("Veo 3.1 - Fast\n20 créditos\n100 créditos restantes"))
+        assertFalse(RecusaGeracao.ehLimiteCota("10 créditos · 50 créditos · 200 créditos · 1000 créditos"))
+        assertFalse(RecusaGeracao.ehLimiteCota("1000 credits remaining"))
+        assertFalse(RecusaGeracao.ehLimiteCota("Google AI Pro"))
+        assertFalse(RecusaGeracao.ehLimiteCota("Google AI Ultra"))
+        assertFalse(RecusaGeracao.ehLimiteCota("Fazer upgrade"))
+        assertFalse(RecusaGeracao.ehLimiteCota("Seus créditos do Google Flow estão acabando\nFazer upgrade\nDispensar"))
+        assertFalse(RecusaGeracao.confirmada("Google AI Pro\nVeo 3.1 - Fast\n20 créditos"))
+
+        // Esgotamento real continua sendo detectado:
+        assertTrue(RecusaGeracao.ehLimiteCota("0 créditos restantes"))
+        assertTrue(RecusaGeracao.ehLimiteCota("0 credits left"))
+        assertTrue(RecusaGeracao.ehLimiteCota("Seus créditos do Google Flow acabaram."))
+        assertTrue(RecusaGeracao.ehLimiteCota("Faça upgrade para o Google AI Pro para continuar."))
+        assertTrue(RecusaGeracao.ehLimiteCota("Upgrade to Google AI Pro to continue generating"))
+    }
 }
