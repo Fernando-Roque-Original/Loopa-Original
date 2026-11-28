@@ -90,6 +90,12 @@ class FlowStoryboardAgrupadoDeviceTest {
                     assertNotNull(EnvioGemini.localizar(gemini.nos()))
                     println("STORYBOARD_TRANSFERENCIA_OK downloadImagem=true dimensoes=${dimensoes.outWidth}x${dimensoes.outHeight} imagemGeminiPreparada=true videoGeminiPreparado=true pedidosEnviados=0")
                 }
+            } catch (e: ConfirmacaoEnvioGemini) {
+                // O teste só prepara: aceitar Share pode iniciar geração remota.
+                val gemini = FlowInterface(svc, GeminiAutomatico.PACOTE)
+                assertTrue(MonitorGemini.temConfirmacaoShare(gemini.todosNos()))
+                assertNull(EnvioGemini.localizar(gemini.todosNos()))
+                println("STORYBOARD_RASCUNHO_AGUARDA_SHARE pedidosEnviados=0")
             } catch (e: Exception) {
                 android.util.Log.e("StoryboardDevice", "falha: ${e.message}"); throw e
             } finally {

@@ -121,3 +121,15 @@ vídeo da galeria; o pedido anterior `#131` permaneceu preservado em `RESULTADO`
 sem reenvio. Veja detalhes e limites em [reinício e validação](reinicio-shopee.md).
 O texto real de um aviso de cota em produção segue dependente de captura em uso
 real para conferência adicional do parser.
+
+
+## Confirmação de conteúdo colado ou compartilhado (PT/EN)
+
+O Gemini pode abrir “This content was automatically added from another app. Share it with Gemini?” ou o equivalente em português, oferecendo **Share/Compartilhar** e **Not now/Agora não**. O aceite pode enviar a solicitação e iniciar a geração diretamente. Portanto, o executor persiste a intenção de envio antes de tocar em Share/Compartilhar e passa a observar o resultado, sem apertar Enviar novamente. O recibo guarda `envioPorCompartilhamento` para preservar esse comportamento após reinício, mantendo compatibilidade com recibos antigos.
+
+A confirmação é detectada no recebimento de anexos, durante o preenchimento/colagem e enquanto prepara o envio. Os preparadores apenas devolvem essa necessidade ao executor; testes de rascunho não devem clicar no aceite. Com o aviso presente, o Enviar ao fundo fica bloqueado. Botão negativo, aviso invisível e texto de conversa que cite a mensagem não autorizam aceite. Sem aviso, o fluxo reconfirma texto, quantidade de anexos e Enviar normalmente.
+
+`ConfirmacaoConteudoGeminiTest` cobre inglês, português, rótulos em descrição, controles negativos/inválidos e reconfirmação do texto. O teste opt-in `GeminiConfirmacaoConteudoDeviceTest` pode verificar um aviso real sem aceitá-lo (`verificarAvisoGemini=true`), ou retomar uma geração existente com recibo de envio e resultado já visível (`recuperarVideoGemini=<id>`). Nenhum desses testes deve disparar outra solicitação.
+
+
+Na validação de 28/11/2026, o aceite do aviso real iniciou o vídeo da postagem #314. O resultado foi retomado usando o recibo existente, baixado e concluído em PRONTO para conferência, sem outro pedido de geração. A auditoria confirmou voz em português, roteiro completo e CTA intacto. Um timeout depois de Share conserva o envio incerto, sem disparar automaticamente outro pedido ou trocar de conta.

@@ -19,6 +19,7 @@ internal data class CenaFlowAuto(
     val ultimoErro: String? = null,
     val falhas: List<FalhaTentativaFlow> = emptyList(),
     val falhaConfirmada: FalhaTentativaFlow? = null,
+    val envioPorCompartilhamento: Boolean = false,
 ) {
     val proximaAcao: AcaoCenaFlow get() = when (fase) {
         FaseCenaFlow.PREPARAR -> AcaoCenaFlow.PREPARAR_INTERFACE
@@ -33,6 +34,11 @@ internal data class CenaFlowAuto(
     fun armarEnvio(agora: Long): CenaFlowAuto {
         check(fase == FaseCenaFlow.PREPARAR) { "A geração já foi solicitada; confira o resultado existente." }
         return copy(fase = FaseCenaFlow.ENVIO_ARMADO, envioArmadoEm = agora, ultimoErro = null)
+    }
+    fun armarCompartilhamento(agora: Long): CenaFlowAuto {
+        check(fase in setOf(FaseCenaFlow.PREPARAR, FaseCenaFlow.ENVIO_ARMADO))
+        val armada = if (fase == FaseCenaFlow.PREPARAR) armarEnvio(agora) else this
+        return armada.copy(envioPorCompartilhamento = true)
     }
     fun observarEnvio(agora: Long): CenaFlowAuto {
         check(fase in setOf(FaseCenaFlow.ENVIO_ARMADO, FaseCenaFlow.GERANDO))

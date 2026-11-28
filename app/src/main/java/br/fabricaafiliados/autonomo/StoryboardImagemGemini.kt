@@ -43,7 +43,7 @@ internal object StoryboardImagemGemini {
         while (SystemClock.elapsedRealtime() < fim) {
             conferir()
             val nos = ui.todosNos()
-            MonitorGemini.botaoConfirmarShare(nos)?.let { ui.tocar(it); delay(500) }
+            ui.verificarConfirmacaoEnvioGemini()
             if (nos.any { it.editable && it.enabled } && ReferenciasGemini.anexosConfirmados(nos, 1)) { confirmou = true; break }
             delay(400)
         }
@@ -52,8 +52,7 @@ internal object StoryboardImagemGemini {
         val campo = ui.esperar("Campo do Gemini indisponível.") { it.editable }
         ui.preencher(campo, prompt)
         check(ReferenciasGemini.anexosConfirmados(ui.todosNos(), 1)) { "O anexo sumiu antes do envio." }
-        ui.esperar("Enviar indisponível no Gemini.", 20_000) { EnvioGemini.localizar(listOf(it)) != null }
-        return requireNotNull(EnvioGemini.localizar(ui.nos()))
+        return ui.prepararEnvioGemini(prompt, 1, conferir = conferir)
     }
 
     suspend fun executar(svc: ShopeeAutoPosterService, p: PacoteFlow, conferir: suspend () -> Unit) {
@@ -67,11 +66,18 @@ internal object StoryboardImagemGemini {
             ContasGemini.preparar(svc, p, nova = true, paraImagem = true)
             val item = requireNotNull(FabricaDb.obter(svc).dao().postagem(p.id))
             val fotos = withContext(Dispatchers.IO) { ReferenciasGemini.selecionar(FotosBase.Conjunto.de(item.fotosBase)) }
-            val botao = prepararRascunho(svc, p.id, fotos, "Reference request: $marca. Generate the image, not a video.\n" + p.promptStoryboard, conferir)
+            val botao = try {
+                prepararRascunho(svc, p.id, fotos, "Reference request: $marca. Generate the image, not a video.\n" + p.promptStoryboard, conferir)
+            } catch (confirmacao: ConfirmacaoEnvioGemini) { confirmacao.botao }
             val refs = ui.todosNos().filter(ControlesImagemGemini::resultado).map(ControlesImagemGemini::identidade).toSet() + "request:$marca"
             conferir()
             salvar(r.armar(refs, System.currentTimeMillis()))
-            ui.tocar(botao)
+            try { ui.tocar(botao) }
+            catch (confirmacao: ConfirmacaoEnvioGemini) {
+                conferir()
+                check(r.fase == FaseImagemStoryboard.ENVIO_ARMADO)
+                ui.tocar(confirmacao.botao)
+            }
         }
         if (r.fase == FaseImagemStoryboard.ENVIO_ARMADO) {
             ui.garantirAppAberto(GeminiAutomatico.PACOTE, GeminiAutomatico.PACOTE_ATALHO, 30_000, pronto = GeminiAutomatico::geminiCarregado)

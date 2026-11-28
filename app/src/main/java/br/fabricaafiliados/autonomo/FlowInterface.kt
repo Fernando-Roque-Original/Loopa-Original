@@ -171,11 +171,49 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         error(mensagem)
     }
 
+    /** A confirmação do compartilhamento também pode iniciar a geração. Nunca a aceita sem recibo. */
+    internal suspend fun verificarConfirmacaoEnvioGemini() {
+        if (google != GeminiAutomatico.PACOTE) return
+        val atuais = todosNos()
+        if (!MonitorGemini.temConfirmacaoShare(atuais)) return
+        val botao = MonitorGemini.botaoConfirmarShare(atuais)
+            ?: error("Confirmação de conteúdo do Gemini sem botão Share/Compartilhar. Nenhum pedido foi enviado.")
+        throw ConfirmacaoEnvioGemini(botao)
+    }
+
+    internal suspend fun prepararEnvioGemini(prompt: String, quantidadeAnexos: Int, tempoMs: Long = 20_000L,
+                                             conferir: suspend () -> Unit = {}): CandidatoNo {
+        require(google == GeminiAutomatico.PACOTE && prompt.isNotBlank() && quantidadeAnexos > 0)
+        val fim = SystemClock.elapsedRealtime() + tempoMs
+        var prontoDesde: Long? = null
+        while (SystemClock.elapsedRealtime() < fim) {
+            conferir()
+            verificarConfirmacaoEnvioGemini()
+            val atuais = todosNos()
+            val botao = EnvioGemini.localizar(atuais)
+            if (MonitorGemini.promptConfirmado(atuais, prompt) &&
+                ReferenciasGemini.anexosConfirmados(atuais, quantidadeAnexos) && botao != null) {
+                val agora = SystemClock.elapsedRealtime()
+                if (prontoDesde == null) prontoDesde = agora
+                if (agora - prontoDesde >= 600L) return botao
+            } else prontoDesde = null
+            delay(200)
+        }
+        error("Gemini não confirmou texto, anexos e botão Enviar após o compartilhamento. Nenhum pedido foi enviado.")
+    }
+
     suspend fun tocar(c: CandidatoNo, pkg: String = google) {
         PausaAutomacao.aguardarLiberacao()
         var ultimoErro = "Controle indisponível antes do toque."
         repeat(3) { tentativa ->
             val (atuais, mapa) = svc.coletarCandidatosComMapa(pkg)
+            if (pkg == GeminiAutomatico.PACOTE && EnvioGemini.localizar(listOf(c)) != null) {
+                if (MonitorGemini.temConfirmacaoShare(atuais)) {
+                    val confirmar = MonitorGemini.botaoConfirmarShare(atuais)
+                        ?: error("Confirmação de conteúdo sem botão identificado. Enviar não foi tocado.")
+                    throw ConfirmacaoEnvioGemini(confirmar)
+                }
+            }
             val identidade = atuais.filter {
                 it.visible && it.enabled &&
                     it.resourceId == c.resourceId &&
@@ -253,6 +291,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         val esperadoTrim = texto.trim()
         val esperadoNorm = esperadoTrim.replace(Regex("\\s+"), " ")
         repeat(3) { tentativa ->
+            if (pkg == GeminiAutomatico.PACOTE) verificarConfirmacaoEnvioGemini()
             val (atuais, mapa) = svc.coletarCandidatosComMapa(pkg)
             val editaveis = atuais.filter { it.visible && it.enabled && it.editable && it.caixa.valida }
             val alvoCand = editaveis.filter {
@@ -307,6 +346,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             }
             val prazo = SystemClock.elapsedRealtime() + 8_000L
             while (SystemClock.elapsedRealtime() < prazo) {
+                if (pkg == GeminiAutomatico.PACOTE) verificarConfirmacaoEnvioGemini()
                 val campos = nos(pkg).filter { it.editable }
                 val confirmou = campos.any {
                     it.texto == texto ||

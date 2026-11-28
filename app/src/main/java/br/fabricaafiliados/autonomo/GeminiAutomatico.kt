@@ -69,8 +69,11 @@ internal object GeminiAutomatico {
             check(dao.postagem(id)?.estado == Estado.AGUARDANDO_FLOW.name) { "A postagem saiu da geração." }
             check(!FlowAutoStore.obter(svc, id)!!.cancelada) { "Geração cancelada." }
         }
-        fun falharConfirmadoEParar(motivo: String, registrarCota: Boolean): Nothing {
+        fun falharConfirmadoEParar(motivo: String, registrarCota: Boolean, falhaObservada: Boolean = true): Nothing {
             val textoLimpo = motivo.trim().ifBlank { "Gemini não conseguiu criar o vídeo." }
+            if (cena.envioPorCompartilhamento && !falhaObservada) {
+                error("$textoLimpo Pedido de Share/Compartilhar preservado; confira a conversa antes de repetir.")
+            }
             val prefixo = if (registrarCota) {
                 CotaGemini.registrarLimite(svc, textoLimpo)
                 CotaGemini.resumoEspera(svc) ?: "Gemini indisponível"
@@ -90,7 +93,9 @@ internal object GeminiAutomatico {
                 FlowRepositorio.montar(svc, id)
                 return
             }
-            ContasGemini.preparar(svc, pacote, cena.fase == FaseCenaFlow.PREPARAR)
+            val conversaJaAberta = cena.fase != FaseCenaFlow.PREPARAR &&
+                ControlesImagemGemini.pedidoVisivel(ui.todosNos(), cena.projeto)
+            if (!conversaJaAberta) ContasGemini.preparar(svc, pacote, cena.fase == FaseCenaFlow.PREPARAR)
             val projeto = cena.projeto
             val marca = "Referência da solicitação: $projeto."
             val prompt = if (pacote.storyboard != null) marca + "\n" + pacote.prompts.single() else pacote.prompts.single() + "\n" + marca
@@ -98,118 +103,110 @@ internal object GeminiAutomatico {
             svc.atualizarPopupTrabalho("Iniciando Gemini…", "NÃO MEXA · Operando Gemini")
 
             if (cena.fase == FaseCenaFlow.PREPARAR) {
-                val item = requireNotNull(dao.postagem(id))
-                val fotos = if (pacote.storyboard != null) listOf(StoryboardStore.imagemPronta(svc, pacote))
-                    else ReferenciasGemini.selecionar(FotosBase.Conjunto.de(item.fotosBase))
-                check(fotos.isNotEmpty()) { "Fotos de referência indisponíveis." }
-                val uris = fotos.map { FlowRepositorio.exportarFoto(svc, id, it, preservarOutras = true) }
-                var anexos = uris
-                var usandoPrancha = false
+                try {
+                    val item = requireNotNull(dao.postagem(id))
+                    val fotos = if (pacote.storyboard != null) listOf(StoryboardStore.imagemPronta(svc, pacote))
+                        else ReferenciasGemini.selecionar(FotosBase.Conjunto.de(item.fotosBase))
+                    check(fotos.isNotEmpty()) { "Fotos de referência indisponíveis." }
+                    val uris = fotos.map { FlowRepositorio.exportarFoto(svc, id, it, preservarOutras = true) }
+                    var anexos = uris
+                    var usandoPrancha = false
 
-                // Abertura a frio: se o Gemini não estiver aberto em primeiro plano com a interface
-                // carregada, aquecemos o processo antes de disparar o ACTION_SEND. Quando o app
-                // estava totalmente fechado, o trampoline de compartilhamento podia perder o anexo.
-                if (svc.raizAlvo(PACOTE) == null || !geminiCarregado(ui.nos())) {
-                    svc.atualizarPopupTrabalho("Abrindo Gemini a frio…")
-                    ui.garantirAppAberto(
-                        pacoteAlvo = PACOTE,
-                        pacoteLancador = PACOTE_ATALHO,
-                        timeoutMs = 40_000L,
-                        mensagem = "O Gemini não abriu a tempo. Verifique se o aplicativo está logado.",
-                    ) { geminiCarregado(it) }
-                    delay(1_000)
-                }
-
-                // Se já houver aviso explícito de limite na tela antes de enviar, salva o tempo e alterna já.
-                val avisoInicial = MonitorGemini.coletarMensagensSistema(ui.todosNos())
-                if (RecusaGeracao.confirmada(avisoInicial)) {
-                    falharConfirmadoEParar(avisoInicial, RecusaGeracao.ehLimiteCota(avisoInicial))
-                }
-
-                fun enviarIntentFoto() {
-                    val enviar = ReferenciasGemini.intent(anexos, prompt)
-                    svc.startActivity(enviar)
-                }
-
-                svc.atualizarPopupTrabalho("Enviando ${fotos.size} foto(s) de referência ao Gemini…")
-                var anexoConfirmado = false
-                for (tentativaShare in 1..2) {
-                    if (tentativaShare == 2 && fotos.size > 1) {
-                        val prancha = ReferenciasGemini.prancha(svc, id, fotos)
-                        anexos = listOf(FlowRepositorio.exportarFoto(svc, id, prancha, preservarOutras = true))
-                        usandoPrancha = true
-                        FabricaLog.i("GeminiAuto", "Usando prancha com ${fotos.size} fotos após anexos múltiplos não confirmados.")
+                    // Abertura a frio: se o Gemini não estiver aberto em primeiro plano com a interface
+                    // carregada, aquecemos o processo antes de disparar o ACTION_SEND. Quando o app
+                    // estava totalmente fechado, o trampoline de compartilhamento podia perder o anexo.
+                    if (svc.raizAlvo(PACOTE) == null || !geminiCarregado(ui.nos())) {
+                        svc.atualizarPopupTrabalho("Abrindo Gemini a frio…")
+                        ui.garantirAppAberto(
+                            pacoteAlvo = PACOTE,
+                            pacoteLancador = PACOTE_ATALHO,
+                            timeoutMs = 40_000L,
+                            mensagem = "O Gemini não abriu a tempo. Verifique se o aplicativo está logado.",
+                        ) { geminiCarregado(it) }
+                        delay(1_000)
                     }
-                    try { enviarIntentFoto() } catch (e: android.content.ActivityNotFoundException) {
-                        if (tentativaShare == 1 && fotos.size > 1) continue else throw e
+
+                    // Se já houver aviso explícito de limite na tela antes de enviar, salva o tempo e alterna já.
+                    val avisoInicial = MonitorGemini.coletarMensagensSistema(ui.todosNos())
+                    if (RecusaGeracao.confirmada(avisoInicial)) {
+                        falharConfirmadoEParar(avisoInicial, RecusaGeracao.ehLimiteCota(avisoInicial))
                     }
-                    // Aguarda o campo editável OU o diálogo "This content was automatically added from another app / Share"
-                    val prazoCampo = SystemClock.elapsedRealtime() + 35_000L
-                    var abriuCampo = false
-                    while (SystemClock.elapsedRealtime() < prazoCampo) {
-                        conferir()
-                        val atuais = ui.todosNos()
-                        val confirmarShare = MonitorGemini.botaoConfirmarShare(atuais)
-                        if (confirmarShare != null) {
-                            FabricaLog.i("GeminiAuto", "Confirmando diálogo de compartilhamento no Gemini.")
-                            ui.tocar(confirmarShare)
-                            delay(800)
-                            continue
-                        }
-                        if (atuais.any { it.editable && it.enabled }) {
-                            abriuCampo = true
-                            break
-                        }
-                        delay(350)
+
+                    fun enviarIntentFoto() {
+                        val enviar = ReferenciasGemini.intent(anexos, prompt)
+                        svc.startActivity(enviar)
                     }
-                    if (!abriuCampo && tentativaShare == 1 && fotos.size > 1) continue
-                    check(abriuCampo) { "O Gemini não abriu o campo da solicitação." }
 
-                    // Aguarda a miniatura/anexo aparecer (em abertura a frio leva alguns segundos após o campo)
-                    val prazoAnexo = SystemClock.elapsedRealtime() + 14_000L
-                    while (SystemClock.elapsedRealtime() < prazoAnexo) {
-                        conferir()
-                        val atuais = ui.todosNos()
-                        MonitorGemini.botaoConfirmarShare(atuais)?.let {
-                            ui.tocar(it)
-                            delay(600)
+                    svc.atualizarPopupTrabalho("Enviando ${fotos.size} foto(s) de referência ao Gemini…")
+                    var anexoConfirmado = false
+                    for (tentativaShare in 1..2) {
+                        if (tentativaShare == 2 && fotos.size > 1) {
+                            val prancha = ReferenciasGemini.prancha(svc, id, fotos)
+                            anexos = listOf(FlowRepositorio.exportarFoto(svc, id, prancha, preservarOutras = true))
+                            usandoPrancha = true
+                            FabricaLog.i("GeminiAuto", "Usando prancha com ${fotos.size} fotos após anexos múltiplos não confirmados.")
                         }
-                        if (ReferenciasGemini.anexosConfirmados(atuais, anexos.size)) {
-                            anexoConfirmado = true
-                            break
+                        try { enviarIntentFoto() } catch (e: android.content.ActivityNotFoundException) {
+                            if (tentativaShare == 1 && fotos.size > 1) continue else throw e
                         }
-                        delay(400)
+                        // Aguarda o campo editável OU o diálogo "This content was automatically added from another app / Share"
+                        val prazoCampo = SystemClock.elapsedRealtime() + 35_000L
+                        var abriuCampo = false
+                        while (SystemClock.elapsedRealtime() < prazoCampo) {
+                            conferir()
+                            val atuais = ui.todosNos()
+                            ui.verificarConfirmacaoEnvioGemini()
+                            if (atuais.any { it.editable && it.enabled }) {
+                                abriuCampo = true
+                                break
+                            }
+                            delay(350)
+                        }
+                        if (!abriuCampo && tentativaShare == 1 && fotos.size > 1) continue
+                        check(abriuCampo) { "O Gemini não abriu o campo da solicitação." }
+
+                        // Aguarda a miniatura/anexo aparecer (em abertura a frio leva alguns segundos após o campo)
+                        val prazoAnexo = SystemClock.elapsedRealtime() + 14_000L
+                        while (SystemClock.elapsedRealtime() < prazoAnexo) {
+                            conferir()
+                            val atuais = ui.todosNos()
+                            ui.verificarConfirmacaoEnvioGemini()
+                            if (ReferenciasGemini.anexosConfirmados(atuais, anexos.size)) {
+                                anexoConfirmado = true
+                                break
+                            }
+                            delay(400)
+                        }
+                        if (anexoConfirmado) break
+                        FabricaLog.w("GeminiAuto", "Anexo da foto não apareceu na tentativa $tentativaShare de compartilhamento; reenviando intent.")
+                        delay(1_000)
                     }
-                    if (anexoConfirmado) break
-                    FabricaLog.w("GeminiAuto", "Anexo da foto não apareceu na tentativa $tentativaShare de compartilhamento; reenviando intent.")
-                    delay(1_000)
-                }
-                check(anexoConfirmado) { "O Gemini não confirmou a foto anexada. Nenhum pedido foi enviado." }
+                    check(anexoConfirmado) { "O Gemini não confirmou a foto anexada. Nenhum pedido foi enviado." }
 
-                FabricaLog.i("GeminiAuto", "Referências confirmadas: ${fotos.size} foto(s), ${anexos.size} anexo(s), prancha=$usandoPrancha.")
-                svc.atualizarPopupTrabalho("Preenchendo prompt no Gemini…")
-                val campo = ui.esperar("Campo do prompt no Gemini indisponível.", 15_000) { it.editable }
-                ui.preencher(campo, prompt)
-                check(ReferenciasGemini.anexosConfirmados(ui.todosNos(), anexos.size)) { "A foto anexada sumiu antes do envio. Nenhum pedido foi enviado." }
+                    FabricaLog.i("GeminiAuto", "Referências confirmadas: ${fotos.size} foto(s), ${anexos.size} anexo(s), prancha=$usandoPrancha.")
+                    svc.atualizarPopupTrabalho("Preenchendo prompt no Gemini…")
+                    val campo = ui.esperar("Campo do prompt no Gemini indisponível.", 15_000) { it.editable }
+                    ui.preencher(campo, prompt)
+                    check(ReferenciasGemini.anexosConfirmados(ui.todosNos(), anexos.size)) { "A foto anexada sumiu antes do envio. Nenhum pedido foi enviado." }
 
-                val avisoAntesEnvio = MonitorGemini.coletarMensagensSistema(ui.todosNos())
-                if (RecusaGeracao.confirmada(avisoAntesEnvio)) {
-                    falharConfirmadoEParar(avisoAntesEnvio, RecusaGeracao.ehLimiteCota(avisoAntesEnvio))
-                }
+                    val avisoAntesEnvio = MonitorGemini.coletarMensagensSistema(ui.todosNos())
+                    if (RecusaGeracao.confirmada(avisoAntesEnvio)) {
+                        falharConfirmadoEParar(avisoAntesEnvio, RecusaGeracao.ehLimiteCota(avisoAntesEnvio))
+                    }
 
-                val botaoEnviar = run {
-                    val fim = SystemClock.elapsedRealtime() + 18_000L
-                    do {
-                        EnvioGemini.localizar(ui.nos())?.let { return@run it }
-                        delay(350)
-                    } while (SystemClock.elapsedRealtime() < fim)
-                    error("Botão Enviar indisponível no Gemini. Nenhum pedido foi enviado.")
+                    val botaoEnviar = ui.prepararEnvioGemini(prompt, anexos.size, conferir = ::conferir)
+                    conferir()
+                    // Intenção durável imediatamente ANTES do clique que pode consumir cota.
+                    salvar(cena.armarEnvio(System.currentTimeMillis()))
+                    svc.atualizarPopupTrabalho("Enviando pedido ao Gemini…")
+                    ui.tocar(botaoEnviar)
+                } catch (confirmacao: ConfirmacaoEnvioGemini) {
+                    conferir()
+                    salvar(cena.armarCompartilhamento(System.currentTimeMillis()))
+                    svc.atualizarPopupTrabalho("Confirmando envio em Share/Compartilhar…")
+                    ui.tocar(confirmacao.botao)
+                    // Segue direto para observar o pedido. Nunca toca Enviar depois de Share.
                 }
-                conferir()
-                // Intenção durável imediatamente ANTES do clique que pode consumir cota.
-                salvar(cena.armarEnvio(System.currentTimeMillis()))
-                svc.atualizarPopupTrabalho("Enviando pedido ao Gemini…")
-                ui.tocar(botaoEnviar)
             }
 
             if (cena.fase in setOf(FaseCenaFlow.ENVIO_ARMADO, FaseCenaFlow.GERANDO)) {
@@ -245,7 +242,7 @@ internal object GeminiAutomatico {
                                 envioConfirmado = true
                                 break
                             }
-                            if (pacote.storyboard == null && !reenviouPorCampoPreso &&
+                            if (pacote.storyboard == null && !cena.envioPorCompartilhamento && !reenviouPorCampoPreso &&
                                 SystemClock.elapsedRealtime() - inicioConfirmacao >= 8_000L &&
                                 MonitorGemini.promptAindaNoCampo(nos, projeto)
                             ) {
@@ -261,7 +258,7 @@ internal object GeminiAutomatico {
                 }
                 if (!envioConfirmado) {
                     val nosFinais = ui.todosNos()
-                    if (MonitorGemini.promptAindaNoCampo(nosFinais, projeto)) {
+                    if (!cena.envioPorCompartilhamento && MonitorGemini.promptAindaNoCampo(nosFinais, projeto)) {
                         falharConfirmadoEParar("O Gemini não aceitou o envio do pedido (prompt permaneceu no campo).", registrarCota = false)
                     }
                     error("Abra a conversa desta solicitação no Gemini para retomar; nenhum novo envio foi feito.")
@@ -314,6 +311,7 @@ internal object GeminiAutomatico {
                                 falharConfirmadoEParar(
                                     "Gemini respondeu sem gerar vídeo: ${estado.texto.take(220)}",
                                     registrarCota = RecusaGeracao.ehLimiteCota(estado.texto),
+                                    falhaObservada = false,
                                 )
                             }
                         }
@@ -326,6 +324,7 @@ internal object GeminiAutomatico {
                                     falharConfirmadoEParar(
                                         "A geração no Gemini encerrou sem produzir vídeo.",
                                         registrarCota = false,
+                                        falhaObservada = false,
                                     )
                                 }
                             } else if (ciclosAguardando >= 25) {
@@ -333,6 +332,7 @@ internal object GeminiAutomatico {
                                 falharConfirmadoEParar(
                                     "O Gemini não iniciou a geração de vídeo após 75s.",
                                     registrarCota = false,
+                                    falhaObservada = false,
                                 )
                             }
                         }
@@ -343,6 +343,7 @@ internal object GeminiAutomatico {
                     falharConfirmadoEParar(
                         "O Gemini excedeu o tempo máximo sem entregar o vídeo.",
                         registrarCota = false,
+                        falhaObservada = false,
                     )
                 }
                 salvar(cena.observarResultado(marca))

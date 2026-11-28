@@ -66,6 +66,7 @@ internal object FlowAutoStore {
         put("cenas", JSONArray(s.cenas.map { c -> JSONObject().apply {
             put("indice", c.indice); put("projeto", c.projeto); put("fase", c.fase.name)
             put("envioArmadoEm", c.envioArmadoEm); put("envioObservadoEm", c.envioObservadoEm)
+            put("envioPorCompartilhamento", c.envioPorCompartilhamento)
             put("resultado", c.resultado); put("downloadIniciadoEm", c.downloadIniciadoEm)
             put("videosAntesDownload", JSONArray(c.videosAntesDownload.sorted()))
             put("videoUri", c.videoUri); put("sha256", c.sha256); put("ultimoErro", c.ultimoErro)
@@ -99,7 +100,7 @@ internal object FlowAutoStore {
             CenaFlowAuto(i, c.getString("projeto"), FaseCenaFlow.valueOf(c.getString("fase")),
                 c.tempo("envioArmadoEm"), c.tempo("envioObservadoEm"), c.str("resultado"), c.tempo("downloadIniciadoEm"),
                 (0 until ids.length()).map { ids.getLong(it) }.toSet(), c.str("videoUri"), c.str("sha256"), c.str("ultimoErro"), falhas,
-                c.optJSONObject("falhaConfirmada")?.let(::falha))
+                c.optJSONObject("falhaConfirmada")?.let(::falha), c.optBoolean("envioPorCompartilhamento", false))
         }
         val cancelada = o.getBoolean("cancelada")
         require(cenas.all { (it.fase == FaseCenaFlow.CANCELADA) == cancelada })

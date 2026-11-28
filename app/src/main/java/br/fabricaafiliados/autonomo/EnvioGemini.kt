@@ -1,7 +1,11 @@
 package br.fabricaafiliados.autonomo
 
+/** A confirmação pode enviar o pedido diretamente; o executor deve registrar a intenção antes do clique. */
+internal class ConfirmacaoEnvioGemini(val botao: CandidatoNo) : IllegalStateException("O Gemini exige Share/Compartilhar para enviar o conteúdo.")
+
 internal object EnvioGemini {
     fun localizar(nos: List<CandidatoNo>): CandidatoNo? {
+        if (MonitorGemini.temConfirmacaoShare(nos)) return null
         val candidatos = nos.filter { c -> c.visible && c.enabled && c.caixa.valida &&
             (c.resourceId == "com.google.android.googlequicksearchbox:id/assistant_robin_input_send_button_compose" ||
                 listOf("Enviar", "Enviar mensagem", "Send").any { c.contentDesc.equals(it, true) }) }
@@ -62,20 +66,36 @@ internal object MonitorGemini {
     fun promptAindaNoCampo(nos: List<CandidatoNo>, projeto: String): Boolean =
         nos.any { it.editable && (it.texto.contains(projeto) || it.texto.length > 120) }
 
+    fun temConfirmacaoShare(nos: List<CandidatoNo>): Boolean = nos.any { n ->
+        if (!n.visible || !n.caixa.valida || n.editable || n.resourceId.contains("user_message") ||
+            n.resourceId.endsWith("/assistant_robin_text")) return@any false
+        val t = RecusaGeracao.normalizar("${n.texto} ${n.contentDesc}")
+        t.contains("automatically added from another app") ||
+            t.contains("adicionado automaticamente de outro app") ||
+            t.contains("adicionado automaticamente de outro aplicativo") ||
+            t.contains("adicionado automaticamente por outro app") ||
+            t.contains("adicionado automaticamente por outro aplicativo") ||
+            t.contains("adicionado de outro aplicativo")
+    }
+
     fun botaoConfirmarShare(nos: List<CandidatoNo>): CandidatoNo? {
-        val temDialogoShare = nos.any { n ->
-            val t = RecusaGeracao.normalizar("${n.texto} ${n.contentDesc}")
-            t.contains("automatically added from another app") ||
-                t.contains("adicionado automaticamente de outro app") ||
-                t.contains("adicionado de outro aplicativo")
+        if (!temConfirmacaoShare(nos)) return null
+        val candidatos = nos.filter { n ->
+            n.visible && n.caixa.valida && n.clickable && n.enabled &&
+                listOf(n.texto, n.contentDesc).any {
+                    RecusaGeracao.normalizar(it.trim()) in setOf("share", "compartilhar")
+                }
         }
-        if (!temDialogoShare) return null
-        return nos.firstOrNull { n ->
-            n.clickable && n.enabled && (
-                n.resourceId.endsWith(":id/button1") ||
-                    n.texto.equals("Share", true) ||
-                    n.texto.equals("Compartilhar", true)
-                )
+        check(candidatos.map { it.indiceAcionavel ?: it.indice }.distinct().size <= 1) {
+            "Confirmação de compartilhamento ambígua no Gemini. Nenhum pedido foi enviado."
+        }
+        return candidatos.singleOrNull()
+    }
+
+    fun promptConfirmado(nos: List<CandidatoNo>, prompt: String): Boolean {
+        fun normalizar(t: String) = t.trim().replace(Regex("\\s+"), " ")
+        return !temConfirmacaoShare(nos) && nos.any {
+            it.visible && it.enabled && it.editable && normalizar(it.texto) == normalizar(prompt)
         }
     }
 

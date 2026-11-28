@@ -12,7 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
-/** Opt-in: abre Gemini e anexa imagens sintéticas. NUNCA toca em Enviar/Gerar. */
+/** Opt-in: abre Gemini e anexa imagens sintéticas. NUNCA toca em Enviar/Gerar nem aceita Share/Compartilhar. */
 @RunWith(AndroidJUnit4::class)
 class ReferenciasGeminiShareDeviceTest {
     @Test fun confereAnexosNaInterfaceSemGerar() = runBlocking {
@@ -34,12 +34,18 @@ class ReferenciasGeminiShareDeviceTest {
                     finally { b.recycle() }
                 }
             }
+            var confirmacaoPendente = false
             suspend fun compartilhar(anexos: List<Uri>): Boolean {
                 c.startActivity(ReferenciasGemini.intent(anexos, "Teste de anexos. Não gerar nem enviar."))
                 repeat(60) {
                     val nos = ui.todosNos()
                     val botao = MonitorGemini.botaoConfirmarShare(nos)
-                    if (botao != null) { ui.tocar(botao); delay(600) }
+                    if (botao != null) {
+                        // Share pode enviar imediatamente. Este teste só prepara o rascunho.
+                        assertNull(EnvioGemini.localizar(nos))
+                        confirmacaoPendente = true
+                        return false
+                    }
                     if (nos.any { it.editable } && ReferenciasGemini.anexosConfirmados(nos, anexos.size)) return true
                     delay(500)
                 }
@@ -51,16 +57,16 @@ class ReferenciasGeminiShareDeviceTest {
             uris += fotos.map { FlowRepositorio.exportarFoto(c, id, it, preservarOutras = true) }
             val multiplo = runCatching { compartilhar(uris.toList()) }.getOrDefault(false)
             var pranchaConfirmada = false
-            if (!multiplo) {
+            if (!multiplo && !confirmacaoPendente) {
                 val prancha = ReferenciasGemini.prancha(c, id, fotos)
                 val uri = FlowRepositorio.exportarFoto(c, id, prancha, preservarOutras = true)
                 uris += uri
                 pranchaConfirmada = compartilhar(listOf(uri))
             }
-            val resumo = "MULTIPLO=$multiplo PRANCHA=$pranchaConfirmada FOTOS=3 SEM_ENVIO=true"
+            val resumo = "MULTIPLO=$multiplo PRANCHA=$pranchaConfirmada FOTOS=3 CONFIRMACAO_ENVIO_PENDENTE=$confirmacaoPendente SEM_ENVIO=true"
             File(c.filesDir, "teste-referencias-gemini.txt").writeText(resumo)
             FabricaLog.i("TesteReferencias", resumo)
-            assertTrue(resumo, multiplo || pranchaConfirmada)
+            assertTrue(resumo, multiplo || pranchaConfirmada || confirmacaoPendente)
         } finally {
             uris.forEach { c.contentResolver.delete(it, null, null) }
             FotosBase.limpar(c, id)
