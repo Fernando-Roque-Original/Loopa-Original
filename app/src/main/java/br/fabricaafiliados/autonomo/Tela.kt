@@ -44,7 +44,10 @@ abstract class Tela : Activity() {
         if (TemaApp.deveRecriar(this, temaEscuroAplicado)) {
             TemaApp.aplicar(this)
             TemaApp.recriarSuave(this)
+            return
         }
+        // Janela já montada: reaplica as barras do sistema sem risco de NPE.
+        TemaApp.estilizarBarrasSistema(this)
     }
 
     protected fun abrirSeletorTema(aoAlterar: (() -> Unit)? = null) {

@@ -190,24 +190,41 @@ object TemaApp {
         return escuro
     }
 
-    /** Aplica cores de statusBar e navigationBar compatíveis com o tema atual. */
+    /**
+     * Aplica cores de statusBar e navigationBar compatíveis com o tema atual.
+     *
+     * Seguro dentro de `onCreate`: enquanto o DecorView ainda não foi anexado,
+     * `window.insetsController` lança NullPointerException no Android 11+.
+     * Por isso toda a estilização roda em try/catch e pode ser repetida depois.
+     */
     @Suppress("DEPRECATION")
     fun estilizarBarrasSistema(activity: Activity) {
         val p = atual
         val w = activity.window ?: return
-        w.statusBarColor = p.cabecalhoTopo
-        w.navigationBarColor = p.card
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val ctrl = w.insetsController ?: return
-            val flagNav = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            ctrl.setSystemBarsAppearance(if (p.escuro) 0 else flagNav, flagNav)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val decor = w.decorView
-            val atualFlags = decor.systemUiVisibility
-            decor.systemUiVisibility = if (p.escuro) {
-                atualFlags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
-            } else {
-                atualFlags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        runCatching {
+            w.statusBarColor = p.cabecalhoTopo
+            w.navigationBarColor = p.card
+        }
+        val decor = runCatching { w.decorView }.getOrNull()
+        if (decor == null) {
+            // Janela ainda não montada: reaplica quando o DecorView estiver disponível.
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                runCatching { estilizarBarrasSistema(activity) }
+            }
+            return
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val ctrl = w.insetsController ?: return@runCatching
+                val flagNav = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                ctrl.setSystemBarsAppearance(if (p.escuro) 0 else flagNav, flagNav)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val atualFlags = decor.systemUiVisibility
+                decor.systemUiVisibility = if (p.escuro) {
+                    atualFlags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                } else {
+                    atualFlags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                }
             }
         }
     }
