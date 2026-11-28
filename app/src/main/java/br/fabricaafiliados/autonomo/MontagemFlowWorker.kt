@@ -109,6 +109,40 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             // Sempre monta o vídeo com produto + áudio/legendas (mesmo se a IA reprovou)
             // para que o operador possa assistir e escolher qualquer versão gerada na conferência.
             val usarVozNativaGemini = pacote.motor == "gemini" && pacote.vozNoGemini
+            var avisoAuditoriaVoz: String? = null
+            var transcricaoWhisper: TranscricaoWhisper? = null
+            var wavGeminiAuditoria: File? = null
+            var vozGeminiReprovada = false
+
+            if ((ehLocalGemini || usarVozNativaGemini) && clipesBrutos.isNotEmpty()) {
+                val clipeVoz = clipesBrutos.first()
+                wavGeminiAuditoria = runCatching {
+                    render.extrairWavDeVideo(clipeVoz, File(pasta, "voz-gemini.wav"))
+                }.onFailure {
+                    FabricaLog.w("GroqWhisper", "Postagem $id: falha ao extrair áudio do Gemini (${it.message}); acionando fallback TTS offline.")
+                    vozGeminiReprovada = true
+                    avisoAuditoriaVoz = "Áudio ausente no vídeo do Gemini; substituído por voz offline."
+                }.getOrNull()
+
+                if (wavGeminiAuditoria != null && !vozGeminiReprovada) {
+                    transcricaoWhisper = GroqWhisper.transcrever(c, wavGeminiAuditoria)
+                    if (transcricaoWhisper != null) {
+                        val parecerVoz = AuditoriaVozGemini.auditar(transcricaoWhisper, item.roteiro.orEmpty())
+                        if (parecerVoz.aprovado) {
+                            FabricaLog.i("GroqWhisper", "Postagem $id: ${parecerVoz.motivo}")
+                        } else {
+                            vozGeminiReprovada = true
+                            avisoAuditoriaVoz = "Voz do Gemini reprovada (${parecerVoz.motivo}); usada narração offline."
+                            FabricaLog.w(
+                                "GroqWhisper",
+                                "Postagem $id: $avisoAuditoriaVoz Transcrição='${parecerVoz.textoTranscrito.take(120)}'"
+                            )
+                        }
+                    }
+                }
+            }
+
+            val comLegendasLocalGemini = Configuracoes.legendasWhisperLocalGemini(c)
             val bruto = when {
                 pacote.motor == "local" -> {
                     val fotos = base.usadas.map(::File).filter(File::isFile)
@@ -120,24 +154,33 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                     val fotos = base.usadas.map(::File).filter(File::isFile)
                         .ifEmpty { base.aprovadas.map(::File).filter(File::isFile).take(3) }
                     check(fotos.isNotEmpty()) { "Fotos de base indisponíveis para montagem local com voz do Gemini." }
-                    render.renderizarComVozExterna(
-                        imagens = fotos,
-                        roteiro = item.roteiro.orEmpty(),
-                        fonteAudio = clipesBrutos.single(),
-                        pasta = pasta,
-                        comLegendas = false,
-                        adicionarTrilhaInstrumental = false,
-                    )
+                    if (vozGeminiReprovada) {
+                        // Fallback seguro: voz do Gemini veio muda, em portunhol ou cortada -> usa TTS offline.
+                        render.renderizar(fotos, item.roteiro.orEmpty(), pasta, cenas)
+                    } else {
+                        render.renderizarComVozExterna(
+                            imagens = fotos,
+                            roteiro = item.roteiro.orEmpty(),
+                            fonteAudio = clipesBrutos.single(),
+                            pasta = pasta,
+                            comLegendas = comLegendasLocalGemini,
+                            adicionarTrilhaInstrumental = false,
+                            palavrasWhisper = transcricaoWhisper?.palavras.orEmpty(),
+                            cortarSilencioMorto = true,
+                            wavJaExtraido = wavGeminiAuditoria,
+                        )
+                    }
                 }
                 else -> {
+                    val manterVozGeminiFinal = usarVozNativaGemini && !vozGeminiReprovada
                     render.montarClipesFlow(
                         clipes = clipesBrutos,
                         roteiro = item.roteiro.orEmpty(),
                         pasta = pasta,
-                        manterAudio = usarVozNativaGemini,
+                        manterAudio = manterVozGeminiFinal,
                         // Quando mantém a voz nativa do Gemini, não queima legenda do roteiro escrito para
                         // impedir divergência entre o texto na tela e a fala gerada pelo modelo.
-                        manterLegendas = usarVozNativaGemini,
+                        manterLegendas = manterVozGeminiFinal,
                         cenas = cenas,
                     )
                 }
@@ -189,20 +232,24 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             exportado = render.exportar(video, "FAB-$id.mp4")
             val totalCandidatos = CandidatosVideo.listar(c, id).size
             val avisoOpcoes = if (totalCandidatos > 1) " ($totalCandidatos opções de vídeo disponíveis na conferência)" else ""
+            val sufixoVoz = avisoAuditoriaVoz?.let { " ⚠️ $it" }.orEmpty()
             val detalhe = when {
-                ehLocalGemini ->
-                    "Montagem local com fotos reais e voz do Gemini (sem legenda).$avisoOpcoes"
+                ehLocalGemini -> {
+                    val modoLeg = if (comLegendasLocalGemini) "com legendas Whisper" else "sem legenda"
+                    if (vozGeminiReprovada) "$avisoAuditoriaVoz$avisoOpcoes"
+                    else "Montagem local com fotos reais e voz do Gemini ($modoLeg).$avisoOpcoes"
+                }
                 seguirSemAnaliseIa ->
-                    "Análise visual por IA indisponível; vídeo montado para sua conferência manual.$avisoOpcoes"
+                    "Análise visual por IA indisponível; vídeo montado para sua conferência manual.$avisoOpcoes$sufixoVoz"
                 acaoRevisao == AcaoRevisaoVisual.PARAR && parecer != null ->
-                    "IA reprovou $motor (${parecer.motivo}), mas o vídeo foi preservado para você decidir na conferência.$avisoOpcoes"
+                    "IA reprovou $motor (${parecer.motivo}), mas o vídeo foi preservado para você decidir na conferência.$avisoOpcoes$sufixoVoz"
                 parecer != null ->
-                    "Análise visual: produto confirmado nas cenas. ${parecer.motivo}$avisoOpcoes"
+                    "Análise visual: produto confirmado nas cenas. ${parecer.motivo}$avisoOpcoes$sufixoVoz"
                 pacote.correcoesVisuais.isNotEmpty() ->
-                    "Montagem local concluída após reprovação da IA$avisoOpcoes. Você pode escolher entre os vídeos gerados na conferência."
+                    "Montagem local concluída após reprovação da IA$avisoOpcoes. Você pode escolher entre os vídeos gerados na conferência.$sufixoVoz"
                 verifVideo?.aprovado == true ->
-                    "Conferência Produto×Vídeo OK (${verifVideo.metodo})$avisoOpcoes."
-                else -> if (totalCandidatos > 1) "$totalCandidatos opções de vídeo disponíveis na conferência." else null
+                    "Conferência Produto×Vídeo OK (${verifVideo.metodo})$avisoOpcoes.$sufixoVoz"
+                else -> if (totalCandidatos > 1) "$totalCandidatos opções de vídeo disponíveis na conferência.$sufixoVoz" else avisoAuditoriaVoz
             }
             check(dao.salvarMontagemFlow(id, exportado.toString(), sha, System.currentTimeMillis(), detalhe) == 1) {
                 "A postagem foi removida durante a montagem."

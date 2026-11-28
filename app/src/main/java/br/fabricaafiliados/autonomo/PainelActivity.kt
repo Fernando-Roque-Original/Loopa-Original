@@ -211,6 +211,19 @@ class PainelActivity : Tela() {
             estilizarChave(this)
         })
         cardHero.textoMuted("Ligado: kits com muitas peças, eletrônicos cheios de botões/visores ou estampas textuais densas pulam Flow/Gemini para evitar artefatos.")
+        cardHero.addView(android.widget.Switch(this).apply {
+            text = "Legendas sincronizadas (Whisper) no Local + voz Gemini"
+            isChecked = Configuracoes.legendasWhisperLocalGemini(this@PainelActivity)
+            setOnCheckedChangeListener { _, ativo ->
+                Configuracoes.definirLegendasWhisperLocalGemini(this@PainelActivity, ativo)
+                aviso(
+                    if (ativo) "Local + voz Gemini usará legendas sincronizadas palavra-por-palavra via Groq Whisper."
+                    else "Local + voz Gemini voltará ao padrão sem legenda."
+                )
+            }
+            estilizarChave(this)
+        })
+        cardHero.textoMuted("Desligado (padrão): sem legenda sobre o vídeo. A auditoria automática da voz (mudo/portunhol/CTA cortado) e o corte de silêncio continuam sempre ativos.")
         cardHero.botaoSecundario("👤 Configurar contas do Gemini") {
             EditorContasGemini.abrir(this) { aviso("Contas do Gemini salvas.") }
         }

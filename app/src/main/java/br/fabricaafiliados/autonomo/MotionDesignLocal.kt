@@ -85,7 +85,22 @@ internal object LegendasAss {
         return montarAss(cues, fechamento, totalCentesimosVideo)
     }
 
-    private fun montarAss(cues: List<CueLegenda>, fechamento: Boolean, totalCentesimosVideo: Int): String =
+    /**
+     * Gera legendas ASS dinâmicas cravadas diretamente nos timestamps palavra-por-palavra
+     * retornados pelo Groq Whisper (ajustando o deslocamento do corte de silêncio inicial).
+     */
+    fun gerarPorPalavras(
+        palavras: List<PalavraWhisper>,
+        deslocamentoCorteSeg: Double = 0.0,
+        fechamento: Boolean = false,
+        centesimosVideo: Int,
+    ): String {
+        val totalCentesimosVideo = centesimosVideo.coerceAtLeast(100)
+        val cues = LegendasWhisper.gerarCuesPorPalavras(palavras, deslocamentoCorteSeg, totalCentesimosVideo)
+        return montarAss(cues, fechamento, totalCentesimosVideo)
+    }
+
+    internal fun montarAss(cues: List<CueLegenda>, fechamento: Boolean, totalCentesimosVideo: Int): String =
         buildString {
             appendLine("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0")
             appendLine("[V4+ Styles]")

@@ -65,6 +65,14 @@ internal object Configuracoes {
         check(prefs(c).edit().putBoolean("autoLocalProdutosComplexos", ativa).commit())
     }
 
+    /** Ativa legendas sincronizadas palavra-por-palavra via Groq Whisper no modo local_gemini (padrão: desligado / sem legenda). */
+    fun legendasWhisperLocalGemini(c: Context): Boolean =
+        prefs(c).getBoolean("legendasWhisperLocalGemini", false)
+
+    fun definirLegendasWhisperLocalGemini(c: Context, ativa: Boolean) {
+        check(prefs(c).edit().putBoolean("legendasWhisperLocalGemini", ativa).commit())
+    }
+
     const val BACKOFF_REVISAO_PUBLICACAO_MS = 30L * 60 * 1000L
     const val QUARENTENA_PRODUTO_INDISPONIVEL_MS = 12L * 60 * 60 * 1000L
 

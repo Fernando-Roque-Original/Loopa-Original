@@ -27,6 +27,20 @@ internal class VideoRenderEngine(private val contexto: Context) {
         return renderizarComAudio(imagens, roteiro, wav, pasta)
     }
 
+    suspend fun extrairWavDeVideo(fonteAudio: File, destinoWav: File): File {
+        require(fonteAudio.isFile && fonteAudio.length() > 0L) { "Vídeo ou áudio de origem indisponível." }
+        val temAudio = FFprobeKit.getMediaInformation(fonteAudio.path).mediaInformation?.streams?.any {
+            it.type == "audio"
+        } == true
+        check(temAudio) { "O vídeo do Gemini não contém faixa de áudio para usar na montagem local." }
+        ffmpeg(listOf(
+            "-nostdin", "-y", "-i", fonteAudio.path,
+            "-vn", "-acodec", "pcm_s16le", "-ar", "48000", "-ac", "2",
+            destinoWav.path,
+        ))
+        return destinoWav
+    }
+
     suspend fun renderizarComVozExterna(
         imagens: List<File>,
         roteiro: String,
@@ -34,28 +48,62 @@ internal class VideoRenderEngine(private val contexto: Context) {
         pasta: File,
         comLegendas: Boolean = false,
         adicionarTrilhaInstrumental: Boolean = false,
+        palavrasWhisper: List<PalavraWhisper> = emptyList(),
+        cortarSilencioMorto: Boolean = true,
+        wavJaExtraido: File? = null,
     ): File {
         VolumeAutomacao.zerar(contexto)
-        require(fonteAudio.isFile && fonteAudio.length() > 0L) { "Vídeo ou áudio de origem indisponível." }
-        val temAudio = FFprobeKit.getMediaInformation(fonteAudio.path).mediaInformation?.streams?.any {
-            it.type == "audio"
-        } == true
-        check(temAudio) { "O vídeo do Gemini não contém faixa de áudio para usar na montagem local." }
-        val wavExtraido = File(pasta, "voz-gemini.wav")
-        ffmpeg(listOf(
-            "-nostdin", "-y", "-i", fonteAudio.path,
-            "-vn", "-acodec", "pcm_s16le", "-ar", "48000", "-ac", "2",
-            wavExtraido.path,
-        ))
+        val wavExtraido = if (wavJaExtraido != null && wavJaExtraido.isFile && wavJaExtraido.length() > 64L) {
+            wavJaExtraido
+        } else {
+            extrairWavDeVideo(fonteAudio, File(pasta, "voz-gemini.wav"))
+        }
+
+        // Apara silêncio morto no início/fim da narração (usando timestamps exatos do Whisper quando disponíveis).
+        var wavFinal = wavExtraido
+        var deslocamentoWhisper = 0.0
+        var usarSilenceremoveFallback = false
+        if (cortarSilencioMorto) {
+            val durOrig = FFprobeKit.getMediaInformation(wavExtraido.path).mediaInformation?.duration?.toDoubleOrNull() ?: 0.0
+            val janela = LegendasWhisper.calcularJanelaCorteSilencio(palavrasWhisper, durOrig)
+            if (janela != null) {
+                val aparado = File(pasta, "voz-gemini-aparado.wav")
+                val corteOk = runCatching {
+                    ffmpeg(listOf(
+                        "-nostdin", "-y",
+                        "-ss", String.format(Locale.ROOT, "%.3f", janela.inicioCorteSeg),
+                        "-to", String.format(Locale.ROOT, "%.3f", janela.fimCorteSeg),
+                        "-i", wavExtraido.path,
+                        "-c:a", "pcm_s16le",
+                        aparado.path,
+                    ))
+                    val durNova = FFprobeKit.getMediaInformation(aparado.path).mediaInformation?.duration?.toDoubleOrNull() ?: 0.0
+                    durNova >= 1.2
+                }.getOrDefault(false)
+                if (corteOk) {
+                    wavFinal = aparado
+                    deslocamentoWhisper = janela.inicioCorteSeg
+                    FabricaLog.i(
+                        "VideoRenderEngine",
+                        "Silêncio morto aparado via Whisper: ${"%.2f".format(Locale.ROOT, janela.inicioCorteSeg)}s..${"%.2f".format(Locale.ROOT, janela.fimCorteSeg)}s (orig=${"%.2f".format(Locale.ROOT, durOrig)}s)"
+                    )
+                }
+            } else if (palavrasWhisper.isEmpty()) {
+                usarSilenceremoveFallback = true
+            }
+        }
+
         trechos = emptyList()
         return renderizarComAudio(
             imagens = imagens,
             roteiro = roteiro,
-            wav = wavExtraido,
+            wav = wavFinal,
             pasta = pasta,
             comLegendas = comLegendas,
-            removerSilencio = false,
+            removerSilencio = usarSilenceremoveFallback,
             adicionarTrilhaInstrumental = adicionarTrilhaInstrumental,
+            palavrasWhisper = palavrasWhisper,
+            deslocamentoWhisperSeg = deslocamentoWhisper,
         )
     }
 
@@ -67,13 +115,22 @@ internal class VideoRenderEngine(private val contexto: Context) {
         comLegendas: Boolean = true,
         removerSilencio: Boolean = true,
         adicionarTrilhaInstrumental: Boolean = true,
+        palavrasWhisper: List<PalavraWhisper> = emptyList(),
+        deslocamentoWhisperSeg: Double = 0.0,
     ): File {
         require(imagens.size in 1..3 && imagens.all(File::isFile))
-        val semSilencio = if (!removerSilencio || trechos.isNotEmpty()) wav else File(pasta, "fala-ativa.wav")
-        if (removerSilencio && trechos.isEmpty()) ffmpeg(listOf("-nostdin", "-y", "-i", wav.path, "-af",
-            "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-48dB," +
-                "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-48dB,areverse",
-            "-c:a", "pcm_s16le", semSilencio.path))
+        var semSilencio = if (!removerSilencio || trechos.isNotEmpty()) wav else File(pasta, "fala-ativa.wav")
+        if (removerSilencio && trechos.isEmpty()) {
+            val ok = runCatching {
+                ffmpeg(listOf("-nostdin", "-y", "-i", wav.path, "-af",
+                    "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-48dB," +
+                        "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-48dB,areverse",
+                    "-c:a", "pcm_s16le", semSilencio.path))
+                val d = FFprobeKit.getMediaInformation(semSilencio.path).mediaInformation?.duration?.toDoubleOrNull() ?: 0.0
+                d >= 1.0
+            }.getOrDefault(false)
+            if (!ok) semSilencio = wav
+        }
         val duracao = FFprobeKit.getMediaInformation(semSilencio.path).mediaInformation?.duration?.toDoubleOrNull()
             ?: error("A voz não produziu áudio utilizável.")
         val plano = PlanejamentoAudioLocal.calcular(duracao)
@@ -83,28 +140,34 @@ internal class VideoRenderEngine(private val contexto: Context) {
 
         val saida = File(pasta, "video.mp4")
         val filtroAss = if (comLegendas) {
-            val trechosLegenda = trechos.ifEmpty {
-                val env = SincronizadorLegendaVoz.analisarWav(semSilencio)
-                listOf(
-                    TrechoSincronizado(
-                        texto = roteiro,
-                        clima = ClimaCena.PROCESSO,
-                        duracaoTotalSeg = duracao,
-                        inicioFalaSeg = env?.inicioFalaSeg ?: 0.0,
-                        fimFalaSeg = env?.fimFalaSeg ?: duracao,
-                        pausasInternasSeg = env?.pausasInternasSeg.orEmpty(),
+            val textoAss = if (palavrasWhisper.isNotEmpty()) {
+                LegendasAss.gerarPorPalavras(
+                    palavras = palavrasWhisper,
+                    deslocamentoCorteSeg = deslocamentoWhisperSeg,
+                    fechamento = true,
+                    centesimosVideo = (total * 100).toInt(),
+                )
+            } else {
+                val trechosLegenda = trechos.ifEmpty {
+                    val env = SincronizadorLegendaVoz.analisarWav(semSilencio)
+                    listOf(
+                        TrechoSincronizado(
+                            texto = roteiro,
+                            clima = ClimaCena.PROCESSO,
+                            duracaoTotalSeg = duracao,
+                            inicioFalaSeg = env?.inicioFalaSeg ?: 0.0,
+                            fimFalaSeg = env?.fimFalaSeg ?: duracao,
+                            pausasInternasSeg = env?.pausasInternasSeg.orEmpty(),
+                        )
                     )
+                }
+                LegendasAss.gerarSincronizado(
+                    trechos = trechosLegenda,
+                    fechamento = true,
+                    centesimosVideo = (total * 100).toInt(),
                 )
             }
-            val legenda = File(pasta, "legenda.ass").apply {
-                writeText(
-                    LegendasAss.gerarSincronizado(
-                        trechos = trechosLegenda,
-                        fechamento = true,
-                        centesimosVideo = (total * 100).toInt(),
-                    )
-                )
-            }
+            val legenda = File(pasta, "legenda.ass").apply { writeText(textoAss) }
             val caminhoAss = legenda.path.also { require(it.matches(Regex("[a-zA-Z0-9/_.-]+"))) }
             "ass=filename=$caminhoAss:fontsdir=/system/fonts,"
         } else {
