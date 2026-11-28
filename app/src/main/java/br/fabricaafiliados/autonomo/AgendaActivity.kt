@@ -167,7 +167,7 @@ class AgendaActivity : Tela() {
             background = GradientDrawable().apply {
                 setColor(if (postando) COR_SHOPEE_CLARO else COR_SUBCARD)
                 cornerRadius = dp(10).toFloat()
-                setStroke(dp(1), if (postando) Color.parseColor("#F6B5A4") else COR_BORDA)
+                setStroke(dp(1), if (postando) COR_BORDA_SHOPEE else COR_BORDA)
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -188,7 +188,7 @@ class AgendaActivity : Tela() {
 
         val miniatura = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = GradientDrawable().apply { setColor(Color.parseColor("#E9E9E9")); cornerRadius = dp(6).toFloat() }
+            background = GradientDrawable().apply { setColor(COR_DIVISOR); cornerRadius = dp(6).toFloat() }
             clipToOutline = true
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(64)).apply { marginEnd = dp(10) }
         }

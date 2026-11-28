@@ -45,11 +45,25 @@ class PainelActivity : Tela() {
     private val gruposAbertos = mutableMapOf<GrupoFila, Boolean>().apply {
         GrupoFila.entries.forEach { put(it, it.abertoPorPadrao) }
     }
+    private var abaSelecionada = 0
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("aba_selecionada", abaSelecionada)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        abaSelecionada = savedInstanceState?.getInt("aba_selecionada")
+            ?: intent.getIntExtra("aba", 0).coerceIn(0, 3)
         val limiteInicial = Configuracoes.limiteDiario(this)
-        val raiz = layout("loopa", "Vídeos que vendem, no automático", sobreposicaoDp = 44, marca = true)
+        val raiz = layout(
+            "loopa",
+            "Vídeos que vendem, no automático",
+            sobreposicaoDp = 44,
+            marca = true,
+            acaoTemaCabecalho = { abrirSeletorTema() },
+        )
 
         // CARD 1: Status Geral e Controle da Agenda (Hero)
         val cardHero = raiz.card()
@@ -60,6 +74,10 @@ class PainelActivity : Tela() {
         atualizarBotaoModoTrabalho()
 
         cardHero.botao("⚡ Ligar ou Pausar Agenda Diária") { alternarAgenda() }
+        val modoTemaAtual = TemaApp.modo(this)
+        cardHero.botaoSecundario("${modoTemaAtual.emoji} Aparência do app: ${modoTemaAtual.rotulo} (Sistema / Claro / Escuro)") {
+            abrirSeletorTema()
+        }
         fun rotuloLimite(): String {
             val qtd = Configuracoes.limiteDiario(this)
             return "📅 Postagens por dia: $qtd · alterar agenda"
@@ -470,7 +488,7 @@ class PainelActivity : Tela() {
             Aba("Postar", R.drawable.ic_aba_postar, "PASSO 3 · PUBLICAR NA SHOPEE",
                 "Escolha a macro do seu celular e como a publicação deve terminar.",
                 listOf(cardAgenda, cardShopee, cardExtras)),
-        ), inicial = intent.getIntExtra("aba", 0).coerceIn(0, 3))
+        ), inicial = abaSelecionada, aoMudarAba = { abaSelecionada = it })
 
         // Contadores do resumo: só leem a fila; tocar leva para a aba Vídeos
         // O caminho do vídeo: Na fila › Conferir › Agendados › Publicados
@@ -663,10 +681,10 @@ class PainelActivity : Tela() {
                         linha.addView(textos, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                         linha.addView(ImageButton(this@PainelActivity).apply {
                             setImageResource(R.drawable.ic_lixeira)
-                            imageTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#9E9E9E"))
+                            imageTintList = android.content.res.ColorStateList.valueOf(COR_SETA)
                             background = android.graphics.drawable.RippleDrawable(
                                 android.content.res.ColorStateList.valueOf(Color.parseColor("#1FEE4D2D")), null,
-                                android.graphics.drawable.ColorDrawable(Color.WHITE))
+                                android.graphics.drawable.ColorDrawable(COR_CARD))
                             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
                             contentDescription = "Remover da fila: ${produto.titulo ?: "anúncio ${item.id}"}"
                             isEnabled = item.estado != Estado.EXECUTANDO.name
@@ -785,7 +803,7 @@ class PainelActivity : Tela() {
                     val produto = db.dao().produto(item.produtoId) ?: continue
                     val sub = conferir.subcard(paddingDp = 14)
                     sub.background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = dp(10).toFloat(); setColor(COR_SHOPEE_CLARO); setStroke(dp(1), Color.parseColor("#F6C3B5"))
+                        cornerRadius = dp(10).toFloat(); setColor(COR_SHOPEE_CLARO); setStroke(dp(1), COR_BORDA_SHOPEE)
                     }
                     val linha = LinearLayout(this@PainelActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
@@ -853,7 +871,7 @@ class PainelActivity : Tela() {
                               val rotulo: TextView, val cor: Int) {
         private var pulsando = false
         fun destacar(precisaDeVoce: Boolean, temItens: Boolean) {
-            numero.setTextColor(if (temItens) cor else Color.parseColor("#B0B0B0"))
+            numero.setTextColor(if (temItens) cor else COR_DESABILITADO)
             rotulo.setTextColor(if (precisaDeVoce) COR_SHOPEE_PRESS else COR_TEXTO_MUTED)
             rotulo.typeface = if (precisaDeVoce) fonteSemi else fonteRegular
             bloco.background = android.graphics.drawable.RippleDrawable(
@@ -861,8 +879,8 @@ class PainelActivity : Tela() {
                 android.graphics.drawable.GradientDrawable().apply {
                     cornerRadius = dp(10).toFloat()
                     setColor(if (precisaDeVoce) COR_SHOPEE_CLARO else Color.TRANSPARENT)
-                    if (precisaDeVoce) setStroke(dp(1), Color.parseColor("#F6B5A4"))
-                }, android.graphics.drawable.ColorDrawable(Color.WHITE))
+                    if (precisaDeVoce) setStroke(dp(1), COR_BORDA_SHOPEE)
+                }, android.graphics.drawable.ColorDrawable(COR_CARD))
             if (precisaDeVoce && !pulsando) {
                 pulsando = true
                 pulsar()
@@ -916,7 +934,7 @@ class PainelActivity : Tela() {
         grade.addView(bloco, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         if (!ultimo) {
             grade.addView(android.widget.ImageView(this).apply {
-                setImageDrawable(getDrawable(R.drawable.ic_seta)!!.mutate().apply { setTint(Color.parseColor("#C8C8C8")) })
+                setImageDrawable(getDrawable(R.drawable.ic_seta)!!.mutate().apply { setTint(COR_SETA) })
                 importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(dp(12), dp(14)))
         }
@@ -954,9 +972,9 @@ class PainelActivity : Tela() {
             contentDescription = titulo
             val fundo = if (destaque) android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#F05330"), Color.parseColor("#D2371A"))).apply { cornerRadius = dp(12).toFloat() }
+                intArrayOf(TemaApp.atual.cabecalhoTopo, TemaApp.atual.cabecalhoBase)).apply { cornerRadius = dp(12).toFloat() }
             else android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat(); setColor(COR_CARD); setStroke(dp(1), COR_BORDA)
+                cornerRadius = dp(12).toFloat(); setColor(COR_SUBCARD); setStroke(dp(1), COR_BORDA)
             }
             background = android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(Color.parseColor(if (destaque) "#33FFFFFF" else "#1FEE4D2D")), fundo, null)
@@ -964,7 +982,7 @@ class PainelActivity : Tela() {
             addView(android.widget.ImageView(this@PainelActivity).apply {
                 setImageDrawable(IconeEmoji.drawable(this@PainelActivity, emoji, 46))
                 if (destaque) background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = dp(14).toFloat(); setColor(Color.WHITE)
+                    cornerRadius = dp(14).toFloat(); setColor(Color.parseColor("#26FFFFFF"))
                 }
             }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { rightMargin = dp(12) })
             addView(LinearLayout(this@PainelActivity).apply {
@@ -981,7 +999,7 @@ class PainelActivity : Tela() {
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(android.widget.ImageView(this@PainelActivity).apply {
                 setImageDrawable(getDrawable(R.drawable.ic_seta)!!.mutate().apply {
-                    setTint(if (destaque) Color.WHITE else Color.parseColor("#A6A6A6"))
+                    setTint(if (destaque) Color.WHITE else COR_SETA)
                 })
             }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { leftMargin = dp(6) })
             setOnClickListener {
@@ -1033,8 +1051,8 @@ class PainelActivity : Tela() {
     /** Linha de rastreio do vídeo, como o rastreio de entrega da Shopee. */
     private fun rastreio(atual: Int, erro: Boolean, inativo: Boolean): android.view.View {
         val nomes = listOf("Fila", "Produção", "Conferência", "Agenda", "Publicado")
-        val cinza = Color.parseColor("#D6D6D6")
-        val corAtiva = when { inativo -> Color.parseColor("#BDBDBD"); else -> COR_SHOPEE }
+        val cinza = COR_BORDA
+        val corAtiva = when { inativo -> COR_DESABILITADO; else -> COR_SHOPEE }
         val tabela = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(12), 0, dp(2))
@@ -1107,7 +1125,7 @@ class PainelActivity : Tela() {
                 selo.setImageResource(if (temChave) R.drawable.ic_status_ok else R.drawable.ic_status_off)
                 rotulo.text = if (ehPrincipal) "★ ${LogoIa.nomes[i]}" else LogoIa.nomes[i]
                 rotulo.setTextColor(when {
-                    ehPrincipal -> Color.parseColor("#00875A")
+                    ehPrincipal -> COR_EMERALD_TEXTO
                     temChave -> COR_TEXTO_TITULO
                     else -> COR_TEXTO_MUTED
                 })
@@ -1120,7 +1138,7 @@ class PainelActivity : Tela() {
                 } else {
                     "★ ${principal.titulo} principal · Fallbacks: ${fallbacks.joinToString(", ")} · toque no ícone para trocar"
                 }
-                statusMotorIa.setTextColor(Color.parseColor("#00875A"))
+                statusMotorIa.setTextColor(COR_EMERALD_TEXTO)
             } else {
                 statusMotorIa.text = "Nenhuma IA conectada · toque para colocar sua chave"
                 statusMotorIa.setTextColor(COR_SHOPEE_PRESS)
@@ -1161,7 +1179,7 @@ class PainelActivity : Tela() {
                 }
             }, LinearLayout.LayoutParams(dp(26), dp(26)))
             if (i < passos.lastIndex) {
-                coluna.addView(android.view.View(this).apply { setBackgroundColor(Color.parseColor("#F6C3B5")) },
+                coluna.addView(android.view.View(this).apply { setBackgroundColor(COR_BORDA_SHOPEE) },
                     LinearLayout.LayoutParams(dp(2), dp(22)))
             }
             linha.addView(coluna, LinearLayout.LayoutParams(dp(26), LinearLayout.LayoutParams.WRAP_CONTENT))

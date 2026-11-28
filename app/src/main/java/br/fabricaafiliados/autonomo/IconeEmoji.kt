@@ -16,12 +16,20 @@ import android.widget.Button
  * O texto exibido continua o mesmo, só sem o emoji repetido.
  */
 object IconeEmoji {
-    private val paletas = listOf(
+    private val paletasClaras = listOf(
         Color.parseColor("#FFEDE6"), // laranja claro
         Color.parseColor("#E3F5F2"), // verde-água claro
         Color.parseColor("#E8F0FE"), // azul claro
         Color.parseColor("#F3ECFB"), // lilás claro
         Color.parseColor("#FFF4DD"), // âmbar claro
+    )
+
+    private val paletasEscuras = listOf(
+        Color.parseColor("#35221D"), // laranja escuro
+        Color.parseColor("#18302B"), // verde-água escuro
+        Color.parseColor("#1C2940"), // azul escuro
+        Color.parseColor("#2B1F3D"), // lilás escuro
+        Color.parseColor("#352A18"), // âmbar escuro
     )
 
     /** Devolve (emoji, resto) quando o texto começa com um símbolo; senão (null, texto). */
@@ -40,7 +48,8 @@ object IconeEmoji {
 
     fun drawable(c: Context, emoji: String, tamanhoDp: Int = 34): Drawable {
         val d = c.resources.displayMetrics.density
-        val fundo = paletas[Math.floorMod(emoji.hashCode(), paletas.size)]
+        val lista = if (TemaApp.escuroAtivo) paletasEscuras else paletasClaras
+        val fundo = lista[Math.floorMod(emoji.hashCode(), lista.size)]
         return object : Drawable() {
             private val pFundo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fundo }
             private val pTexto = Paint(Paint.ANTI_ALIAS_FLAG).apply {

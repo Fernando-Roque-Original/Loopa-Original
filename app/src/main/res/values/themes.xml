@@ -14,5 +14,33 @@
         <item name="android:textColorHighlight">#33EE4D2D</item>
         <item name="android:fontFamily">@font/poppins</item>
     </style>
+
+    <style name="Tema.Loopa.Escuro" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">#EE4D2D</item>
+        <item name="android:colorPrimaryDark">#C83A1D</item>
+        <item name="android:colorAccent">#EE4D2D</item>
+        <item name="android:colorControlActivated">#EE4D2D</item>
+        <item name="android:textColorPrimary">#F3F4F6</item>
+        <item name="android:textColorSecondary">#9CA3AF</item>
+        <item name="android:textColorHint">#7B8291</item>
+        <item name="android:windowBackground">@color/fundo_pagina_escuro</item>
+        <item name="android:statusBarColor">#C83A1D</item>
+        <item name="android:navigationBarColor">#1A1D24</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:textColorHighlight">#44EE4D2D</item>
+        <item name="android:fontFamily">@font/poppins</item>
+        <item name="android:alertDialogTheme">@style/Tema.Loopa.DialogoEscuro</item>
+    </style>
+
+    <style name="Tema.Loopa.DialogoEscuro" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorPrimary">#EE4D2D</item>
+        <item name="android:colorAccent">#EE4D2D</item>
+        <item name="android:colorBackground">#1A1D24</item>
+        <item name="android:textColorPrimary">#F3F4F6</item>
+        <item name="android:textColorSecondary">#D1D5DB</item>
+        <item name="android:textColorHint">#7B8291</item>
+    </style>
+
     <color name="fundo_pagina">#F5F5F5</color>
+    <color name="fundo_pagina_escuro">#0F1115</color>
 </resources>

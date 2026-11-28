@@ -32,6 +32,37 @@ import kotlinx.coroutines.cancel
 abstract class Tela : Activity() {
     protected val tarefas = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     protected val db get() = FabricaDb.obter(this)
+    private var temaEscuroAplicado: Boolean = false
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        temaEscuroAplicado = TemaApp.aplicar(this)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (TemaApp.deveRecriar(this, temaEscuroAplicado)) {
+            TemaApp.aplicar(this)
+            TemaApp.recriarSuave(this)
+        }
+    }
+
+    protected fun abrirSeletorTema(aoAlterar: (() -> Unit)? = null) {
+        val modos = ModoTema.entries
+        val atual = TemaApp.modo(this)
+        val rotulos = modos.map { "${it.emoji} ${it.rotulo}" }.toTypedArray()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Aparência do app")
+            .setSingleChoiceItems(rotulos, modos.indexOf(atual)) { dialogo, indice ->
+                val escolhido = modos[indice]
+                TemaApp.definirModo(this, escolhido)
+                dialogo.dismiss()
+                aoAlterar?.invoke()
+                TemaApp.recriarSuave(this)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
 
     protected fun exigirModoTrabalho(): Boolean {
         val motivo = ModoTrabalho.motivoBloqueio(this) ?: return true
@@ -46,36 +77,41 @@ abstract class Tela : Activity() {
     }
 
     companion object {
-        // Superfícies
-        val COR_FUNDO = Color.parseColor("#F5F5F5")
-        val COR_CARD = Color.parseColor("#FFFFFF")
-        val COR_SUBCARD = Color.parseColor("#FAFAFA")
-        val COR_BORDA = Color.parseColor("#E5E5E5")
-        val COR_DIVISOR = Color.parseColor("#EFEFEF")
+        // Superfícies (dinâmicas conforme o tema claro/escuro)
+        val COR_FUNDO: Int get() = TemaApp.atual.fundo
+        val COR_CARD: Int get() = TemaApp.atual.card
+        val COR_SUBCARD: Int get() = TemaApp.atual.subcard
+        val COR_BORDA: Int get() = TemaApp.atual.borda
+        val COR_BORDA_CARD: Int get() = TemaApp.atual.bordaCard
+        val COR_DIVISOR: Int get() = TemaApp.atual.divisor
 
         // Acento principal (laranja Shopee)
-        val COR_SHOPEE = Color.parseColor("#EE4D2D")
-        val COR_SHOPEE_PRESS = Color.parseColor("#D73211")
-        val COR_SHOPEE_CLARO = Color.parseColor("#FFF1EC")
-        private val COR_CABECALHO_TOPO = Color.parseColor("#F05330")
-        private val COR_CABECALHO_BASE = Color.parseColor("#D2371A")
+        val COR_SHOPEE: Int get() = TemaApp.atual.shopee
+        val COR_SHOPEE_PRESS: Int get() = TemaApp.atual.shopeePress
+        val COR_SHOPEE_CLARO: Int get() = TemaApp.atual.shopeeClaro
+        val COR_BORDA_SHOPEE: Int get() = TemaApp.atual.bordaShopee
+        private val COR_CABECALHO_TOPO: Int get() = TemaApp.atual.cabecalhoTopo
+        private val COR_CABECALHO_BASE: Int get() = TemaApp.atual.cabecalhoBase
 
         // Textos
-        val COR_TEXTO_TITULO = Color.parseColor("#222222")
-        val COR_TEXTO_PADRAO = Color.parseColor("#3A3A3A")
-        val COR_TEXTO_MUTED = Color.parseColor("#6B6B6B")
+        val COR_TEXTO_TITULO: Int get() = TemaApp.atual.textoTitulo
+        val COR_TEXTO_PADRAO: Int get() = TemaApp.atual.textoPadrao
+        val COR_TEXTO_MUTED: Int get() = TemaApp.atual.textoMuted
+        val COR_HINT: Int get() = TemaApp.atual.hint
+        val COR_DESABILITADO: Int get() = TemaApp.atual.desabilitado
+        val COR_SETA: Int get() = TemaApp.atual.seta
 
-        // Status (texto escuro sobre fundo claro)
-        val COR_EMERALD_TEXTO = Color.parseColor("#00796B")
-        val COR_EMERALD_FUNDO = Color.parseColor("#E0F4F1")
-        val COR_AMBER_TEXTO = Color.parseColor("#8A4B00")
-        val COR_AMBER_FUNDO = Color.parseColor("#FFF1DC")
-        val COR_AZUL_TEXTO = Color.parseColor("#1D5BBF")
-        val COR_AZUL_FUNDO = Color.parseColor("#E7F0FD")
-        val COR_ROXO_TEXTO = Color.parseColor("#6A3BA8")
-        val COR_ROXO_FUNDO = Color.parseColor("#F1EAFB")
-        val COR_ERRO_TEXTO = Color.parseColor("#B42318")
-        val COR_ERRO_FUNDO = Color.parseColor("#FDECEA")
+        // Status (com contraste garantido tanto no claro quanto no escuro)
+        val COR_EMERALD_TEXTO: Int get() = TemaApp.atual.emeraldTexto
+        val COR_EMERALD_FUNDO: Int get() = TemaApp.atual.emeraldFundo
+        val COR_AMBER_TEXTO: Int get() = TemaApp.atual.amberTexto
+        val COR_AMBER_FUNDO: Int get() = TemaApp.atual.amberFundo
+        val COR_AZUL_TEXTO: Int get() = TemaApp.atual.azulTexto
+        val COR_AZUL_FUNDO: Int get() = TemaApp.atual.azulFundo
+        val COR_ROXO_TEXTO: Int get() = TemaApp.atual.roxoTexto
+        val COR_ROXO_FUNDO: Int get() = TemaApp.atual.roxoFundo
+        val COR_ERRO_TEXTO: Int get() = TemaApp.atual.erroTexto
+        val COR_ERRO_FUNDO: Int get() = TemaApp.atual.erroFundo
     }
 
     protected fun dp(valor: Int): Int = (resources.displayMetrics.density * valor).toInt()
@@ -94,8 +130,14 @@ abstract class Tela : Activity() {
     /** Quanto o primeiro cartão de cada tela sobe por cima do cabeçalho laranja (0 = não sobe). */
     private var sobreposicaoCabecalho = 0
 
-    protected fun layout(titulo: String, subtitulo: String? = null, sobreposicaoDp: Int = 0, marca: Boolean = false): LinearLayout {
-        window.statusBarColor = COR_CABECALHO_TOPO
+    protected fun layout(
+        titulo: String,
+        subtitulo: String? = null,
+        sobreposicaoDp: Int = 0,
+        marca: Boolean = false,
+        acaoTemaCabecalho: (() -> Unit)? = null,
+    ): LinearLayout {
+        TemaApp.estilizarBarrasSistema(this)
         sobreposicaoCabecalho = dp(sobreposicaoDp)
 
         val pagina = LinearLayout(this).apply {
@@ -124,6 +166,10 @@ abstract class Tela : Activity() {
             // Tela principal: o logo da Loopa é o destaque (símbolo + nome em Poppins)
             cabecalho.orientation = LinearLayout.VERTICAL
             cabecalho.gravity = Gravity.START
+            val linhaTopo = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
             val lockup = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -138,7 +184,26 @@ abstract class Tela : Activity() {
                 includeFontPadding = false
                 contentDescription = "Loopa"
             })
-            cabecalho.addView(lockup)
+            linhaTopo.addView(lockup, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (acaoTemaCabecalho != null) {
+                val modoAtual = TemaApp.modo(this)
+                linhaTopo.addView(TextView(this).apply {
+                    text = "${modoAtual.emoji} ${modoAtual.rotulo}"
+                    textSize = 12f
+                    typeface = fonteSemi
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(10), dp(6), dp(10), dp(6))
+                    contentDescription = "Alternar tema do aplicativo"
+                    val fundoPill = GradientDrawable().apply {
+                        cornerRadius = dp(16).toFloat()
+                        setColor(Color.parseColor("#2EFFFFFF"))
+                        setStroke(dp(1), Color.parseColor("#55FFFFFF"))
+                    }
+                    background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#44FFFFFF")), fundoPill, null)
+                    setOnClickListener { acaoTemaCabecalho() }
+                })
+            }
+            cabecalho.addView(linhaTopo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             if (!subtitulo.isNullOrBlank()) {
                 cabecalho.addView(TextView(this).apply {
                     text = subtitulo
@@ -191,7 +256,7 @@ abstract class Tela : Activity() {
         return raiz
     }
 
-    /** Cartão branco com borda fina e sombra leve. */
+    /** Cartão com borda fina e sombra leve. */
     protected fun LinearLayout.card(paddingDp: Int = 16, marginBottomDp: Int = 12): LinearLayout {
         val c = LinearLayout(this@Tela).apply {
             orientation = LinearLayout.VERTICAL
@@ -209,7 +274,7 @@ abstract class Tela : Activity() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(10).toFloat()
                 setColor(COR_CARD)
-                setStroke(dp(1), Color.parseColor("#ECECEC"))
+                setStroke(dp(1), COR_BORDA_CARD)
             }
             elevation = dp(1).toFloat()
         }
@@ -328,7 +393,7 @@ abstract class Tela : Activity() {
         val base = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(6).toFloat()
-            color = estados(COR_SHOPEE, Color.parseColor("#F4AE9F"))
+            color = estados(COR_SHOPEE, TemaApp.atual.shopeeDesabilitado)
         }
         it.background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#40000000")), base, null)
 
@@ -347,10 +412,10 @@ abstract class Tela : Activity() {
     /** Alias para o botão primário Shopee */
     protected fun LinearLayout.botaoPrimario(rotulo: String, acao: () -> Unit): Button = botao(rotulo, acao)
 
-    /** Campo de texto branco com contorno que fica laranja ao focar. */
+    /** Campo de texto com contorno que fica laranja ao focar. */
     protected fun LinearLayout.campo(dica: String, valor: String = ""): EditText = EditText(this@Tela).also {
         it.hint = dica
-        it.setHintTextColor(Color.parseColor("#8A8A8A"))
+        it.setHintTextColor(COR_HINT)
         it.setTextColor(COR_TEXTO_TITULO)
         it.textSize = 15f
         it.setSingleLine(true)
@@ -361,10 +426,10 @@ abstract class Tela : Activity() {
         val base = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(6).toFloat()
-            setColor(COR_CARD)
+            setColor(if (TemaApp.escuroAtivo) COR_SUBCARD else COR_CARD)
             setStroke(dp(1), ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
-                intArrayOf(COR_SHOPEE, Color.parseColor("#D6D6D6")),
+                intArrayOf(COR_SHOPEE, COR_BORDA),
             ))
         }
         it.background = base
@@ -395,7 +460,7 @@ abstract class Tela : Activity() {
         if (emLinha) {
             it.textSize = 13.5f
             it.typeface = fonteRegular
-            it.setTextColor(estados(COR_TEXTO_TITULO, Color.parseColor("#A8A8A8")))
+            it.setTextColor(estados(COR_TEXTO_TITULO, COR_DESABILITADO))
             it.gravity = Gravity.CENTER
             it.minWidth = 0
             it.minimumWidth = 0
@@ -404,8 +469,8 @@ abstract class Tela : Activity() {
             it.setPadding(dp(14), dp(6), dp(14), dp(6))
             val base = GradientDrawable().apply {
                 cornerRadius = dp(20).toFloat()
-                setColor(COR_CARD)
-                setStroke(dp(1), Color.parseColor("#D6D6D6"))
+                setColor(if (TemaApp.escuroAtivo) COR_SUBCARD else COR_CARD)
+                setStroke(dp(1), COR_BORDA)
             }
             it.background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#26EE4D2D")), base, null)
             it.layoutParams = LinearLayout.LayoutParams(
@@ -415,13 +480,13 @@ abstract class Tela : Activity() {
         } else {
             it.textSize = 15f
             it.typeface = fonteRegular
-            it.setTextColor(estados(COR_TEXTO_TITULO, Color.parseColor("#A8A8A8")))
+            it.setTextColor(estados(COR_TEXTO_TITULO, COR_DESABILITADO))
             it.gravity = Gravity.START or Gravity.CENTER_VERTICAL
             it.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             it.minHeight = dp(52)
             it.minimumHeight = dp(52)
             it.setPadding(dp(2), dp(12), dp(2), dp(12))
-            val seta = getDrawable(R.drawable.ic_seta)!!.mutate().apply { setTint(Color.parseColor("#A6A6A6")) }
+            val seta = getDrawable(R.drawable.ic_seta)!!.mutate().apply { setTint(COR_SETA) }
             (it as BotaoLinha).definirSeta(seta)
             it.compoundDrawablePadding = dp(12)
             // Fundo transparente com uma linha fina embaixo; o toque acende um rastro laranja suave
@@ -429,7 +494,7 @@ abstract class Tela : Activity() {
                 GradientDrawable().apply { setColor(COR_DIVISOR) }
             )).apply { setLayerGravity(0, Gravity.BOTTOM); setLayerHeight(0, dp(1)) }
             it.background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#1FEE4D2D")), linha,
-                GradientDrawable().apply { setColor(Color.WHITE) })
+                GradientDrawable().apply { setColor(COR_CARD) })
             it.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -453,7 +518,7 @@ abstract class Tela : Activity() {
         addView(div)
     }
 
-    /** Seleção em caixa branca com contorno, como os campos; a lista aberta usa o tema do Android. */
+    /** Seleção em caixa estilizada; a lista aberta respeita o tema claro/escuro do app. */
     protected fun LinearLayout.seletor(opcoes: List<String>, selecionado: Int = 0): android.widget.Spinner =
         android.widget.Spinner(this@Tela).also { s ->
             s.adapter = object : android.widget.ArrayAdapter<String>(this@Tela, android.R.layout.simple_spinner_item, opcoes) {
@@ -466,7 +531,21 @@ abstract class Tela : Activity() {
                             setPadding(dp(4), dp(12), dp(8), dp(12))
                         }
                     }
+                override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
+                    super.getDropDownView(position, convertView, parent).also {
+                        (it as TextView).apply {
+                            setTextColor(COR_TEXTO_TITULO)
+                            setBackgroundColor(COR_CARD)
+                            textSize = 15f
+                            setPadding(dp(14), dp(12), dp(14), dp(12))
+                        }
+                    }
             }
+            s.setPopupBackgroundDrawable(GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(COR_CARD)
+                setStroke(dp(1), COR_BORDA)
+            })
             s.backgroundTintList = ColorStateList.valueOf(COR_SHOPEE)
             s.setSelection(selecionado)
             addView(s, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -485,7 +564,12 @@ abstract class Tela : Activity() {
      * Reorganiza os cartões já criados em abas com barra inferior, como no app da Shopee.
      * Só move os cartões de lugar: cada botão e cada função continuam exatamente os mesmos.
      */
-    protected fun organizarEmAbas(raiz: LinearLayout, abas: List<Aba>, inicial: Int = 0): (Int) -> Unit {
+    protected fun organizarEmAbas(
+        raiz: LinearLayout,
+        abas: List<Aba>,
+        inicial: Int = 0,
+        aoMudarAba: ((Int) -> Unit)? = null,
+    ): (Int) -> Unit {
         val pagina = raiz.parent as ViewGroup
         val scroll = pagina.parent as ScrollView
         (scroll.parent as? ViewGroup)?.removeView(scroll)
@@ -509,9 +593,12 @@ abstract class Tela : Activity() {
                     setPadding(dp(14), dp(12), dp(14), dp(12))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(10).toFloat()
-                        if (guiaFlutua) setColor(COR_CARD) else {
+                        if (guiaFlutua) {
+                            setColor(COR_CARD)
+                            setStroke(dp(1), COR_BORDA_CARD)
+                        } else {
                             setColor(COR_SHOPEE_CLARO)
-                            setStroke(dp(1), Color.parseColor("#FAD3C7"))
+                            setStroke(dp(1), COR_BORDA_SHOPEE)
                         }
                     }
                     if (guiaFlutua) elevation = dp(3).toFloat()
@@ -539,7 +626,7 @@ abstract class Tela : Activity() {
             }.also { raiz.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
         }
 
-        val corInativa = Color.parseColor("#757575")
+        val corInativa = COR_TEXTO_MUTED
         val barra = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(COR_CARD)
@@ -563,7 +650,7 @@ abstract class Tela : Activity() {
                 minimumHeight = dp(56)
                 contentDescription = aba.titulo
                 background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#1FEE4D2D")), null,
-                    GradientDrawable().apply { setColor(Color.WHITE) })
+                    GradientDrawable().apply { setColor(COR_CARD) })
                 addView(icone, LinearLayout.LayoutParams(dp(24), dp(24)))
                 addView(rotulo)
             }.also { barra.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) } to (icone to rotulo)
@@ -573,6 +660,7 @@ abstract class Tela : Activity() {
         fun selecionar(indice: Int) {
             val anterior = atual
             atual = indice
+            aoMudarAba?.invoke(indice)
             paineis.forEachIndexed { i, painel -> painel.visibility = if (i == indice) View.VISIBLE else View.GONE }
             if (anterior >= 0 && anterior != indice) {
                 // Deslize curto na direção da aba escolhida
@@ -616,8 +704,8 @@ abstract class Tela : Activity() {
     /** Chave liga/desliga no laranja da marca. */
     protected fun estilizarChave(sw: android.widget.Switch) {
         val estados = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        sw.thumbTintList = ColorStateList(estados, intArrayOf(COR_SHOPEE, Color.parseColor("#FAFAFA")))
-        sw.trackTintList = ColorStateList(estados, intArrayOf(Color.parseColor("#F7A48F"), Color.parseColor("#C9C9C9")))
+        sw.thumbTintList = ColorStateList(estados, intArrayOf(COR_SHOPEE, TemaApp.atual.thumbOff))
+        sw.trackTintList = ColorStateList(estados, intArrayOf(TemaApp.atual.trackOn, TemaApp.atual.trackOff))
         sw.typeface = fonteMedia
         sw.textSize = 14.5f
         sw.setTextColor(COR_TEXTO_TITULO)

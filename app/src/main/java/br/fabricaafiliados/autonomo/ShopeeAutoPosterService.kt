@@ -67,8 +67,6 @@ class ShopeeAutoPosterService : AccessibilityService() {
     private var popupTrabalho: PopupTrabalhoOverlay? = null
     private val bolhaShopee by lazy { BolhaShopee(this) { enviarProdutoAbertoParaLoopa() } }
     @Volatile private var enviandoDaBolha = false
-    /** Produtos enviados pela bolha começam a produção quando o operador sai da Shopee. */
-    @Volatile private var producaoPendenteDaBolha = false
 
     /** Envios da bolha no dia, para o contador "+ Loopa · N". */
     private fun enviadosHojePelaBolha(somar: Int = 0): Int {
@@ -202,20 +200,17 @@ class ShopeeAutoPosterService : AccessibilityService() {
             bolhaShopee.contador(enviadosHojePelaBolha())
         } else if (!enviandoDaBolha) {
             bolhaShopee.ocultar()
-            if (producaoPendenteDaBolha) {
-                producaoPendenteDaBolha = false
-                escopo.launch { runCatching { FilaLocal.avancar(this@ShopeeAutoPosterService) } }
-            }
         }
     }
 
-    /** Toque na bolha: Compartilhar → Copiar Link na página aberta e envia o anúncio para a fila da Loopa. */
+    /** Toque na bolha: Compartilhar → Copiar Link na página aberta e coloca na fila em espera da Loopa. */
     private fun enviarProdutoAbertoParaLoopa() {
         if (enviandoDaBolha || estaOcupado()) return
         enviandoDaBolha = true
         bolhaShopee.estado("Pegando link…")
         escopo.launch {
             val pacote = MacroPadraoShopee.PACOTE_SHOPEE
+            var sucesso = false
             val mensagem = try {
                 val ui = FlowInterface(this@ShopeeAutoPosterService, pacote)
                 // Página normal do anúncio ou oferta da área de Criadores/Afiliados.
@@ -234,18 +229,20 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 ui.tocar(copiar, pacote)
                 val link = LinkShopee.doTexto(LeituraLinkNoturno.ler(this@ShopeeAutoPosterService))
                     ?: error("A Shopee não copiou um link válido.")
+                // Fecha a sheet de compartilhar se ela ainda estiver aberta, mantendo o usuário na Shopee.
+                delay(250)
+                val rotulos = ui.nos(pacote).flatMap { listOf(it.texto, it.contentDesc) }
+                if (PoliticaBolhaShopee.sheetCompartilharAberta(rotulos)) {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                }
+                // Apenas adiciona na fila em espera (AGUARDANDO_INICIO); nunca autoriza nem dispara produção.
                 FilaCompartilhamento.enfileirar(this@ShopeeAutoPosterService, link.toString(), nome.titulo)
                 val item = PainelActivity.processarFilaCompartilhamentoSincrono(this@ShopeeAutoPosterService)
-                // Já autoriza a produção; ela começa quando o operador sair da Shopee,
-                // para o Gemini não tomar a tela enquanto ele ainda escolhe produtos.
-                if (item != null) {
-                    FabricaDb.obter(this@ShopeeAutoPosterService).dao().autorizarInicio(item.id, System.currentTimeMillis())
-                    producaoPendenteDaBolha = true
-                }
                 val total = enviadosHojePelaBolha(somar = 1)
                 bolhaShopee.contador(total)
-                FabricaLog.i("BolhaShopee", "Produto enviado pela bolha: $link (postagem ${item?.id})")
-                "✓ Enviado para a Loopa (${total} hoje): ${nome.titulo.take(36)}. Vira vídeo quando você sair da Shopee."
+                sucesso = true
+                FabricaLog.i("BolhaShopee", "Produto adicionado à fila em espera pela bolha: $link (postagem ${item?.id})")
+                PoliticaBolhaShopee.mensagemConfirmacao(total)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -256,7 +253,8 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 bolhaShopee.estado(null)
             }
             withContext(Dispatchers.Main) {
-                android.widget.Toast.makeText(this@ShopeeAutoPosterService, mensagem, android.widget.Toast.LENGTH_LONG).show()
+                val duracao = if (sucesso) android.widget.Toast.LENGTH_SHORT else android.widget.Toast.LENGTH_LONG
+                android.widget.Toast.makeText(this@ShopeeAutoPosterService, mensagem, duracao).show()
             }
         }
     }

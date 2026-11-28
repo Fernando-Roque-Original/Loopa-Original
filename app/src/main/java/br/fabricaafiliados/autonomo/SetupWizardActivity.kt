@@ -258,10 +258,10 @@ class SetupWizardActivity : Tela() {
         if (ok == null || mensagem == null) { r.visibility = android.view.View.GONE; return }
         r.visibility = android.view.View.VISIBLE
         r.text = mensagem
-        r.setTextColor(if (ok) Color.parseColor("#00704A") else COR_ERRO_TEXTO)
+        r.setTextColor(if (ok) COR_EMERALD_TEXTO else COR_ERRO_TEXTO)
         r.background = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = dp(8).toFloat()
-            setColor(if (ok) Color.parseColor("#E3F6EE") else COR_ERRO_FUNDO)
+            setColor(if (ok) COR_EMERALD_FUNDO else COR_ERRO_FUNDO)
         }
         r.alpha = 0f
         r.translationY = -dp(6).toFloat()
@@ -409,10 +409,10 @@ class SetupWizardActivity : Tela() {
                 text = "✓ Instalado"
                 textSize = 12.5f
                 typeface = fonteSemi
-                setTextColor(Color.parseColor("#00704A"))
+                setTextColor(COR_EMERALD_TEXTO)
                 setPadding(dp(10), dp(6), dp(10), dp(6))
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = dp(14).toFloat(); setColor(Color.parseColor("#E3F6EE"))
+                    cornerRadius = dp(14).toFloat(); setColor(COR_EMERALD_FUNDO)
                 }
             } else android.widget.Button(this).apply {
                 text = "Instalar"
@@ -693,7 +693,7 @@ class SetupWizardActivity : Tela() {
                     else -> "Toque"
                 }
                 c.detalhe.setTextColor(when {
-                    ehPrincipal -> Color.parseColor("#00875A")
+                    ehPrincipal -> COR_EMERALD_TEXTO
                     temChave -> COR_AZUL_TEXTO
                     marcado -> COR_SHOPEE_PRESS
                     else -> COR_TEXTO_MUTED

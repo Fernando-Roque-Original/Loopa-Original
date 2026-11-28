@@ -14,12 +14,33 @@ import android.widget.TextView
 import kotlin.math.abs
 
 /**
+ * Regras puras da bolha "+ Loopa":
+ * - Nunca inicia produção automaticamente (itens entram sempre em AGUARDANDO_INICIO).
+ * - Formata a confirmação curta e detecta se a sheet de compartilhar da Shopee ainda está aberta.
+ */
+internal object PoliticaBolhaShopee {
+    const val AUTORIZAR_PRODUCAO_AUTOMATICA = false
+
+    fun mensagemConfirmacao(totalHoje: Int): String =
+        "✓ Adicionado à fila em espera ($totalHoje hoje)"
+
+    fun sheetCompartilharAberta(rotulosVisiveis: Iterable<String>): Boolean =
+        rotulosVisiveis.any { texto ->
+            val limpo = texto.trim()
+            limpo.equals("Copiar Link", ignoreCase = true) ||
+                limpo.equals("Copiar link", ignoreCase = true) ||
+                limpo.equals("Compartilhar em", ignoreCase = true) ||
+                limpo.equals("Compartilhar via", ignoreCase = true)
+        }
+}
+
+/**
  * Bolha "+ Loopa" exibida enquanto a Shopee está aberta.
  *
  * Um toque na página de um produto faz o mesmo que Compartilhar → Loopa:
  * a automação toca em Compartilhar → Copiar Link, lê o link e coloca o
- * anúncio na fila da Loopa, sem sair da Shopee. A bolha pode ser arrastada
- * para cima e para baixo na borda direita.
+ * anúncio na fila em espera da Loopa, sem sair da Shopee nem iniciar produção.
+ * A bolha pode ser arrastada para cima e para baixo na borda direita.
  */
 internal class BolhaShopee(
     private val svc: AccessibilityService,
