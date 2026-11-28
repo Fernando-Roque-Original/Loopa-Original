@@ -34,13 +34,16 @@ class FlowActivity : Tela() {
         val produto = db.dao().produto(item.produtoId)
         val pacoteAtual = FlowRepositorio.carregar(this, id)
         val localGemini = pacoteAtual?.motor == OrdemGeracao.MOTOR_LOCAL_GEMINI
-        val gemini = OrdemGeracao.usaGemini(pacoteAtual?.motor.orEmpty())
+        val gemini = OrdemGeracao.usaGemini(pacoteAtual?.motor.orEmpty()) || pacoteAtual?.storyboard?.video == GeradorStoryboard.GEMINI
         val local = pacoteAtual?.motor == "local"
         val nomeMotor = OrdemGeracao.nome(pacoteAtual?.motor ?: "flow")
         val registro = withContext(Dispatchers.IO) { runCatching { FlowAutoStore.obter(this@FlowActivity, id) } }
         val sessao = registro.getOrNull()
         val executando = ShopeeAutoPosterService.instancia?.flowEmExecucao(id) == true
-        val nova = "${item.estado}:${item.detalhe}:$sessao:$executando:${registro.exceptionOrNull()?.message}"
+        val imagemStoryboard = pacoteAtual?.takeIf { it.storyboard != null }?.let { p ->
+            withContext(Dispatchers.IO) { runCatching { StoryboardStore.obter(this@FlowActivity, p) } }
+        }
+        val nova = "$imagemStoryboard:${item.estado}:${item.detalhe}:$sessao:$executando:${registro.exceptionOrNull()?.message}"
         if (nova == assinatura) return
         assinatura = nova
         raiz.removeAllViews()
@@ -48,13 +51,14 @@ class FlowActivity : Tela() {
         val qtdCenas = pacoteAtual?.prompts?.size ?: 2
         val flowComercial = pacoteAtual?.modoComercialStoryboard == true
         raiz.textoMuted(when {
+            pacoteAtual?.storyboard != null -> "Storyboard · ${pacoteAtual.storyboard.resumo} · imagem 2×3 → vídeo 9:16"
             localGemini -> "$nomeMotor · fotos reais do anúncio percorrendo no fundo + voz do Gemini"
             gemini -> "$nomeMotor · 1 vídeo de 10 segundos · 9:16"
             local -> "$nomeMotor · Motion design local (fotos reais) com voz e legendas"
             flowComercial -> "🎬 Flow Comercial · Storyboard 2×3 (6 cenas) → 1 vídeo fluido multi-cena · 9:16"
             else -> "🎞 Flow Clássico · $qtdCenas cenas de 6 segundos · 9:16 (1 foto real por cena)"
         })
-        if (!gemini && !local) {
+        if (!gemini && !local && pacoteAtual?.storyboard == null) {
             val comercialPadrao = Configuracoes.flowComercialStoryboard(this)
             raiz.botaoSecundario(
                 if (comercialPadrao) "🎬 Padrão Flow: Comercial (Storyboard 6 cenas → 1 vídeo) · tocar p/ mudar"
@@ -86,11 +90,24 @@ class FlowActivity : Tela() {
         raiz.texto(if (local) "Montando o vídeo com motion design local, fotos do produto, voz e legendas."
             else if (jaTemClipePronto) "O vídeo do $nomeMotor já foi baixado e está preservado. Toque abaixo para montar a versão final."
             else if (executando) "O app está operando o $nomeMotor. Deixe o celular desbloqueado e aguarde."
+            else if (pacoteAtual?.storyboard != null) "O app salva a imagem do Storyboard e usa somente ela para gerar o vídeo. A imagem pronta será reaproveitada ao retomar."
             else "O app anexa a foto, gera e baixa ${if (gemini) "um vídeo de 10s no Gemini" else "$qtdCenas cenas de 6s no Flow"} e monta o vídeo final. Deixe o celular desbloqueado e a conta conectada.")
         pacoteAtual?.ordem?.takeIf { it.isNotEmpty() }?.let { ordem ->
             raiz.textoMuted("Ordem deste vídeo: " + ordem.joinToString(" → ", transform = OrdemGeracao::nome))
         }
         pacoteAtual?.indisponiveis?.forEach { raiz.textoMuted(it) }
+        imagemStoryboard?.let { leitura ->
+            val status = leitura.getOrNull()?.fase?.let { fase -> when (fase) {
+                FaseImagemStoryboard.PREPARAR -> "aguardando preparação"
+                FaseImagemStoryboard.ENVIO_ARMADO -> "pedido enviado; aguardando resultado"
+                FaseImagemStoryboard.RESULTADO -> "gerada; aguardando download"
+                FaseImagemStoryboard.OPCOES_DOWNLOAD -> "confirmando download no tamanho original"
+                FaseImagemStoryboard.BAIXANDO -> "download em andamento"
+                FaseImagemStoryboard.PRONTA -> "salva e preservada para o vídeo"
+            } } ?: leitura.exceptionOrNull()?.message.orEmpty()
+            raiz.textoMuted("Etapa 1/2 · Imagem: $status")
+            raiz.textoMuted("Etapa 2/2 · Vídeo: ${pacoteAtual?.storyboard?.video?.titulo}")
+        }
         sessao?.cenas?.takeUnless { local }?.forEach { cena ->
             val card = raiz.card()
             card.tituloSecao("Cena ${cena.indice + 1} de ${sessao.cenas.size}")
@@ -191,8 +208,25 @@ class FlowActivity : Tela() {
                 }
             }
 
+            if (pacoteAtual?.storyboard != null && imagemStoryboard?.getOrNull()?.fase == FaseImagemStoryboard.PRONTA) {
+                raiz.botaoSecundario("Trocar gerador do vídeo · manter imagem") {
+                    val atual = pacoteAtual.storyboard.video
+                    val alvo = GeradorStoryboard.entries.single { it != atual }
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Vídeo no ${alvo.titulo}")
+                        .setMessage("Manter a imagem já salva e preparar o vídeo no ${alvo.titulo}?")
+                        .setNegativeButton("Cancelar", null)
+                        .setPositiveButton("Manter imagem e trocar") { _, _ ->
+                            tarefas.launch {
+                                runCatching { withContext(Dispatchers.IO) { OrdemGeracao.trocarVideoStoryboard(this@FlowActivity, id, alvo) } }
+                                    .onSuccess { assinatura = ""; desenhar() }
+                                    .onFailure { aviso(it.message.orEmpty()) }
+                            }
+                        }.show()
+                }
+            }
             raiz.botaoSecundario("🔄 Trocar gerador deste vídeo") {
-                val opcoes = FlowRepositorio.ordem(this)
+                val opcoes = listOf(OrdemGeracao.MOTOR_STORYBOARD) + FlowRepositorio.ordem(this)
                 android.app.AlertDialog.Builder(this)
                     .setTitle("Escolher gerador para este vídeo")
                     .setItems(opcoes.map(OrdemGeracao::nome).toTypedArray()) { _, idx ->

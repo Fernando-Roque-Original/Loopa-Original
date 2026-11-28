@@ -29,6 +29,7 @@ internal data class PacoteFlow(
     val motoresReprovados: List<String> = emptyList(),
     val modoComercialStoryboard: Boolean = false,
     val promptStoryboard: String = "",
+    val storyboard: PlanoStoryboard? = null,
 )
 
 internal object FlowRepositorio {
@@ -45,7 +46,7 @@ internal object FlowRepositorio {
         return if (OrdemGeracao.motores.all { it in salvos }) salvos - "local" else salvos
     }
     fun ativo(c: Context, motor: String): Boolean =
-        motor in OrdemGeracao.motores && motor !in desativados(c)
+        motor == OrdemGeracao.MOTOR_STORYBOARD || (motor in OrdemGeracao.motores && motor !in desativados(c))
     fun definirDesativados(c: Context, novosDesativados: Set<String>) {
         val filtrados = novosDesativados.filter { it in OrdemGeracao.motores }.toSet()
         require(OrdemGeracao.motores.any { it !in filtrados }) {
@@ -100,7 +101,8 @@ internal object FlowRepositorio {
         return File(pasta(c, id), "cena-${cena + 1}.mp4")
     }
     fun arquivoStoryboard(c: Context, id: Long): File =
-        File(pasta(c, id), "storyboard-2x3.jpg")
+        carregar(c, id)?.takeIf { it.storyboard != null }?.let { StoryboardStore.imagem(c, it) }
+            ?: File(pasta(c, id), "storyboard-2x3.jpg")
     fun carregar(c: Context, id: Long): PacoteFlow? = synchronized(trava) {
         val f = File(pasta(c, id), "pacote.json")
         if (!f.isFile) return@synchronized null
@@ -108,9 +110,11 @@ internal object FlowRepositorio {
             val o = JSONObject(f.readText()); val a = o.getJSONArray("prompts")
             val motorCarregado = o.optString("motor", "flow")
             val modoComercial = o.optBoolean("modo_comercial_storyboard", false)
+            val storyboard = o.optJSONObject("storyboard")?.let(PlanoStoryboard::de)
+            require((motorCarregado == OrdemGeracao.MOTOR_STORYBOARD) == (storyboard != null))
             require(
                 when {
-                    OrdemGeracao.usaGemini(motorCarregado) -> a.length() == 1
+                    storyboard != null || OrdemGeracao.usaGemini(motorCarregado) -> a.length() == 1
                     modoComercial -> a.length() == 1
                     else -> a.length() in 2..3
                 }
@@ -132,6 +136,7 @@ internal object FlowRepositorio {
                 motoresReprovados = o.lista("motores_reprovados"),
                 modoComercialStoryboard = modoComercial,
                 promptStoryboard = o.optString("prompt_storyboard", ""),
+                storyboard = storyboard,
             )
         }.getOrNull()
     }
@@ -150,14 +155,17 @@ internal object FlowRepositorio {
         aplicarCorrecoesNoPrompt: Boolean = true,
         quantidadeCenasFlow: Int = 2,
         forcarModoComercial: Boolean? = null,
+        planoStoryboard: PlanoStoryboard? = null,
     ): PacoteFlow = synchronized(trava) {
-        val gemini = OrdemGeracao.usaGemini(motor)
+        val plano = if (motor == OrdemGeracao.MOTOR_STORYBOARD) planoStoryboard ?: PlanoStoryboard.configurado(c) else null
+        val gemini = OrdemGeracao.usaGemini(motor) || plano?.video == GeradorStoryboard.GEMINI
         val comercialStoryboard = motor == "flow" && (forcarModoComercial ?: Configuracoes.flowComercialStoryboard(c))
         val correcoesPrompt = if (aplicarCorrecoesNoPrompt) correcoesVisuais else emptyList()
-        val promptStoryboard = if (comercialStoryboard) {
+        val promptStoryboard = if (comercialStoryboard || plano != null) {
             PromptFlow.corrigir(PromptFlow.storyboardComercial(produto, conteudo.promptVisual), correcoesPrompt)
         } else ""
         val promptsBase = when {
+            plano != null -> listOf(PromptFlow.videoStoryboard(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz, plano.video))
             gemini -> listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz))
             comercialStoryboard -> listOf(PromptFlow.videoComercialStoryboard(produto, conteudo.promptVisual, conteudo.roteiro))
             else -> PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro, quantidadeCenas = quantidadeCenasFlow)
@@ -180,6 +188,7 @@ internal object FlowRepositorio {
             motoresReprovados = motoresReprovados.distinct(),
             modoComercialStoryboard = comercialStoryboard,
             promptStoryboard = promptStoryboard,
+            storyboard = plano,
         )
         (0..2).forEach { clipe(c, id, it).delete() }
         val o = JSONObject()
@@ -198,6 +207,7 @@ internal object FlowRepositorio {
             .put("motores_reprovados", JSONArray(pacote.motoresReprovados))
             .put("modo_comercial_storyboard", pacote.modoComercialStoryboard)
             .put("prompt_storyboard", pacote.promptStoryboard)
+        pacote.storyboard?.let { o.put("storyboard", it.json()) }
         val atomico = AtomicFile(File(pasta(c, id), "pacote.json"))
         val stream = atomico.startWrite()
         try { stream.write(o.toString().toByteArray()); atomico.finishWrite(stream) }

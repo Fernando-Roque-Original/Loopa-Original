@@ -261,6 +261,19 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             }.minByOrNull { abs(it.caixa.centerX - c.caixa.centerX) + abs(it.caixa.centerY - c.caixa.centerY) }
                 ?: editaveis.minByOrNull { abs(it.caixa.centerX - c.caixa.centerX) + abs(it.caixa.centerY - c.caixa.centerY) }
             val n = alvoCand?.let { mapa[it.indice] }
+            if (pkg == GeminiAutomatico.PACOTE && n != null && n.refresh() && n.isVisibleToUser) {
+                // O compartilhamento já preenche o texto. O campo recolhido se anuncia como EditText,
+                // mas só vira realmente editável após abrir; não reescreve uma solicitação já correta.
+                if (n.text?.toString()?.trim() == esperadoTrim) {
+                    PausaAcao.aposDigitar()
+                    return
+                }
+                if (!n.isEditable && alvoCand.resourceId.endsWith("/assistant_robin_input_collapsed_text_half_sheet")) {
+                    tocar(alvoCand, pkg)
+                    PausaAcao.retryCurto()
+                    return@repeat
+                }
+            }
             if (n == null || !n.refresh() || !n.isEditable || !n.isVisibleToUser) {
                 ultimoErro = "Campo de texto mudou durante o carregamento (tentativa ${tentativa + 1})."
                 PausaAcao.retryCurto()
@@ -557,6 +570,10 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
                 it.contentDesc.equals("Close", true) ||
                 it.contentDesc.equals("Mais opções", true) ||
                 it.contentDesc.equals("More options", true) ||
+                it.contentDesc.equals("Dispensar menu", true) ||
+                it.contentDesc.equals("Dismiss menu", true) ||
+                it.contentDesc.equals("Baixar", true) ||
+                it.contentDesc.equals("Download", true) ||
                 it.contentDesc.equals("Concordo", true) ||
                 it.contentDesc.equals("I agree", true) ||
                 it.contentDesc.equals("Aviso", true) ||
@@ -852,7 +869,14 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         svc.atualizarPopupTrabalho("Anexando foto de referência…")
         var picker: String? = null
         for (tentativaAbrir in 1..2) {
-            aceitarAvisoSePresente()
+            if (aceitarAvisoSePresente()) delay(800)
+            // Ao aceitar os termos de uma conta recém-selecionada, o picker pode abrir
+            // como continuação do primeiro toque. Não procura outro Enviar sobre ele.
+            val jaAberto = detectarPacotePicker()
+            if (jaAberto != null && nos(jaAberto).isNotEmpty()) {
+                picker = jaAberto
+                break
+            }
             val antes = nos()
             val abaImagensAntes = antes.firstOrNull {
                 it.clickable && (it.contentDesc.equals("Imagens", true) || it.contentDesc.equals("Images", true))
@@ -1525,6 +1549,34 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             it.clickable && (it.contentDesc.equals("Mais opções", true) || it.contentDesc.equals("More options", true))
         })
         esperar("O menu de download está indisponível.", teste = ::ehBotaoBaixar)
+    }
+
+    internal suspend fun menuDownloadImagem(projeto: String, identidade: String) {
+        projeto(projeto, criarSeAusente = false)
+        imagens()
+        abrirRecurso(identidade)
+        tocar(esperar("Menu da imagem do Storyboard indisponível.", 20_000) {
+            it.clickable && (it.contentDesc.equals("Mais opções", true) || it.contentDesc.equals("More options", true))
+        })
+        esperar("Download da imagem indisponível.", teste = ::ehBotaoBaixar)
+    }
+
+    /** Confirma apenas o arquivo original: opções de aumento de resolução nunca são selecionadas. */
+    internal suspend fun prepararConfirmacaoDownloadImagem(): CandidatoNo? {
+        val fim = SystemClock.elapsedRealtime() + 4_500
+        while (SystemClock.elapsedRealtime() < fim) {
+            val lista = nos()
+            if (lista.any { it.contentDesc.equals("Baixar imagem", true) || it.contentDesc.equals("Download image", true) || it.texto.equals("Baixar imagem", true) || it.texto.equals("Download image", true) }) {
+                val original = lista.firstOrNull {
+                    val rotulo = it.contentDesc.ifBlank { it.texto }
+                    it.clickable && (rotulo.startsWith("1K", true) || rotulo.contains("Tamanho original", true) || rotulo.contains("Original size", true))
+                } ?: error("O Flow não ofereceu o tamanho original da imagem.")
+                if (!original.selected && !original.checked) tocar(original)
+                return esperar("Confirmação de download da imagem indisponível.", teste = ::ehBotaoBaixar)
+            }
+            delay(250)
+        }
+        return null // Versões com download direto.
     }
 
     suspend fun baixar() = tocar(esperar("Botão 'Baixar' indisponível no Flow.", 20_000, teste = ::ehBotaoBaixar))

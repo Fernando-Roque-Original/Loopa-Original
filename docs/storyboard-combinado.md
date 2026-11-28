@@ -1,0 +1,28 @@
+# Storyboard com geradores independentes
+
+No Painel, use **Storyboard · Imagem: … → Vídeo: …** para escolher uma das quatro combinações Gemini/Flow. O interruptor **Usar modo Storyboard nas próximas produções** aplica o modo às novas preparações com método padrão. Também é possível escolher **Storyboard** no método de um item da fila. A escolha é copiada para `pacote.json` quando a produção é preparada; alterar o painel não muda pacotes já preparados.
+
+A primeira etapa recebe as fotos reais aprovadas e gera uma única imagem vertical 2×3. O app baixa a imagem, valida o formato e salva uma cópia privada por versão com SHA-256. A segunda etapa recebe somente essa imagem. Gemini gera vídeo com voz pt-BR; no Flow a voz continua sendo aplicada na montagem.
+
+Imagem e vídeo têm recibos separados. A imagem pronta é reaproveitada ao retomar a etapa de vídeo. Antes de tocar em Gerar/Enviar ou iniciar download, o app salva a intenção. Após interrupção em envio incerto, acompanha o pedido anterior e não dispara outro automaticamente. Downloads antigos, pendentes ou ambíguos não são associados. Arquivos e recibos inválidos interrompem a produção com uma mensagem. No Gemini, a identificação da solicitação precisa ser confirmada na conversa; se o usuário mudou de conversa, é necessário abrir a conversa indicada para retomar.
+
+Na tela da produção, **Trocar gerador do vídeo · manter imagem** cria um novo pacote com o outro gerador de vídeo e reaproveita a imagem com o mesmo SHA-256. A troca exige que não haja envio de vídeo incerto nem geração ativa; ela não inicia geração até o operador retomar. O pacote anterior fica arquivado.
+
+A combinação escolhida não participa do fallback automático entre motores. Falhas preservam o pacote e a imagem. A configuração Flow Comercial anterior permanece independente para os itens que usam diretamente o método Flow.
+
+## Validação sem geração remota
+
+- `./gradlew testDebugUnitTest`
+- `./gradlew assembleDebug assembleDebugAndroidTest`
+- Teste `PlanoStoryboardDeviceTest`: as quatro combinações e as flags de áudio sobrevivem a mudança da preferência. Usa pasta e preferências com nomes exclusivos de teste, sem tocar em produções reais.
+- Teste opt-in `FlowStoryboardAgrupadoDeviceTest`, com `-e projetoStoryboard <projeto existente> -e transferirStoryboard true`: reconhece um Storyboard já gerado, prepara o compositor Flow, baixa a imagem existente e prepara rascunhos de imagem e vídeo no Gemini. Não toca em Gerar nem em Enviar e compara os estados da fila antes/depois.
+
+Os testes sem envio não homologam novas gerações remotas nas quatro combinações. Em especial, a detecção de uma nova imagem gerada pelo Gemini depende dos rótulos acessíveis do aplicativo instalado; uma saída sem identificação explícita é preservada para conferência, nunca substituída por um anexo.
+
+## Observações da homologação no Redmi
+
+O anúncio #310 (kit de 4 unidades) foi bloqueado na preparação automática porque os roteiros da IA divergiam na quantidade. A integração de imagem/vídeo foi isolada com roteiro de controle validado pelas mesmas regras, usando as três fotos aprovadas do anúncio. Nenhuma regra de quantidade foi removida.
+
+O Gemini gerou e baixou a imagem 2×3. O Flow foi bloqueado pelo detector de créditos nas contas visitadas, antes de armar envio de vídeo. A troca explícita para vídeo no Gemini preservou a imagem, comprovada pela igualdade de SHA-256. Essa homologação não equivale a executar as quatro combinações com novas gerações remotas.
+
+A combinação Gemini → Gemini concluiu a produção #310 em PRONTO, sem aprovação, horário ou publicação. O teste de aparelho passou. A auditoria validou voz em português com 100% do roteiro e CTA intacto; a análise visual confirmou o produto nas cenas.

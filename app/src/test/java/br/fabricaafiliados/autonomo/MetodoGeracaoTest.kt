@@ -21,7 +21,7 @@ class MetodoGeracaoTest {
     }
     @Test fun metodosDesativadosSaemDasOpcoesEDaOrdemPadrao() {
         val desat = setOf("flow")
-        assertEquals(listOf("padrao", "gemini", "local_gemini", "local"), MetodoGeracao.opcoesAtivas(desat))
+        assertEquals(listOf("padrao", "storyboard", "gemini", "local_gemini", "local"), MetodoGeracao.opcoesAtivas(desat))
         assertEquals(listOf("gemini", "local", "local_gemini"), MetodoGeracao.ordem("padrao", listOf("gemini", "local"), desat))
         assertEquals(listOf("local", "gemini", "local_gemini"), MetodoGeracao.ordem(null, listOf("local", "flow", "gemini"), desat))
         assertEquals(listOf("local_gemini"), MetodoGeracao.ordem("local_gemini", listOf("gemini", "local"), desat))

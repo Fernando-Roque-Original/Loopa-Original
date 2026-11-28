@@ -32,7 +32,7 @@ internal object RevisaoVisual {
     }
 
     internal suspend fun encaminhar(c: Context, db: FabricaDb, pacote: PacoteFlow, parecer: ParecerVideoProduto): PacoteFlow = db.withTransaction {
-        val acao = decidir(parecer, pacote.correcoesVisuais)
+        val acao = decidir(parecer, pacote.correcoesVisuais, pacote.storyboard != null)
         require(acao in setOf(AcaoRevisaoVisual.REPETIR, AcaoRevisaoVisual.LOCAL))
         val dao = db.dao()
         val item = requireNotNull(dao.postagem(pacote.id))
@@ -68,6 +68,7 @@ internal object RevisaoVisual {
             motoresReprovados = novosReprovados,
             aplicarCorrecoesNoPrompt = !trocouMotor,
             quantidadeCenasFlow = qtdCenasFlow,
+            planoStoryboard = pacote.storyboard,
         )
         FlowAutoStore.iniciar(c, novo)
         val nomeDestino = OrdemGeracao.nome(destino)

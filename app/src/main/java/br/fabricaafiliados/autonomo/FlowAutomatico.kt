@@ -54,6 +54,7 @@ internal object FlowAutomatico {
             }
             val item = dao.postagem(id) ?: error("Postagem indisponível.")
             val fotosReais = withContext(Dispatchers.IO) {
+                if (pacote.storyboard != null) return@withContext listOf(StoryboardStore.imagemPronta(svc, pacote))
                 val conjunto = FotosBase.Conjunto.de(item.fotosBase)
                 ReferenciasGemini.selecionar(conjunto).ifEmpty {
                     listOf(ReferenciasGemini.paraFlow(svc, id, conjunto, multiplas = false))
@@ -97,7 +98,7 @@ internal object FlowAutomatico {
                         AcaoCenaFlow.PREPARAR_INTERFACE -> {
                             val fotoCena = fotosReais[cena.indice % fotosReais.size]
                             val (uriCena, hashCena) = withContext(Dispatchers.IO) {
-                                FlowRepositorio.exportarFoto(svc, id, fotoCena, preservarOutras = false, forcarTopo = true) to
+                                FlowRepositorio.exportarFoto(svc, id, fotoCena, preservarOutras = pacote.storyboard != null, forcarTopo = true) to
                                     VideoRenderEngine(svc).hash(fotoCena)
                             }
                             sessao = FlowAutoStore.alterar(svc, id, pacote.versao) {
@@ -266,7 +267,9 @@ internal object FlowAutomatico {
                         AcaoCenaFlow.NENHUMA -> error("A sessão não possui uma cena pendente válida.")
                     }
                 } catch (e: FlowSemCreditosException) {
-                    val podeRotacionar = cena.fase in setOf(FaseCenaFlow.PREPARAR, FaseCenaFlow.FALHOU_CONFIRMADO) &&
+                    // O snapshot local pode ser PREPARAR mesmo depois de persistir ENVIO_ARMADO.
+                    val cenaPersistida = FlowAutoStore.obter(svc, id)?.cenas?.getOrNull(cena.indice)
+                    val podeRotacionar = cenaPersistida?.fase in setOf(FaseCenaFlow.PREPARAR, FaseCenaFlow.FALHOU_CONFIRMADO) &&
                         trocasConta < MAX_TROCAS_CONTA
                     if (podeRotacionar) {
                         FabricaLog.w("FlowAuto", "Créditos esgotados no Flow na cena ${cena.indice + 1}; tentando alternar conta (${trocasConta + 1}/$MAX_TROCAS_CONTA).")
@@ -275,7 +278,7 @@ internal object FlowAutomatico {
                         if (trocou) {
                             trocasConta++
                             withContext(Dispatchers.IO) { arquivoRefCena.delete() }
-                            if (cena.fase == FaseCenaFlow.FALHOU_CONFIRMADO) {
+                            if (cenaPersistida?.fase == FaseCenaFlow.FALHOU_CONFIRMADO) {
                                 sessao = FlowAutoStore.alterar(svc, id, pacote.versao) {
                                     it.atualizar(it.cenas[cena.indice].repetirFalhaConfirmada())
                                 }

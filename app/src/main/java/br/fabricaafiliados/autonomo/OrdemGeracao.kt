@@ -25,10 +25,12 @@ internal data class ParecerComplexidadeVisual(
 )
 
 internal object OrdemGeracao {
+    const val MOTOR_STORYBOARD = "storyboard"
     const val MOTOR_LOCAL_GEMINI = "local_gemini"
     val motores = listOf("gemini", "flow", MOTOR_LOCAL_GEMINI, "local")
     fun usaGemini(motor: String): Boolean = motor == "gemini" || motor == MOTOR_LOCAL_GEMINI
     fun nome(motor: String) = when (motor) {
+        MOTOR_STORYBOARD -> "Storyboard"
         "gemini" -> "Gemini"
         "flow" -> "Flow"
         MOTOR_LOCAL_GEMINI -> "Local + voz Gemini"
@@ -64,6 +66,7 @@ internal object OrdemGeracao {
     fun motivoIndisponivel(c: Context, motor: String): String? {
         if (!FlowRepositorio.ativo(c, motor)) return "${nome(motor)} está desativado nas configurações."
         if (motor == "local") return null
+        if (motor == MOTOR_STORYBOARD) return if (Conectividade.online(c)) null else "Sem conexão para o Storyboard."
         if (usaGemini(motor)) {
             if (ContasGemini.disponivel(c) == null) {
                 CotaGemini.resumoEspera(c)?.let { return "$it." }
@@ -91,6 +94,7 @@ internal object OrdemGeracao {
                 val motivo = motivoIndisponivel(svc, pacote.motor)
                 check(motivo == null) { motivo.orEmpty() }
                 when (pacote.motor) {
+                    MOTOR_STORYBOARD -> StoryboardAutomatico.executar(svc, id)
                     "gemini", MOTOR_LOCAL_GEMINI -> GeminiAutomatico.executar(svc, id)
                     "local" -> FlowRepositorio.montar(svc, id)
                     else -> FlowAutomatico.executar(svc, id)
@@ -119,6 +123,7 @@ internal object OrdemGeracao {
     }
 
     internal suspend fun alternar(c: Context, dao: FabricaDao, pacote: PacoteFlow, motivo: String): PacoteFlow? {
+        if (pacote.storyboard != null) return null // A combinação escolhida permanece fixa, inclusive após falha.
         val id = pacote.id
         val desat = FlowRepositorio.desativados(c)
         val especifico = dao.postagem(id)?.metodoGeracao
@@ -174,6 +179,7 @@ internal object OrdemGeracao {
         val item = dao.postagem(id) ?: return null
         if (item.estado != Estado.AGUARDANDO_FLOW.name) return null
         val pacote = FlowRepositorio.carregar(c, id) ?: return null
+        if (pacote.storyboard != null && forcarMotor == null) return pacote
         val motorAtualDesativado = !FlowRepositorio.ativo(c, pacote.motor)
         val especificoDesativado = item.metodoGeracao != null && !FlowRepositorio.ativo(c, item.metodoGeracao)
         if (item.metodoGeracao != null && !especificoDesativado && forcarMotor == null) return pacote
@@ -182,7 +188,7 @@ internal object OrdemGeracao {
         if (sessao?.cancelada == true) return null
 
         val ordemBase = if (forcarMotor != null) {
-            require(forcarMotor in motores)
+            require(forcarMotor in motores || forcarMotor == MOTOR_STORYBOARD)
             listOf(forcarMotor)
         } else {
             FlowRepositorio.ordem(c)
@@ -229,6 +235,31 @@ internal object OrdemGeracao {
             System.currentTimeMillis(),
         )
         FabricaLog.i("Geracao", "Postagem $id sincronizada de ${pacote.motor} para $motorAlvo (ordem=$ordemBase).")
+        return novo
+    }
+
+    internal suspend fun trocarVideoStoryboard(c: Context, id: Long, video: GeradorStoryboard): PacoteFlow {
+        val dao = FabricaDb.obter(c).dao()
+        val item = requireNotNull(dao.postagem(id))
+        val anterior = requireNotNull(FlowRepositorio.carregar(c, id))
+        val plano = requireNotNull(anterior.storyboard)
+        require(plano.video != video) { "Este gerador já está selecionado para o vídeo." }
+        check(item.estado in setOf(Estado.ERRO.name, Estado.AGUARDANDO_FLOW.name))
+        check(ShopeeAutoPosterService.instancia?.flowEmExecucao(id) != true) { "Aguarde a operação atual terminar." }
+        check(dao.producaoAtual()?.id.let { it == null || it == id }) { "Outra produção está em andamento." }
+        val sessao = FlowAutoStore.obter(c, id)
+        check(sessao == null || (sessao.versaoPacote == anterior.versao && !sessao.cancelada && podeAlternar(sessao.cenas))) {
+            "Existe envio de vídeo sem conclusão confirmada. Confira o resultado antes de trocar o gerador."
+        }
+        StoryboardStore.imagemPronta(c, anterior)
+        FlowRepositorio.arquivarTentativa(c, anterior)
+        val novo = FlowRepositorio.preparar(c, id, dao.produto(item.produtoId)?.titulo.orEmpty(),
+            ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(), anterior.visual, anterior.direcaoVoz),
+            MOTOR_STORYBOARD, listOf(MOTOR_STORYBOARD), planoStoryboard = plano.copy(video = video))
+        StoryboardStore.reaproveitar(c, anterior, novo)
+        FlowAutoStore.iniciar(c, novo)
+        check(dao.mudarEstado(id, item.estado, Estado.AGUARDANDO_FLOW.name,
+            "Imagem do Storyboard preservada. Vídeo definido para ${video.titulo}; pronto para retomar.", System.currentTimeMillis()) == 1)
         return novo
     }
 

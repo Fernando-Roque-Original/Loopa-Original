@@ -49,9 +49,52 @@ class FlowStoryboardAgrupadoDeviceTest {
                 assertNotNull(ControlesFlow.botaoGerar(ui.nos()))
                 assertTrue(ui.nos().any { it.editable && it.texto.contains("exact referenced product") })
                 println("STORYBOARD_AGRUPADO_OK resultadoReconhecido=true itemCorreto=true videoPreparado=true pedidosEnviados=0")
+                if (InstrumentationRegistry.getArguments().getString("transferirStoryboard") == "true") {
+                    // Usa somente um resultado já gerado; baixar e preparar rascunhos não consome cota.
+                    android.util.Log.i("StoryboardDevice", "abrindo_menu_imagem")
+                    ui.menuDownloadImagem(projeto, resultado.contentDesc)
+                    android.util.Log.i("StoryboardDevice", "menu_imagem_aberto")
+                    val antes = withContext(Dispatchers.IO) { DownloadsImagemStoryboard.listar(c).map { it.id }.toSet() }
+                    val registro = ImagemStoryboard(1, PlanoStoryboard(GeradorStoryboard.FLOW, GeradorStoryboard.GEMINI))
+                        .armar(setOf(referencia), System.currentTimeMillis()).receber(resultado.contentDesc)
+                        .baixar(antes, System.currentTimeMillis())
+                    android.util.Log.i("StoryboardDevice", "clicando_download_imagem")
+                    ui.baixar()
+                    android.util.Log.i("StoryboardDevice", "download_imagem_clicado")
+                    ui.prepararConfirmacaoDownloadImagem()?.let { ui.tocar(it) }
+                    val imagem = withTimeout(60_000) {
+                        var achada: ImagemBaixadaStoryboard? = null
+                        while (achada == null) {
+                            achada = withContext(Dispatchers.IO) { DownloadsImagemStoryboard.selecionar(DownloadsImagemStoryboard.listar(c), registro) }
+                            if (achada == null) delay(500)
+                        }
+                        achada
+                    }
+                    android.util.Log.i("StoryboardDevice", "download_imagem_confirmado")
+                    val arquivo = File(c.cacheDir, "storyboard-transferencia-device.jpg")
+                    withContext(Dispatchers.IO) {
+                        c.contentResolver.openInputStream(android.net.Uri.parse(imagem.uri))!!.use { entrada -> arquivo.outputStream().use { entrada.copyTo(it) } }
+                    }
+                    val dimensoes = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(arquivo.path, dimensoes)
+                    assertTrue(dimensoes.outWidth >= 300 && dimensoes.outHeight > dimensoes.outWidth)
+                    val originais = ReferenciasGemini.selecionar(FotosBase.Conjunto.de(requireNotNull(dao.postagem(id.toLong())).fotosBase))
+                    StoryboardImagemGemini.prepararRascunho(svc, id.toLong(), originais,
+                        "Create a single vertical 9:16 image as a 2x3 product storyboard. TEST DRAFT, DO NOT SEND.") {}
+                    val gemini = FlowInterface(svc, GeminiAutomatico.PACOTE)
+                    assertTrue(ReferenciasGemini.anexosConfirmados(gemini.todosNos(), 1))
+                    assertNotNull(EnvioGemini.localizar(gemini.nos()))
+                    StoryboardImagemGemini.prepararRascunho(svc, id.toLong(), listOf(arquivo),
+                        "Animate the attached 2x3 storyboard into a vertical video. TEST DRAFT, DO NOT SEND.") {}
+                    assertTrue(ReferenciasGemini.anexosConfirmados(gemini.todosNos(), 1))
+                    assertNotNull(EnvioGemini.localizar(gemini.nos()))
+                    println("STORYBOARD_TRANSFERENCIA_OK downloadImagem=true dimensoes=${dimensoes.outWidth}x${dimensoes.outHeight} imagemGeminiPreparada=true videoGeminiPreparado=true pedidosEnviados=0")
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("StoryboardDevice", "falha: ${e.message}"); throw e
             } finally {
                 // Fecha somente o compositor de teste, preservando os recursos e a fila.
-                ui.projeto(requireNotNull(projeto), criarSeAusente = false)
+                runCatching { ui.projeto(requireNotNull(projeto), criarSeAusente = false) }.onFailure { android.util.Log.e("StoryboardDevice", "fechamento: ${it.message}") }
             }
         }
         assertEquals(estadosAntes, dao.todasPostagens().associate { it.id to it.estado })

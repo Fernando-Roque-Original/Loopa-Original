@@ -2,6 +2,18 @@ package br.fabricaafiliados.autonomo
 
 /** Descrições textuais não verificadas nunca substituem a referência visual. */
 internal object PromptFlow {
+    fun videoStoryboard(produto: String, visual: String, roteiro: String, direcaoVoz: String, gerador: GeradorStoryboard): String {
+        val base = videoComercialStoryboard(produto, visual, roteiro)
+        if (gerador == GeradorStoryboard.FLOW) return base
+        SanitizadorComercial.exigirSeguro(direcaoVoz)
+        return base.replace(
+            "Silent commercial video (no speech, music or sound effects; voice-over is added in post).",
+            "Create a single 10-second video. AUDIO REQUIRED: natural Brazilian Portuguese (pt-BR) voice-over, " +
+                "starting at time zero. Speak the complete narration, including the closing CTA, without reading instructions. " +
+                "No music, no other language. Voice direction: ${direcaoVoz.trim()}. " +
+                "Speak only this narration: ${roteiro.trim()}"
+        )
+    }
     const val NEGATIVO = "CRITICAL NEGATIVE PROMPT: ABSOLUTELY NO WATERMARKS, NO TIKTOK LOGOS, NO SHOPEE OVERLAYS, NO UI ELEMENTS, NO SOCIAL MEDIA ICONS, NO FLOATING OR LEVITATING CLOTHES OR OBJECTS, NO SUSPENDED PRODUCT IN MID-AIR. DO NOT REPRODUCE PLATFORM ARTIFACTS OR OVERLAY LOGOS FROM REFERENCE IMAGES. PRESERVE MARKINGS PRINTED ON THE PHYSICAL PRODUCT IN THEIR EXACT VISIBLE POSITION. DO NOT GENERATE THE HUMAN MODEL."
 
     private val fidelidade = listOf(

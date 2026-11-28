@@ -1,9 +1,9 @@
 package br.fabricaafiliados.autonomo
 
 internal object MetodoGeracao {
-    val opcoes = listOf("padrao", "gemini", "flow", OrdemGeracao.MOTOR_LOCAL_GEMINI, "local")
+    val opcoes = listOf("padrao", OrdemGeracao.MOTOR_STORYBOARD, "gemini", "flow", OrdemGeracao.MOTOR_LOCAL_GEMINI, "local")
     fun opcoesAtivas(desativados: Set<String>): List<String> =
-        listOf("padrao") + OrdemGeracao.motores.filter { it !in desativados }.ifEmpty { listOf("local") }
+        listOf("padrao", OrdemGeracao.MOTOR_STORYBOARD) + OrdemGeracao.motores.filter { it !in desativados }.ifEmpty { listOf("local") }
     fun especifico(valor: String?): String? {
         require(valor == null || valor in opcoes) { "Método de geração inválido." }
         return valor?.takeUnless { it == "padrao" }

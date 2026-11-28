@@ -74,7 +74,7 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             val foto = (base.usadas + base.aprovadas).map(::File).firstOrNull(File::isFile)
                 ?: error("Foto real do produto indisponível.")
             val ehLocalGemini = pacote.motor == OrdemGeracao.MOTOR_LOCAL_GEMINI
-            val referencias = if (OrdemGeracao.usaGemini(pacote.motor) || pacote.referenciasMultiplas) ReferenciasGemini.selecionar(base) else listOf(foto)
+            val referencias = if (pacote.storyboard != null || OrdemGeracao.usaGemini(pacote.motor) || pacote.referenciasMultiplas) ReferenciasGemini.selecionar(base) else listOf(foto)
             val produtoObj = dao.produto(item.produtoId)
             val tituloProduto = produtoObj?.titulo.orEmpty()
 
@@ -86,7 +86,7 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             // então não há necessidade de reprovar quadros visuais do Gemini.
             val parecer = if (pacote.motor == "local" || ehLocalGemini) null else
                 AnaliseVideoProduto.conferirClipes(c, clipesBrutos, referencias, tituloProduto)
-            val semFallbackLocal = item.metodoGeracao != null || !FlowRepositorio.ativo(c, "local")
+            val semFallbackLocal = pacote.storyboard != null || item.metodoGeracao != null || !FlowRepositorio.ativo(c, "local")
             val acaoRevisao = parecer?.let { RevisaoVisual.decidir(it, pacote.correcoesVisuais, semFallbackLocal) }
 
             val seguirSemAnaliseIa = acaoRevisao == AcaoRevisaoVisual.AGUARDAR_ANALISE &&
@@ -108,7 +108,7 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
 
             // Sempre monta o vídeo com produto + áudio/legendas (mesmo se a IA reprovou)
             // para que o operador possa assistir e escolher qualquer versão gerada na conferência.
-            val usarVozNativaGemini = pacote.motor == "gemini" && pacote.vozNoGemini
+            val usarVozNativaGemini = (pacote.motor == "gemini" || pacote.storyboard?.video == GeradorStoryboard.GEMINI) && pacote.vozNoGemini
             var avisoAuditoriaVoz: String? = null
             var transcricaoWhisper: TranscricaoWhisper? = null
             var wavGeminiAuditoria: File? = null

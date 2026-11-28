@@ -234,6 +234,24 @@ class PainelActivity : Tela() {
             estilizarChave(this)
         })
         cardHero.textoMuted("Desligado (padrão): sem legenda sobre o vídeo. A auditoria automática da voz (mudo/portunhol/CTA cortado) e o corte de silêncio continuam sempre ativos.")
+        cardHero.addView(android.widget.Switch(this).apply {
+            text = "Usar modo Storyboard nas próximas produções"
+            isChecked = PlanoStoryboard.padrao(this@PainelActivity)
+            setOnCheckedChangeListener { _, ativo -> PlanoStoryboard.definirPadrao(this@PainelActivity, ativo) }
+            estilizarChave(this)
+        })
+        val botaoStoryboard = cardHero.botaoSecundario("Storyboard · ${PlanoStoryboard.configurado(this).resumo}") {}
+        botaoStoryboard.setOnClickListener {
+            val planos = PlanoStoryboard.combinacoes
+            AlertDialog.Builder(this).setTitle("Geradores do Storyboard")
+                .setSingleChoiceItems(planos.map { it.resumo }.toTypedArray(), planos.indexOf(PlanoStoryboard.configurado(this))) { dialogo, indice ->
+                    PlanoStoryboard.salvar(this, planos[indice])
+                    botaoStoryboard.text = "Storyboard · ${planos[indice].resumo}"
+                    dialogo.dismiss()
+                    aviso("Escolha salva para as próximas produções Storyboard.")
+                }.setNegativeButton("Cancelar", null).show()
+        }
+        cardHero.textoMuted("Storyboard: gera e salva uma imagem 2×3; depois anima essa imagem no gerador escolhido. Também disponível como método de cada item da fila.")
         fun rotuloModoFlow(): String =
             if (Configuracoes.flowComercialStoryboard(this)) "🎬 Modo Flow: Comercial (Storyboard 6 cenas → 1 vídeo)"
             else "🎞 Modo Flow: Clássico (2–3 cenas separadas)"

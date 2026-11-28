@@ -13,7 +13,7 @@ internal object GeminiAutomatico {
     const val PACOTE = "com.google.android.googlequicksearchbox"
     const val PACOTE_ATALHO = "com.google.android.apps.bard"
 
-    private fun geminiCarregado(nos: List<CandidatoNo>): Boolean =
+    internal fun geminiCarregado(nos: List<CandidatoNo>): Boolean =
         nos.any {
             it.editable ||
                 it.resourceId.contains("assistant_robin_") ||
@@ -56,7 +56,7 @@ internal object GeminiAutomatico {
 
     private suspend fun executarConta(svc: ShopeeAutoPosterService, id: Long) {
         val pacote = requireNotNull(FlowRepositorio.carregar(svc, id))
-        require(OrdemGeracao.usaGemini(pacote.motor) && pacote.prompts.size == 1)
+        require((OrdemGeracao.usaGemini(pacote.motor) || pacote.storyboard?.video == GeradorStoryboard.GEMINI) && pacote.prompts.size == 1)
         val dao = FabricaDb.obter(svc).dao()
         val ui = FlowInterface(svc, PACOTE)
         var sessao = FlowAutoStore.iniciar(svc, pacote)
@@ -93,12 +93,14 @@ internal object GeminiAutomatico {
             ContasGemini.preparar(svc, pacote, cena.fase == FaseCenaFlow.PREPARAR)
             val projeto = cena.projeto
             val marca = "Referência da solicitação: $projeto."
-            val prompt = pacote.prompts.single() + "\n" + marca
+            val prompt = if (pacote.storyboard != null) marca + "\n" + pacote.prompts.single() else pacote.prompts.single() + "\n" + marca
+            var conversaStoryboardConfirmada = pacote.storyboard == null
             svc.atualizarPopupTrabalho("Iniciando Gemini…", "NÃO MEXA · Operando Gemini")
 
             if (cena.fase == FaseCenaFlow.PREPARAR) {
                 val item = requireNotNull(dao.postagem(id))
-                val fotos = ReferenciasGemini.selecionar(FotosBase.Conjunto.de(item.fotosBase))
+                val fotos = if (pacote.storyboard != null) listOf(StoryboardStore.imagemPronta(svc, pacote))
+                    else ReferenciasGemini.selecionar(FotosBase.Conjunto.de(item.fotosBase))
                 check(fotos.isNotEmpty()) { "Fotos de referência indisponíveis." }
                 val uris = fotos.map { FlowRepositorio.exportarFoto(svc, id, it, preservarOutras = true) }
                 var anexos = uris
@@ -225,20 +227,25 @@ internal object GeminiAutomatico {
                 while (SystemClock.elapsedRealtime() < prazoConfirmacao) {
                     conferir()
                     val nos = ui.todosNos()
+                    if (ControlesImagemGemini.pedidoVisivel(nos, projeto)) conversaStoryboardConfirmada = true
                     when (val estado = MonitorGemini.avaliar(nos)) {
                         is EstadoMonitorGemini.Recusa -> falharConfirmadoEParar(estado.motivo, estado.ehLimiteCota)
                         is EstadoMonitorGemini.VideoPronto,
                         is EstadoMonitorGemini.Gerando,
                         is EstadoMonitorGemini.RespostaSemVideo -> {
-                            envioConfirmado = true
-                            break
-                        }
-                        EstadoMonitorGemini.Aguardando -> {
-                            if (MonitorGemini.mensagemUsuarioVisivel(nos, marca, projeto)) {
+                            if (conversaStoryboardConfirmada) {
                                 envioConfirmado = true
                                 break
                             }
-                            if (!reenviouPorCampoPreso &&
+                        }
+                        EstadoMonitorGemini.Aguardando -> {
+                            if ((pacote.storyboard == null && MonitorGemini.mensagemUsuarioVisivel(nos, marca, projeto)) ||
+                                ControlesImagemGemini.pedidoVisivel(nos, projeto)) {
+                                conversaStoryboardConfirmada = true
+                                envioConfirmado = true
+                                break
+                            }
+                            if (pacote.storyboard == null && !reenviouPorCampoPreso &&
                                 SystemClock.elapsedRealtime() - inicioConfirmacao >= 8_000L &&
                                 MonitorGemini.promptAindaNoCampo(nos, projeto)
                             ) {
@@ -273,6 +280,7 @@ internal object GeminiAutomatico {
                         svc.atualizarPopupTrabalho("Gerando vídeo no Gemini (${tentativa * 3}s)…")
                     }
                     val nos = ui.todosNos()
+                    if (ControlesImagemGemini.pedidoVisivel(nos, projeto)) conversaStoryboardConfirmada = true
                     when (val estado = MonitorGemini.avaliar(nos)) {
                         is EstadoMonitorGemini.VideoPronto -> {
                             pronto = true
@@ -344,6 +352,7 @@ internal object GeminiAutomatico {
                 if (svc.raizAlvo(PACOTE) == null) {
                     ui.garantirAppAberto(PACOTE, PACOTE_ATALHO, 30_000L, "Não foi possível reabrir o Gemini.") { geminiCarregado(it) }
                 }
+                check(conversaStoryboardConfirmada || ControlesImagemGemini.pedidoVisivel(ui.todosNos(), projeto)) { "Abra a conversa deste Storyboard no Gemini antes de baixar o vídeo." }
                 svc.atualizarPopupTrabalho("Baixando vídeo do Gemini…")
                 ui.esperar("Abra a conversa desta solicitação no Gemini antes de baixar.", 25_000) {
                     it.texto.contains(marca) || it.texto.contains(projeto) ||

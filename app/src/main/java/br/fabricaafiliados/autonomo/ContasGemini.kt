@@ -37,23 +37,24 @@ internal object ContasGemini {
         return RotacaoContasGemini.proxima(contas, ultima, bloqueadas + tentadas + listOfNotNull(exceto))
     }
 
-    private fun chaveSessao(pacote: PacoteFlow) = "sessao_${pacote.id}_${pacote.versao}"
+    private fun chaveSessao(pacote: PacoteFlow, paraImagem: Boolean = false) = "sessao_${pacote.id}_${pacote.versao}" + if (paraImagem) "_imagem" else ""
     fun vinculada(c: Context, pacote: PacoteFlow): String? = prefs(c).getString(chaveSessao(pacote), null)
 
-    internal fun reservar(c: Context, pacote: PacoteFlow, nova: Boolean): String? {
+    internal fun reservar(c: Context, pacote: PacoteFlow, nova: Boolean, paraImagem: Boolean = false): String? {
         if (configuradas(c).isEmpty()) return null
-        val vinculada = vinculada(c, pacote)
-        val conta = vinculada ?: if (nova) disponivel(c, tentadas = pacote.contasGeminiTentadas.toSet())
+        val vinculada = prefs(c).getString(chaveSessao(pacote, paraImagem), null)
+        val conta = vinculada ?: if (paraImagem) RotacaoContasGemini.proxima(configuradas(c), ativa(c))
+            else if (nova) disponivel(c, tentadas = pacote.contasGeminiTentadas.toSet())
             else ativa(c).takeIf(String::isNotBlank)
         check(!conta.isNullOrBlank()) { "Nenhuma conta Gemini disponível. Aguarde a renovação da cota." }
         // Persiste antes da interface: falhar ao selecionar também deve avançar o ciclo.
-        if (vinculada == null) check(prefs(c).edit().putString(chaveSessao(pacote), conta)
+        if (vinculada == null) check(prefs(c).edit().putString(chaveSessao(pacote, paraImagem), conta)
             .putString("ultima_tentativa", conta).commit())
         return conta
     }
 
-    suspend fun preparar(svc: ShopeeAutoPosterService, pacote: PacoteFlow, nova: Boolean) {
-        val conta = reservar(svc, pacote, nova) ?: return
+    suspend fun preparar(svc: ShopeeAutoPosterService, pacote: PacoteFlow, nova: Boolean, paraImagem: Boolean = false) {
+        val conta = reservar(svc, pacote, nova, paraImagem) ?: return
         selecionar(svc, conta)
         check(prefs(svc).edit().putString("ativa", conta).commit())
     }

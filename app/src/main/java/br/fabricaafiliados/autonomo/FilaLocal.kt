@@ -797,7 +797,8 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
 
             val inicioVideo = System.currentTimeMillis()
             val desativados = FlowRepositorio.desativados(c)
-            val ordemInicial = MetodoGeracao.ordem(item.metodoGeracao, FlowRepositorio.ordem(c), desativados)
+            val ordemInicial = if (item.metodoGeracao == null && PlanoStoryboard.padrao(c)) listOf(OrdemGeracao.MOTOR_STORYBOARD)
+                else MetodoGeracao.ordem(item.metodoGeracao, FlowRepositorio.ordem(c), desativados)
             val autoLocalComplexos = Configuracoes.autoLocalProdutosComplexos(c)
             val parecerComplexidade = if (
                 item.metodoGeracao == null &&
