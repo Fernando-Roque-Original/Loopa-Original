@@ -38,13 +38,20 @@ internal class ClienteIa(
         check(resposta.optBoolean("ok")) { "O modelo não confirmou o teste." }
     }
 
-    fun sugerirVirais(nicho: String, quantidade: Int = 4): List<SugestaoViral> {
+    fun sugerirVirais(
+        nicho: String,
+        quantidade: Int = 4,
+        padroesVencedoresRoi: String? = null,
+    ): List<SugestaoViral> {
         val instrucao = """
             Você é um especialista em mineração de achadinhos virais da Shopee e TikTok Shop Brasil.
             Sugira $quantidade produtos físicos altamente virais, com alto apelo visual para demonstração e grande volume de vendas no nicho informado.
+            Se forem informados padrões vencedores do canal, inspire-se no tipo de produto e gancho que já converteu de verdade.
             Responda exclusivamente em formato JSON com a chave "produtos": array de objetos com "nome", "busca_shopee" e "gancho".
         """.trimIndent()
-        val entrada = JSONObject().put("nicho", nicho).toString()
+        val entrada = JSONObject().put("nicho", nicho).apply {
+            if (!padroesVencedoresRoi.isNullOrBlank()) put("padroes_vencedores_canal", padroesVencedoresRoi)
+        }.toString()
         val r = perguntar(instrucao, entrada, maxTokens = 1024)
         val arr = r.optJSONArray("produtos") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
@@ -57,19 +64,53 @@ internal class ClienteIa(
         }.filter { it.nome.isNotBlank() }
     }
 
-    fun criar(produto: Produto): ConteudoUgc {
+    fun criar(
+        produto: Produto,
+        colagemFotos: ByteArray? = null,
+        padroesVencedoresRoi: String? = null,
+    ): ConteudoUgc {
         val inicio = System.currentTimeMillis()
-        val dados = JSONObject().put("titulo", SanitizadorComercial.nomeSeguro(produto.titulo)).put("url", produto.urlCanonica)
+        val provaSocial = ProvaSocialProduto.montarTexto(produto)
+        val dados = JSONObject()
+            .put("titulo", SanitizadorComercial.nomeSeguro(produto.titulo))
+            .put("url", produto.urlCanonica)
             .put("especificacoes_verificaveis", EspecificacoesProduto.extrair(produto.descricao))
             .put("quantidade_obrigatoria", FiltroRelevanciaProduto.avaliar(produto).instrucaoQuantidade)
+            .apply {
+                if (!provaSocial.isNullOrBlank()) put("prova_social_real", provaSocial)
+                if (!padroesVencedoresRoi.isNullOrBlank()) put("padroes_vencedores_canal", padroesVencedoresRoi)
+            }
+        val instrucaoBase = buildString {
+            val textoBase = if (colagemFotos != null) {
+                RegrasUgc.instrucao.replace(
+                    "Como você não recebeu a fotografia nesta etapa, não descreva cor, botões, detalhes, estampas ou mecanismos específicos no prompt_visual.",
+                    "Você RECEBEU a colagem das fotos reais aprovadas deste produto (#1 capa principal, #2 e #3 ângulos/detalhes da mesma variante). Observe atentamente as fotos para citar no roteiro e na legenda apenas diferenciais visuais reais e visíveis nas imagens, sem inventar ou alucinar recursos ausentes."
+                )
+            } else {
+                RegrasUgc.instrucao
+            }
+            append(textoBase)
+            if (!provaSocial.isNullOrBlank()) {
+                append("\nPROVA SOCIAL REAL FORNECIDA: quando fizer sentido natural no roteiro, você pode mencionar a prova social real enviada (volume de vendas, nota ou Loja Oficial/Shopee Mall), mantendo ZERO menção a preço, moeda, desconto ou promoção.")
+            }
+            if (!padroesVencedoresRoi.isNullOrBlank()) {
+                append("\nAPRENDIZADO DE CONVERSÃO: use os padrões vencedores do canal apenas como referência de ritmo e gancho para este produto, sem citar outros produtos nem valores monetários.")
+            }
+        }
         var erroAnterior: String? = null
         repeat(2) { tentativa ->
             val instrucaoAtual = if (erroAnterior == null) {
-                RegrasUgc.instrucao
+                instrucaoBase
             } else {
-                RegrasUgc.instrucao + "\n\nCORREÇÃO OBRIGATÓRIA (tentativa anterior recusada por: $erroAnterior). Corrija exatamente este problema."
+                instrucaoBase + "\n\nCORREÇÃO OBRIGATÓRIA (tentativa anterior recusada por: $erroAnterior). Corrija exatamente este problema."
             }
-            val r = perguntar(instrucaoAtual, dados.toString(), maxTokens = 1024)
+            val r = perguntar(
+                instrucao = instrucaoAtual,
+                entrada = dados.toString(),
+                imagem = colagemFotos,
+                mime = "image/jpeg",
+                maxTokens = 1024,
+            )
             try {
                 val conteudo = ConteudoUgc(
                     r.optString("roteiro").trim(),
@@ -81,7 +122,7 @@ internal class ClienteIa(
                 ConteudoUgc.validar(conteudo, produto.titulo)
                 FabricaLog.i(
                     "ClienteIa",
-                    "Conteúdo UGC validado na tentativa ${tentativa + 1} em ${System.currentTimeMillis() - inicio}ms"
+                    "Conteúdo UGC validado na tentativa ${tentativa + 1} em ${System.currentTimeMillis() - inicio}ms (multimodal=${colagemFotos != null}, provaSocial=${provaSocial != null}, roi=${padroesVencedoresRoi != null})"
                 )
                 return conteudo
             } catch (e: IllegalArgumentException) {
@@ -233,6 +274,46 @@ internal class ClienteIa(
         AvaliacaoImagem(resposta.optBoolean("aprovada", false), resposta.optInt("adequacao", 0).coerceIn(0, 100))
     } catch (_: Exception) {
         AvaliacaoImagem(false, 0)
+    }
+
+    /**
+     * Recebe 1 grade numerada (#1..#N) das fotos baixadas do anúncio e escolhe em
+     * 1 única chamada multimodal até 3 fotos da MESMA cor/variante, já ordenadas:
+     * capa principal (produto inteiro) -> ângulo alternativo -> detalhe/uso.
+     */
+    fun selecionarFotosMesmaVariante(
+        gradeJpeg: ByteArray,
+        totalFotos: Int,
+        titulo: String,
+        maximo: Int = 3,
+    ): ResultadoSelecaoFotos? = try {
+        val resposta = perguntar(
+            """
+            Você está vendo uma grade numerada (#1 a #$totalFotos) com fotos de um anúncio da Shopee.
+            Selecione até $maximo fotos (números inteiros entre 1 e $totalFotos) que mostrem EXCLUSIVAMENTE A MESMA COR/VARIANTE do produto anunciado.
+            ORDEM OBRIGATÓRIA no array "selecionadas":
+            1º número: melhor foto CAPA (produto inteiro, nítido, bem enquadrado, sem cortes nem excesso de texto).
+            2º número: outro ângulo/vista do MESMO produto na MESMA cor/variante.
+            3º número: detalhe, acessório ou uso do MESMO produto na MESMA cor/variante.
+            REGRAS DE REPROVAÇÃO (NUNCA selecione):
+            - Fotos de outra cor, outra estampa ou outra variante diferente da escolhida como 1ª foto.
+            - Rostos humanos frontais ou retratos nítidos de pessoas.
+            - Prints/screenshots da interface da Shopee, tabelas puras de medidas ou banners de preço/cupom/promoção.
+            - Imagens que não mostrem o produto real.
+            Responda exclusivamente em JSON: {"selecionadas":[1,2,3],"variante":"cor/modelo escolhido","motivo":"frase curta"}.
+            """.trimIndent(),
+            JSONObject()
+                .put("produto", SanitizadorComercial.nomeSeguro(titulo))
+                .put("total_fotos", totalFotos)
+                .toString(),
+            gradeJpeg,
+            "image/jpeg",
+            maxTokens = 240,
+        )
+        SelecaoFotosVariante.parsearResposta(resposta, totalFotos, maximo)
+    } catch (e: Exception) {
+        FabricaLog.w("ClienteIa", "Seleção em grade única falhou (acionando fallback foto a foto): ${e.message}")
+        null
     }
 
     fun classificarComplexidadeVisual(imagem: ByteArray, mime: String, titulo: String): ParecerComplexidadeVisual = try {

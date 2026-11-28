@@ -184,7 +184,10 @@ class RadarActivity : Tela() {
                 val ia = ClienteIa.deConfiguracao(this@RadarActivity, cfg)
 
                 val resultados = withContext(Dispatchers.IO) {
-                    ia.sugerirVirais(nicho, quantidade = 4)
+                    val padroesRoi = runCatching {
+                        AprendizadoRoiIa.resumoParaMineracao(AprendizadoRoiIa.carregarPadroes(db.dao()))
+                    }.getOrNull()
+                    ia.sugerirVirais(nicho, quantidade = 4, padroesVencedoresRoi = padroesRoi)
                 }
 
                 statusRadar.text = "✓ ${resultados.size} produtos virais encontrados!"

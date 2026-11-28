@@ -720,15 +720,39 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             val existentes = baseAnterior.aprovadas.filter(FotosBase::existe)
             val caminhos = if (existentes.isNotEmpty()) existentes else {
                 val imagemBytes = JSONArray(produto.imagens)
-                val avaliadas = mutableListOf<Pair<Pair<ByteArray, String>, Int>>()
-                for (i in 0 until minOf(4, imagemBytes.length())) {
+                val baixadas = mutableListOf<Pair<ByteArray, String>>()
+                for (i in 0 until minOf(6, imagemBytes.length())) {
                     runCatching {
-                        val (bytes, mime) = ExtratorShopee.baixarImagem(imagemBytes.getString(i))
-                        val parecer = ia.avaliarImagem(bytes, mime, requireNotNull(produto.titulo))
-                        if (parecer.aprovada) avaliadas += (bytes to mime) to parecer.adequacao
+                        baixadas += ExtratorShopee.baixarImagem(imagemBytes.getString(i))
                     }
                 }
-                val aprovadas = avaliadas.sortedByDescending { it.second }.map { it.first }.toMutableList()
+                check(baixadas.isNotEmpty()) { "O anúncio não trouxe imagens utilizáveis para a demonstração UGC." }
+                val tituloProd = requireNotNull(produto.titulo)
+                // Tenta selecionar até 3 fotos da MESMA variante em 1 única chamada multimodal.
+                val selecionadasUnica = if (baixadas.size >= 2) {
+                    ColagemFotosIa.montarGradeNumerada(baixadas)?.let { grade ->
+                        ia.selecionarFotosMesmaVariante(grade, baixadas.size, tituloProd, maximo = 3)
+                    }
+                } else null
+
+                val aprovadas = if (selecionadasUnica != null && selecionadasUnica.indicesOrdenados.isNotEmpty()) {
+                    FabricaLog.i(
+                        "ProducaoWorker",
+                        "Postagem $id: seleção em grade única escolheu ${selecionadasUnica.indicesOrdenados.map { it + 1 }} " +
+                            "(variante='${selecionadasUnica.variante}', motivo='${selecionadasUnica.motivo}')"
+                    )
+                    selecionadasUnica.indicesOrdenados.map { baixadas[it] }.toMutableList()
+                } else {
+                    // Fallback seguro foto por foto caso a seleção em grade falhe ou só haja 1 foto.
+                    val avaliadas = mutableListOf<Pair<Pair<ByteArray, String>, Int>>()
+                    for (par in baixadas.take(4)) {
+                        runCatching {
+                            val parecer = ia.avaliarImagem(par.first, par.second, tituloProd)
+                            if (parecer.aprovada) avaliadas += par to parecer.adequacao
+                        }
+                    }
+                    avaliadas.sortedByDescending { it.second }.map { it.first }.toMutableList()
+                }
                 check(aprovadas.isNotEmpty()) { "O anúncio não trouxe imagens utilizáveis para a demonstração UGC." }
                 FotosBase.salvar(c, id, aprovadas)
             }
@@ -742,7 +766,15 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
                     ia.lerEspecificacoes(foto.readBytes(), mime)
                 }.filter(String::isNotBlank).joinToString("\n")
             }
-            val conteudo = ia.criar(produto.copy(descricao = especificacoes))
+            val colagemAprovadas = runCatching { ColagemFotosIa.montarColagemAprovadas(fotos) }.getOrNull()
+            val padroesRoi = runCatching {
+                AprendizadoRoiIa.resumoParaRoteiro(AprendizadoRoiIa.carregarPadroes(dao))
+            }.getOrNull()
+            val conteudo = ia.criar(
+                produto = produto.copy(descricao = especificacoes),
+                colagemFotos = colagemAprovadas,
+                padroesVencedoresRoi = padroesRoi,
+            )
             NarracaoRepositorio.salvar(c, id, conteudo.roteiro, conteudo.cenas)
             FabricaLog.sessaoAtual.registrarEtapa("gerar_conteudo_ia", System.currentTimeMillis() - inicioIa, true, "legenda=${conteudo.legenda.length} chars")
 
