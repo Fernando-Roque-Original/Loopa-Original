@@ -5,6 +5,25 @@ import kotlinx.coroutines.CancellationException
 import java.text.Normalizer
 import java.util.Locale
 
+internal enum class ComplexidadeVisual {
+    BAIXA,
+    MEDIA,
+    ALTA;
+
+    companion object {
+        fun deTexto(valor: String?): ComplexidadeVisual = when (valor?.trim()?.uppercase(Locale.ROOT)) {
+            "ALTA", "HIGH" -> ALTA
+            "BAIXA", "LOW" -> BAIXA
+            else -> MEDIA
+        }
+    }
+}
+
+internal data class ParecerComplexidadeVisual(
+    val nivel: ComplexidadeVisual,
+    val motivo: String = "",
+)
+
 internal object OrdemGeracao {
     const val MOTOR_LOCAL_GEMINI = "local_gemini"
     val motores = listOf("gemini", "flow", MOTOR_LOCAL_GEMINI, "local")
@@ -19,6 +38,27 @@ internal object OrdemGeracao {
     fun normalizar(ordem: List<String>, preferido: String = "gemini", desativados: Set<String> = emptySet()): List<String> {
         val habilitados = motores.filter { it !in desativados }.ifEmpty { listOf("local") }
         return (ordem.filter { it in habilitados }.ifEmpty { listOf(preferido).filter { it in habilitados } } + habilitados).distinct()
+    }
+
+    /**
+     * Quando o produto tem complexidade visual ALTA (kits com muitas peças, eletrônicos
+     * cheios de botões/visores, tabelas ou estampas textuais densas) e o operador não
+     * travou um método específico, pula Flow/Gemini e vai direto para montagem local
+     * (preferindo local_gemini e depois local).
+     */
+    fun aplicarPreferenciaComplexidade(
+        ordemBase: List<String>,
+        metodoEspecifico: String?,
+        complexidade: ComplexidadeVisual,
+        autoLocalComplexos: Boolean,
+        desativados: Set<String> = emptySet(),
+    ): List<String> {
+        if (!autoLocalComplexos || metodoEspecifico != null || complexidade != ComplexidadeVisual.ALTA) {
+            return ordemBase
+        }
+        val locaisAtivos = listOf(MOTOR_LOCAL_GEMINI, "local").filter { it !in desativados }
+        if (locaisAtivos.isEmpty()) return ordemBase
+        return locaisAtivos
     }
 
     fun motivoIndisponivel(c: Context, motor: String): String? {

@@ -128,6 +128,125 @@ internal object OrdemProvedoresIa {
 }
 
 /**
+ * Circuit-breaker em memória (thread-safe) para os 7 slots de IA.
+ *
+ * Slots que falham com HTTP 429, 5xx ou timeout entram em cooldown de 5 minutos
+ * e são pulados automaticamente nas chamadas seguintes, evitando desperdiçar
+ * segundos em filas/timeouts. Se todos os slots configurados estiverem em
+ * cooldown, a cadeia inteira volta a ser tentada (começando pelo que vence antes).
+ */
+internal object CircuitBreakerIa {
+    const val COOLDOWN_MS = 5L * 60L * 1000L
+
+    internal data class EstadoCooldown(val ateMs: Long, val motivo: String)
+
+    private val cooldowns = java.util.concurrent.ConcurrentHashMap<SlotIa, EstadoCooldown>()
+    private val REGEX_HTTP = Regex("""HTTP\s+(\d{3})""", RegexOption.IGNORE_CASE)
+
+    @Volatile var ultimoProvedorRespondente: SlotIa? = null
+        private set
+    @Volatile var ultimoRespondidoEm: Long = 0L
+        private set
+
+    fun extrairCodigoHttp(mensagem: String?): Int? =
+        mensagem?.let { REGEX_HTTP.find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
+
+    fun deveAplicarCooldown(erro: Throwable?, httpCode: Int? = null): Boolean {
+        val codigo = httpCode ?: extrairCodigoHttp(erro?.message)
+        if (codigo != null) return codigo == 429 || codigo in 500..599
+        var atual = erro
+        while (atual != null) {
+            if (atual is java.net.SocketTimeoutException || atual is java.io.InterruptedIOException) return true
+            val msg = atual.message.orEmpty()
+            if (msg.contains("timeout", ignoreCase = true) || msg.contains("timed out", ignoreCase = true)) return true
+            atual = atual.cause
+        }
+        return false
+    }
+
+    fun registrarFalhaTransitoria(
+        slot: SlotIa,
+        motivo: String,
+        agoraMs: Long = System.currentTimeMillis(),
+        duracaoMs: Long = COOLDOWN_MS,
+    ) {
+        cooldowns[slot] = EstadoCooldown(agoraMs + duracaoMs, motivo.take(120))
+    }
+
+    fun registrarSucesso(slot: SlotIa, agoraMs: Long = System.currentTimeMillis()) {
+        cooldowns.remove(slot)
+        ultimoProvedorRespondente = slot
+        ultimoRespondidoEm = agoraMs
+    }
+
+    fun emCooldown(slot: SlotIa, agoraMs: Long = System.currentTimeMillis()): Boolean {
+        val estado = cooldowns[slot] ?: return false
+        if (agoraMs >= estado.ateMs) {
+            cooldowns.remove(slot, estado)
+            return false
+        }
+        return true
+    }
+
+    fun restanteSegundos(slot: SlotIa, agoraMs: Long = System.currentTimeMillis()): Long {
+        val estado = cooldowns[slot] ?: return 0L
+        val diff = estado.ateMs - agoraMs
+        if (diff <= 0L) {
+            cooldowns.remove(slot, estado)
+            return 0L
+        }
+        return (diff + 999L) / 1000L
+    }
+
+    fun slotsEmCooldown(agoraMs: Long = System.currentTimeMillis()): Map<SlotIa, Long> {
+        val ativos = linkedMapOf<SlotIa, Long>()
+        for (slot in SlotIa.entries) {
+            val seg = restanteSegundos(slot, agoraMs)
+            if (seg > 0L) ativos[slot] = seg
+        }
+        return ativos
+    }
+
+    /**
+     * Filtra slots em cooldown ativo. Se TODOS estiverem em cooldown, retorna
+     * todos ordenados pelo menor tempo restante para não interromper o app.
+     */
+    fun <T> selecionarCadeia(
+        cadeia: List<Pair<SlotIa, T>>,
+        agoraMs: Long = System.currentTimeMillis(),
+    ): List<Pair<SlotIa, T>> {
+        if (cadeia.isEmpty()) return emptyList()
+        val livres = cadeia.filter { !emCooldown(it.first, agoraMs) }
+        if (livres.isNotEmpty()) return livres
+        return cadeia.sortedBy { cooldowns[it.first]?.ateMs ?: 0L }
+    }
+
+    fun formatarTempo(segundos: Long): String {
+        val s = segundos.coerceAtLeast(1L)
+        val min = s / 60L
+        val resto = s % 60L
+        return if (min > 0L) "${min}m%02ds".format(resto) else "${resto}s"
+    }
+
+    fun resumoStatus(agoraMs: Long = System.currentTimeMillis()): String? {
+        val partes = mutableListOf<String>()
+        ultimoProvedorRespondente?.let { partes += "Última resposta: ${it.titulo}" }
+        val pausados = slotsEmCooldown(agoraMs)
+        if (pausados.isNotEmpty()) {
+            val txt = pausados.entries.joinToString(", ") { (slot, seg) -> "${slot.titulo} (${formatarTempo(seg)})" }
+            partes += "Cooldown: $txt"
+        }
+        return partes.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    }
+
+    fun limparTudo() {
+        cooldowns.clear()
+        ultimoProvedorRespondente = null
+        ultimoRespondidoEm = 0L
+    }
+}
+
+/**
  * Cofre de múltiplos provedores de IA (River, Gemini e NVIDIA ao mesmo tempo).
  *
  * - Cada provedor mantém seu próprio modelo, endpoint e chave cifrada em [Segredos].

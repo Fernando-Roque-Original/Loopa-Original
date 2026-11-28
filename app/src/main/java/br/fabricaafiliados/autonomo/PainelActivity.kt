@@ -198,6 +198,19 @@ class PainelActivity : Tela() {
             }
             dialogo.show()
         }
+        cardHero.addView(android.widget.Switch(this).apply {
+            text = "Auto-selecionar montagem local em produtos complexos"
+            isChecked = Configuracoes.autoLocalProdutosComplexos(this@PainelActivity)
+            setOnCheckedChangeListener { _, ativo ->
+                Configuracoes.definirAutoLocalProdutosComplexos(this@PainelActivity, ativo)
+                aviso(
+                    if (ativo) "Produtos complexos (muitas peças/botões/textos) irão direto para montagem local."
+                    else "Todos os produtos seguirão a ordem padrão de motores."
+                )
+            }
+            estilizarChave(this)
+        })
+        cardHero.textoMuted("Ligado: kits com muitas peças, eletrônicos cheios de botões/visores ou estampas textuais densas pulam Flow/Gemini para evitar artefatos.")
         cardHero.botaoSecundario("👤 Configurar contas do Gemini") {
             EditorContasGemini.abrir(this) { aviso("Contas do Gemini salvas.") }
         }
@@ -1111,20 +1124,28 @@ class PainelActivity : Tela() {
                 ProvedoresIa.salvos(this@PainelActivity, cfg) to ProvedoresIa.principal(this@PainelActivity, cfg)
             }
             val cinza = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
+            val emCooldown = CircuitBreakerIa.slotsEmCooldown()
             logosIa.forEachIndexed { i, (logo, selo, rotulo) ->
                 val slot = SlotIa.deIndice(i)
                 val temChave = slot in salvos
                 val ehPrincipal = slot == principal && temChave
+                val pausadoSeg = emCooldown[slot]
                 logo.colorFilter = if (temChave) null else cinza
                 logo.background?.colorFilter = if (temChave) null else cinza
                 logo.alpha = when {
+                    pausadoSeg != null -> 0.55f
                     ehPrincipal -> 1f
                     temChave -> 0.9f
                     else -> 0.45f
                 }
                 selo.setImageResource(if (temChave) R.drawable.ic_status_ok else R.drawable.ic_status_off)
-                rotulo.text = if (ehPrincipal) "★ ${LogoIa.nomes[i]}" else LogoIa.nomes[i]
+                rotulo.text = when {
+                    pausadoSeg != null -> "⏳ ${LogoIa.nomes[i]}"
+                    ehPrincipal -> "★ ${LogoIa.nomes[i]}"
+                    else -> LogoIa.nomes[i]
+                }
                 rotulo.setTextColor(when {
+                    pausadoSeg != null -> COR_AMBER_TEXTO
                     ehPrincipal -> COR_EMERALD_TEXTO
                     temChave -> COR_TEXTO_TITULO
                     else -> COR_TEXTO_MUTED
@@ -1133,12 +1154,14 @@ class PainelActivity : Tela() {
             }
             if (principal != null && salvos.isNotEmpty()) {
                 val fallbacks = OrdemProvedoresIa.ordenar(principal, salvos).drop(1).map { it.first.titulo }
-                statusMotorIa.text = if (fallbacks.isEmpty()) {
+                val base = if (fallbacks.isEmpty()) {
                     "★ ${principal.titulo} principal · toque em outra IA para adicionar"
                 } else {
                     "★ ${principal.titulo} principal · Fallbacks: ${fallbacks.joinToString(", ")} · toque no ícone para trocar"
                 }
-                statusMotorIa.setTextColor(COR_EMERALD_TEXTO)
+                val infoBreaker = CircuitBreakerIa.resumoStatus()
+                statusMotorIa.text = if (infoBreaker != null) "$base\n$infoBreaker" else base
+                statusMotorIa.setTextColor(if (emCooldown.isNotEmpty()) COR_AMBER_TEXTO else COR_EMERALD_TEXTO)
             } else {
                 statusMotorIa.text = "Nenhuma IA conectada · toque para colocar sua chave"
                 statusMotorIa.setTextColor(COR_SHOPEE_PRESS)

@@ -57,6 +57,14 @@ internal object Configuracoes {
         check(prefs(c).edit().putBoolean(CHAVE_CONFIRMAR, ativa).commit())
     }
 
+    /** Pula Flow/Gemini automaticamente quando a IA classifica o produto como visualmente complexo (ALTA). */
+    fun autoLocalProdutosComplexos(c: Context): Boolean =
+        prefs(c).getBoolean("autoLocalProdutosComplexos", true)
+
+    fun definirAutoLocalProdutosComplexos(c: Context, ativa: Boolean) {
+        check(prefs(c).edit().putBoolean("autoLocalProdutosComplexos", ativa).commit())
+    }
+
     const val BACKOFF_REVISAO_PUBLICACAO_MS = 30L * 60 * 1000L
     const val QUARENTENA_PRODUTO_INDISPONIVEL_MS = 12L * 60 * 60 * 1000L
 

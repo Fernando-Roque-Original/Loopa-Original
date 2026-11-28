@@ -748,7 +748,41 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
 
 
             val inicioVideo = System.currentTimeMillis()
-            val ordem = MetodoGeracao.ordem(item.metodoGeracao, FlowRepositorio.ordem(c), FlowRepositorio.desativados(c))
+            val desativados = FlowRepositorio.desativados(c)
+            val ordemInicial = MetodoGeracao.ordem(item.metodoGeracao, FlowRepositorio.ordem(c), desativados)
+            val autoLocalComplexos = Configuracoes.autoLocalProdutosComplexos(c)
+            val parecerComplexidade = if (
+                item.metodoGeracao == null &&
+                autoLocalComplexos &&
+                ordemInicial.firstOrNull() in setOf("flow", "gemini")
+            ) {
+                dao.detalhar(id, Estado.PREPARANDO.name, "Analisando complexidade visual do produto…", System.currentTimeMillis())
+                val fotoCapa = fotos.first()
+                val mimeCapa = when (fotoCapa.extension.lowercase()) {
+                    "png" -> "image/png"
+                    "webp" -> "image/webp"
+                    else -> "image/jpeg"
+                }
+                ia.classificarComplexidadeVisual(fotoCapa.readBytes(), mimeCapa, produto.titulo.orEmpty())
+            } else null
+
+            val ordem = if (parecerComplexidade != null) {
+                OrdemGeracao.aplicarPreferenciaComplexidade(
+                    ordemBase = ordemInicial,
+                    metodoEspecifico = item.metodoGeracao,
+                    complexidade = parecerComplexidade.nivel,
+                    autoLocalComplexos = autoLocalComplexos,
+                    desativados = desativados,
+                )
+            } else ordemInicial
+
+            if (parecerComplexidade != null) {
+                FabricaLog.i(
+                    "Geracao",
+                    "Postagem $id: complexidade_visual=${parecerComplexidade.nivel} (${parecerComplexidade.motivo}); ordem $ordemInicial -> $ordem"
+                )
+            }
+
             val indisponiveis = ordem.takeWhile { OrdemGeracao.motivoIndisponivel(c, it) != null }
                 .mapNotNull { OrdemGeracao.motivoIndisponivel(c, it) }
             val motor = ordem.firstOrNull { OrdemGeracao.motivoIndisponivel(c, it) == null }

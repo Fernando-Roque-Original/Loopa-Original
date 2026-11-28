@@ -14,12 +14,15 @@ import java.util.concurrent.TimeUnit
 
 data class SugestaoViral(val nome: String, val buscaShopee: String, val gancho: String)
 
+internal class FalhaHttpIaException(val codigoHttp: Int, mensagem: String) : IllegalStateException(mensagem)
+
 internal class ClienteIa(
     internal val provedor: Provedor,
     internal val modelo: String,
     internal val endpointBruto: String,
     internal val token: String,
     private val fallbacks: List<ClienteIa> = emptyList(),
+    internal val slot: SlotIa = SlotIa.deConfig(provedor.name, endpointBruto),
 ) {
     private val base: HttpUrl? = if (provedor == Provedor.OPENAI_COMPATIVEL) endpointBruto.toHttpUrlOrNull()?.takeIf {
         it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null
@@ -232,20 +235,69 @@ internal class ClienteIa(
         AvaliacaoImagem(false, 0)
     }
 
+    fun classificarComplexidadeVisual(imagem: ByteArray, mime: String, titulo: String): ParecerComplexidadeVisual = try {
+        val resposta = perguntar(
+            """
+            Classifique a complexidade visual deste produto para geradores de vídeo IA (como Google Veo/Flow).
+            Responda exclusivamente em JSON: {"complexidade_visual":"BAIXA|MEDIA|ALTA","motivo":"frase curta"}.
+            Critérios:
+            - ALTA: kits com muitas peças pequenas/acessórios juntos, eletrônicos cheios de botões/visores/telas/cabos, embalagens/tabelas/cartelas com muito texto detalhado ou estampas textuais complexas (tendem a derreter/deformar em geradores de vídeo IA).
+            - MEDIA: produto principal bem definido com alguns detalhes moderados.
+            - BAIXA: produto simples, forma limpa e fotogênica (ex.: garrafa, luminária, bolsa lisa, organizador simples).
+            """.trimIndent(),
+            JSONObject().put("produto", SanitizadorComercial.nomeSeguro(titulo)).toString(),
+            imagem,
+            mime,
+            maxTokens = 160,
+        )
+        ParecerComplexidadeVisual(
+            nivel = ComplexidadeVisual.deTexto(resposta.optString("complexidade_visual")),
+            motivo = resposta.optString("motivo", "").trim().take(160),
+        )
+    } catch (e: Exception) {
+        FabricaLog.w("ClienteIa", "Classificação de complexidade visual indisponível: ${e.message}")
+        ParecerComplexidadeVisual(ComplexidadeVisual.MEDIA, "fallback padrão")
+    }
+
     private fun perguntar(instrucao: String, entrada: String, imagem: ByteArray? = null,
                          mime: String = "image/jpeg", maxTokens: Int = 1024): JSONObject {
-        val cadeia = listOf(this) + fallbacks
+        val cadeiaCompleta = (listOf(this) + fallbacks).map { it.slot to it }
+        val agora = System.currentTimeMillis()
+        val selecionada = CircuitBreakerIa.selecionarCadeia(cadeiaCompleta, agora)
+        val pulados = cadeiaCompleta.map { it.first } - selecionada.map { it.first }.toSet()
+        if (pulados.isNotEmpty()) {
+            FabricaLog.i(
+                "ClienteIa",
+                "Pulando provedor(es) em cooldown: ${pulados.joinToString(", ") { it.titulo }}"
+            )
+        }
         var ultimoErro: Exception? = null
-        for ((idx, cliente) in cadeia.withIndex()) {
+        for ((idx, par) in selecionada.withIndex()) {
+            val (slotAtual, cliente) = par
             try {
-                return cliente.perguntarDireto(instrucao, entrada, imagem, mime, maxTokens)
+                val inicio = System.currentTimeMillis()
+                val resposta = cliente.perguntarDireto(instrucao, entrada, imagem, mime, maxTokens)
+                CircuitBreakerIa.registrarSucesso(slotAtual)
+                FabricaLog.i(
+                    "ClienteIa",
+                    "Resposta via ${slotAtual.titulo} (${cliente.modelo}) em ${System.currentTimeMillis() - inicio}ms"
+                )
+                return resposta
             } catch (e: Exception) {
                 ultimoErro = e
-                val proximo = cadeia.getOrNull(idx + 1)
+                val codigoHttp = (e as? FalhaHttpIaException)?.codigoHttp
+                if (CircuitBreakerIa.deveAplicarCooldown(e, codigoHttp)) {
+                    CircuitBreakerIa.registrarFalhaTransitoria(slotAtual, e.message ?: "falha transitória")
+                    FabricaLog.w(
+                        "ClienteIa",
+                        "Provedor ${slotAtual.titulo} entrou em cooldown de 5 min (${e.message})."
+                    )
+                }
+                val proximo = selecionada.getOrNull(idx + 1)?.second
                 if (proximo != null) {
                     FabricaLog.w(
                         "ClienteIa",
-                        "Provedor (${cliente.provedor}/${cliente.modelo}) falhou (${e.message}); acionando fallback (${proximo.provedor}/${proximo.modelo})."
+                        "Provedor (${slotAtual.titulo}/${cliente.modelo}) falhou (${e.message}); acionando fallback (${proximo.slot.titulo}/${proximo.modelo})."
                     )
                 }
             }
@@ -286,7 +338,7 @@ internal class ClienteIa(
             Request.Builder().url(url).header("Authorization", "Bearer $token").post(dados.toString().toRequestBody(JSON))
         }
         val resposta = HTTP.newCall(requisicao.build()).execute().use { r ->
-            check(r.isSuccessful) { "O provedor de IA retornou HTTP ${r.code}." }
+            if (!r.isSuccessful) throw FalhaHttpIaException(r.code, "O provedor de IA retornou HTTP ${r.code}.")
             JSONObject(requireNotNull(r.body).lerAte(512 * 1024).decodeToString())
         }
         val texto = if (provedor == Provedor.GEMINI) {
