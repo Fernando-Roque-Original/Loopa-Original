@@ -341,8 +341,37 @@ class PainelActivity : Tela() {
             val coluna = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                isClickable = true
                 addView(moldura, LinearLayout.LayoutParams(dp(54), dp(52)))
                 addView(rotulo)
+                setOnClickListener {
+                    val slot = SlotIa.deIndice(i)
+                    tarefas.launch {
+                        val (salvo, principalAtual) = withContext(Dispatchers.IO) {
+                            val cfg = db.dao().config()
+                            (slot in ProvedoresIa.salvos(this@PainelActivity, cfg)) to
+                                ProvedoresIa.principal(this@PainelActivity, cfg)
+                        }
+                        if (salvo && principalAtual != slot) {
+                            val ok = withContext(Dispatchers.IO) {
+                                ProvedoresIa.definirPrincipal(this@PainelActivity, db.dao(), slot)
+                            }
+                            if (ok) {
+                                ResumoAgenda.atualizarLogo(this@PainelActivity)
+                                atualizarMotorIa()
+                                aviso("★ ${slot.titulo} agora é a IA principal (demais seguem como fallback).")
+                                return@launch
+                            }
+                        }
+                        startActivity(
+                            Intent(this@PainelActivity, SetupWizardActivity::class.java)
+                                .putExtra("editar", true)
+                                .putExtra("rolar_para", "ia")
+                                .putExtra("slot_ia", slot.id)
+                        )
+                    }
+                }
             }
             linhaIa.addView(coluna, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             logo.layoutParams = android.widget.FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER)
@@ -990,22 +1019,41 @@ class PainelActivity : Tela() {
         return tabela
     }
 
-    /** Colorido + ✓ verde na IA conectada; cinza + ✕ nas outras. */
+    /** Colorido + ✓ verde em todas as IAs salvas; ★ na principal; cinza + ✕ nas não configuradas. */
     private fun atualizarMotorIa() {
         tarefas.launch {
-            val ativo = LogoIa.ativo(withContext(Dispatchers.IO) { db.dao().config() })
+            val (salvos, principal) = withContext(Dispatchers.IO) {
+                val cfg = db.dao().config()
+                ProvedoresIa.salvos(this@PainelActivity, cfg) to ProvedoresIa.principal(this@PainelActivity, cfg)
+            }
             val cinza = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
             logosIa.forEachIndexed { i, (logo, selo, rotulo) ->
-                val ligado = i == ativo
-                logo.colorFilter = if (ligado) null else cinza
-                logo.background?.colorFilter = if (ligado) null else cinza
-                logo.alpha = if (ligado) 1f else 0.45f
-                selo.setImageResource(if (ligado) R.drawable.ic_status_ok else R.drawable.ic_status_off)
-                rotulo.setTextColor(if (ligado) COR_TEXTO_TITULO else COR_TEXTO_MUTED)
-                rotulo.typeface = if (ligado) fonteSemi else fonteMedia
+                val slot = SlotIa.deIndice(i)
+                val temChave = slot in salvos
+                val ehPrincipal = slot == principal && temChave
+                logo.colorFilter = if (temChave) null else cinza
+                logo.background?.colorFilter = if (temChave) null else cinza
+                logo.alpha = when {
+                    ehPrincipal -> 1f
+                    temChave -> 0.9f
+                    else -> 0.45f
+                }
+                selo.setImageResource(if (temChave) R.drawable.ic_status_ok else R.drawable.ic_status_off)
+                rotulo.text = if (ehPrincipal) "★ ${LogoIa.nomes[i]}" else LogoIa.nomes[i]
+                rotulo.setTextColor(when {
+                    ehPrincipal -> Color.parseColor("#00875A")
+                    temChave -> COR_TEXTO_TITULO
+                    else -> COR_TEXTO_MUTED
+                })
+                rotulo.typeface = if (ehPrincipal) fonteNegrito else if (temChave) fonteSemi else fonteMedia
             }
-            if (ativo >= 0) {
-                statusMotorIa.text = "✓ ${LogoIa.nomes[ativo]} conectada · toque para trocar ou testar"
+            if (principal != null && salvos.isNotEmpty()) {
+                val fallbacks = OrdemProvedoresIa.ordenar(principal, salvos).drop(1).map { it.first.titulo }
+                statusMotorIa.text = if (fallbacks.isEmpty()) {
+                    "★ ${principal.titulo} principal · toque em outra IA para adicionar"
+                } else {
+                    "★ ${principal.titulo} principal · Fallbacks: ${fallbacks.joinToString(", ")} · toque no ícone para trocar"
+                }
                 statusMotorIa.setTextColor(Color.parseColor("#00875A"))
             } else {
                 statusMotorIa.text = "Nenhuma IA conectada · toque para colocar sua chave"

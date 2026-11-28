@@ -92,8 +92,25 @@ class SetupWizardActivity : Tela() {
         provedor.visibility = android.view.View.GONE
 
         // ① Escolha a IA
-        passoIa(cardIa, 1, "Escolha a IA")
+        passoIa(cardIa, 1, "Escolha a IA (você pode salvar todas as 3)")
         construirCartoesIa(cardIa)
+        resumoProvedoresIa = TextView(this).apply {
+            textSize = 13f
+            typeface = fonteMedia
+            setTextColor(COR_TEXTO_MUTED)
+            setPadding(dp(2), 0, dp(2), dp(8))
+        }
+        cardIa.addView(resumoProvedoresIa)
+        botaoDefinirPrincipal = cardIa.botaoPrimario("★ Usar como IA principal") {
+            definirSelecionadoComoPrincipal()
+        }.apply {
+            visibility = android.view.View.GONE
+        }
+        botaoRemoverChave = cardIa.botaoSecundario("🗑 Remover chave desta IA") {
+            removerChaveSelecionada()
+        }.apply {
+            visibility = android.view.View.GONE
+        }
 
         // ② Cole sua chave
         tituloChave = passoIa(cardIa, 2, "Cole sua chave de API")
@@ -136,7 +153,7 @@ class SetupWizardActivity : Tela() {
         }
 
         // ③ Testar e salvar
-        passoIa(cardIa, 3, "Teste e salve")
+        passoIa(cardIa, 3, "Teste e salve (mantém as outras IAs)")
         resultadoIa = TextView(this).apply {
             textSize = 13.5f
             typeface = fonteMedia
@@ -157,29 +174,12 @@ class SetupWizardActivity : Tela() {
             override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
                 atualizarCartoesIa()
                 if (carregandoConfig) return
-                when (pos) {
-                    0 -> { // Google Gemini
-                        if (modelo.text.isBlank() || modelo.text.toString().contains('/') || modelo.text.toString().startsWith("gemini-3.8")) {
-                            modelo.setText("gemini-3.1-flash-lite")
-                        }
-                        endpoint.setText("")
-                        endpoint.isEnabled = false
-                    }
-                    1 -> { // NVIDIA NIM
-                        modelo.setText("nvidia/nemotron-3.5-super-vl-120b-a12b")
-                        endpoint.setText("https://integrate.api.nvidia.com/v1")
-                        endpoint.isEnabled = true
-                    }
-                    2 -> { // River / OpenAI compatível
-                        if (modelo.text.isBlank() || modelo.text.toString() == "gemini-3.1-flash-lite") {
-                            modelo.setText(MODELO_PADRAO_RIVER)
-                        }
-                        if (endpoint.text.isBlank() || endpoint.text.toString() == "https://integrate.api.nvidia.com/v1") {
-                            endpoint.setText(ENDPOINT_PADRAO_RIVER)
-                        }
-                        endpoint.isEnabled = true
-                    }
-                }
+                val slot = SlotIa.deIndice(pos)
+                val salvo = ProvedoresIa.perfil(this@SetupWizardActivity, slot)
+                modelo.setText(salvo?.modelo?.ifBlank { slot.modeloPadrao } ?: slot.modeloPadrao)
+                endpoint.setText(if (slot == SlotIa.GEMINI) "" else (salvo?.endpoint?.ifBlank { slot.endpointPadrao } ?: slot.endpointPadrao))
+                endpoint.isEnabled = slot != SlotIa.GEMINI
+                mostrarResultadoIa(null, null)
             }
             override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
         }
@@ -198,6 +198,9 @@ class SetupWizardActivity : Tela() {
 
     private var ajudaChave: TextView? = null
     private var tituloChave: TextView? = null
+    private var resumoProvedoresIa: TextView? = null
+    private var botaoDefinirPrincipal: android.widget.Button? = null
+    private var botaoRemoverChave: android.widget.Button? = null
     private var resultadoIa: TextView? = null
     private var botaoTestarIa: android.widget.Button? = null
     private var avancadoIa: LinearLayout? = null
@@ -479,11 +482,21 @@ class SetupWizardActivity : Tela() {
         val extraProvedor = intent.getStringExtra("provedor") ?: intent.getStringExtra("extraProvedor")
         val autoValidar = intent.getBooleanExtra("auto_validar", false)
 
+        val extraSlot = SlotIa.deId(intent.getStringExtra("slot_ia"))
         tarefas.launch {
             val atual = db.dao().config()
+            withContext(Dispatchers.IO) { ProvedoresIa.sincronizarLegado(this@SetupWizardActivity, atual) }
             carregandoConfig = true
             try {
-                if (atual != null) {
+                if (extraSlot != null) {
+                    val salvo = ProvedoresIa.perfil(this@SetupWizardActivity, extraSlot, atual)
+                    provedor.setSelection(extraSlot.indiceCartao, false)
+                    modelo.setText(salvo?.modelo?.ifBlank { extraSlot.modeloPadrao } ?: extraSlot.modeloPadrao)
+                    endpoint.setText(if (extraSlot == SlotIa.GEMINI) "" else (salvo?.endpoint?.ifBlank { extraSlot.endpointPadrao } ?: extraSlot.endpointPadrao))
+                    endpoint.isEnabled = extraSlot != SlotIa.GEMINI
+                    atualizarCartoesIa()
+                    consentimento.isChecked = atual?.consentimentoEm != null
+                } else if (atual != null) {
                     FabricaLog.i(
                         "SetupWizard",
                         "Config carregada do banco: provedor=${atual.provedor} modelo=${atual.modelo} endpoint=${atual.endpoint} setupCompleto=${atual.setupCompleto}"
@@ -618,15 +631,12 @@ class SetupWizardActivity : Tela() {
         destino.addView(linha)
     }
 
-    /** Colorido + ✓ verde no provedor com chave validada; cinza + ✕ nos demais; borda laranja no escolhido. */
+    /** Colorido + ✓ verde em todas as IAs configuradas; ★ na principal; borda laranja na selecionada. */
     private fun atualizarCartoesIa() {
         if (cartoesIa.isEmpty()) return
         val escolhido = provedor.selectedItemPosition
-        tituloChave?.text = when (escolhido) {
-            0 -> "Cole sua chave do Gemini"
-            1 -> "Cole sua chave da NVIDIA"
-            else -> "Cole sua chave do River"
-        }
+        val slotEscolhido = SlotIa.deIndice(escolhido)
+        tituloChave?.text = "Cole ou atualize a chave do ${slotEscolhido.titulo}"
         ajudaChave?.text = when (escolhido) {
             0 -> "Onde pego minha chave? Abrir o Google AI Studio  ›"
             1 -> "Onde pego minha chave? Abrir o painel da NVIDIA  ›"
@@ -634,28 +644,30 @@ class SetupWizardActivity : Tela() {
         }
         ajudaChave?.setTextColor(if (linkChave(escolhido) != null) COR_SHOPEE_PRESS else COR_TEXTO_MUTED)
         tarefas.launch {
-            val cfg = withContext(Dispatchers.IO) { db.dao().config() }
-            val ativo = if (cfg?.chaveValidadaEm != null && cfg.credencialAlias.isNotEmpty()) when {
-                cfg.provedor == Provedor.GEMINI.name -> 0
-                cfg.endpoint.contains("nvidia", ignoreCase = true) -> 1
-                else -> 2
-            } else -1
+            val (salvos, principal) = withContext(Dispatchers.IO) {
+                val cfg = db.dao().config()
+                ProvedoresIa.salvos(this@SetupWizardActivity, cfg) to ProvedoresIa.principal(this@SetupWizardActivity, cfg)
+            }
             val cinza = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
             cartoesIa.forEachIndexed { i, c ->
-                val ligado = i == ativo
+                val slot = SlotIa.deIndice(i)
+                val temChave = slot in salvos
+                val ehPrincipal = slot == principal && temChave
                 val marcado = i == escolhido
-                c.circulo.background.colorFilter = if (ligado || marcado) null else cinza
-                c.circulo.colorFilter = if (ligado || marcado) null else cinza
-                c.circulo.alpha = if (ligado || marcado) 1f else 0.7f
-                c.nome.setTextColor(if (ligado || marcado) COR_TEXTO_TITULO else COR_TEXTO_MUTED)
-                c.selo.setImageResource(if (ligado) R.drawable.ic_status_ok else R.drawable.ic_status_off)
+                c.circulo.background.colorFilter = if (temChave || marcado) null else cinza
+                c.circulo.colorFilter = if (temChave || marcado) null else cinza
+                c.circulo.alpha = if (temChave || marcado) 1f else 0.7f
+                c.nome.setTextColor(if (temChave || marcado) COR_TEXTO_TITULO else COR_TEXTO_MUTED)
+                c.selo.setImageResource(if (temChave) R.drawable.ic_status_ok else R.drawable.ic_status_off)
                 c.detalhe.text = when {
-                    ligado -> "Ativa ✓"
+                    ehPrincipal -> "★ Principal"
+                    temChave -> "Salva ✓"
                     marcado -> "Falta a chave"
                     else -> "Toque para usar"
                 }
                 c.detalhe.setTextColor(when {
-                    ligado -> Color.parseColor("#00875A")
+                    ehPrincipal -> Color.parseColor("#00875A")
+                    temChave -> COR_AZUL_TEXTO
                     marcado -> COR_SHOPEE_PRESS
                     else -> COR_TEXTO_MUTED
                 })
@@ -667,16 +679,77 @@ class SetupWizardActivity : Tela() {
                         setStroke(dp(if (marcado) 2 else 1), if (marcado) COR_SHOPEE else COR_BORDA)
                     }, null)
             }
+            val totalSalvos = salvos.size
+            resumoProvedoresIa?.text = if (totalSalvos == 0) {
+                "Nenhuma chave salva ainda. Você pode cadastrar River, Gemini e NVIDIA juntos."
+            } else {
+                val baseResumo = ProvedoresIa.resumo(this@SetupWizardActivity)
+                "$baseResumo ($totalSalvos/3 salvas)"
+            }
+            val escolhidoSalvo = slotEscolhido in salvos
+            val escolhidoEhPrincipal = slotEscolhido == principal && escolhidoSalvo
+            botaoDefinirPrincipal?.apply {
+                text = "★ Usar ${slotEscolhido.titulo} como IA principal"
+                visibility = if (escolhidoSalvo && !escolhidoEhPrincipal) android.view.View.VISIBLE else android.view.View.GONE
+            }
+            botaoRemoverChave?.apply {
+                text = "🗑 Remover chave de ${slotEscolhido.titulo}"
+                visibility = if (escolhidoSalvo) android.view.View.VISIBLE else android.view.View.GONE
+            }
+            botaoTestarIa?.text = if (escolhidoSalvo) {
+                "Atualizar e Testar Chave de ${slotEscolhido.titulo}"
+            } else {
+                "Testar e Salvar ${slotEscolhido.titulo}"
+            }
         }
+    }
+
+    private fun definirSelecionadoComoPrincipal() {
+        val slot = SlotIa.deIndice(provedor.selectedItemPosition)
+        tarefas.launch {
+            val ok = withContext(Dispatchers.IO) {
+                ProvedoresIa.definirPrincipal(this@SetupWizardActivity, db.dao(), slot)
+            }
+            if (ok) {
+                ResumoAgenda.atualizarLogo(this@SetupWizardActivity)
+                atualizarCartoesIa()
+                atualizar()
+                mostrarResultadoIa(true, "★  ${slot.titulo} agora é a IA principal! As outras chaves seguem ativas como fallback.")
+                aviso("${slot.titulo} definida como IA principal.")
+            } else {
+                mostrarResultadoIa(false, "✕  Não foi possível ativar ${slot.titulo}. Salve a chave novamente.")
+            }
+        }
+    }
+
+    private fun removerChaveSelecionada() {
+        val slot = SlotIa.deIndice(provedor.selectedItemPosition)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Remover chave de ${slot.titulo}?")
+            .setMessage("As chaves das outras IAs serão mantidas.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Remover") { _, _ ->
+                tarefas.launch {
+                    withContext(Dispatchers.IO) {
+                        ProvedoresIa.removerSlot(this@SetupWizardActivity, db.dao(), slot)
+                    }
+                    ResumoAgenda.atualizarLogo(this@SetupWizardActivity)
+                    atualizarCartoesIa()
+                    atualizar()
+                    mostrarResultadoIa(null, null)
+                    aviso("Chave de ${slot.titulo} removida.")
+                }
+            }.show()
     }
 
     private fun validarChave(autoConcluir: Boolean = false) {
         val pos = provedor.selectedItemPosition
-        val modo = if (pos == 0) Provedor.GEMINI else Provedor.OPENAI_COMPATIVEL
-        val codigo = modelo.text.toString().trim()
-        val base = endpoint.text.toString().trim()
+        val slot = SlotIa.deIndice(pos)
+        val modo = slot.provedor
+        val codigo = modelo.text.toString().trim().ifBlank { slot.modeloPadrao }
+        val base = if (slot == SlotIa.GEMINI) "" else endpoint.text.toString().trim().ifBlank { slot.endpointPadrao }
         val chave = token.text.toString().trim()
-        statusTexto.text = "Testando a chave no provedor de IA…"
+        statusTexto.text = "Testando a chave em ${slot.titulo}…"
         statusTexto.setTextColor(COR_AZUL_TEXTO)
         if (chave.isBlank()) {
             mostrarResultadoIa(false, "✕  Cole a chave no passo 2 antes de testar.")
@@ -684,39 +757,52 @@ class SetupWizardActivity : Tela() {
         }
         estadoTesteIa(true)
         mostrarResultadoIa(null, null)
-        FabricaLog.i("SetupWizard", "Validando chave IA: provedor=${modo.name} modelo=$codigo endpoint=$base")
+        FabricaLog.i("SetupWizard", "Validando chave IA: slot=${slot.id} provedor=${modo.name} modelo=$codigo endpoint=$base")
         tarefas.launch {
             try {
                 withContext(Dispatchers.IO) { ClienteIa(modo, codigo, base, chave).validarChave() }
-                val antigo = db.dao().config() ?: ConfiguracaoApp()
-                val segredos = Segredos(this@SetupWizardActivity)
-                val alias = withContext(Dispatchers.IO) { segredos.salvar(chave) }
                 val agora = System.currentTimeMillis()
-                val novaCfg = antigo.copy(
-                    provedor = modo.name,
-                    modelo = codigo,
-                    endpoint = base,
-                    credencialAlias = alias,
-                    chaveValidadaEm = agora,
-                    consentimentoEm = antigo.consentimentoEm ?: if (autoConcluir) agora else null,
-                )
-                val completaAgora = autoConcluir && Permissoes.faltam(this@SetupWizardActivity, novaCfg).isEmpty()
-                val cfgFinal = if (completaAgora) novaCfg.copy(setupCompleto = true) else novaCfg
-                try {
-                    db.dao().salvarConfig(cfgFinal)
-                } catch (e: Exception) {
-                    segredos.remover(alias)
-                    throw e
+                val (cfgFinal, virouPrincipal) = withContext(Dispatchers.IO) {
+                    val dao = db.dao()
+                    val antigo = dao.config()
+                    val principalAntes = ProvedoresIa.principal(this@SetupWizardActivity, antigo)
+                    val tornarPrincipal = principalAntes == null || principalAntes == slot
+                    ProvedoresIa.salvarSlot(
+                        c = this@SetupWizardActivity,
+                        slot = slot,
+                        modelo = codigo,
+                        endpoint = base,
+                        token = chave,
+                        definirPrincipal = tornarPrincipal,
+                        agora = agora,
+                        cfgAtual = antigo,
+                    )
+                    val cfgEspelhada = ProvedoresIa.espelharPrincipalNoBanco(
+                        c = this@SetupWizardActivity,
+                        dao = dao,
+                        registrarConsentimento = autoConcluir,
+                        agora = agora,
+                    )
+                    val completaAgora = autoConcluir && Permissoes.faltam(this@SetupWizardActivity, cfgEspelhada).isEmpty()
+                    val finalCfg = if (completaAgora) {
+                        cfgEspelhada.copy(setupCompleto = true).also { dao.salvarConfig(it) }
+                    } else cfgEspelhada
+                    finalCfg to (ProvedoresIa.principal(this@SetupWizardActivity, finalCfg) == slot)
                 }
-                if (antigo.credencialAlias != alias) segredos.remover(antigo.credencialAlias)
                 token.text.clear()
                 consentimento.isChecked = cfgFinal.consentimentoEm != null
-                FabricaLog.i("SetupWizard", "Chave de IA validada e salva com sucesso (alias=$alias setupCompleto=${cfgFinal.setupCompleto}).")
+                FabricaLog.i("SetupWizard", "Chave ${slot.titulo} validada e salva (principal=${ProvedoresIa.principal(this@SetupWizardActivity, cfgFinal)?.id} setupCompleto=${cfgFinal.setupCompleto}).")
+                ResumoAgenda.atualizarLogo(this@SetupWizardActivity)
                 atualizarCartoesIa()
                 estadoTesteIa(false)
-                mostrarResultadoIa(true, "✓  Conectado! A chave funcionou e foi salva com segurança.")
-                aviso("Chave de IA testada e gravada com segurança!")
-                if (completaAgora) {
+                val msgOk = if (virouPrincipal) {
+                    "✓  ${slot.titulo} conectada e definida como IA principal (outras chaves mantidas como fallback)."
+                } else {
+                    "✓  ${slot.titulo} conectada e salva como fallback! Toque em '★ Usar ${slot.titulo} como IA principal' se quiser torná-la principal."
+                }
+                mostrarResultadoIa(true, msgOk)
+                aviso("Chave de ${slot.titulo} testada e salva sem apagar as demais!")
+                if (autoConcluir && cfgFinal.setupCompleto) {
                     ResumoAgenda.canais(this@SetupWizardActivity)
                     ResumoAgenda.agendarPeriodica(this@SetupWizardActivity)
                     ResumoAgenda.atualizarLogo(this@SetupWizardActivity)

@@ -120,40 +120,96 @@ class CalibracaoRemotaReceiver : BroadcastReceiver() {
                 val pendente = goAsync()
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                     try {
-                        val provedor = Provedor.valueOf(intent.getStringExtra("provedor") ?: Provedor.OPENAI_COMPATIVEL.name)
+                        val appCtx = context.applicationContext
+                        val dao = FabricaDb.obter(appCtx).dao()
+                        val atual = dao.config()
+                        val agora = System.currentTimeMillis()
+                        ProvedoresIa.sincronizarLegado(appCtx, atual)
+
+                        val provedorExtra = intent.getStringExtra("provedor")
                         val modelo = intent.getStringExtra("modelo").orEmpty().trim()
                         val endpoint = intent.getStringExtra("endpoint").orEmpty().trim()
                         val token = intent.getStringExtra("token").orEmpty().trim()
+                        val aliasExistente = intent.getStringExtra("alias").orEmpty().trim()
+                        val slotInformado = SlotIa.deId(intent.getStringExtra("slot"))
+                        val definirPrincipal = if (intent.hasExtra("definir_principal")) {
+                            intent.getBooleanExtra("definir_principal", true)
+                        } else {
+                            true
+                        }
+                        val principalExplicito = SlotIa.deId(intent.getStringExtra("principal"))
+
+                        var validouPrimario: Result<Unit>? = null
+                        if (token.isNotBlank() || aliasExistente.isNotBlank()) {
+                            val provedor = provedorExtra?.takeIf { it.isNotBlank() }?.let(Provedor::valueOf)
+                                ?: slotInformado?.provedor ?: Provedor.OPENAI_COMPATIVEL
+                            val slot = slotInformado ?: SlotIa.deConfig(provedor.name, endpoint)
+                            val modeloEfetivo = modelo.ifBlank { slot.modeloPadrao }
+                            val endpointEfetivo = if (slot == SlotIa.GEMINI) "" else endpoint.ifBlank { slot.endpointPadrao }
+                            if (token.isNotBlank()) {
+                                validouPrimario = runCatching {
+                                    ClienteIa(slot.provedor, modeloEfetivo, endpointEfetivo, token).validarChave()
+                                }
+                                ProvedoresIa.salvarSlot(
+                                    c = appCtx,
+                                    slot = slot,
+                                    modelo = modeloEfetivo,
+                                    endpoint = endpointEfetivo,
+                                    token = token,
+                                    definirPrincipal = definirPrincipal,
+                                    agora = agora,
+                                    cfgAtual = atual,
+                                )
+                            } else if (aliasExistente.isNotBlank()) {
+                                val segredoLido = runCatching { Segredos(appCtx).ler(aliasExistente) }.getOrNull()
+                                validouPrimario = if (!segredoLido.isNullOrBlank()) {
+                                    runCatching {
+                                        ClienteIa(slot.provedor, modeloEfetivo, endpointEfetivo, segredoLido).validarChave()
+                                    }
+                                } else {
+                                    Result.failure(IllegalStateException("Alias não encontrado no cofre."))
+                                }
+                                if (validouPrimario.isSuccess) {
+                                    ProvedoresIa.salvarSlotComAlias(
+                                        c = appCtx,
+                                        slot = slot,
+                                        modelo = modeloEfetivo,
+                                        endpoint = endpointEfetivo,
+                                        alias = aliasExistente,
+                                        definirPrincipal = definirPrincipal,
+                                        agora = agora,
+                                        cfgAtual = atual,
+                                    )
+                                }
+                            }
+                        }
+
                         val fbProvedor = intent.getStringExtra("fb_provedor")?.takeIf { it.isNotBlank() }?.let(Provedor::valueOf)
                         val fbModelo = intent.getStringExtra("fb_modelo").orEmpty().trim()
                         val fbEndpoint = intent.getStringExtra("fb_endpoint").orEmpty().trim()
                         val fbToken = intent.getStringExtra("fb_token").orEmpty().trim()
-
-                        val appCtx = context.applicationContext
-                        val segredos = Segredos(appCtx)
-                        val dao = FabricaDb.obter(appCtx).dao()
-                        val atual = dao.config() ?: ConfiguracaoApp()
-                        val agora = System.currentTimeMillis()
-                        val alias = segredos.salvar(token)
-                        dao.salvarConfig(
-                            atual.copy(
-                                provedor = provedor.name,
-                                modelo = modelo,
-                                endpoint = endpoint,
-                                credencialAlias = alias,
-                                chaveValidadaEm = agora,
-                                consentimentoEm = atual.consentimentoEm ?: agora,
-                                setupCompleto = true,
-                            )
-                        )
-                        if (atual.credencialAlias.isNotEmpty() && atual.credencialAlias != alias) {
-                            segredos.remover(atual.credencialAlias)
-                        }
                         if (fbProvedor != null && fbModelo.isNotBlank() && fbToken.isNotBlank()) {
                             FallbackIa.salvar(appCtx, fbProvedor, fbModelo, fbEndpoint, fbToken)
                         }
-                        val validou = runCatching { ClienteIa.deConfiguracao(appCtx, requireNotNull(dao.config())).validarChave() }
-                        FabricaLog.i(TAG, "config_ia aplicada: primario=$provedor/$modelo fallback=${FallbackIa.resumo(appCtx)} validou=${validou.isSuccess} erro=${validou.exceptionOrNull()?.message}")
+
+                        if (principalExplicito != null) {
+                            ProvedoresIa.definirPrincipal(appCtx, dao, principalExplicito, agora = agora)
+                        } else {
+                            ProvedoresIa.espelharPrincipalNoBanco(
+                                c = appCtx,
+                                dao = dao,
+                                marcarSetupCompleto = true,
+                                registrarConsentimento = true,
+                                agora = agora,
+                            )
+                        }
+                        val validou = validouPrimario ?: runCatching {
+                            ClienteIa.deConfiguracao(appCtx, requireNotNull(dao.config())).validarChave()
+                        }
+                        FabricaLog.i(
+                            TAG,
+                            "config_ia aplicada: ${ProvedoresIa.resumo(appCtx, dao.config())} validou=${validou.isSuccess} erro=${validou.exceptionOrNull()?.message}"
+                        )
                     } catch (e: Exception) {
                         FabricaLog.e(TAG, "Falha em config_ia: ${e.message}")
                     } finally {
@@ -181,8 +237,8 @@ class CalibracaoRemotaReceiver : BroadcastReceiver() {
                                 )
                             )
                         }
-                        FallbackIa.limpar(appCtx)
-                        FabricaLog.i(TAG, "Credenciais de IA (primária e fallback) removidas.")
+                        ProvedoresIa.limparTodos(appCtx)
+                        FabricaLog.i(TAG, "Credenciais de IA (todos os provedores) removidas.")
                     } finally {
                         pendente.finish()
                     }

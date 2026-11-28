@@ -15,13 +15,13 @@ import java.util.concurrent.TimeUnit
 data class SugestaoViral(val nome: String, val buscaShopee: String, val gancho: String)
 
 internal class ClienteIa(
-    private val provedor: Provedor,
-    private val modelo: String,
-    endpoint: String,
-    private val token: String,
-    private val fallback: ClienteIa? = null,
+    internal val provedor: Provedor,
+    internal val modelo: String,
+    internal val endpointBruto: String,
+    internal val token: String,
+    private val fallbacks: List<ClienteIa> = emptyList(),
 ) {
-    private val base: HttpUrl? = if (provedor == Provedor.OPENAI_COMPATIVEL) endpoint.toHttpUrlOrNull()?.takeIf {
+    private val base: HttpUrl? = if (provedor == Provedor.OPENAI_COMPATIVEL) endpointBruto.toHttpUrlOrNull()?.takeIf {
         it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null
     } ?: error("Informe a URL HTTPS da base do provedor, incluindo /v1 se necessário.") else null
 
@@ -234,16 +234,23 @@ internal class ClienteIa(
 
     private fun perguntar(instrucao: String, entrada: String, imagem: ByteArray? = null,
                          mime: String = "image/jpeg", maxTokens: Int = 1024): JSONObject {
-        return try {
-            perguntarDireto(instrucao, entrada, imagem, mime, maxTokens)
-        } catch (e: Exception) {
-            val fb = fallback ?: throw e
-            FabricaLog.w(
-                "ClienteIa",
-                "Provedor primário ($provedor/$modelo) falhou (${e.message}); acionando fallback (${fb.provedor}/${fb.modelo})."
-            )
-            fb.perguntarDireto(instrucao, entrada, imagem, mime, maxTokens)
+        val cadeia = listOf(this) + fallbacks
+        var ultimoErro: Exception? = null
+        for ((idx, cliente) in cadeia.withIndex()) {
+            try {
+                return cliente.perguntarDireto(instrucao, entrada, imagem, mime, maxTokens)
+            } catch (e: Exception) {
+                ultimoErro = e
+                val proximo = cadeia.getOrNull(idx + 1)
+                if (proximo != null) {
+                    FabricaLog.w(
+                        "ClienteIa",
+                        "Provedor (${cliente.provedor}/${cliente.modelo}) falhou (${e.message}); acionando fallback (${proximo.provedor}/${proximo.modelo})."
+                    )
+                }
+            }
         }
+        throw ultimoErro ?: IllegalStateException("Nenhum provedor de IA disponível.")
     }
 
     private fun perguntarDireto(instrucao: String, entrada: String, imagem: ByteArray? = null,
@@ -320,13 +327,26 @@ internal class ClienteIa(
         val JSON = "application/json".toMediaType()
         val HTTP = OkHttpClient.Builder().followRedirects(false).callTimeout(60, TimeUnit.SECONDS).build()
 
-        fun deConfiguracao(c: Context, cfg: ConfiguracaoApp): ClienteIa = ClienteIa(
-            provedor = Provedor.valueOf(cfg.provedor),
-            modelo = cfg.modelo,
-            endpoint = cfg.endpoint,
-            token = Segredos(c).ler(cfg.credencialAlias),
-            fallback = FallbackIa.lerCliente(c),
-        )
+        fun deConfiguracao(c: Context, cfg: ConfiguracaoApp): ClienteIa {
+            val cadeia = ProvedoresIa.lerCadeiaClientes(c, cfg)
+            if (cadeia.isNotEmpty()) {
+                val primeiro = cadeia.first()
+                return ClienteIa(
+                    provedor = primeiro.provedor,
+                    modelo = primeiro.modelo,
+                    endpointBruto = primeiro.endpointBruto,
+                    token = primeiro.token,
+                    fallbacks = cadeia.drop(1),
+                )
+            }
+            return ClienteIa(
+                provedor = Provedor.valueOf(cfg.provedor),
+                modelo = cfg.modelo,
+                endpointBruto = cfg.endpoint,
+                token = Segredos(c).ler(cfg.credencialAlias),
+                fallbacks = listOfNotNull(FallbackIa.lerCliente(c)),
+            )
+        }
     }
 }
 
