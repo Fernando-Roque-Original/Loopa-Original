@@ -3,6 +3,7 @@ package br.fabricaafiliados.autonomo
 import org.json.JSONObject
 import kotlin.math.ln
 import kotlin.math.abs
+import java.io.IOException
 
 internal data class ProdutoGarimpado(val produto: Produto, val evidencia: String)
 internal data class CursorFeed(val datafeedId: String = "", val data: String = "", val offset: Int = 0) {
@@ -56,6 +57,77 @@ internal object GarimpoCatalogo {
         agora: Long, piso: Double, categoriasConvertidas: Set<String> = emptySet(), verificar: () -> Unit = {},
         persistir: (CursorFeed) -> Unit = {}, complementar: (Produto) -> Produto = { it },
         avisar: (String) -> Unit = {}): ProdutoGarimpado? {
+        // 1. Garimpo rápido otimizado em 2 consultas diretas de alta comissão (isAMSSeller + sortType + categoria campeã de ROI)
+        verificar()
+        val categoriaCampea = categoriasConvertidas.firstNotNullOfOrNull { it.trim().toLongOrNull()?.takeIf { id -> id > 0L } }
+        val poolRapido = linkedMapOf<String, OfertaShopee>()
+        val consultas = listOf<() -> List<OfertaShopee>>(
+            {
+                api.ofertas(
+                    limit = 30,
+                    sortType = ShopeeGraphql.SORT_MAIOR_COMISSAO,
+                    listType = ShopeeGraphql.LIST_MAIOR_COMISSAO,
+                    isAMSSeller = true,
+                )
+            },
+            {
+                if (categoriaCampea != null) {
+                    api.ofertas(
+                        limit = 30,
+                        sortType = ShopeeGraphql.SORT_MAIS_VENDIDOS,
+                        isAMSSeller = true,
+                        productCatId = categoriaCampea,
+                    )
+                } else {
+                    api.ofertas(
+                        limit = 30,
+                        sortType = ShopeeGraphql.SORT_MAIS_VENDIDOS,
+                        listType = ShopeeGraphql.LIST_TOP_PERFORMANCE,
+                        isAMSSeller = true,
+                    )
+                }
+            },
+        )
+        for (consulta in consultas) {
+            verificar()
+            try {
+                for (o in consulta()) {
+                    if (o.itemId !in conhecidos) poolRapido.putIfAbsent(o.itemId, o)
+                }
+            } catch (e: ErroShopeeApi) {
+                if (!e.transitorio) throw e
+                avisar("Consulta rápida indisponível; tentando outra fonte oficial.")
+            }
+        }
+        val candidatosRapidos = poolRapido.values
+            .mapNotNull { o -> RankingCatalogo.pontuar(o, agora, piso, categoriasConvertidas)?.let { o to it } }
+            .sortedByDescending { it.second }
+            .take(5)
+        for ((o, score) in candidatosRapidos) {
+            verificar()
+            val link = "https://shopee.com.br/product/${o.shopId}/${o.itemId}"
+            val p = try {
+                complementar(o.aplicar(Produto(origem = link), agora))
+            } catch (e: ErroShopeeApi) {
+                if (!e.transitorio) throw e
+                continue
+            } catch (_: IOException) {
+                continue
+            }
+            if (!p.descricao.isNullOrBlank() && FiltroRelevanciaProduto.avaliar(p).podeGarimpar) {
+                return ProdutoGarimpado(
+                    p,
+                    JSONObject()
+                        .put("fonte", "api_top_ams")
+                        .put("score", score)
+                        .put("categoria_roi", categoriaCampea)
+                        .put("coletado_em", agora)
+                        .toString(),
+                )
+            }
+        }
+
+        // 2. Fallback para feeds oficiais + ofertas gerais (preserva cursor e compatibilidade)
         var verificadas = 0
         val ofertasVistas = mutableSetOf<String>()
         for (feed in ordenarFeeds(feeds).take(2)) {
@@ -112,7 +184,14 @@ internal object GarimpoCatalogo {
         for ((o, _) in elegiveis) {
             verificar()
             val link = "https://shopee.com.br/product/${o.shopId}/${o.itemId}"
-            val p = complementar(o.aplicar(Produto(origem = link), agora))
+            val p = try {
+                complementar(o.aplicar(Produto(origem = link), agora))
+            } catch (e: ErroShopeeApi) {
+                if (!e.transitorio) throw e
+                continue
+            } catch (_: IOException) {
+                continue
+            }
             if (!p.descricao.isNullOrBlank() && FiltroRelevanciaProduto.avaliar(p).podeGarimpar)
                 return ProdutoGarimpado(p, JSONObject().put("fonte", "api_ofertas_fallback").put("coletado_em", agora).toString())
         }

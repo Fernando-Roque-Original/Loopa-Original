@@ -103,10 +103,11 @@ internal object FilaLocal {
     }
 
     /** Reserva em transação: a preparação seguinte espera geração, análise e montagem. */
-    internal suspend fun reservarProxima(db: FabricaDb): Long? = db.withTransaction {
+    internal suspend fun reservarProxima(db: FabricaDb, priorizarComissao: Boolean = false): Long? = db.withTransaction {
         val dao = db.dao()
         if (dao.producoesAtivas() > 0) return@withTransaction null
-        val item = dao.proximaProducao() ?: return@withTransaction null
+        val item = (if (priorizarComissao) dao.proximaProducaoPorComissao() else dao.proximaProducao())
+            ?: return@withTransaction null
         if (dao.mudarEstado(item.id, Estado.PENDENTE.name, Estado.PREPARANDO.name,
                 "Preparação iniciada.", System.currentTimeMillis()) == 1) item.id else null
     }
@@ -115,7 +116,7 @@ internal object FilaLocal {
         if (!ModoTrabalho.ativo(c)) return
         val db = FabricaDb.obter(c)
         val agora = System.currentTimeMillis()
-        val reservada = reservarProxima(db)
+        val reservada = reservarProxima(db, priorizarComissao = Configuracoes.priorizarFilaPorComissao(c))
         if (reservada != null) {
             enfileirarPreparacao(c, reservada, substituir)
             return
@@ -711,6 +712,21 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
                 }
             }
             FabricaLog.sessaoAtual.registrarEtapa("extracao_shopee", System.currentTimeMillis() - inicioExtracao, true, produto.titulo.orEmpty().take(50))
+
+            if (ConfigShopeeApi.ativa(c)) {
+                val avisoComissao = ValidadorComissaoEntrada.avaliarAntesDeProduzir(
+                    produto = produto,
+                    pisoMinimo = ConfigShopeeApi.piso(c),
+                    agoraMs = System.currentTimeMillis(),
+                )
+                if (avisoComissao?.bloquear == true) {
+                    val msg = "⚠️ ${avisoComissao.motivo}"
+                    FabricaLog.w("ProducaoWorker", "Postagem #$id bloqueada antes da produção: $msg")
+                    dao.mudarEstado(id, Estado.PREPARANDO.name, Estado.ERRO.name, msg.take(220), System.currentTimeMillis())
+                    FilaLocal.notificar(c, "Item #$id pausado antes de gerar vídeo: ${avisoComissao.motivo}")
+                    return@withContext Result.success()
+                }
+            }
 
             if (item.modoNoturno) check(FiltroRelevanciaProduto.avaliar(produto).podeGarimpar) { "Produto de risco bloqueado no garimpo." }
             dao.detalhar(id, Estado.PREPARANDO.name, "Avaliando fotos do anúncio com IA…", System.currentTimeMillis())

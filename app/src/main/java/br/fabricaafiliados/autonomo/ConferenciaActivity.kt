@@ -87,8 +87,13 @@ class ConferenciaActivity : Tela() {
                     tarefas.launch {
                         try {
                             val curto = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                val motorAtual = getSharedPreferences("shopee_roi_motores", MODE_PRIVATE).getString(id.toString(), null)
+                                    ?: pacote?.motor
+                                    ?: atual.metodoGeracao
+                                    ?: "local"
+                                val subIds = ShopeeGraphql.subIdsRastreaveis(id, motorAtual)
                                 requireNotNull(ConfigShopeeApi.cliente(this@ConferenciaActivity)).linkCurto(
-                                    prod.urlCanonica ?: prod.origem, listOf("fabrica", "post_$id"))
+                                    prod.urlCanonica ?: prod.origem, subIds)
                             }
                             copiar("Link rastreável", curto)
                         } catch (e: Exception) { aviso(e.message ?: "Link curto indisponível.") }

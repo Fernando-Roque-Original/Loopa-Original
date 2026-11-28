@@ -44,6 +44,8 @@ class RoiShopeeActivity : Tela() {
                 status.text = if (ultima > 0) "Última sincronização: " + DateFormat.getDateTimeInstance().format(Date(ultima)) else "Ainda sem sincronização."
                 resultados.texto("Pendentes: " + ResumoFinanceiroShopee.dinheiro(r.pendentes))
                 resultados.texto("Validadas: " + ResumoFinanceiroShopee.dinheiro(r.validadas))
+                if (r.atribuicoesExatasUtm > 0) resultados.textoMuted("Atribuição precisa por subId/utmContent: ${r.atribuicoesExatasUtm} conversão(ões)")
+                if (r.clientesNovos > 0) resultados.textoMuted("Compradores novos detectados (buyerType): ${r.clientesNovos}")
                 if (r.semStatusConhecido > 0) resultados.textoMuted("Status não reconhecido (fora dos totais): " + ResumoFinanceiroShopee.dinheiro(r.semStatusConhecido))
                 val nomes = db.dao().todosProdutos().associate { it.itemId to it.titulo.orEmpty() }
                 resultados.tituloSecao("Produtos que converteram")
@@ -56,7 +58,7 @@ class RoiShopeeActivity : Tela() {
                 resultados.tituloSecao("Categorias com comissão")
                 r.categorias.entries.sortedByDescending { it.value }.take(8).forEach { resultados.textoMuted(it.key + " · " + ResumoFinanceiroShopee.dinheiro(it.value)) }
                 if (r.semPostagem > 0) resultados.textoMuted("Sem postagem publicada anterior correspondente: " + ResumoFinanceiroShopee.dinheiro(r.semPostagem))
-                resultados.textoMuted("Cruzamento por itemId e última postagem publicada antes da compra. É uma atribuição estimada; não comprova origem da venda. Sem custos registrados, estes valores são comissões, não lucro.")
+                resultados.textoMuted("Prioriza atribuição precisa por subIds/utmContent (post + motor), com fallback por itemId e última postagem publicada antes da compra. Sem custos registrados, os valores são comissões, não lucro.")
             } catch (e: Exception) { status.text = e.message ?: "Não foi possível ler o relatório." }
         }
     }

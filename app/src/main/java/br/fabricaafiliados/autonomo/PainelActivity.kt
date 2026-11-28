@@ -212,6 +212,16 @@ class PainelActivity : Tela() {
         })
         cardHero.textoMuted("Ligado: kits com muitas peças, eletrônicos cheios de botões/visores ou estampas textuais densas pulam Flow/Gemini para evitar artefatos.")
         cardHero.addView(android.widget.Switch(this).apply {
+            text = "Ordenar fila por maior comissão (R$)"
+            isChecked = Configuracoes.priorizarFilaPorComissao(this@PainelActivity)
+            setOnCheckedChangeListener { _, ativo ->
+                Configuracoes.definirPriorizarFilaPorComissao(this@PainelActivity, ativo)
+                aviso(if (ativo) "A próxima produção priorizará a maior comissão em reais."
+                    else "A próxima produção seguirá a ordem de entrada.")
+            }
+            estilizarChave(this)
+        })
+        cardHero.addView(android.widget.Switch(this).apply {
             text = "Legendas sincronizadas (Whisper) no Local + voz Gemini"
             isChecked = Configuracoes.legendasWhisperLocalGemini(this@PainelActivity)
             setOnCheckedChangeListener { _, ativo ->
@@ -368,6 +378,9 @@ class PainelActivity : Tela() {
         cardRadar.textoMuted("Escolha um dos caminhos. Todo produto entra na fila em espera até você tocar em Começar.")
         caminhoProduto(cardRadar, "🔥", "Radar de achadinhos", "A IA encontra produtos virais por nicho para você.", destaque = true) {
             startActivity(Intent(this, RadarActivity::class.java))
+        }
+        caminhoProduto(cardRadar, "🏪", "Lojas com Comissão Extra", "Consulte lojas por maior comissão e escolha os produtos para importar.") {
+            abrirLojasComissaoExtra()
         }
         caminhoProduto(cardRadar, "🏪", "Importar loja inteira da Shopee", "Cole o link de uma loja e monte a fila com todos os produtos ranqueados para vídeo.") {
             abrirImportacaoLoja()
@@ -1921,6 +1934,56 @@ class PainelActivity : Tela() {
             }
         }
 
+    }
+
+    private fun abrirLojasComissaoExtra(pagina: Int = 1) {
+        if (!ConfigShopeeApi.ativa(this)) {
+            aviso("Ative a API de Afiliados Shopee para consultar lojas com comissão extra.")
+            startActivity(Intent(this, ShopeeApiActivity::class.java))
+            return
+        }
+        val carregando = AlertDialog.Builder(this)
+            .setTitle("🏪 Lojas com Comissão Extra")
+            .setMessage("Buscando lojas por maior comissão…")
+            .setCancelable(false).show()
+        tarefas.launch {
+            try {
+                val lojas = withContext(Dispatchers.IO) {
+                    requireNotNull(ConfigShopeeApi.cliente(this@PainelActivity))
+                        .lojas(null, page = pagina, sortType = ShopeeGraphql.SORT_LOJA_MAIOR_COMISSAO)
+                }
+                if (isFinishing || isDestroyed) return@launch
+                val conteudo = LinearLayout(this@PainelActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(20), dp(8), dp(20), dp(8))
+                }
+                val elegiveis = lojas.filter { it.comissao?.let { taxa -> taxa.isFinite() && taxa > 0 } == true }
+                    .sortedByDescending { it.comissao }
+                var dialogo: AlertDialog? = null
+                if (elegiveis.isEmpty()) conteudo.textoMuted("Nenhuma loja com comissão disponível nesta página.")
+                elegiveis.forEach { loja ->
+                    conteudo.texto(loja.nome, tamanhoSp = 16f)
+                    conteudo.textoMuted("Comissão: ${ResumoFinanceiroShopee.percentual(loja.comissao!!)}")
+                    conteudo.botaoSecundario("Importar loja") {
+                        dialogo?.dismiss()
+                        buscarEExibirProdutosLoja("https://shopee.com.br/shop/${loja.shopId}")
+                    }
+                }
+                val construtor = AlertDialog.Builder(this@PainelActivity)
+                    .setTitle("🏪 Lojas com Comissão Extra · $pagina")
+                    .setView(android.widget.ScrollView(this@PainelActivity).apply { addView(conteudo) })
+                    .setNegativeButton("Fechar", null)
+                if (lojas.size >= 20) construtor.setPositiveButton("Próxima página") { _, _ -> abrirLojasComissaoExtra(pagina + 1) }
+                if (pagina > 1) construtor.setNeutralButton("Anterior") { _, _ -> abrirLojasComissaoExtra(pagina - 1) }
+                dialogo = construtor.show()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!isFinishing && !isDestroyed) aviso(e.message ?: "Não foi possível consultar as lojas.")
+            } finally {
+                carregando.dismiss()
+            }
+        }
     }
 
     private fun abrirImportacaoLoja(linkInicial: String? = null) {

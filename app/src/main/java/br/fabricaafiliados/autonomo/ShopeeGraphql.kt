@@ -4,8 +4,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.net.URI
+import java.net.URLDecoder
+import java.util.Locale
 
-internal class ErroShopeeApi(val transitorio: Boolean, mensagem: String) : Exception(mensagem)
+internal class ErroShopeeApi(val transitorio: Boolean, mensagem: String, val schemaIncompativel: Boolean = false) : Exception(mensagem)
 internal data class OfertaShopee(
     val itemId: String, val shopId: String, val titulo: String,
     val imagem: String?, val productLink: String?, val offerLink: String?,
@@ -48,16 +50,41 @@ internal data class PaginaConversoes(val itens: List<ConversaoShopee>, val temMa
 
 /** Porta substituível por dublês JVM, sem Android. */
 internal interface CatalogoShopee {
-    fun ofertas(itemId: String? = null, shopId: String? = null, keyword: String? = null, page: Int = 1, limit: Int = 20, fresco: Boolean = false): List<OfertaShopee>
+    fun ofertas(
+        itemId: String? = null,
+        shopId: String? = null,
+        keyword: String? = null,
+        page: Int = 1,
+        limit: Int = 20,
+        fresco: Boolean = false,
+        sortType: Int? = null,
+        listType: Int? = null,
+        isAMSSeller: Boolean? = null,
+        isKeySeller: Boolean? = null,
+        productCatId: Long? = null,
+    ): List<OfertaShopee>
     fun feeds(modo: String = "FULL"): List<FeedShopee>
     fun dadosFeed(id: String, offset: Int, limit: Int): PaginaFeed
-    fun lojas(keyword: String?, page: Int = 1): List<LojaOfertaShopee>
+    fun lojas(
+        keyword: String?,
+        page: Int = 1,
+        sortType: Int? = null,
+        isKeySeller: Boolean? = null,
+    ): List<LojaOfertaShopee>
     fun conversoes(inicio: Long, fim: Long, scrollId: String? = null): PaginaConversoes
     fun linkCurto(origem: String, subIds: List<String>): String
 }
 
 internal object ShopeeGraphql {
     const val ENDPOINT = "https://open-api.affiliate.shopee.com.br/graphql"
+    const val SORT_RELEVANCIA = 1
+    const val SORT_MAIS_VENDIDOS = 2
+    const val SORT_MAIOR_COMISSAO = 5
+    const val SORT_LOJA_MAIOR_COMISSAO = 2
+    const val LIST_GERAL = 0
+    const val LIST_MAIOR_COMISSAO = 1
+    const val LIST_TOP_PERFORMANCE = 2
+
     private const val CAMPOS = "itemId shopId productName shopName shopType productCatIds commissionRate sellerCommissionRate shopeeCommissionRate appExistRate appNewRate webExistRate webNewRate commission price priceMin priceMax priceDiscountRate sales ratingStar periodStartTime periodEndTime imageUrl productLink offerLink"
     fun assinatura(appId: String, timestamp: Long, payload: String, secret: String): String =
         MessageDigest.getInstance("SHA-256").digest("$appId$timestamp$payload$secret".toByteArray(Charsets.UTF_8))
@@ -69,12 +96,28 @@ internal object ShopeeGraphql {
     fun payload(query: String): String = JSONObject().put("query", query).toString()
     private fun numero(id: String): String = id.also { require(it.matches(Regex("[1-9][0-9]{0,29}"))) }
     private fun literal(s: String): String = JSONObject.quote(s)
-    fun queryOfertas(itemId: String? = null, shopId: String? = null, keyword: String? = null, page: Int = 1, limit: Int = 20): String {
+    fun queryOfertas(
+        itemId: String? = null,
+        shopId: String? = null,
+        keyword: String? = null,
+        page: Int = 1,
+        limit: Int = 20,
+        sortType: Int? = null,
+        listType: Int? = null,
+        isAMSSeller: Boolean? = null,
+        isKeySeller: Boolean? = null,
+        productCatId: Long? = null,
+    ): String {
         require(page > 0 && limit in 1..50)
         val args = buildList {
             add("page:$page"); add("limit:$limit")
             itemId?.let { add("itemId:${numero(it)}") }; shopId?.let { add("shopId:${numero(it)}") }
             keyword?.takeIf(String::isNotBlank)?.let { add("keyword:${literal(it.take(150))}") }
+            sortType?.takeIf { it in 1..10 }?.let { add("sortType:$it") }
+            listType?.takeIf { it in 0..10 }?.let { add("listType:$it") }
+            isAMSSeller?.let { add("isAMSSeller:$it") }
+            isKeySeller?.let { add("isKeySeller:$it") }
+            productCatId?.takeIf { it > 0L }?.let { add("productCatId:$it") }
         }
         return "{productOfferV2(${args.joinToString(",")}){nodes{$CAMPOS}}}"
     }
@@ -86,15 +129,58 @@ internal object ShopeeGraphql {
         require(id.isNotBlank() && offset >= 0 && limit in 1..100)
         return "{getItemFeedData(datafeedId:${literal(id)},offset:$offset,limit:$limit){rows{columns updateType} pageInfo{offset limit totalCount hasMore}}}"
     }
-    fun queryLojas(keyword: String?, page: Int): String {
+    fun queryLojas(
+        keyword: String?,
+        page: Int,
+        sortType: Int? = null,
+        isKeySeller: Boolean? = null,
+    ): String {
         require(page > 0)
-        val kw = keyword?.let { ",keyword:${literal(it.take(150))}" }.orEmpty()
-        return "{shopOfferV2(page:$page,limit:20$kw){nodes{shopId shopName commissionRate offerLink}}}"
+        val args = buildList {
+            add("page:$page")
+            add("limit:20")
+            keyword?.takeIf(String::isNotBlank)?.let { add("keyword:${literal(it.take(150))}") }
+            sortType?.takeIf { it in 1..10 }?.let { add("sortType:$it") }
+            isKeySeller?.let { add("isKeySeller:$it") }
+        }
+        return "{shopOfferV2(${args.joinToString(",")}){nodes{shopId shopName commissionRate offerLink}}}"
     }
-    fun queryConversoes(inicio: Long, fim: Long, scrollId: String?): String {
+    fun queryConversoes(inicio: Long, fim: Long, scrollId: String?, incluirExtras: Boolean = false): String {
         require(inicio >= 0 && fim > inicio)
         val scroll = scrollId?.let { ",scrollId:${literal(it)}" }.orEmpty()
-        return "{conversionReport(purchaseTimeStart:$inicio,purchaseTimeEnd:$fim,limit:100$scroll){nodes{conversionId conversionStatus totalCommission purchaseTime orders{orderId items{itemId itemName itemCommission}}} pageInfo{hasNextPage scrollId}}}"
+        val camposNo = if (incluirExtras) {
+            "conversionId conversionStatus totalCommission purchaseTime utmContent buyerType"
+        } else {
+            "conversionId conversionStatus totalCommission purchaseTime"
+        }
+        val camposItem = if (incluirExtras) {
+            "itemId itemName itemCommission qty itemPrice"
+        } else {
+            "itemId itemName itemCommission"
+        }
+        return "{conversionReport(purchaseTimeStart:$inicio,purchaseTimeEnd:$fim,limit:100$scroll){nodes{$camposNo orders{orderId items{$camposItem}}} pageInfo{hasNextPage scrollId}}}"
+    }
+    fun subIdsRastreaveis(postagemId: Long, motor: String?): List<String> {
+        require(postagemId > 0)
+        val base = mutableListOf("fabrica", "post_$postagemId")
+        val motorLimpo = motor.orEmpty()
+            .trim()
+            .lowercase(Locale.ROOT)
+            .replace('-', '_')
+            .replace(Regex("[^a-z0-9_]"), "")
+            .take(30)
+        if (motorLimpo.isNotBlank()) base += "m_$motorLimpo"
+        return base
+    }
+    fun parsearUtmContent(utmContent: String?): Pair<Long?, String?> {
+        val bruto = utmContent?.trim().orEmpty()
+        val texto = runCatching { URLDecoder.decode(bruto, "UTF-8") }.getOrDefault(bruto)
+        if (texto.isBlank()) return null to null
+        val postId = Regex("""(?:^|[-,/|&\s])post_(\d+)(?:$|[-,/|&\s])""", RegexOption.IGNORE_CASE)
+            .find(texto)?.groupValues?.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0 }
+        val motor = Regex("""(?:^|[-,/|&\s])m_([a-z0-9_]+)(?:$|[-,/|&\s])""", RegexOption.IGNORE_CASE)
+            .find(texto)?.groupValues?.getOrNull(1)?.lowercase(Locale.ROOT)
+        return postId to motor
     }
     fun mutationLink(origem: String, subIds: List<String>): String {
         val u = runCatching { URI(origem) }.getOrNull()
@@ -112,7 +198,13 @@ internal object ShopeeGraphql {
                 e?.optJSONObject("extensions")?.optString("code") ?: e?.optString("code").orEmpty()
             }
             val auth = codigos.any { it in setOf("10020", "10030", "10031", "10032", "UNAUTHENTICATED", "FORBIDDEN") }
-            throw ErroShopeeApi(!auth, if (auth) "Credenciais Shopee recusadas. Teste a conexão nas configurações." else "A Shopee recusou a consulta GraphQL.")
+            val schema = !auth && (codigos.any { it in setOf("GRAPHQL_VALIDATION_FAILED", "GRAPHQL_PARSE_FAILED") } ||
+                (0 until erros.length()).any { i ->
+                    val mensagem = erros.optJSONObject(i)?.optString("message").orEmpty()
+                    listOf("Unknown argument", "Cannot query field", "Unknown field", "Unknown type", "not defined by type")
+                        .any { mensagem.contains(it, ignoreCase = true) }
+                })
+            throw ErroShopeeApi(!auth, if (auth) "Credenciais Shopee recusadas. Teste a conexão nas configurações." else "A Shopee recusou a consulta GraphQL.", schemaIncompativel = schema)
         }
         return raiz.optJSONObject("data") ?: throw ErroShopeeApi(true, "Resposta Shopee sem dados.")
     }
@@ -153,16 +245,34 @@ internal object ShopeeGraphql {
         val report = dados.getJSONObject("conversionReport")
         val itens = objetos(report.optJSONArray("nodes")).flatMap { n ->
             val conversionId = n.texto("conversionId") ?: return@flatMap emptyList()
+            val utmContent = n.texto("utmContent")
+            val buyerType = n.texto("buyerType")
             objetos(n.optJSONArray("orders")).flatMap { order ->
                 objetos(order.optJSONArray("items")).mapNotNull { item ->
-                    ConversaoShopee(conversionId, id(item, "itemId") ?: return@mapNotNull null,
-                        order.optString("orderId"), item.optString("itemName"), item.decimal("itemCommission") ?: 0.0,
-                        n.decimal("totalCommission") ?: 0.0, n.optString("conversionStatus"),
-                        n.inteiro("purchaseTime") ?: 0L, agora)
+                    ConversaoShopee(
+                        conversionId = conversionId,
+                        itemId = id(item, "itemId") ?: return@mapNotNull null,
+                        orderId = order.optString("orderId"),
+                        itemName = item.optString("itemName"),
+                        itemCommission = item.decimal("itemCommission") ?: 0.0,
+                        totalCommission = n.decimal("totalCommission") ?: 0.0,
+                        conversionStatus = n.optString("conversionStatus"),
+                        purchaseTime = n.inteiro("purchaseTime") ?: 0L,
+                        sincronizadoEm = agora,
+                        utmContent = utmContent,
+                        buyerType = buyerType,
+                        qty = item.inteiro("qty")?.toInt(),
+                        itemPrice = item.decimal("itemPrice"),
+                    )
                 }
             }
         }.groupBy { it.conversionId to it.itemId }.values.map { grupo ->
-            grupo.first().copy(itemCommission = grupo.sumOf { it.itemCommission }, orderId = grupo.map { it.orderId }.distinct().joinToString(","))
+            val qtdSoma = grupo.mapNotNull { it.qty }.takeIf { it.isNotEmpty() }?.sum()
+            grupo.first().copy(
+                itemCommission = grupo.sumOf { it.itemCommission },
+                orderId = grupo.map { it.orderId }.distinct().joinToString(","),
+                qty = qtdSoma,
+            )
         }
         val page = report.optJSONObject("pageInfo")
         return PaginaConversoes(itens, page?.optBoolean("hasNextPage", false) == true, page?.texto("scrollId"))
@@ -183,4 +293,25 @@ internal object ShopeeGraphql {
     private fun id(n: JSONObject, k: String): String? = n.texto(k)?.takeIf { it.matches(Regex("[1-9][0-9]{0,29}")) }
     internal fun objetos(arr: JSONArray?): List<JSONObject> = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull(arr::optJSONObject)
     internal fun strings(arr: JSONArray?): List<String> = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.opt(it)?.takeUnless { v -> v == JSONObject.NULL }?.toString() }
+}
+
+/** Remove apenas extensões rejeitadas pelo schema; erros de rede/autenticação preservam a falha. */
+internal fun <T> consultarShopeeCompativel(estendida: () -> T, base: () -> T): T = try {
+    estendida()
+} catch (e: ErroShopeeApi) {
+    if (!e.schemaIncompativel) throw e
+    base()
+}
+
+/** Até três tentativas de leitura, com espera crescente; schema/auth e cancelamentos propagam. */
+internal fun <T> repetirConsultaShopee(esperar: (Long) -> Unit = { Thread.sleep(it) }, consulta: () -> T): T {
+    for (tentativa in 1..3) {
+        try {
+            return consulta()
+        } catch (e: ErroShopeeApi) {
+            if (!e.transitorio || e.schemaIncompativel || tentativa == 3) throw e
+            esperar(1200L * tentativa)
+        }
+    }
+    error("Tentativas de leitura encerradas.")
 }

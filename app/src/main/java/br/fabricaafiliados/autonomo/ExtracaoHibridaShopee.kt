@@ -46,3 +46,45 @@ internal object ExtracaoProdutoShopee {
         }
     }
 }
+
+internal data class AvisoComissaoProducao(
+    val bloquear: Boolean,
+    val motivo: String,
+)
+
+/**
+ * Validação antecipada de comissão mínima e expiração da oferta Shopee
+ * ANTES de iniciar chamadas pesadas de IA ou consumir créditos do Flow/Gemini.
+ */
+internal object ValidadorComissaoEntrada {
+    fun avaliarAntesDeProduzir(
+        produto: Produto,
+        pisoMinimo: Double,
+        agoraMs: Long = System.currentTimeMillis(),
+    ): AvisoComissaoProducao? {
+        val expira = produto.ofertaExpiraEm
+        if (expira != null && expira > 0L && expira <= agoraMs) {
+            return AvisoComissaoProducao(
+                bloquear = true,
+                motivo = "Oferta Shopee vencida; produção interrompida antes de gastar créditos.",
+            )
+        }
+        if (produto.dadosApiAtualizadosEm == null) return null
+        val pct = produto.comissaoPct
+        if (pct == null || !pct.isFinite() || pct <= 0.0) {
+            return AvisoComissaoProducao(
+                bloquear = true,
+                motivo = "Comissão Shopee zerada ou não confirmada; produção bloqueada para economizar créditos.",
+            )
+        }
+        if (pisoMinimo.isFinite() && pisoMinimo > 0.0 && pct < pisoMinimo) {
+            val atualFmt = ResumoFinanceiroShopee.percentual(pct)
+            val pisoFmt = ResumoFinanceiroShopee.percentual(pisoMinimo)
+            return AvisoComissaoProducao(
+                bloquear = true,
+                motivo = "Comissão Shopee ($atualFmt) abaixo do piso mínimo configurado ($pisoFmt); produção bloqueada.",
+            )
+        }
+        return null
+    }
+}

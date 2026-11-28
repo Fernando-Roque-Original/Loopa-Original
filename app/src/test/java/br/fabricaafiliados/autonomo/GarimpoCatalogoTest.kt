@@ -15,13 +15,13 @@ internal open class CatalogoTeste : CatalogoShopee {
     var chamadasOferta = 0
     var pagina = PaginaFeed(emptyList(), 0, 60, 0, false, 0)
     var oferta: OfertaShopee? = ofertaTeste()
-    override fun ofertas(itemId: String?, shopId: String?, keyword: String?, page: Int, limit: Int, fresco: Boolean): List<OfertaShopee> {
+    override fun ofertas(itemId: String?, shopId: String?, keyword: String?, page: Int, limit: Int, fresco: Boolean, sortType: Int?, listType: Int?, isAMSSeller: Boolean?, isKeySeller: Boolean?, productCatId: Long?): List<OfertaShopee> {
         chamadasOferta++
         return listOfNotNull(oferta)
     }
     override fun feeds(modo: String) = listOf(FeedShopee("f", null, "Shopee Oficial BR", null, 100, "2026-11-25", "FULL"))
     override fun dadosFeed(id: String, offset: Int, limit: Int) = pagina.copy(offset = offset)
-    override fun lojas(keyword: String?, page: Int) = emptyList<LojaOfertaShopee>()
+    override fun lojas(keyword: String?, page: Int, sortType: Int?, isKeySeller: Boolean?) = emptyList<LojaOfertaShopee>()
     override fun conversoes(inicio: Long, fim: Long, scrollId: String?) = PaginaConversoes(emptyList(), false, null)
     override fun linkCurto(origem: String, subIds: List<String>) = "https://shope.ee/test"
 }
@@ -71,7 +71,7 @@ class GarimpoCatalogoTest {
             item("203").copy(nota=4.0), bom),0,60,100,true,4)
         val cursores = mutableListOf<CursorFeed>()
         val resultado = GarimpoCatalogo.buscar(api,api.feeds(),CursorFeed(),setOf("201"),agora,0.0,persistir=cursores::add)
-        assertEquals(1,api.chamadasOferta)
+        assertEquals(3,api.chamadasOferta)
         assertNotNull(resultado)
         assertEquals(bom.descricao,resultado!!.produto.descricao)
         assertEquals(4,cursores.last().offset)
@@ -86,7 +86,7 @@ class GarimpoCatalogoTest {
     }
     @Test fun erroDeRedeNaoAvancaCursorDoLoteIncompleto() {
         val api = object : CatalogoTeste() {
-            override fun ofertas(itemId: String?,shopId: String?,keyword: String?,page:Int,limit:Int,fresco:Boolean):List<OfertaShopee> {
+            override fun ofertas(itemId: String?,shopId: String?,keyword: String?,page:Int,limit:Int,fresco:Boolean, sortType: Int?, listType: Int?, isAMSSeller: Boolean?, isKeySeller: Boolean?, productCatId: Long?):List<OfertaShopee> {
                 throw ErroShopeeApi(true,"Timeout")
             }
         }
@@ -94,6 +94,65 @@ class GarimpoCatalogoTest {
         val cursores = mutableListOf<CursorFeed>()
         runCatching { GarimpoCatalogo.buscar(api,api.feeds(),CursorFeed(),emptySet(),agora,0.0,persistir=cursores::add) }
         assertTrue(cursores.all { it.offset == 0 })
+    }
+    @Test fun consultasRapidasNaoAlteramCursorQuandoEncontramProduto() {
+        val cursores = mutableListOf<CursorFeed>()
+        val api = CatalogoTeste()
+        val inicial = CursorFeed("f", "2026-11-25", 120)
+        val resultado = GarimpoCatalogo.buscar(api, api.feeds(), inicial, emptySet(), agora, 0.0,
+            persistir = cursores::add, complementar = { it.copy(descricao = item().descricao) })
+        assertNotNull(resultado)
+        assertEquals("api_top_ams", JSONObject(resultado!!.evidencia).getString("fonte"))
+        assertTrue(cursores.isEmpty())
+        assertEquals(2, api.chamadasOferta)
+    }
+    @Test fun timeoutNasDuasConsultasRapidasRetomaFeedNoOffsetSalvo() {
+        val consultas = mutableListOf<Int?>()
+        val api = object : CatalogoTeste() {
+            override fun ofertas(itemId: String?, shopId: String?, keyword: String?, page: Int, limit: Int,
+                fresco: Boolean, sortType: Int?, listType: Int?, isAMSSeller: Boolean?, isKeySeller: Boolean?, productCatId: Long?): List<OfertaShopee> {
+                consultas += sortType
+                if (sortType != null) throw ErroShopeeApi(true, "Timeout")
+                return listOf(ofertaTeste())
+            }
+            override fun dadosFeed(id: String, offset: Int, limit: Int): PaginaFeed {
+                assertEquals(120, offset)
+                return PaginaFeed(listOf(item()), offset, limit, 500, true, 1)
+            }
+        }
+        val cursores = mutableListOf<CursorFeed>()
+        val resultado = GarimpoCatalogo.buscar(api, api.feeds(), CursorFeed("f", "2026-11-25", 120),
+            emptySet(), agora, 0.0, persistir = cursores::add)
+        assertNotNull(resultado)
+        assertEquals(listOf(5, 2, null), consultas)
+        assertEquals(listOf(120, 121), cursores.map { it.offset })
+    }
+    @Test fun falhaTransitoriaAoComplementarRapidoNaoAbortaFeed() {
+        val api = CatalogoTeste().apply { pagina = PaginaFeed(listOf(item()), 0, 60, 100, true, 1) }
+        val resultado = GarimpoCatalogo.buscar(api, api.feeds(), CursorFeed(), emptySet(), agora, 0.0,
+            complementar = { throw java.io.IOException("Timeout") })
+        assertNotNull(resultado)
+        assertEquals("api_feed", JSONObject(resultado!!.evidencia).getString("fonte"))
+    }
+    @Test fun conhecidosSaoIgnoradosNasConsultasRapidasERecusaDeSchemaPermiteBase() {
+        val api = object : CatalogoTeste() {
+            override fun ofertas(itemId: String?, shopId: String?, keyword: String?, page: Int, limit: Int,
+                fresco: Boolean, sortType: Int?, listType: Int?, isAMSSeller: Boolean?, isKeySeller: Boolean?, productCatId: Long?) =
+                consultarShopeeCompativel(
+                    { if (sortType != null) throw ErroShopeeApi(true, "Schema", true) else emptyList() },
+                    { listOf(ofertaTeste()) })
+        }
+        val resultado = GarimpoCatalogo.buscar(api, emptyList(), CursorFeed(), setOf("200"), agora, 0.0,
+            complementar = { error("Produto conhecido não deve ser complementado") })
+        assertNull(resultado)
+    }
+    @Test fun cancelamentoNaoEEngolidoPelasConsultasRapidas() {
+        val api = CatalogoTeste()
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            GarimpoCatalogo.buscar(api, emptyList(), CursorFeed(), emptySet(), agora, 0.0,
+                verificar = { throw java.util.concurrent.CancellationException() })
+        }
+        assertEquals(0, api.chamadasOferta)
     }
     @Test fun conteudoAntigoComPrecoTambemERecusadoAntesDeReservarTela() {
         assertNotNull(ConformidadePublicacao.motivo("Produto por R$ 20","Produto #casa #loja",Produto(origem="x")))

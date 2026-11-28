@@ -37,11 +37,11 @@ class ImportacaoLojaShopeeTest {
         private val paginas: Map<Int, List<OfertaShopee>> = emptyMap(),
         private val lojasResp: List<LojaOfertaShopee> = emptyList(),
     ) : CatalogoShopee {
-        override fun ofertas(itemId: String?, shopId: String?, keyword: String?, page: Int, limit: Int, fresco: Boolean) =
+        override fun ofertas(itemId: String?, shopId: String?, keyword: String?, page: Int, limit: Int, fresco: Boolean, sortType: Int?, listType: Int?, isAMSSeller: Boolean?, isKeySeller: Boolean?, productCatId: Long?) =
             paginas[page].orEmpty()
         override fun feeds(modo: String) = emptyList<FeedShopee>()
         override fun dadosFeed(id: String, offset: Int, limit: Int) = PaginaFeed(emptyList(), offset, limit, 0, false, 0)
-        override fun lojas(keyword: String?, page: Int) = lojasResp
+        override fun lojas(keyword: String?, page: Int, sortType: Int?, isKeySeller: Boolean?) = lojasResp
         override fun conversoes(inicio: Long, fim: Long, scrollId: String?) = PaginaConversoes(emptyList(), false, null)
         override fun linkCurto(origem: String, subIds: List<String>) = "https://s.shopee.com.br/x"
     }

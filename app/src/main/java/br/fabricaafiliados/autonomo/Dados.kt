@@ -102,6 +102,10 @@ data class ConversaoShopee(
     val conversionStatus: String,
     val purchaseTime: Long,
     val sincronizadoEm: Long,
+    val utmContent: String? = null,
+    val buyerType: String? = null,
+    val qty: Int? = null,
+    val itemPrice: Double? = null,
 )
 
 @Entity
@@ -232,6 +236,14 @@ interface FabricaDao {
     suspend fun producaoAtual(): PostagemAgendada?
     @Query("SELECT * FROM PostagemAgendada WHERE estado='PENDENTE' ORDER BY id LIMIT 1")
     suspend fun proximaProducao(): PostagemAgendada?
+    @Query("""
+        SELECT p.* FROM PostagemAgendada p
+        LEFT JOIN Produto pr ON pr.id = p.produtoId
+        WHERE p.estado = 'PENDENTE'
+        ORDER BY COALESCE(pr.comissaoValor, -1.0) DESC, p.id ASC
+        LIMIT 1
+    """)
+    suspend fun proximaProducaoPorComissao(): PostagemAgendada?
     @Query("UPDATE PostagemAgendada SET estado='PENDENTE', detalhe='Na fila para começar.', atualizadoEm=:agora WHERE id=:id AND estado='AGUARDANDO_INICIO'")
     suspend fun autorizarInicio(id: Long, agora: Long): Int
     @Query("UPDATE PostagemAgendada SET estado='PENDENTE', detalhe='Na fila para começar.', atualizadoEm=:agora WHERE estado='AGUARDANDO_INICIO'")
@@ -538,7 +550,7 @@ interface FabricaDao {
 }
 
 @Database(entities = [Produto::class, PostagemAgendada::class, Macro::class, PassoMacro::class, ConfiguracaoApp::class, CicloNoturno::class, ConversaoShopee::class],
-    version = 5, exportSchema = true)
+    version = 6, exportSchema = true)
 abstract class FabricaDb : RoomDatabase() {
     abstract fun dao(): FabricaDao
 
@@ -658,9 +670,18 @@ abstract class FabricaDb : RoomDatabase() {
             }
         }
 
+        internal val MIGRACAO_5_6 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ConversaoShopee ADD COLUMN utmContent TEXT")
+                db.execSQL("ALTER TABLE ConversaoShopee ADD COLUMN buyerType TEXT")
+                db.execSQL("ALTER TABLE ConversaoShopee ADD COLUMN qty INTEGER")
+                db.execSQL("ALTER TABLE ConversaoShopee ADD COLUMN itemPrice REAL")
+            }
+        }
+
         fun obter(context: Context): FabricaDb = instancia ?: synchronized(this) {
             instancia ?: Room.databaseBuilder(context.applicationContext, FabricaDb::class.java, "fabrica-autonoma.db")
-                .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3, MIGRACAO_3_4, MIGRACAO_4_5)
+                .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3, MIGRACAO_3_4, MIGRACAO_4_5, MIGRACAO_5_6)
                 .build().also { instancia = it }
         }
     }

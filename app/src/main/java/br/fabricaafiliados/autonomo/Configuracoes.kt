@@ -81,6 +81,14 @@ internal object Configuracoes {
         check(prefs(c).edit().putBoolean("flowComercialStoryboard", ativo).commit())
     }
 
+    /** Quando ligado, o próximo item produzido na fila é o de maior comissão estimada (R$) em vez de ordem de chegada. */
+    fun priorizarFilaPorComissao(c: Context): Boolean =
+        prefs(c).getBoolean("priorizarFilaPorComissao", false)
+
+    fun definirPriorizarFilaPorComissao(c: Context, ativa: Boolean) {
+        check(prefs(c).edit().putBoolean("priorizarFilaPorComissao", ativa).commit())
+    }
+
     const val BACKOFF_REVISAO_PUBLICACAO_MS = 30L * 60 * 1000L
     const val QUARENTENA_PRODUTO_INDISPONIVEL_MS = 12L * 60 * 60 * 1000L
 

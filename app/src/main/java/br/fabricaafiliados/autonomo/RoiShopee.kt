@@ -4,8 +4,17 @@ import org.json.JSONArray
 import java.util.Locale
 
 internal data class AtribuicaoShopee(val postagemId: Long, val itemId: String, val publicadaEm: Long, val motor: String, val categorias: List<String>)
-internal data class ResumoRoiShopee(val pendentes: Double, val validadas: Double, val semStatusConhecido: Double,
-    val produtos: Map<String, Double>, val motores: Map<String, Double>, val categorias: Map<String, Double>, val semPostagem: Double)
+internal data class ResumoRoiShopee(
+    val pendentes: Double,
+    val validadas: Double,
+    val semStatusConhecido: Double,
+    val produtos: Map<String, Double>,
+    val motores: Map<String, Double>,
+    val categorias: Map<String, Double>,
+    val semPostagem: Double,
+    val atribuicoesExatasUtm: Int = 0,
+    val clientesNovos: Int = 0,
+)
 
 internal object RoiShopee {
     private val validos = setOf("COMPLETED", "VALIDATED", "APPROVED", "PAID", "CONFIRMED")
@@ -13,7 +22,9 @@ internal object RoiShopee {
     fun aceita(status: String) = status.uppercase() in validos + pendentes
     fun resumir(conversoes: List<ConversaoShopee>, postagens: List<AtribuicaoShopee>): ResumoRoiShopee {
         var pendente = 0.0; var validada = 0.0; var desconhecida = 0.0; var semPostagem = 0.0
+        var exatasUtm = 0; var clientesNovos = 0
         val produtos = linkedMapOf<String, Double>(); val motores = linkedMapOf<String, Double>(); val categorias = linkedMapOf<String, Double>()
+        val postagensPorId = postagens.associateBy { it.postagemId }
         for (c in conversoes.distinctBy { it.conversionId to it.itemId }) {
             val status = c.conversionStatus.uppercase()
             val valor = c.itemCommission.takeIf { it.isFinite() && it >= 0 } ?: 0.0
@@ -23,14 +34,35 @@ internal object RoiShopee {
                 in setOf("CANCELLED","CANCELED","INVALID","REJECTED") -> continue
                 else -> { desconhecida += valor; continue }
             }
+            if (c.buyerType?.uppercase()?.contains("NEW") == true) clientesNovos++
             produtos[c.itemId] = (produtos[c.itemId] ?: 0.0) + valor
+
+            // 1. Atribuição precisa por subIds/utmContent (post_<id> + m_<motor>)
+            val (postIdUtm, motorUtm) = ShopeeGraphql.parsearUtmContent(c.utmContent)
+            val postExato = postIdUtm?.let { postagensPorId[it] }?.takeIf { it.publicadaEm / 1000 <= c.purchaseTime }
+            if (postExato != null) {
+                exatasUtm++
+                val motorFinal = motorUtm ?: postExato.motor
+                motores[motorFinal] = (motores[motorFinal] ?: 0.0) + valor
+                postExato.categorias.firstOrNull()?.let { categorias[it] = (categorias[it] ?: 0.0) + valor }
+                continue
+            }
+            if (motorUtm != null) {
+                motores[motorUtm] = (motores[motorUtm] ?: 0.0) + valor
+                val postPorItem = postagens.filter { it.itemId == c.itemId && it.publicadaEm / 1000 <= c.purchaseTime }.maxByOrNull { it.publicadaEm }
+                if (postPorItem == null) semPostagem += valor
+                postPorItem?.categorias?.firstOrNull()?.let { categorias[it] = (categorias[it] ?: 0.0) + valor }
+                continue
+            }
+
+            // 2. Fallback: cruzamento por itemId + última postagem publicada antes da compra
             val post = postagens.filter { it.itemId == c.itemId && it.publicadaEm / 1000 <= c.purchaseTime }.maxByOrNull { it.publicadaEm }
             if (post == null) { semPostagem += valor; continue }
             motores[post.motor] = (motores[post.motor] ?: 0.0) + valor
             // Categoria primária: não duplica a comissão em cada nível da hierarquia.
             post.categorias.firstOrNull()?.let { categorias[it] = (categorias[it] ?: 0.0) + valor }
         }
-        return ResumoRoiShopee(pendente, validada, desconhecida, produtos, motores, categorias, semPostagem)
+        return ResumoRoiShopee(pendente, validada, desconhecida, produtos, motores, categorias, semPostagem, exatasUtm, clientesNovos)
     }
 }
 internal object ResumoFinanceiroShopee {

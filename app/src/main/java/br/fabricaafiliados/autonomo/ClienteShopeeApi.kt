@@ -19,8 +19,18 @@ internal class ClienteShopeeApi(
     @Synchronized private fun consultar(query: String, ttl: Long = 0): JSONObject {
         val agora = relogio()
         if (ttl > 0) cache[query]?.takeIf { it.expira > agora }?.let { return JSONObject(it.json) }
+        // Somente consultas de leitura podem ser repetidas automaticamente.
+        val json = if (query.trimStart().startsWith("mutation")) executarConsulta(query)
+            else repetirConsultaShopee { executarConsulta(query) }
+        if (ttl > 0) {
+            if (cache.size >= 48) cache.remove(cache.keys.first())
+            cache[query] = EntradaCache(json.toString(), agora + ttl)
+        }
+        return json
+    }
+    private fun executarConsulta(query: String): JSONObject {
         val payload = ShopeeGraphql.payload(query)
-        val json = synchronized(LIMITE) {
+        return synchronized(LIMITE) {
             val espera = (proximaChamada - System.nanoTime()) / 1_000_000L
             if (espera > 0) Thread.sleep(espera.coerceAtMost(1500))
             val timestamp = relogio() / 1000L
@@ -36,18 +46,57 @@ internal class ClienteShopeeApi(
             } catch (_: IOException) { throw ErroShopeeApi(true, "Rede ou timeout na API Shopee.")
             } finally { proximaChamada = System.nanoTime() + 600_000_000L }
         }
-        if (ttl > 0) {
-            if (cache.size >= 48) cache.remove(cache.keys.first())
-            cache[query] = EntradaCache(json.toString(), agora + ttl)
-        }
-        return json
     }
-    override fun ofertas(itemId: String?, shopId: String?, keyword: String?, page: Int, limit: Int, fresco: Boolean) =
-        ShopeeGraphql.ofertas(consultar(ShopeeGraphql.queryOfertas(itemId, shopId, keyword, page, limit), if (fresco) 0 else 60_000))
+    override fun ofertas(
+        itemId: String?,
+        shopId: String?,
+        keyword: String?,
+        page: Int,
+        limit: Int,
+        fresco: Boolean,
+        sortType: Int?,
+        listType: Int?,
+        isAMSSeller: Boolean?,
+        isKeySeller: Boolean?,
+        productCatId: Long?,
+    ): List<OfertaShopee> {
+        val ttl = if (fresco) 0L else 60_000L
+        val temExtras = sortType != null || listType != null || isAMSSeller != null || isKeySeller != null || productCatId != null
+        val queryEstendida = ShopeeGraphql.queryOfertas(
+            itemId = itemId,
+            shopId = shopId,
+            keyword = keyword,
+            page = page,
+            limit = limit,
+            sortType = sortType,
+            listType = listType,
+            isAMSSeller = isAMSSeller,
+            isKeySeller = isKeySeller,
+            productCatId = productCatId,
+        )
+        val dados = if (temExtras) consultarShopeeCompativel(
+            { consultar(queryEstendida, ttl) },
+            { consultar(ShopeeGraphql.queryOfertas(itemId, shopId, keyword, page, limit), ttl) },
+        ) else consultar(queryEstendida, ttl)
+        return ShopeeGraphql.ofertas(dados)
+    }
     override fun feeds(modo: String) = ShopeeGraphql.feeds(consultar(ShopeeGraphql.queryFeeds(modo), 24 * 60 * 60_000L))
     override fun dadosFeed(id: String, offset: Int, limit: Int) = ShopeeGraphql.paginaFeed(consultar(ShopeeGraphql.queryDadosFeed(id, offset, limit)))
-    override fun lojas(keyword: String?, page: Int) = ShopeeGraphql.lojas(consultar(ShopeeGraphql.queryLojas(keyword, page), 60_000))
-    override fun conversoes(inicio: Long, fim: Long, scrollId: String?) = ShopeeGraphql.conversoes(consultar(ShopeeGraphql.queryConversoes(inicio, fim, scrollId)), relogio())
+    override fun lojas(keyword: String?, page: Int, sortType: Int?, isKeySeller: Boolean?): List<LojaOfertaShopee> {
+        val temExtras = sortType != null || isKeySeller != null
+        val dados = if (temExtras) consultarShopeeCompativel(
+            { consultar(ShopeeGraphql.queryLojas(keyword, page, sortType, isKeySeller), 60_000) },
+            { consultar(ShopeeGraphql.queryLojas(keyword, page), 60_000) },
+        ) else consultar(ShopeeGraphql.queryLojas(keyword, page), 60_000)
+        return ShopeeGraphql.lojas(dados)
+    }
+    override fun conversoes(inicio: Long, fim: Long, scrollId: String?): PaginaConversoes {
+        val dados = consultarShopeeCompativel(
+            { consultar(ShopeeGraphql.queryConversoes(inicio, fim, scrollId, incluirExtras = true)) },
+            { consultar(ShopeeGraphql.queryConversoes(inicio, fim, scrollId, incluirExtras = false)) },
+        )
+        return ShopeeGraphql.conversoes(dados, relogio())
+    }
     override fun linkCurto(origem: String, subIds: List<String>) = ShopeeGraphql.link(consultar(ShopeeGraphql.mutationLink(origem, subIds)))
     companion object {
         private val HTTP = OkHttpClient.Builder().followRedirects(false).connectTimeout(10, TimeUnit.SECONDS)
