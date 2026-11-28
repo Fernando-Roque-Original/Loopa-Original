@@ -54,6 +54,7 @@ internal object RevisaoVisual {
         val trocouMotor = destino != pacote.motor
         val novosReprovados = if (trocouMotor) (pacote.motoresReprovados + pacote.motor).distinct() else pacote.motoresReprovados
         FlowRepositorio.arquivarTentativa(c, pacote)
+        val qtdCenasFlow = ReferenciasGemini.selecionar(FotosBase.Conjunto.de(item.fotosBase)).size.coerceIn(2, 3)
         val novo = FlowRepositorio.preparar(
             c = c,
             id = pacote.id,
@@ -66,6 +67,7 @@ internal object RevisaoVisual {
             correcoesVisuais = pacote.correcoesVisuais + parecer.motivo,
             motoresReprovados = novosReprovados,
             aplicarCorrecoesNoPrompt = !trocouMotor,
+            quantidadeCenasFlow = qtdCenasFlow,
         )
         FlowAutoStore.iniciar(c, novo)
         val nomeDestino = OrdemGeracao.nome(destino)

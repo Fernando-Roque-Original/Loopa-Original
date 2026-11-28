@@ -755,7 +755,10 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
                 ?: error("${MetodoGeracao.nome(item.metodoGeracao)} indisponível. ${indisponiveis.joinToString(" ")}")
             FabricaLog.i("Geracao", "Postagem $id: ordem=$ordem; selecionado=$motor; indisponíveis=$indisponiveis")
             if (motor != "local") {
-                FlowRepositorio.preparar(c, id, produto.titulo.orEmpty(), conteudo, motor, ordem, indisponiveis)
+                FlowRepositorio.preparar(
+                    c, id, produto.titulo.orEmpty(), conteudo, motor, ordem, indisponiveis,
+                    quantidadeCenasFlow = usadas.size.coerceIn(2, 3),
+                )
                 val fotosJson = FotosBase.Conjunto(aprovadas = caminhos, usadas = usadas).toJson()
                 check(dao.aguardarFlow(id, conteudo.roteiro, conteudo.legenda, fotosJson, System.currentTimeMillis()) == 1) {
                     "A postagem foi removida durante a preparação do Flow."

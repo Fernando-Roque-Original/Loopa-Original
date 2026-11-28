@@ -49,15 +49,25 @@ internal object PromptFlow {
         ).joinToString("\n")
     }
 
-    fun cenas(produto: String, visual: String, roteiro: String): List<String> {
+    fun cenas(produto: String, visual: String, roteiro: String, quantidadeCenas: Int = 2): List<String> {
         require(produto.isNotBlank() && visual.isNotBlank() && roteiro.isNotBlank())
         SanitizadorComercial.exigirSeguro(roteiro)
-        return listOf(
-            "0.0-0.8s: instant full-product opening using the strongest matching reference, already visible on the first frame. Hard cut at 0.8s. 0.8-2.6s: use a second matching full-product photo if available. 2.6-4.4s: hard cut to a third matching full-product photo if available. 4.4-6.0s: hard cut back to the strongest complete-product view, keeping every part in frame. No close-ups.",
-            "0.0-2.0s: start immediately on a matching whole-product reference. 2.0-4.0s: hard cut to another photographed full-product view. 4.0-6.0s: hard cut to the strongest complete-product composition. The final editor adds a two-word uppercase closing caption and a fade to black at the end of the assembled video; do not generate text or fade early.",
-        ).mapIndexed { i, acao ->
+        val total = quantidadeCenas.coerceIn(2, 3)
+        val acoes = if (total == 3) {
             listOf(
-                "Create a 6-second vertical 9:16 photorealistic product video, 720x1280, 30 fps, dynamic reference-framed shots and hard cuts, scene ${i + 1} of 2.",
+                "0.0-0.8s: instant full-product opening using this attached reference photo, already visible on the first frame. Hard cut at 0.8s. 0.8-6.0s: subtle, realistic grounded presentation of the complete product from this exact reference angle, keeping every part in frame. No close-ups.",
+                "0.0-2.0s: start immediately on this second photographed full-product view. 2.0-6.0s: clean grounded visual continuation preserving the exact shape, color and proportions visible in this reference photo. No close-ups or invented angles.",
+                "0.0-2.0s: start immediately on this third photographed full-product view. 2.0-4.0s: keep the complete product grounded and clear. 4.0-6.0s: hold the strongest complete-product composition for the closing. The final editor adds a two-word uppercase closing caption and a fade to black at the end of the assembled video; do not generate text or fade early.",
+            )
+        } else {
+            listOf(
+                "0.0-0.8s: instant full-product opening using the strongest matching reference, already visible on the first frame. Hard cut at 0.8s. 0.8-2.6s: use a second matching full-product photo if available. 2.6-4.4s: hard cut to a third matching full-product photo if available. 4.4-6.0s: hard cut back to the strongest complete-product view, keeping every part in frame. No close-ups.",
+                "0.0-2.0s: start immediately on a matching whole-product reference. 2.0-4.0s: hard cut to another photographed full-product view. 4.0-6.0s: hard cut to the strongest complete-product composition. The final editor adds a two-word uppercase closing caption and a fade to black at the end of the assembled video; do not generate text or fade early.",
+            )
+        }
+        return acoes.mapIndexed { i, acao ->
+            listOf(
+                "Create a 6-second vertical 9:16 photorealistic product video, 720x1280, 30 fps, dynamic reference-framed shots and hard cuts, scene ${i + 1} of $total.",
                 fidelidade,
                 "If the attachment is a numbered contact sheet, its up to three panels are separate product reference photos. Select only matching whole-product views of the same variant; show one view at a time through hard cuts. Never reproduce the contact sheet, panel labels, borders or a collage in the video.",
                 "Silent video: the final editor adds the Brazilian Portuguese narration starting at time zero and ending with the shopping-cart call to action. Do not generate speech, music or sound effects.",

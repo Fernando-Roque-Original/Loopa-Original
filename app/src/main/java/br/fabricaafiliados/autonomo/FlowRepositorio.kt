@@ -94,7 +94,7 @@ internal object FlowRepositorio {
         return File(c.filesDir, "flow/$id").apply { mkdirs() }
     }
     fun clipe(c: Context, id: Long, cena: Int): File {
-        require(cena in 0..1)
+        require(cena in 0..2)
         return File(pasta(c, id), "cena-${cena + 1}.mp4")
     }
     fun carregar(c: Context, id: Long): PacoteFlow? = synchronized(trava) {
@@ -102,13 +102,14 @@ internal object FlowRepositorio {
         if (!f.isFile) return@synchronized null
         runCatching {
             val o = JSONObject(f.readText()); val a = o.getJSONArray("prompts")
-            require(a.length() == if (OrdemGeracao.usaGemini(o.optString("motor", "flow"))) 1 else 2)
+            val motorCarregado = o.optString("motor", "flow")
+            require(if (OrdemGeracao.usaGemini(motorCarregado)) a.length() == 1 else a.length() in 2..3)
             PacoteFlow(
                 id = id,
                 versao = o.getLong("versao"),
                 prompts = (0 until a.length()).map(a::getString),
                 automatico = o.optBoolean("automatico", false),
-                motor = o.optString("motor", "flow"),
+                motor = motorCarregado,
                 ordem = o.lista("ordem"),
                 visual = o.optString("visual", ""),
                 indisponiveis = o.lista("indisponiveis"),
@@ -134,9 +135,10 @@ internal object FlowRepositorio {
         correcoesVisuais: List<String> = emptyList(),
         motoresReprovados: List<String> = emptyList(),
         aplicarCorrecoesNoPrompt: Boolean = true,
+        quantidadeCenasFlow: Int = 2,
     ): PacoteFlow = synchronized(trava) {
         val gemini = OrdemGeracao.usaGemini(motor)
-        val prompts = PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro)
+        val prompts = PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro, quantidadeCenas = quantidadeCenasFlow)
         val correcoesPrompt = if (aplicarCorrecoesNoPrompt) correcoesVisuais else emptyList()
         val promptsCorrigidos = (if (gemini) listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz)) else prompts).map { PromptFlow.corrigir(it, correcoesPrompt) }
         val pacote = PacoteFlow(
@@ -155,7 +157,7 @@ internal object FlowRepositorio {
             referenciasMultiplas = motor == "flow",
             motoresReprovados = motoresReprovados.distinct(),
         )
-        (0..1).forEach { clipe(c, id, it).delete() }
+        (0..2).forEach { clipe(c, id, it).delete() }
         val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts)).put("automatico", pacote.automatico).put("motor", pacote.motor).put("ordem", JSONArray(pacote.ordem)).put("visual", pacote.visual).put("indisponiveis", JSONArray(pacote.indisponiveis)).put("direcao_voz", pacote.direcaoVoz).put("contas_gemini_tentadas", JSONArray(pacote.contasGeminiTentadas)).put("correcoes_visuais", JSONArray(pacote.correcoesVisuais)).put("voz_no_gemini", pacote.vozNoGemini).put("referencias_multiplas", pacote.referenciasMultiplas).put("motores_reprovados", JSONArray(pacote.motoresReprovados))
         val atomico = AtomicFile(File(pasta(c, id), "pacote.json"))
         val stream = atomico.startWrite()
@@ -165,7 +167,7 @@ internal object FlowRepositorio {
     }
     fun arquivarTentativa(c: Context, pacote: PacoteFlow) = synchronized(trava) {
         val destino = File(pasta(c, pacote.id), "historico-${pacote.versao}").apply { mkdirs() }
-        for (nome in listOf("pacote.json", "cena-1.mp4", "cena-2.mp4")) {
+        for (nome in listOf("pacote.json", "cena-1.mp4", "cena-2.mp4", "cena-3.mp4")) {
             val origem = File(pasta(c, pacote.id), nome)
             if (origem.isFile) origem.copyTo(File(destino, nome), overwrite = true)
         }
@@ -191,11 +193,15 @@ internal object FlowRepositorio {
                     }
                 }
             } ?: error("Não foi possível ler o vídeo escolhido.")
-            VideoRenderEngine.validarClipeFlow(tmp)
-            val outra = clipe(c, pacote.id, 1 - cena)
-            if (outra.isFile) {
-                check(VideoRenderEngine(c).hash(tmp) != VideoRenderEngine(c).hash(outra)) {
-                    "Este clipe já foi usado na outra cena. Escolha o resultado correspondente."
+            VideoRenderEngine.validarClipeFlow(tmp, duracaoMinUs = 4_000_000L, duracaoMaxUs = 12_500_000L)
+            val hashTmp = VideoRenderEngine(c).hash(tmp)
+            for (outroIdx in (0 until pacote.prompts.size)) {
+                if (outroIdx == cena) continue
+                val outra = clipe(c, pacote.id, outroIdx)
+                if (outra.isFile) {
+                    check(hashTmp != VideoRenderEngine(c).hash(outra)) {
+                        "Este clipe já foi usado em outra cena. Escolha o resultado correspondente."
+                    }
                 }
             }
             synchronized(trava) {

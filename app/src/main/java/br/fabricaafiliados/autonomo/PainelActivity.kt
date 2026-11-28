@@ -183,6 +183,57 @@ class PainelActivity : Tela() {
         cardHero.botaoSecundario("👤 Configurar contas do Gemini") {
             EditorContasGemini.abrir(this) { aviso("Contas do Gemini salvas.") }
         }
+        cardHero.botaoSecundario("👤 Configurar contas do Flow") {
+            EditorContasFlow.abrir(this) { aviso("Contas do Google Flow salvas.") }
+        }
+        cardHero.botaoSecundario("🧹 Limpar projetos do Google Flow") {
+            val opcoes = arrayOf(
+                "Limpar conta atual do Google Flow",
+                "Limpar TODAS as contas do Google Flow",
+                "Limpar apenas caches locais do Flow (sem abrir o app)",
+            )
+            AlertDialog.Builder(this)
+                .setTitle("Limpeza do Google Flow")
+                .setItems(opcoes) { _, which ->
+                    when (which) {
+                        0, 1 -> {
+                            val todasContas = which == 1
+                            if (!exigirModoTrabalho()) return@setItems
+                            if (packageManager.getLaunchIntentForPackage(FlowRepositorio.PACOTE_GOOGLE) == null) {
+                                aviso("Instale o Google Flow pela Play Store primeiro.")
+                                return@setItems
+                            }
+                            val svc = ShopeeAutoPosterService.instancia
+                            if (svc == null) {
+                                aviso("Ative a acessibilidade da Loopa nas configurações do Android.")
+                                return@setItems
+                            }
+                            if (svc.estaOcupado()) {
+                                aviso("O celular está executando outra automação agora. Aguarde terminar.")
+                                return@setItems
+                            }
+                            val iniciou = svc.iniciarLimpezaFlow(todasContas = todasContas)
+                            aviso(
+                                if (iniciou) {
+                                    if (todasContas) "Limpeza do Flow iniciada em todas as contas. Não mexa no celular."
+                                    else "Limpeza da conta atual do Flow iniciada. Não mexa no celular."
+                                } else {
+                                    "Desbloqueie o celular e aguarde a tarefa atual para limpar o Flow."
+                                }
+                            )
+                        }
+                        2 -> tarefas.launch {
+                            val removidos = LimpezaFlow.limparSessoesLocaisInativas(this@PainelActivity)
+                            aviso(
+                                if (removidos > 0) "$removidos cache(s) local(is) do Flow removido(s)."
+                                else "Nenhum cache local inativo do Flow para remover."
+                            )
+                        }
+                    }
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
         cardHero.botaoSecundario("🎙 Vozes offline · Dora e Alex") {
             startActivity(Intent(this, VozActivity::class.java))
         }

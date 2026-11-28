@@ -98,9 +98,18 @@ internal object OrdemGeracao {
         val historico = pacote.indisponiveis + "${nome(pacote.motor)}: $motivo"
         val produto = dao.produto(item.produtoId)
         FlowRepositorio.arquivarTentativa(c, pacote)
-        val novo = FlowRepositorio.preparar(c, id, produto?.titulo.orEmpty(),
+        val qtdCenasFlow = ReferenciasGemini.selecionar(FotosBase.Conjunto.de(item.fotosBase)).size.coerceIn(2, 3)
+        val novo = FlowRepositorio.preparar(
+            c,
+            id,
+            produto?.titulo.orEmpty(),
             ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(), pacote.visual.ifBlank { "Hands demonstrating the referenced product." }, pacote.direcaoVoz.ifBlank { "Voz PT-BR, tom ágil, comercial e persuasivo" }),
-            proximo, ordem, historico, correcoesVisuais = pacote.correcoesVisuais)
+            proximo,
+            ordem,
+            historico,
+            correcoesVisuais = pacote.correcoesVisuais,
+            quantidadeCenasFlow = qtdCenasFlow,
+        )
         FlowAutoStore.iniciar(c, novo)
         dao.mudarEstado(id, Estado.AGUARDANDO_FLOW.name, Estado.AGUARDANDO_FLOW.name,
             "${nome(pacote.motor)} indisponível. Verificando ${nome(proximo)}.", System.currentTimeMillis())
@@ -155,6 +164,7 @@ internal object OrdemGeracao {
         val indisponiveis = if (forcarMotor != null) emptyList()
             else ordemBase.takeWhile { it != motorAlvo }.mapNotNull { m -> motivoIndisponivel(c, m)?.let { "${nome(m)}: $it" } }
         FlowRepositorio.arquivarTentativa(c, pacote)
+        val qtdCenasFlow = ReferenciasGemini.selecionar(FotosBase.Conjunto.de(item.fotosBase)).size.coerceIn(2, 3)
         val novo = FlowRepositorio.preparar(
             c,
             id,
@@ -168,6 +178,7 @@ internal object OrdemGeracao {
             motorAlvo,
             ordemBase,
             indisponiveis,
+            quantidadeCenasFlow = qtdCenasFlow,
         )
         FlowAutoStore.iniciar(c, novo)
         dao.mudarEstado(

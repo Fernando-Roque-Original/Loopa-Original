@@ -45,11 +45,12 @@ class FlowActivity : Tela() {
         assinatura = nova
         raiz.removeAllViews()
         raiz.tituloSecao(produto?.titulo ?: "Anúncio #$id")
+        val qtdCenas = pacoteAtual?.prompts?.size ?: 2
         raiz.textoMuted(when {
             localGemini -> "$nomeMotor · fotos reais do anúncio percorrendo no fundo + voz do Gemini (sem legenda)"
             gemini -> "$nomeMotor · 1 vídeo de 10 segundos · 9:16"
             local -> "$nomeMotor · Motion design local (fotos reais) com voz e legendas"
-            else -> "$nomeMotor · 2 cenas de 6 segundos · 9:16"
+            else -> "$nomeMotor · $qtdCenas cenas de 6 segundos · 9:16 (1 foto real por cena)"
         })
         if (gemini && pacoteAtual?.vozNoGemini == true) {
             raiz.textoMuted(if (localGemini) "A voz gerada pelo Gemini será aplicada na montagem local sem legendas." else "Voz gerada pelo próprio Gemini, preservada no vídeo final.")
@@ -71,7 +72,7 @@ class FlowActivity : Tela() {
         raiz.texto(if (local) "Montando o vídeo com motion design local, fotos do produto, voz e legendas."
             else if (jaTemClipePronto) "O vídeo do $nomeMotor já foi baixado e está preservado. Toque abaixo para montar a versão final."
             else if (executando) "O app está operando o $nomeMotor. Deixe o celular desbloqueado e aguarde."
-            else "O app anexa a foto, gera e baixa ${if (gemini) "um vídeo de 10s no Gemini" else "duas cenas de 6s no Flow"} e monta o vídeo final. Deixe o celular desbloqueado e a conta conectada.")
+            else "O app anexa a foto, gera e baixa ${if (gemini) "um vídeo de 10s no Gemini" else "$qtdCenas cenas de 6s no Flow"} e monta o vídeo final. Deixe o celular desbloqueado e a conta conectada.")
         pacoteAtual?.ordem?.takeIf { it.isNotEmpty() }?.let { ordem ->
             raiz.textoMuted("Ordem deste vídeo: " + ordem.joinToString(" → ", transform = OrdemGeracao::nome))
         }
@@ -201,6 +202,7 @@ class FlowActivity : Tela() {
                                             val ordem = listOf(escolhido)
                                             check(dao.definirMetodoGeracao(id, escolhido) == 1)
                                             FlowRepositorio.arquivarTentativa(this@FlowActivity, pac)
+                                            val qtdCenasFlow = ReferenciasGemini.selecionar(FotosBase.Conjunto.de(atual.fotosBase)).size.coerceIn(2, 3)
                                             FlowRepositorio.preparar(
                                                 this@FlowActivity,
                                                 id,
@@ -214,6 +216,7 @@ class FlowActivity : Tela() {
                                                 escolhido,
                                                 ordem,
                                                 emptyList(),
+                                                quantidadeCenasFlow = qtdCenasFlow,
                                             ).also { FlowAutoStore.iniciar(this@FlowActivity, it) }
                                         }
                                     }

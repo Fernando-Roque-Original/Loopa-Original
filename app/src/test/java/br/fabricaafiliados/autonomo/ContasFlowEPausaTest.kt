@@ -61,4 +61,28 @@ class ContasFlowEPausaTest {
         assertTrue(ControlesFlow.seletorModelo(no(2, desc = "Vídeo\n9:16 · x1")))
         assertFalse(ControlesFlow.seletorModelo(no(3, desc = "Gerar")))
     }
+
+    @Test fun rotacaoContasFlowSuportaAlvoProativoEInglesEListaPermitida() {
+        val nos = listOf(
+            no(0, desc = "Use Account One alpha@gmail.com"),
+            no(1, desc = "Use Account Two beta@gmail.com Google One"),
+            no(2, desc = "Usar Conta Tres gamma@gmail.com"),
+        )
+        val opcoes = RotacaoContasFlow.extrairOpcoes(nos)
+        assertEquals(3, opcoes.size)
+
+        val alvoDireto = RotacaoContasFlow.escolherProxima(
+            opcoes = opcoes,
+            esgotadas = emptySet(),
+            emailAlvo = "alpha@gmail.com",
+        )
+        assertEquals(RotacaoContasFlow.chave("alpha@gmail.com"), alvoDireto?.chave)
+
+        val filtradaPermitida = RotacaoContasFlow.escolherProxima(
+            opcoes = opcoes,
+            esgotadas = emptySet(),
+            permitidas = setOf(RotacaoContasFlow.chave("gamma@gmail.com")),
+        )
+        assertEquals(RotacaoContasFlow.chave("gamma@gmail.com"), filtradaPermitida?.chave)
+    }
 }

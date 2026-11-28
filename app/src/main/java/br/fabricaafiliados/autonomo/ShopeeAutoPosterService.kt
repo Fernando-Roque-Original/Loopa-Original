@@ -389,6 +389,43 @@ class ShopeeAutoPosterService : AccessibilityService() {
         return true
     }
 
+    internal fun iniciarLimpezaFlow(todasContas: Boolean = false): Boolean {
+        if (!prontoParaMacros()) return false
+        if (estaOcupado() || !telaLivre()) return false
+        if (packageManager.getLaunchIntentForPackage(FlowRepositorio.PACOTE_GOOGLE) == null) return false
+        tarefa = escopo.launch {
+            @Suppress("DEPRECATION")
+            val energia = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "$packageName:limpeza-flow")
+            mostrarPopupTrabalho(
+                "NÃO MEXA · Limpando Flow",
+                if (todasContas) "Limpando todas as contas do Google Flow…" else "Limpando conta atual do Google Flow…",
+            )
+            try {
+                energia.acquire(20 * 60_000L)
+                VolumeAutomacao.zerar(this@ShopeeAutoPosterService)
+                val res = LimpezaFlow.executar(this@ShopeeAutoPosterService, todasContas = todasContas)
+                val resumo = "Google Flow limpo: ${res.projetosExcluidos} projeto(s) excluído(s) em ${res.contasLimpas} conta(s)." +
+                    if (res.sessoesLocaisLimpas > 0) " ${res.sessoesLocaisLimpas} cache(s) local(is) removido(s)." else ""
+                FilaLocal.notificar(this@ShopeeAutoPosterService, resumo)
+                runCatching {
+                    val voltar = Intent(this@ShopeeAutoPosterService, PainelActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    startActivity(voltar)
+                }
+            } catch (e: CancellationException) {
+                FilaLocal.notificar(this@ShopeeAutoPosterService, "Limpeza do Google Flow interrompida.")
+                throw e
+            } catch (e: Exception) {
+                FabricaLog.w("LimpezaFlow", "Falha na limpeza do Flow: ${e.message}")
+                FilaLocal.notificar(this@ShopeeAutoPosterService, "Limpeza do Flow: ${e.message.orEmpty().take(180)}")
+            } finally {
+                ocultarPopupTrabalho()
+                if (energia.isHeld) energia.release()
+            }
+        }
+        return true
+    }
+
     /** Ao terminar a montagem, devolve a tela do gerador para a conferência. */
     internal fun mostrarConferenciaPronta(id: Long) = escopo.launch {
         val item = withContext(Dispatchers.IO) { FabricaDb.obter(this@ShopeeAutoPosterService).dao().postagem(id) }

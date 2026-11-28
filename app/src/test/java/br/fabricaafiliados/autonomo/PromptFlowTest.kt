@@ -108,4 +108,17 @@ class PromptFlowTest {
         assertTrue(RegrasUgc.instrucao.contains("TODAS as cenas"))
     }
 
+    @Test fun tresCenasComTresFotosGeramTresPromptsDistintosDeSeisSegundos() {
+        val cenas = PromptFlow.cenas("Suporte Veicular", "POV", "Roteiro comercial", quantidadeCenas = 3)
+        assertEquals(3, cenas.size)
+        assertEquals(3, cenas.toSet().size)
+        cenas.forEach {
+            regras(it)
+            assertTrue(it.contains("6-second"))
+            assertTrue(it.contains("Silent video"))
+        }
+        assertTrue(cenas[0].contains("scene 1 of 3"))
+        assertTrue(cenas[1].contains("scene 2 of 3"))
+        assertTrue(cenas[2].contains("scene 3 of 3"))
+    }
 }

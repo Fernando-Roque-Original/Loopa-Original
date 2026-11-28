@@ -215,8 +215,8 @@ internal class VideoRenderEngine(private val contexto: Context) {
     }
 
     suspend fun montarClipesFlow(clipes: List<File>, roteiro: String, pasta: File, manterAudio: Boolean = false, manterLegendas: Boolean = false, cenas: List<CenaNarracao> = emptyList()): File {
-        require(clipes.size in 1..2)
-        clipes.forEach { validarClipeFlow(it) }
+        require(clipes.size in 1..3)
+        clipes.forEach { validarClipeFlow(it, duracaoMinUs = 4_000_000L, duracaoMaxUs = 12_500_000L) }
         val wav = File(pasta, "fala-flow.wav")
         val duracoesClipes = clipes.map {
             FFprobeKit.getMediaInformation(it.path).mediaInformation?.duration?.toDoubleOrNull()
@@ -235,9 +235,10 @@ internal class VideoRenderEngine(private val contexto: Context) {
             duracao = FFprobeKit.getMediaInformation(wav.path).mediaInformation?.duration?.toDoubleOrNull()
                 ?: error("A voz não produziu áudio utilizável.")
         }
-        val overlapFlow = if (clipes.size == 2) 0.35 else 0.0
-        val duracaoFonteUtil = (duracaoFonte - overlapFlow).coerceAtLeast(1.0)
-        val total = maxOf(10.1, duracaoFonteUtil, duracao + if (manterAudio) 0.0 else 0.15)
+        val numTransicoes = (clipes.size - 1).coerceAtLeast(0)
+        val overlapFlow = if (numTransicoes > 0) 0.35 else 0.0
+        val duracaoFonteUtil = (duracaoFonte - overlapFlow * numTransicoes).coerceAtLeast(1.0)
+        val total = maxOf(10.1, if (clipes.size == 3) minOf(duracaoFonteUtil, maxOf(11.0, duracao + 0.25)) else duracaoFonteUtil, duracao + if (manterAudio) 0.0 else 0.15)
         val tempo = 1.0
         fun numero(n: Double) = String.format(Locale.ROOT, "%.5f", n)
         val duracaoFalaFinal = (duracao / tempo).coerceAtMost(total)
@@ -259,21 +260,43 @@ internal class VideoRenderEngine(private val contexto: Context) {
                 }
             )
         }
-        val filtroVideo = if (clipes.size == 2) {
-            val durC0 = ((total + overlapFlow) / 2.0).coerceAtLeast(1.5)
-            val durC1 = (total + overlapFlow - durC0).coerceAtLeast(1.5)
-            val offset = (durC0 - overlapFlow).coerceAtLeast(0.5)
-            "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
-                "hue=s=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
-                "tpad=stop_mode=clone:stop_duration=${numero(durC0)},trim=duration=${numero(durC0)}[v0];" +
-                "[1:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
-                "hue=s=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
-                "tpad=stop_mode=clone:stop_duration=${numero(durC1)},trim=duration=${numero(durC1)}[v1];" +
-                "[v0][v1]xfade=transition=smoothleft:duration=${numero(overlapFlow)}:offset=${numero(offset)},format=yuv420p[j]"
-        } else {
-            "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
-                "hue=s=1.06,setsar=1,setpts=PTS-STARTPTS," +
-                "tpad=stop_mode=clone:stop_duration=${numero(total)},trim=duration=${numero(total)}[j]"
+        val filtroVideo = when (clipes.size) {
+            3 -> {
+                val durCada = ((total + 2.0 * overlapFlow) / 3.0).coerceAtLeast(1.5)
+                val durC0 = durCada
+                val durC1 = durCada
+                val durC2 = (total + 2.0 * overlapFlow - durC0 - durC1).coerceAtLeast(1.5)
+                val off1 = (durC0 - overlapFlow).coerceAtLeast(0.5)
+                val off2 = (durC0 + durC1 - 2.0 * overlapFlow).coerceAtLeast(off1 + 0.5)
+                "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
+                    "hue=s=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
+                    "tpad=stop_mode=clone:stop_duration=${numero(durC0)},trim=duration=${numero(durC0)}[v0];" +
+                    "[1:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
+                    "hue=s=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
+                    "tpad=stop_mode=clone:stop_duration=${numero(durC1)},trim=duration=${numero(durC1)}[v1];" +
+                    "[2:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
+                    "hue=s=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
+                    "tpad=stop_mode=clone:stop_duration=${numero(durC2)},trim=duration=${numero(durC2)}[v2];" +
+                    "[v0][v1]xfade=transition=smoothleft:duration=${numero(overlapFlow)}:offset=${numero(off1)},format=yuv420p[j01];" +
+                    "[j01][v2]xfade=transition=slideleft:duration=${numero(overlapFlow)}:offset=${numero(off2)},format=yuv420p[j]"
+            }
+            2 -> {
+                val durC0 = ((total + overlapFlow) / 2.0).coerceAtLeast(1.5)
+                val durC1 = (total + overlapFlow - durC0).coerceAtLeast(1.5)
+                val offset = (durC0 - overlapFlow).coerceAtLeast(0.5)
+                "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
+                    "hue=s=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
+                    "tpad=stop_mode=clone:stop_duration=${numero(durC0)},trim=duration=${numero(durC0)}[v0];" +
+                    "[1:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
+                    "hue=s=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
+                    "tpad=stop_mode=clone:stop_duration=${numero(durC1)},trim=duration=${numero(durC1)}[v1];" +
+                    "[v0][v1]xfade=transition=smoothleft:duration=${numero(overlapFlow)}:offset=${numero(offset)},format=yuv420p[j]"
+            }
+            else -> {
+                "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
+                    "hue=s=1.06,setsar=1,setpts=PTS-STARTPTS," +
+                    "tpad=stop_mode=clone:stop_duration=${numero(total)},trim=duration=${numero(total)}[j]"
+            }
         }
         val filtros = "$filtroVideo;[j]" +
             (if (manterLegendas) "" else "ass=filename=${ass.path}:fontsdir=/system/fonts,") +

@@ -39,11 +39,11 @@ internal object AnaliseVideoProduto {
                 }
 
                 // Amostra os clipes brutos (sem legendas queimadas):
-                // 1 clipe (Gemini): 20%, 50%, 80%; 2 clipes (Flow): 30% e 75% da cena 1 + 50% da cena 2.
-                val amostras: List<Pair<File, Double>> = if (clipes.size == 1) {
-                    listOf(clipes[0] to 0.20, clipes[0] to 0.50, clipes[0] to 0.80)
-                } else {
-                    listOf(clipes[0] to 0.30, clipes[0] to 0.75, clipes[1] to 0.50)
+                // 1 clipe (Gemini): 20%, 50%, 80%; 2 clipes: 30% e 75% da cena 1 + 50% da cena 2; 3 clipes: 50% de cada cena.
+                val amostras: List<Pair<File, Double>> = when {
+                    clipes.size == 1 -> listOf(clipes[0] to 0.20, clipes[0] to 0.50, clipes[0] to 0.80)
+                    clipes.size >= 3 -> listOf(clipes[0] to 0.50, clipes[1] to 0.50, clipes[2] to 0.50)
+                    else -> listOf(clipes[0] to 0.30, clipes[0] to 0.75, clipes[1] to 0.50)
                 }
 
                 val leitores = mutableMapOf<String, Pair<MediaMetadataRetriever, Long>>()
