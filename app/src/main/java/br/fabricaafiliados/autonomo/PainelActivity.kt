@@ -2085,12 +2085,12 @@ class PainelActivity : Tela() {
             (p.titulo ?: p.urlCanonica ?: p.origem).take(85) + sufixo
         }.toTypedArray()
 
-        fun executarImportacao(iniciarProducao: Boolean) {
-            if (iniciarProducao && !exigirModoTrabalho()) return
+        fun executarImportacao(iniciarProducao: Boolean): Boolean {
+            if (iniciarProducao && !exigirModoTrabalho()) return false
             val escolhidos = novos.indices.filter { marcados[it] }.map { novos[it] }
             if (escolhidos.isEmpty()) {
                 aviso("Marque pelo menos um produto para adicionar à fila.")
-                return
+                return false
             }
             tarefas.launch {
                 try {
@@ -2106,20 +2106,13 @@ class PainelActivity : Tela() {
                     aviso("Erro ao salvar fila da loja: ${e.message}")
                 }
             }
+            return true
         }
 
         val tituloResumo = "🏪 ${resultado.nomeLoja} (${novos.size} novos" +
             (if (qtdJaNaFila > 0) ", $qtdJaNaFila já na fila)" else ")")
 
-        AlertDialog.Builder(this)
-            .setTitle(tituloResumo)
-            .setMultiChoiceItems(rotulos, marcados) { _, idx, isChecked ->
-                marcados[idx] = isChecked
-            }
-            .setNegativeButton("Cancelar", null)
-            .setNeutralButton("Adicionar à fila") { _, _ -> executarImportacao(iniciarProducao = false) }
-            .setPositiveButton("Adicionar e começar") { _, _ -> executarImportacao(iniciarProducao = true) }
-            .show()
+        DialogoProdutosLoja.mostrar(this, tituloResumo, rotulos, marcados, ::executarImportacao)
     }
 
     companion object {

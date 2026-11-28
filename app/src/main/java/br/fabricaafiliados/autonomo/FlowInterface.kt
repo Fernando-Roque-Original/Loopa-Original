@@ -798,11 +798,24 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         return candidatosPicker.firstOrNull { svc.raizAlvo(it) != null }
     }
 
-    internal fun ehRecursoValido(n: CandidatoNo): Boolean =
-        n.clickable &&
-            n.contentDesc.endsWith(", 1 item") &&
-            !n.contentDesc.contains("Falhou", true) &&
-            !n.contentDesc.contains("Failed", true)
+    internal fun ehRecursoValido(n: CandidatoNo): Boolean = RecursosFlow.valido(n)
+
+    /** Abre o item registrado, inclusive em grupos, sem usar a referência como resultado. */
+    internal suspend fun abrirRecurso(identidade: String) {
+        val cartao = esperar("O recurso registrado não apareceu no projeto.", 25_000) {
+            ehRecursoValido(it) && RecursosFlow.corresponde(it.contentDesc, identidade)
+        }
+        val grupo = requireNotNull(RecursosFlow.interpretar(cartao.contentDesc))
+        val indice = RecursosFlow.interpretar(identidade)?.quantidade ?: grupo.quantidade
+        tocar(cartao)
+        if (grupo.quantidade > 1) {
+            val opcao = esperar("O Flow não mostrou o item $indice do grupo.", 10_000) { RecursosFlow.opcaoItem(it, indice) }
+            tocar(opcao)
+            esperar("O Flow não confirmou o item $indice do grupo.", 10_000) {
+                RecursosFlow.itemSelecionado(it, indice, grupo.quantidade)
+            }
+        }
+    }
 
     private fun ehBotaoEnviarMidia(n: CandidatoNo): Boolean =
         n.clickable && (
@@ -1277,10 +1290,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
     suspend fun prepararVideoDeStoryboard(promptVideo: String, storyboardDesc: String) {
         svc.atualizarPopupTrabalho("Etapa 2/2 · Preparando vídeo comercial…")
         aceitarAvisoSePresente()
-        val storyboard = esperar("Imagem do Storyboard 2×3 não encontrada no projeto.", 25_000) { n ->
-            n.clickable && (n.contentDesc == storyboardDesc || n.contentDesc.removeSuffix(", 1 item") == storyboardDesc.removeSuffix(", 1 item"))
-        }
-        tocar(storyboard)
+        abrirRecurso(storyboardDesc)
         aceitarAvisoSePresente()
         tocar(esperar("Controle 'Animar' indisponível no Storyboard.", 20_000) {
             it.clickable && (
@@ -1505,9 +1515,9 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
     suspend fun menuDownload(cena: CenaFlowAuto) {
         projeto(cena.projeto, criarSeAusente = false)
         videos()
-        tocar(esperar("O resultado desta cena não apareceu no projeto.") { it.clickable && it.contentDesc == "${cena.resultado}, 1 item" })
+        abrirRecurso(requireNotNull(cena.resultado))
         esperar("O recurso não foi confirmado como vídeo Veo.") {
-            it.contentDesc.startsWith("${cena.resultado}\nVeo") ||
+            it.contentDesc.startsWith("${RecursosFlow.interpretar(cena.resultado.orEmpty())?.titulo ?: cena.resultado}\nVeo") ||
                 it.contentDesc.contains("Veo", true) ||
                 (it.clickable && (it.contentDesc.equals("Mais opções", true) || it.contentDesc.equals("More options", true)))
         }
