@@ -30,7 +30,7 @@ class LinkNoturnoActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!LeituraLinkNoturno.vigente(intent.getStringExtra("chave"))) { finish(); return }
-        setContentView(TextView(this).apply { text = "Obtendo o link do anúncio selecionado…"; textSize = 18f })
+        setContentView(TextView(this).apply { text = "Obtendo o link selecionado…"; textSize = 18f })
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)

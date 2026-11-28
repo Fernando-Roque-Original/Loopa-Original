@@ -65,7 +65,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
     private val desbloqueioReceiver = DesbloqueioReceiver()
     private var desbloqueioRegistrado = false
     private var popupTrabalho: PopupTrabalhoOverlay? = null
-    private val bolhaShopee by lazy { BolhaShopee(this) { enviarProdutoAbertoParaLoopa() } }
+    private val bolhaShopee by lazy { BolhaShopee(this) { enviarPaginaAbertaParaLoopa() } }
     @Volatile private var enviandoDaBolha = false
 
     /** Envios da bolha no dia, para o contador "+ Loopa · N". */
@@ -203,8 +203,8 @@ class ShopeeAutoPosterService : AccessibilityService() {
         }
     }
 
-    /** Toque na bolha: Compartilhar → Copiar Link na página aberta e coloca na fila em espera da Loopa. */
-    private fun enviarProdutoAbertoParaLoopa() {
+    /** Toque na bolha: produto vai para a fila em espera; loja abre seu catálogo para importação. */
+    private fun enviarPaginaAbertaParaLoopa() {
         if (enviandoDaBolha || estaOcupado()) return
         enviandoDaBolha = true
         bolhaShopee.estado("Pegando link…")
@@ -213,36 +213,55 @@ class ShopeeAutoPosterService : AccessibilityService() {
             var sucesso = false
             val mensagem = try {
                 val ui = FlowInterface(this@ShopeeAutoPosterService, pacote)
-                // Página normal do anúncio ou oferta da área de Criadores/Afiliados.
+                // Produto normal/afiliado ou vitrine de loja, com destino definido antes de copiar o link.
                 val limite = SystemClock.elapsedRealtime() + 6_000
-                var pagina = PaginaProdutoShopee.identificar(ui.nos(pacote), tamanhoTela().x)
-                    ?: error("Abra a página de um produto na Shopee e toque de novo.")
-                while (pagina.compartilhar == null && SystemClock.elapsedRealtime() < limite) {
+                var pagina = PaginaBolhaShopee.identificar(ui.nos(pacote), tamanhoTela().x)
+                    ?: error("Abra a página de um produto ou de uma loja na Shopee e toque de novo.")
+                while (pagina.compartilhar == null && pagina.menu == null && SystemClock.elapsedRealtime() < limite) {
                     delay(300)
-                    pagina = PaginaProdutoShopee.identificar(ui.nos(pacote), tamanhoTela().x) ?: pagina
+                    pagina = PaginaBolhaShopee.identificar(ui.nos(pacote), tamanhoTela().x) ?: pagina
                 }
                 val nome = pagina
-                ui.tocar(checkNotNull(pagina.compartilhar) { "Não achei o botão Compartilhar desta página." }, pacote)
+                val compartilhar = pagina.compartilhar ?: run {
+                    ui.tocar(checkNotNull(pagina.menu) { "Não achei o botão Compartilhar desta página." }, pacote)
+                    ui.esperar("A Shopee não mostrou Compartilhar no menu da loja.", 6_000, pacote, PaginaLojaShopee::ehCompartilhar)
+                }
+                ui.tocar(compartilhar, pacote)
                 val copiar = ui.esperar("A Shopee não mostrou Copiar Link.", 10_000, pacote) {
                     it.texto.equals("Copiar Link", true) || it.contentDesc.equals("Copiar Link", true)
                 }
                 ui.tocar(copiar, pacote)
                 val link = LinkShopee.doTexto(LeituraLinkNoturno.ler(this@ShopeeAutoPosterService))
                     ?: error("A Shopee não copiou um link válido.")
+                PaginaBolhaShopee.validarLink(nome.tipo, link)
                 // Fecha a sheet de compartilhar se ela ainda estiver aberta, mantendo o usuário na Shopee.
                 delay(250)
                 val rotulos = ui.nos(pacote).flatMap { listOf(it.texto, it.contentDesc) }
                 if (PoliticaBolhaShopee.sheetCompartilharAberta(rotulos)) {
                     performGlobalAction(GLOBAL_ACTION_BACK)
                 }
-                // Apenas adiciona na fila em espera (AGUARDANDO_INICIO); nunca autoriza nem dispara produção.
-                FilaCompartilhamento.enfileirar(this@ShopeeAutoPosterService, link.toString(), nome.titulo)
-                val item = PainelActivity.processarFilaCompartilhamentoSincrono(this@ShopeeAutoPosterService)
-                val total = enviadosHojePelaBolha(somar = 1)
-                bolhaShopee.contador(total)
-                sucesso = true
-                FabricaLog.i("BolhaShopee", "Produto adicionado à fila em espera pela bolha: $link (postagem ${item?.id})")
-                PoliticaBolhaShopee.mensagemConfirmacao(total)
+                if (nome.tipo == PaginaBolhaShopee.Tipo.LOJA) {
+                    bolhaShopee.ocultar()
+                    startActivity(Intent(this@ShopeeAutoPosterService, PainelActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        putExtra("link_loja", link.toString())
+                        putExtra(PaginaBolhaShopee.EXTRA_BUSCAR_LOJA_DIRETO, true)
+                    })
+                    val total = enviadosHojePelaBolha(somar = 1)
+                    bolhaShopee.contador(total)
+                    sucesso = true
+                    FabricaLog.i("BolhaShopee", "Loja enviada para importação pela bolha.")
+                    "🏪 Loja enviada para importação."
+                } else {
+                    // Apenas adiciona na fila em espera; nunca autoriza nem dispara produção.
+                    FilaCompartilhamento.enfileirar(this@ShopeeAutoPosterService, link.toString(), nome.titulo)
+                    val item = PainelActivity.processarFilaCompartilhamentoSincrono(this@ShopeeAutoPosterService)
+                    val total = enviadosHojePelaBolha(somar = 1)
+                    bolhaShopee.contador(total)
+                    sucesso = true
+                    FabricaLog.i("BolhaShopee", "Produto adicionado à fila em espera pela bolha: $link (postagem ${item?.id})")
+                    PoliticaBolhaShopee.mensagemConfirmacao(total)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

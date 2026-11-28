@@ -1284,8 +1284,11 @@ class PainelActivity : Tela() {
         if (::publicacao.isInitialized && macrosCadastradas.isNotEmpty()) desenharPublicacao(macrosCadastradas)
         val linkLojaPendente = intent?.getStringExtra("link_loja")
         if (!linkLojaPendente.isNullOrBlank()) {
+            val buscarDireto = intent?.getBooleanExtra(PaginaBolhaShopee.EXTRA_BUSCAR_LOJA_DIRETO, false) == true
             intent?.removeExtra("link_loja")
-            abrirImportacaoLoja(linkLojaPendente)
+            intent?.removeExtra(PaginaBolhaShopee.EXTRA_BUSCAR_LOJA_DIRETO)
+            if (buscarDireto) buscarEExibirProdutosLoja(linkLojaPendente)
+            else abrirImportacaoLoja(linkLojaPendente)
         }
         tarefas.launch {
             // Processa fila de compartilhamento se houver (exceto se o TesteAutomatico estiver controlando a fila)

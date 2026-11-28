@@ -40,6 +40,7 @@ internal object PoliticaBolhaShopee {
  * Um toque na página de um produto faz o mesmo que Compartilhar → Loopa:
  * a automação toca em Compartilhar → Copiar Link, lê o link e coloca o
  * anúncio na fila em espera da Loopa, sem sair da Shopee nem iniciar produção.
+ * Na vitrine de uma loja, captura o link e abre o catálogo na Loopa para importar.
  * A bolha pode ser arrastada para cima e para baixo na borda direita.
  */
 internal class BolhaShopee(
@@ -116,7 +117,7 @@ internal class BolhaShopee(
         runCatching { svc.getSystemService(WindowManager::class.java)?.removeViewImmediate(atual) }
     }
 
-    /** Quantos produtos já foram enviados hoje pela bolha. */
+    /** Quantos produtos/lojas já foram enviados hoje pela bolha. */
     fun contador(enviados: Int) = naMain {
         textoPadrao = if (enviados > 0) "＋ Loopa · $enviados" else "＋ Loopa"
         view?.text = textoPadrao
