@@ -27,10 +27,50 @@ internal class VideoRenderEngine(private val contexto: Context) {
         return renderizarComAudio(imagens, roteiro, wav, pasta)
     }
 
-    internal suspend fun renderizarComAudio(imagens: List<File>, roteiro: String, wav: File, pasta: File): File {
+    suspend fun renderizarComVozExterna(
+        imagens: List<File>,
+        roteiro: String,
+        fonteAudio: File,
+        pasta: File,
+        comLegendas: Boolean = false,
+        adicionarTrilhaInstrumental: Boolean = false,
+    ): File {
+        VolumeAutomacao.zerar(contexto)
+        require(fonteAudio.isFile && fonteAudio.length() > 0L) { "Vídeo ou áudio de origem indisponível." }
+        val temAudio = FFprobeKit.getMediaInformation(fonteAudio.path).mediaInformation?.streams?.any {
+            it.type == "audio"
+        } == true
+        check(temAudio) { "O vídeo do Gemini não contém faixa de áudio para usar na montagem local." }
+        val wavExtraido = File(pasta, "voz-gemini.wav")
+        ffmpeg(listOf(
+            "-nostdin", "-y", "-i", fonteAudio.path,
+            "-vn", "-acodec", "pcm_s16le", "-ar", "48000", "-ac", "2",
+            wavExtraido.path,
+        ))
+        trechos = emptyList()
+        return renderizarComAudio(
+            imagens = imagens,
+            roteiro = roteiro,
+            wav = wavExtraido,
+            pasta = pasta,
+            comLegendas = comLegendas,
+            removerSilencio = false,
+            adicionarTrilhaInstrumental = adicionarTrilhaInstrumental,
+        )
+    }
+
+    internal suspend fun renderizarComAudio(
+        imagens: List<File>,
+        roteiro: String,
+        wav: File,
+        pasta: File,
+        comLegendas: Boolean = true,
+        removerSilencio: Boolean = true,
+        adicionarTrilhaInstrumental: Boolean = true,
+    ): File {
         require(imagens.size in 1..3 && imagens.all(File::isFile))
-        val semSilencio = if (trechos.isNotEmpty()) wav else File(pasta, "fala-ativa.wav")
-        if (trechos.isEmpty()) ffmpeg(listOf("-nostdin", "-y", "-i", wav.path, "-af",
+        val semSilencio = if (!removerSilencio || trechos.isNotEmpty()) wav else File(pasta, "fala-ativa.wav")
+        if (removerSilencio && trechos.isEmpty()) ffmpeg(listOf("-nostdin", "-y", "-i", wav.path, "-af",
             "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-48dB," +
                 "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-48dB,areverse",
             "-c:a", "pcm_s16le", semSilencio.path))
@@ -42,29 +82,34 @@ internal class VideoRenderEngine(private val contexto: Context) {
         val totalStr = String.format(Locale.ROOT, "%.2f", total)
 
         val saida = File(pasta, "video.mp4")
-        val trechosLegenda = trechos.ifEmpty {
-            val env = SincronizadorLegendaVoz.analisarWav(semSilencio)
-            listOf(
-                TrechoSincronizado(
-                    texto = roteiro,
-                    clima = ClimaCena.PROCESSO,
-                    duracaoTotalSeg = duracao,
-                    inicioFalaSeg = env?.inicioFalaSeg ?: 0.0,
-                    fimFalaSeg = env?.fimFalaSeg ?: duracao,
-                    pausasInternasSeg = env?.pausasInternasSeg.orEmpty(),
+        val filtroAss = if (comLegendas) {
+            val trechosLegenda = trechos.ifEmpty {
+                val env = SincronizadorLegendaVoz.analisarWav(semSilencio)
+                listOf(
+                    TrechoSincronizado(
+                        texto = roteiro,
+                        clima = ClimaCena.PROCESSO,
+                        duracaoTotalSeg = duracao,
+                        inicioFalaSeg = env?.inicioFalaSeg ?: 0.0,
+                        fimFalaSeg = env?.fimFalaSeg ?: duracao,
+                        pausasInternasSeg = env?.pausasInternasSeg.orEmpty(),
+                    )
                 )
-            )
-        }
-        val legenda = File(pasta, "legenda.ass").apply {
-            writeText(
-                LegendasAss.gerarSincronizado(
-                    trechos = trechosLegenda,
-                    fechamento = true,
-                    centesimosVideo = (total * 100).toInt(),
+            }
+            val legenda = File(pasta, "legenda.ass").apply {
+                writeText(
+                    LegendasAss.gerarSincronizado(
+                        trechos = trechosLegenda,
+                        fechamento = true,
+                        centesimosVideo = (total * 100).toInt(),
+                    )
                 )
-            )
+            }
+            val caminhoAss = legenda.path.also { require(it.matches(Regex("[a-zA-Z0-9/_.-]+"))) }
+            "ass=filename=$caminhoAss:fontsdir=/system/fonts,"
+        } else {
+            ""
         }
-        val caminhoAss = legenda.path.also { require(it.matches(Regex("[a-zA-Z0-9/_.-]+"))) }
         val camadas = MotionDesignLocal.prepararCamadas(imagens, pasta)
         val planoCenas = RitmoCenas.planejar(imagens.size, total)
         fun num(v: Double) = String.format(Locale.ROOT, "%.5f", v)
@@ -102,7 +147,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
         } else null
 
         val fadeOutSt = (total - 0.22).coerceAtLeast(0.5)
-        val filtroFinal = "[0:v]fps=30,setpts=PTS-STARTPTS,ass=filename=$caminhoAss:fontsdir=/system/fonts," +
+        val filtroFinal = "[0:v]fps=30,setpts=PTS-STARTPTS,$filtroAss" +
             "fade=t=out:st=${num(fadeOutSt)}:d=0.22[v];" +
             "[1:a]atempo=${num(tempo)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000," +
             "alimiter=limit=0.84:level=false,apad,atrim=duration=${num(total)}[a]"
@@ -134,7 +179,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
         }
         arquivosCena.forEach { it.delete() }
         verificarSaida(saida)
-        return adicionarTrilha(saida, pasta, roteiro)
+        return if (adicionarTrilhaInstrumental) adicionarTrilha(saida, pasta, roteiro) else saida
     }
 
     /** Encadeia cenas 2 a 2 com `xfade`, mantendo no máximo 2 decodificadores simultâneos em RAM. */

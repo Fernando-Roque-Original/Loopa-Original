@@ -1,7 +1,7 @@
 package br.fabricaafiliados.autonomo
 
 internal object MetodoGeracao {
-    val opcoes = listOf("padrao", "gemini", "flow", "local")
+    val opcoes = listOf("padrao", "gemini", "flow", OrdemGeracao.MOTOR_LOCAL_GEMINI, "local")
     fun opcoesAtivas(desativados: Set<String>): List<String> =
         listOf("padrao") + OrdemGeracao.motores.filter { it !in desativados }.ifEmpty { listOf("local") }
     fun especifico(valor: String?): String? {

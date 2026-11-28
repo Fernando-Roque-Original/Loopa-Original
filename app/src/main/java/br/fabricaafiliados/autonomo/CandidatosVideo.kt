@@ -112,7 +112,7 @@ internal object CandidatosVideo {
         arquivoOrigem.copyTo(destino, overwrite = true)
 
         val nomeMotor = OrdemGeracao.nome(motor)
-        val rotulo = if (motor == "local" || motor == "importado") {
+        val rotulo = if (motor == "local" || motor == "importado" || motor == OrdemGeracao.MOTOR_LOCAL_GEMINI) {
             if (tentativa > 1) "$nomeMotor · Versão $tentativa" else nomeMotor
         } else {
             "$nomeMotor · Tentativa $tentativa"

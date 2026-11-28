@@ -73,7 +73,8 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             val base = FotosBase.Conjunto.de(item.fotosBase)
             val foto = (base.usadas + base.aprovadas).map(::File).firstOrNull(File::isFile)
                 ?: error("Foto real do produto indisponível.")
-            val referencias = if (pacote.motor == "gemini" || pacote.referenciasMultiplas) ReferenciasGemini.selecionar(base) else listOf(foto)
+            val ehLocalGemini = pacote.motor == OrdemGeracao.MOTOR_LOCAL_GEMINI
+            val referencias = if (OrdemGeracao.usaGemini(pacote.motor) || pacote.referenciasMultiplas) ReferenciasGemini.selecionar(base) else listOf(foto)
             val produtoObj = dao.produto(item.produtoId)
             val tituloProduto = produtoObj?.titulo.orEmpty()
 
@@ -81,7 +82,9 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                 else (0 until pacote.prompts.size).map { FlowRepositorio.clipe(c, id, it) }
 
             // Analisa os clipes BRUTOS antes de queimar legendas (evita falso-positivo por texto da legenda sobre o produto).
-            val parecer = if (pacote.motor == "local") null else
+            // Em local_gemini o vídeo do Gemini é descartado (fica apenas a voz sobre as fotos reais do anúncio),
+            // então não há necessidade de reprovar quadros visuais do Gemini.
+            val parecer = if (pacote.motor == "local" || ehLocalGemini) null else
                 AnaliseVideoProduto.conferirClipes(c, clipesBrutos, referencias, tituloProduto)
             val semFallbackLocal = item.metodoGeracao != null || !FlowRepositorio.ativo(c, "local")
             val acaoRevisao = parecer?.let { RevisaoVisual.decidir(it, pacote.correcoesVisuais, semFallbackLocal) }
@@ -106,22 +109,38 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             // Sempre monta o vídeo com produto + áudio/legendas (mesmo se a IA reprovou)
             // para que o operador possa assistir e escolher qualquer versão gerada na conferência.
             val usarVozNativaGemini = pacote.motor == "gemini" && pacote.vozNoGemini
-            val bruto = if (pacote.motor == "local") {
-                val fotos = base.usadas.map(::File).filter(File::isFile)
-                    .ifEmpty { base.aprovadas.map(::File).filter(File::isFile).take(3) }
-                check(fotos.isNotEmpty()) { "Fotos de base indisponíveis para montagem local." }
-                render.renderizar(fotos, item.roteiro.orEmpty(), pasta, cenas)
-            } else {
-                render.montarClipesFlow(
-                    clipes = clipesBrutos,
-                    roteiro = item.roteiro.orEmpty(),
-                    pasta = pasta,
-                    manterAudio = usarVozNativaGemini,
-                    // Quando mantém a voz nativa do Gemini, não queima legenda do roteiro escrito para
-                    // impedir divergência entre o texto na tela e a fala gerada pelo modelo.
-                    manterLegendas = usarVozNativaGemini,
-                    cenas = cenas,
-                )
+            val bruto = when {
+                pacote.motor == "local" -> {
+                    val fotos = base.usadas.map(::File).filter(File::isFile)
+                        .ifEmpty { base.aprovadas.map(::File).filter(File::isFile).take(3) }
+                    check(fotos.isNotEmpty()) { "Fotos de base indisponíveis para montagem local." }
+                    render.renderizar(fotos, item.roteiro.orEmpty(), pasta, cenas)
+                }
+                ehLocalGemini -> {
+                    val fotos = base.usadas.map(::File).filter(File::isFile)
+                        .ifEmpty { base.aprovadas.map(::File).filter(File::isFile).take(3) }
+                    check(fotos.isNotEmpty()) { "Fotos de base indisponíveis para montagem local com voz do Gemini." }
+                    render.renderizarComVozExterna(
+                        imagens = fotos,
+                        roteiro = item.roteiro.orEmpty(),
+                        fonteAudio = clipesBrutos.single(),
+                        pasta = pasta,
+                        comLegendas = false,
+                        adicionarTrilhaInstrumental = false,
+                    )
+                }
+                else -> {
+                    render.montarClipesFlow(
+                        clipes = clipesBrutos,
+                        roteiro = item.roteiro.orEmpty(),
+                        pasta = pasta,
+                        manterAudio = usarVozNativaGemini,
+                        // Quando mantém a voz nativa do Gemini, não queima legenda do roteiro escrito para
+                        // impedir divergência entre o texto na tela e a fala gerada pelo modelo.
+                        manterLegendas = usarVozNativaGemini,
+                        cenas = cenas,
+                    )
+                }
             }
             val video = render.incorporarProduto(bruto, foto, pasta)
             val sha = render.hash(video)
@@ -171,6 +190,8 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             val totalCandidatos = CandidatosVideo.listar(c, id).size
             val avisoOpcoes = if (totalCandidatos > 1) " ($totalCandidatos opções de vídeo disponíveis na conferência)" else ""
             val detalhe = when {
+                ehLocalGemini ->
+                    "Montagem local com fotos reais e voz do Gemini (sem legenda).$avisoOpcoes"
                 seguirSemAnaliseIa ->
                     "Análise visual por IA indisponível; vídeo montado para sua conferência manual.$avisoOpcoes"
                 acaoRevisao == AcaoRevisaoVisual.PARAR && parecer != null ->

@@ -35,12 +35,47 @@ internal object RemontagemVoz {
         }
         FilaLocal.atualizarAlarme(c)
     }
+
+    fun fonteAudioGemini(c: Context, id: Long): File? {
+        val pacote = FlowRepositorio.carregar(c, id)
+        if (pacote != null && OrdemGeracao.usaGemini(pacote.motor)) {
+            val clipe = FlowRepositorio.clipe(c, id, 0)
+            if (clipe.isFile && clipe.length() > 0L) return clipe
+        }
+        return CandidatosVideo.listar(c, id)
+            .lastOrNull { OrdemGeracao.usaGemini(it.motor) && File(it.arquivo).isFile && File(it.arquivo).length() > 0L }
+            ?.let { File(it.arquivo) }
+    }
+
+    suspend fun iniciarComVozGemini(c: Context, id: Long) = withContext(Dispatchers.IO) {
+        check(ShopeeAutoPosterService.instancia?.estaOcupado() != true) { "Aguarde a automação terminar." }
+        val dao = FabricaDb.obter(c).dao()
+        val item = requireNotNull(dao.postagem(id))
+        check(item.estado in estadosPermitidos) { "A postagem mudou. Abra a conferência novamente." }
+        check((FotosBase.Conjunto.de(item.fotosBase).usadas + FotosBase.Conjunto.de(item.fotosBase).aprovadas)
+            .any(FotosBase::existe)) { "Fotos reais indisponíveis." }
+        val fonte = fonteAudioGemini(c, id) ?: error("Nenhum vídeo do Gemini disponível para extrair a voz.")
+        check(dao.mudarEstado(id, item.estado, Estado.IMPORTANDO_VIDEO.name,
+            "Montando vídeo local com a voz do Gemini (sem legenda)…", System.currentTimeMillis()) == 1)
+        try {
+            val req = OneTimeWorkRequestBuilder<RemontagemVozWorker>()
+                .setInputData(workDataOf("id" to id, "fonte_audio_gemini" to fonte.absolutePath))
+                .build()
+            WorkManager.getInstance(c).enqueueUniqueWork("remontar-voz-$id", ExistingWorkPolicy.REPLACE, req).result.get()
+        } catch (e: Exception) {
+            dao.mudarEstado(id, Estado.IMPORTANDO_VIDEO.name, item.estado, "Não foi possível iniciar a montagem com voz do Gemini.", System.currentTimeMillis())
+            throw e
+        }
+        FilaLocal.atualizarAlarme(c)
+    }
 }
 
 class RemontagemVozWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val c = applicationContext
         val id = inputData.getLong("id", 0)
+        val fonteAudioGemini = inputData.getString("fonte_audio_gemini")?.takeIf { it.isNotBlank() }
+        val usarVozGemini = fonteAudioGemini != null
         val dao = FabricaDb.obter(c).dao()
         val item = dao.postagem(id)?.takeIf { it.estado == Estado.IMPORTANDO_VIDEO.name } ?: return@withContext Result.success()
         val pasta = File(c.cacheDir, "remontar-voz-$id").apply { mkdirs() }
@@ -49,25 +84,42 @@ class RemontagemVozWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, 
         try {
             FilaLocal.canais(c)
             val n = NotificationCompat.Builder(c, FilaLocal.CH_EXEC).setSmallIcon(android.R.drawable.ic_menu_slideshow)
-                .setContentTitle("Aplicando voz ao anúncio").setOngoing(true).build()
+                .setContentTitle(if (usarVozGemini) "Montagem local com voz do Gemini" else "Aplicando voz ao anúncio")
+                .setOngoing(true).build()
             setForeground(ForegroundInfo(11300 + (id % 900).toInt(), n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
             val base = FotosBase.Conjunto.de(item.fotosBase)
             val fotos = base.usadas.map(::File).filter(File::isFile)
                 .ifEmpty { base.aprovadas.map(::File).filter(File::isFile).take(3) }
             val roteiro = item.roteiro.orEmpty()
             val render = VideoRenderEngine(c)
-            val video = render.incorporarProduto(render.renderizar(fotos, roteiro, pasta,
-                NarracaoRepositorio.carregar(c, id, roteiro)), fotos.first(), pasta)
+            val bruto = if (usarVozGemini) {
+                render.renderizarComVozExterna(
+                    imagens = fotos,
+                    roteiro = roteiro,
+                    fonteAudio = File(requireNotNull(fonteAudioGemini)),
+                    pasta = pasta,
+                    comLegendas = false,
+                    adicionarTrilhaInstrumental = false,
+                )
+            } else {
+                render.renderizar(fotos, roteiro, pasta, NarracaoRepositorio.carregar(c, id, roteiro))
+            }
+            val video = render.incorporarProduto(bruto, fotos.first(), pasta)
             val sha = render.hash(video)
             check(dao.postagem(id)?.estado == Estado.IMPORTANDO_VIDEO.name) { "Postagem removida." }
+            val motorCandidato = if (usarVozGemini) OrdemGeracao.MOTOR_LOCAL_GEMINI else "local"
             runCatching {
-                CandidatosVideo.registrar(c, id, "local", video, sha, aprovadoIa = null, motivoIa = null, selecionado = true)
+                CandidatosVideo.registrar(c, id, motorCandidato, video, sha, aprovadoIa = null, motivoIa = null, selecionado = true)
             }.onFailure { FabricaLog.w("CandidatosVideo", "Falha ao registrar remontagem local da postagem $id: ${it.message}") }
-            uri = render.exportar(video, "FAB-$id-VOZ.mp4")
-            check(dao.salvarVideoImportado(id, uri.toString(), sha, System.currentTimeMillis(),
-                "Vídeo remontado com fotos reais, voz offline e climas por cena. Confira antes de aprovar.") == 1)
+            uri = render.exportar(video, if (usarVozGemini) "FAB-$id-LOCAL-GEMINI.mp4" else "FAB-$id-VOZ.mp4")
+            val detalhe = if (usarVozGemini) {
+                "Montagem local com fotos reais e voz do Gemini (sem legenda). Confira antes de aprovar."
+            } else {
+                "Vídeo remontado com fotos reais, voz offline e climas por cena. Confira antes de aprovar."
+            }
+            check(dao.salvarVideoImportado(id, uri.toString(), sha, System.currentTimeMillis(), detalhe) == 1)
             salvo = true
-            ConclusaoVideo.notificar(c, id, "local")
+            ConclusaoVideo.notificar(c, id, motorCandidato)
             Result.success()
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {

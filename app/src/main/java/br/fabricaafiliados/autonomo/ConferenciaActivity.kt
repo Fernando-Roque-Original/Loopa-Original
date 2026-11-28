@@ -326,6 +326,19 @@ class ConferenciaActivity : Tela() {
             }
         }
 
+        if (atual.estado in RemontagemVoz.estadosPermitidos && RemontagemVoz.fonteAudioGemini(this, atual.id) != null) {
+            cardVideo.botaoSecundario("🎙️ Montagem local com a voz deste Gemini (sem legenda)") {
+                tarefas.launch {
+                    runCatching { RemontagemVoz.iniciarComVozGemini(this@ConferenciaActivity, atual.id) }
+                        .onSuccess {
+                            aviso("Montagem local com a voz do Gemini iniciada (sem legenda). Aguarde o aviso.")
+                            finish()
+                        }
+                        .onFailure { aviso(it.message ?: "Não foi possível montar com a voz do Gemini.") }
+                }
+            }
+        }
+
         if (atual.estado in ImportacaoVideo.estadosPermitidos && !atual.roteiro.isNullOrBlank()) {
             cardVideo.botaoSecundario("📁 Usar um vídeo do celular no lugar") {
                 if (ShopeeAutoPosterService.instancia?.estaOcupado() == true) {

@@ -102,7 +102,7 @@ internal object FlowRepositorio {
         if (!f.isFile) return@synchronized null
         runCatching {
             val o = JSONObject(f.readText()); val a = o.getJSONArray("prompts")
-            require(a.length() == if (o.optString("motor", "flow") == "gemini") 1 else 2)
+            require(a.length() == if (OrdemGeracao.usaGemini(o.optString("motor", "flow"))) 1 else 2)
             PacoteFlow(
                 id = id,
                 versao = o.getLong("versao"),
@@ -135,7 +135,7 @@ internal object FlowRepositorio {
         motoresReprovados: List<String> = emptyList(),
         aplicarCorrecoesNoPrompt: Boolean = true,
     ): PacoteFlow = synchronized(trava) {
-        val gemini = motor == "gemini"
+        val gemini = OrdemGeracao.usaGemini(motor)
         val prompts = PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro)
         val correcoesPrompt = if (aplicarCorrecoesNoPrompt) correcoesVisuais else emptyList()
         val promptsCorrigidos = (if (gemini) listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz)) else prompts).map { PromptFlow.corrigir(it, correcoesPrompt) }

@@ -47,7 +47,8 @@ internal object RevisaoVisual {
         } else {
             val ordemEfetiva = pacote.ordem.ifEmpty { FlowRepositorio.ordem(c) }
             proximoMotorFallback(ordemEfetiva, pacote.motor, pacote.motoresReprovados) { motor ->
-                OrdemGeracao.motivoIndisponivel(c, motor) == null
+                !(pacote.motor == "gemini" && motor == OrdemGeracao.MOTOR_LOCAL_GEMINI) &&
+                    OrdemGeracao.motivoIndisponivel(c, motor) == null
             }
         }
         val trocouMotor = destino != pacote.motor

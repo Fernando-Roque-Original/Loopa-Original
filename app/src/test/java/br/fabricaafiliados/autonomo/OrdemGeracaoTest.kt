@@ -5,13 +5,16 @@ import org.junit.Test
 
 class OrdemGeracaoTest {
     @Test fun migracaoPreservaPreferenciaECompletaSemDuplicar() {
-        assertEquals(listOf("flow", "gemini", "local"), OrdemGeracao.normalizar(emptyList(), "flow"))
-        assertEquals(listOf("local", "gemini", "flow"), OrdemGeracao.normalizar(listOf("local", "local", "invalido")))
+        assertEquals(listOf("flow", "gemini", "local_gemini", "local"), OrdemGeracao.normalizar(emptyList(), "flow"))
+        assertEquals(listOf("local", "gemini", "flow", "local_gemini"), OrdemGeracao.normalizar(listOf("local", "local", "invalido")))
+        assertTrue(OrdemGeracao.usaGemini("gemini"))
+        assertTrue(OrdemGeracao.usaGemini("local_gemini"))
+        assertFalse(OrdemGeracao.usaGemini("local"))
     }
     @Test fun desativarMetodoRemoveDaOrdemEMantemAoMenosUmAtivo() {
-        assertEquals(listOf("gemini", "local"), OrdemGeracao.normalizar(listOf("flow", "gemini", "local"), desativados = setOf("flow")))
-        assertEquals(listOf("local"), OrdemGeracao.normalizar(listOf("gemini", "flow"), desativados = setOf("gemini", "flow")))
-        assertEquals(listOf("local"), OrdemGeracao.normalizar(emptyList(), desativados = setOf("gemini", "flow", "local")))
+        assertEquals(listOf("gemini", "local", "local_gemini"), OrdemGeracao.normalizar(listOf("flow", "gemini", "local"), desativados = setOf("flow")))
+        assertEquals(listOf("local"), OrdemGeracao.normalizar(listOf("gemini", "flow"), desativados = setOf("gemini", "flow", "local_gemini")))
+        assertEquals(listOf("local"), OrdemGeracao.normalizar(emptyList(), desativados = setOf("gemini", "flow", "local_gemini", "local")))
     }
     @Test fun envioIncertoGeracaoEDownloadNaoAutorizamAlternancia() {
         val cena = CenaFlowAuto(0, "teste")

@@ -6,8 +6,16 @@ import java.text.Normalizer
 import java.util.Locale
 
 internal object OrdemGeracao {
-    val motores = listOf("gemini", "flow", "local")
-    fun nome(motor: String) = when (motor) { "gemini" -> "Gemini"; "flow" -> "Flow"; "importado" -> "Vídeo importado"; else -> "Montagem local" }
+    const val MOTOR_LOCAL_GEMINI = "local_gemini"
+    val motores = listOf("gemini", "flow", MOTOR_LOCAL_GEMINI, "local")
+    fun usaGemini(motor: String): Boolean = motor == "gemini" || motor == MOTOR_LOCAL_GEMINI
+    fun nome(motor: String) = when (motor) {
+        "gemini" -> "Gemini"
+        "flow" -> "Flow"
+        MOTOR_LOCAL_GEMINI -> "Local + voz Gemini"
+        "importado" -> "Vídeo importado"
+        else -> "Montagem local"
+    }
     fun normalizar(ordem: List<String>, preferido: String = "gemini", desativados: Set<String> = emptySet()): List<String> {
         val habilitados = motores.filter { it !in desativados }.ifEmpty { listOf("local") }
         return (ordem.filter { it in habilitados }.ifEmpty { listOf(preferido).filter { it in habilitados } } + habilitados).distinct()
@@ -16,13 +24,13 @@ internal object OrdemGeracao {
     fun motivoIndisponivel(c: Context, motor: String): String? {
         if (!FlowRepositorio.ativo(c, motor)) return "${nome(motor)} está desativado nas configurações."
         if (motor == "local") return null
-        if (motor == "gemini") {
+        if (usaGemini(motor)) {
             if (ContasGemini.disponivel(c) == null) {
                 CotaGemini.resumoEspera(c)?.let { return "$it." }
                 if (ContasGemini.configuradas(c).isNotEmpty()) return "Todas as contas Gemini estão aguardando renovação da cota."
             }
         }
-        val pacote = if (motor == "gemini") "com.google.android.apps.bard" else FlowRepositorio.PACOTE_GOOGLE
+        val pacote = if (usaGemini(motor)) "com.google.android.apps.bard" else FlowRepositorio.PACOTE_GOOGLE
         if (c.packageManager.getLaunchIntentForPackage(pacote) == null) return "${nome(motor)} não está instalado ou está desativado."
         if (!Conectividade.online(c)) return "Sem conexão com a internet para ${nome(motor)}."
         return null
@@ -43,7 +51,7 @@ internal object OrdemGeracao {
                 val motivo = motivoIndisponivel(svc, pacote.motor)
                 check(motivo == null) { motivo.orEmpty() }
                 when (pacote.motor) {
-                    "gemini" -> GeminiAutomatico.executar(svc, id)
+                    "gemini", MOTOR_LOCAL_GEMINI -> GeminiAutomatico.executar(svc, id)
                     "local" -> FlowRepositorio.montar(svc, id)
                     else -> FlowAutomatico.executar(svc, id)
                 }

@@ -39,7 +39,7 @@ internal object GeminiAutomatico {
 
     internal suspend fun alternarConta(c: Context, dao: FabricaDao, pacote: PacoteFlow): PacoteFlow? {
         val sessao = FlowAutoStore.obter(c, pacote.id) ?: return null
-        if (pacote.motor != "gemini" || sessao.versaoPacote != pacote.versao || sessao.cancelada ||
+        if (!OrdemGeracao.usaGemini(pacote.motor) || sessao.versaoPacote != pacote.versao || sessao.cancelada ||
             !OrdemGeracao.podeAlternar(sessao.cenas)) return null
         val conta = ContasGemini.vinculada(c, pacote) ?: return null
         val tentadas = (pacote.contasGeminiTentadas + conta).distinct()
@@ -49,14 +49,14 @@ internal object GeminiAutomatico {
         FlowRepositorio.arquivarTentativa(c, pacote)
         val novo = FlowRepositorio.preparar(c, pacote.id, dao.produto(item.produtoId)?.titulo.orEmpty(),
             ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(), pacote.visual, pacote.direcaoVoz),
-            "gemini", pacote.ordem, pacote.indisponiveis, tentadas, pacote.correcoesVisuais)
+            pacote.motor, pacote.ordem, pacote.indisponiveis, tentadas, pacote.correcoesVisuais)
         FlowAutoStore.iniciar(c, novo)
         return novo
     }
 
     private suspend fun executarConta(svc: ShopeeAutoPosterService, id: Long) {
         val pacote = requireNotNull(FlowRepositorio.carregar(svc, id))
-        require(pacote.motor == "gemini" && pacote.prompts.size == 1)
+        require(OrdemGeracao.usaGemini(pacote.motor) && pacote.prompts.size == 1)
         val dao = FabricaDb.obter(svc).dao()
         val ui = FlowInterface(svc, PACOTE)
         var sessao = FlowAutoStore.iniciar(svc, pacote)

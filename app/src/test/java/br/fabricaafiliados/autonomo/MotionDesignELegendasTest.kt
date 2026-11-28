@@ -80,4 +80,20 @@ class MotionDesignELegendasTest {
         assertFalse(cena.contains("zoompan"))
         assertFalse(cena.contains("color=black"))
     }
+
+    @Test fun fundoLocalPercorreImagemEmDiagonaisEHorizontaisSemZoompan() {
+        assertTrue("Fundo deve ter folga horizontal >= 500px para pan contínuo", MotionDesignLocal.BG_LARGURA >= 1580)
+        assertTrue("Fundo deve ter folga vertical >= 900px para pan diagonal", MotionDesignLocal.BG_ALTURA >= 2820)
+        val trajetorias = (0 until 6).map { MotionDesignLocal.expressaoPanFundo(it, 2.4) }
+        // Todas as 6 cenas alternam trajetórias distintas (diagonais + horizontais)
+        assertEquals(6, trajetorias.toSet().size)
+        // Cena 0: diagonal ↘ percorre X e Y monotonicamente com min(t/dur,1)
+        assertTrue(trajetorias[0].first.contains("min(t/2.40000,1)"))
+        assertTrue(trajetorias[0].second.contains("min(t/2.40000,1)"))
+        // Cena 1: horizontal → percorre X mantendo Y fixo
+        assertTrue(trajetorias[1].first.contains("min(t/2.40000,1)"))
+        assertFalse(trajetorias[1].second.contains("t/"))
+        // Cena 2: diagonal ↙ inverte direção horizontal (1-min(...))
+        assertTrue(trajetorias[2].first.contains("1-min(t/2.40000,1)"))
+    }
 }

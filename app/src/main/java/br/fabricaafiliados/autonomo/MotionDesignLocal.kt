@@ -134,8 +134,10 @@ internal object PlanejamentoAudioLocal {
  * - Faixa diagonal de brilho (light sweep) para animação sobre o produto
  */
 internal object MotionDesignLocal {
-    const val BG_LARGURA = 1224
-    const val BG_ALTURA = 2176
+    const val BG_LARGURA = 1620
+    const val BG_ALTURA = 2880
+    private const val BG_PAN_MAX_X = BG_LARGURA - 1080
+    private const val BG_PAN_MAX_Y = BG_ALTURA - 1920
     private const val CARD_MAX_LARGURA = 876
     private const val CARD_MAX_ALTURA = 1020
     private const val CARD_PADDING = 72
@@ -143,6 +145,29 @@ internal object MotionDesignLocal {
 
     internal data class CamadaSlide(val fundo: File, val card: File)
     internal data class PacoteCamadas(val slides: List<CamadaSlide>, val brilho: File)
+
+    /**
+     * Calcula a trajetória contínua (estilo Ken Burns / pan de câmera) percorrendo a foto
+     * meio borrada do anúncio no fundo: diagonais e varreduras horizontais alternadas por cena,
+     * sempre dentro dos limites de [BG_LARGURA]x[BG_ALTURA] (sem bordas pretas nem zoompan trêmulo).
+     */
+    internal fun expressaoPanFundo(indiceCena: Int, duracaoSeg: Double): Pair<String, String> {
+        val d = String.format(Locale.ROOT, "%.5f", duracaoSeg.coerceAtLeast(0.2))
+        val p = "min(t/$d,1)"
+        val mx = BG_PAN_MAX_X // 540px de curso horizontal
+        val yMargem = 120
+        val yCurso = (BG_PAN_MAX_Y - yMargem * 2).coerceAtLeast(120) // 720px de curso vertical
+        val yFim = yMargem + yCurso
+        val yCentro = BG_PAN_MAX_Y / 2
+        return when (indiceCena.coerceAtLeast(0) % 6) {
+            0 -> "$mx*$p" to "$yMargem+$yCurso*$p"                 // Diagonal ↘ (topo-esq → baixo-dir)
+            1 -> "$mx*$p" to "$yCentro"                            // Horizontal → (esquerda → direita)
+            2 -> "$mx*(1-$p)" to "$yMargem+$yCurso*$p"             // Diagonal ↙ (topo-dir → baixo-esq)
+            3 -> "$mx*(1-$p)" to "${yCentro - 40}"                 // Horizontal ← (direita → esquerda)
+            4 -> "$mx*$p" to "$yFim-$yCurso*$p"                    // Diagonal ↗ (baixo-esq → topo-dir)
+            else -> "$mx*(1-$p)" to "$yFim-$yCurso*$p"             // Diagonal ↖ (baixo-dir → topo-esq)
+        }
+    }
 
     fun prepararCamadas(imagens: List<File>, pasta: File): PacoteCamadas {
         val slides = imagens.mapIndexed { idx, foto ->
@@ -180,15 +205,16 @@ internal object MotionDesignLocal {
             partes += "[$idxBrilho:v]split=$n$saidasBrilho"
         }
 
+        val durSlideMedia = (duracaoTotalSeg / n.coerceAtLeast(1)).coerceAtLeast(1.5)
         for (i in 0 until n) {
             val bgIn = i * 2
             val cardIn = i * 2 + 1
             val shIn = if (n > 1) "[sh$i]" else "[$idxBrilho:v]"
-            val fase = String.format(Locale.ROOT, "%.2f", i * 1.7)
             val dir = if (i % 2 == 0) "1" else "-1"
+            val (panX, panY) = expressaoPanFundo(i, durSlideMedia)
 
-            // 1. Fundo bokeh em paralaxe lenta (sem zoompan trêmulo e sem bordas pretas)
-            partes += "[$bgIn:v]crop=1080:1920:x='72+52*sin(2*PI*t/6.0+$fase)':y='128+58*cos(2*PI*t/7.5+$fase)',setsar=1[bg$i]"
+            // 1. Fundo meio borrado percorrendo a foto do anúncio (diagonal / horizontal, sem zoompan trêmulo)
+            partes += "[$bgIn:v]crop=1080:1920:x='$panX':y='$panY',setsar=1[bg$i]"
 
             // 2. Foto completa já na posição final desde t=0; apenas deslocamento sutil sem zoom.
             partes += "[bg$i][$cardIn:v]overlay=" +
@@ -241,13 +267,13 @@ internal object MotionDesignLocal {
      * SIGKILL pelo lowmemorykiller (~1,9 GB) em aparelhos de 4 GB. Renderizar cada cena curta
      * isoladamente e depois encadear em pares reduz o pico de memória para ~80–120 MB.
      *
-     * Varia a coreografia do card e a paralaxe do fundo por cena para dar dinamismo editorial
-     * mantendo a foto inteira e nítida desde t=0.
+     * O fundo percorre a foto meio borrada do anúncio (diagonal / esquerda→direita / direita→esquerda),
+     * enquanto o card do produto permanece inteiro e nítido em destaque desde t=0.
      */
     fun montarFiltroCena(indiceFoto: Int, duracaoSeg: Double, indiceCena: Int = indiceFoto): String {
         require(indiceFoto >= 0 && duracaoSeg.isFinite() && duracaoSeg > 0.0)
         fun num(v: Double) = String.format(Locale.ROOT, "%.5f", v)
-        val fase = String.format(Locale.ROOT, "%.2f", (indiceCena * 1.85 + indiceFoto * 0.9))
+        val (panX, panY) = expressaoPanFundo(indiceCena, duracaoSeg)
         val dir = if (indiceCena % 2 == 0) "1" else "-1"
         val (exprX, exprY) = when (indiceCena % 3) {
             0 -> "(W-w)/2+$dir*24*sin(2*PI*t/2.9)" to "(H-h)/2+112+16*sin(2*PI*t/2.2)"
@@ -258,7 +284,7 @@ internal object MotionDesignLocal {
         val sweepFim = if (duracaoSeg <= 1.2) "0.95" else "1.35"
         val sweepDur = if (duracaoSeg <= 1.2) "0.77" else "1.00"
         return listOf(
-            "[0:v]crop=1080:1920:x='72+62*sin(2*PI*t/4.6+$fase)':y='128+68*cos(2*PI*t/5.8+$fase)',setsar=1[bg]",
+            "[0:v]crop=1080:1920:x='$panX':y='$panY',setsar=1[bg]",
             "[bg][1:v]overlay=x='$exprX':y='$exprY':shortest=1[c]",
             "[c][2:v]overlay=x='if(between(t,$sweepInicio,$sweepFim),-w+(W+w)*(t-$sweepInicio)/$sweepDur,-w-100)':y='(H-h)/2+110':shortest=1," +
                 "hue=s=1.06,fps=30,format=yuv420p,trim=duration=${num(duracaoSeg)},setpts=PTS-STARTPTS[v]",
@@ -300,9 +326,10 @@ internal object MotionDesignLocal {
     }
 
     private fun gerarFundoBlur(src: Bitmap, destino: File) {
-        // 1. Center-crop para 9:16 em baixa resolução (135x240) para blur bokeh rápido e uniforme
-        val miniW = 135
-        val miniH = 240
+        // 1. Center-crop para 9:16 em resolução intermediária (405x720) para efeito "meio borrado"
+        // reconhecível enquanto a câmera percorre a foto do anúncio no fundo.
+        val miniW = 405
+        val miniH = 720
         val mini = Bitmap.createBitmap(miniW, miniH, Bitmap.Config.ARGB_8888)
         val escala = maxOf(miniW.toFloat() / src.width, miniH.toFloat() / src.height)
         val dx = (miniW - src.width * escala) / 2f
@@ -313,11 +340,11 @@ internal object MotionDesignLocal {
         }
         Canvas(mini).drawBitmap(src, matriz, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
 
-        // 2. Duas passagens de box blur (equivale a blur gaussiano de estúdio sigma ~60px em 1080x1920)
-        aplicarBoxBlur(mini, raio = 10)
-        aplicarBoxBlur(mini, raio = 8)
+        // 2. Desfoque médio suave: mantém formas e cores do produto reconhecíveis no fundo sem competir com o card
+        aplicarBoxBlur(mini, raio = 6)
+        aplicarBoxBlur(mini, raio = 4)
 
-        // 3. Amplia suavemente para BG_LARGURA x BG_ALTURA (com sobra para paralaxe)
+        // 3. Amplia suavemente para BG_LARGURA x BG_ALTURA (1620x2880, com folga de 540x960px para pan contínuo)
         val fundo = Bitmap.createBitmap(BG_LARGURA, BG_ALTURA, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(fundo)
@@ -327,17 +354,17 @@ internal object MotionDesignLocal {
                 Rect(0, 0, BG_LARGURA, BG_ALTURA),
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
             )
-            // Gradiente vertical de contraste para vinheta editorial
+            // Vinheta editorial moderada para dar contraste ao card sem apagar a foto que percorre o fundo
             val gradVinheta = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
                     0f, 0f, 0f, BG_ALTURA.toFloat(),
                     intArrayOf(
-                        Color.parseColor("#780A0F1A"),
-                        Color.parseColor("#380A0F1A"),
-                        Color.parseColor("#300A0F1A"),
-                        Color.parseColor("#880A0F1A"),
+                        Color.parseColor("#580A0F1A"),
+                        Color.parseColor("#240A0F1A"),
+                        Color.parseColor("#200A0F1A"),
+                        Color.parseColor("#660A0F1A"),
                     ),
-                    floatArrayOf(0f, 0.30f, 0.72f, 1f),
+                    floatArrayOf(0f, 0.28f, 0.72f, 1f),
                     Shader.TileMode.CLAMP,
                 )
             }
@@ -347,7 +374,7 @@ internal object MotionDesignLocal {
             val luzCentro = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = RadialGradient(
                     BG_LARGURA / 2f, BG_ALTURA * 0.56f, BG_LARGURA * 0.58f,
-                    intArrayOf(Color.parseColor("#30FFFFFF"), Color.TRANSPARENT),
+                    intArrayOf(Color.parseColor("#24FFFFFF"), Color.TRANSPARENT),
                     floatArrayOf(0f, 1f),
                     Shader.TileMode.CLAMP,
                 )
@@ -355,7 +382,7 @@ internal object MotionDesignLocal {
             canvas.drawRect(0f, 0f, BG_LARGURA.toFloat(), BG_ALTURA.toFloat(), luzCentro)
 
             destino.outputStream().use { out ->
-                fundo.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                fundo.compress(Bitmap.CompressFormat.JPEG, 88, out)
             }
         } finally {
             mini.recycle()

@@ -33,7 +33,8 @@ class FlowActivity : Tela() {
         if (item == null || item.estado == Estado.CANCELADO.name) { aviso("Postagem removida."); finish(); return }
         val produto = db.dao().produto(item.produtoId)
         val pacoteAtual = FlowRepositorio.carregar(this, id)
-        val gemini = pacoteAtual?.motor == "gemini"
+        val localGemini = pacoteAtual?.motor == OrdemGeracao.MOTOR_LOCAL_GEMINI
+        val gemini = OrdemGeracao.usaGemini(pacoteAtual?.motor.orEmpty())
         val local = pacoteAtual?.motor == "local"
         val nomeMotor = OrdemGeracao.nome(pacoteAtual?.motor ?: "flow")
         val registro = withContext(Dispatchers.IO) { runCatching { FlowAutoStore.obter(this@FlowActivity, id) } }
@@ -44,8 +45,15 @@ class FlowActivity : Tela() {
         assinatura = nova
         raiz.removeAllViews()
         raiz.tituloSecao(produto?.titulo ?: "Anúncio #$id")
-        raiz.textoMuted("$nomeMotor · ${if (gemini) "1 vídeo de 10 segundos · 9:16" else if (local) "Motion design local (blur + card) com voz e legendas" else "2 cenas de 6 segundos · 9:16"}")
-        if (gemini && pacoteAtual?.vozNoGemini == true) raiz.textoMuted("Voz gerada pelo próprio Gemini, preservada no vídeo final.")
+        raiz.textoMuted(when {
+            localGemini -> "$nomeMotor · fotos reais do anúncio percorrendo no fundo + voz do Gemini (sem legenda)"
+            gemini -> "$nomeMotor · 1 vídeo de 10 segundos · 9:16"
+            local -> "$nomeMotor · Motion design local (fotos reais) com voz e legendas"
+            else -> "$nomeMotor · 2 cenas de 6 segundos · 9:16"
+        })
+        if (gemini && pacoteAtual?.vozNoGemini == true) {
+            raiz.textoMuted(if (localGemini) "A voz gerada pelo Gemini será aplicada na montagem local sem legendas." else "Voz gerada pelo próprio Gemini, preservada no vídeo final.")
+        }
         CotaGemini.resumoEspera(this)?.let { espera ->
             raiz.badge("⏳ $espera", COR_AMBER_TEXTO, COR_AMBER_FUNDO)
         }
