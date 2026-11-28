@@ -224,6 +224,31 @@ class PainelActivity : Tela() {
             estilizarChave(this)
         })
         cardHero.textoMuted("Desligado (padrão): sem legenda sobre o vídeo. A auditoria automática da voz (mudo/portunhol/CTA cortado) e o corte de silêncio continuam sempre ativos.")
+        fun rotuloModoFlow(): String =
+            if (Configuracoes.flowComercialStoryboard(this)) "🎬 Modo Flow: Comercial (Storyboard 6 cenas → 1 vídeo)"
+            else "🎞 Modo Flow: Clássico (2–3 cenas separadas)"
+        val botaoModoFlow = cardHero.botaoSecundario(rotuloModoFlow()) { }
+        botaoModoFlow.setOnClickListener {
+            val comercialAtual = Configuracoes.flowComercialStoryboard(this)
+            val opcoes = arrayOf(
+                "🎬 Flow Comercial (Storyboard 6 cenas → 1 vídeo)",
+                "🎞 Flow Clássico (2–3 cenas separadas)",
+            )
+            AlertDialog.Builder(this)
+                .setTitle("Modo do Google Flow")
+                .setSingleChoiceItems(opcoes, if (comercialAtual) 0 else 1) { dialogo, which ->
+                    val novoComercial = which == 0
+                    Configuracoes.definirFlowComercialStoryboard(this, novoComercial)
+                    botaoModoFlow.text = rotuloModoFlow()
+                    dialogo.dismiss()
+                    aviso(
+                        if (novoComercial) "Flow Comercial ativado: gera Storyboard 2×3 e anima em 1 vídeo multi-cena."
+                        else "Flow Clássico ativado: gera 2–3 cenas separadas."
+                    )
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
         cardHero.botaoSecundario("👤 Configurar contas do Gemini") {
             EditorContasGemini.abrir(this) { aviso("Contas do Gemini salvas.") }
         }

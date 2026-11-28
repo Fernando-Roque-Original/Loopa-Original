@@ -86,9 +86,10 @@ internal object FlowAutomatico {
             while (!sessao.concluida) {
                 conferir()
                 val cena = sessao.proximaCena ?: error("Sessão cancelada.")
-                val rotuloCena = "Cena ${cena.indice + 1}/${sessao.cenas.size}"
+                val rotuloCena = if (pacote.modoComercialStoryboard) "Flow Comercial" else "Cena ${cena.indice + 1}/${sessao.cenas.size}"
                 val arquivoRefCena = File(pastaFlow, "referencia-flow-${cena.indice}.txt")
-                FabricaLog.i("FlowAuto", "Anúncio $id, cena ${cena.indice + 1}/${sessao.cenas.size}: ${cena.fase}")
+                val arquivoStoryboardDesc = File(pastaFlow, "storyboard-desc-${cena.indice}.txt")
+                FabricaLog.i("FlowAuto", "Anúncio $id, $rotuloCena: ${cena.fase} (comercialStoryboard=${pacote.modoComercialStoryboard})")
                 try {
                     when (cena.proximaAcao) {
                         AcaoCenaFlow.PREPARAR_INTERFACE -> {
@@ -112,27 +113,50 @@ internal object FlowAutomatico {
                             } else {
                                 FabricaLog.i("FlowAuto", "$rotuloCena: reutilizando referência já presente no projeto (${recursosAntes.size} válida(s)).")
                             }
-                            val refAtual = ui.nos()
-                                .filter(ui::ehRecursoValido)
-                                .minByOrNull { it.caixa.top * 10_000 + it.caixa.left }
+                            val refsProjeto = ui.nos().filter(ui::ehRecursoValido)
+                            val refAtual = refsProjeto.minByOrNull { it.caixa.top * 10_000 + it.caixa.left }
                             if (refAtual != null) {
                                 withContext(Dispatchers.IO) { arquivoRefCena.writeText(refAtual.contentDesc) }
                             }
-                            svc.atualizarPopupTrabalho("$rotuloCena · Preenchendo prompt…")
-                            ui.prepararGeracao(pacote.prompts[cena.indice], refAtual?.contentDesc)
+
+                            if (pacote.modoComercialStoryboard && pacote.promptStoryboard.isNotBlank()) {
+                                var storyboardDesc = withContext(Dispatchers.IO) {
+                                    arquivoStoryboardDesc.takeIf(File::isFile)?.readText()?.trim()?.takeIf(String::isNotBlank)
+                                }
+                                if (storyboardDesc == null) {
+                                    val refsConhecidas = refsProjeto.map { it.contentDesc }.toSet()
+                                    svc.atualizarPopupTrabalho("Etapa 1/2 · Gerando Storyboard 2×3…")
+                                    ui.prepararGeracaoStoryboard(pacote.promptStoryboard, refAtual?.contentDesc)
+                                    conferir()
+                                    ui.gerar(pacote.promptStoryboard)
+                                    storyboardDesc = aguardarImagemStoryboard(svc, ui, cena.projeto, refsConhecidas, ::conferir)
+                                    withContext(Dispatchers.IO) { arquivoStoryboardDesc.writeText(storyboardDesc) }
+                                    FabricaLog.i("FlowAuto", "Anúncio $id: Storyboard 2×3 pronto no projeto (${storyboardDesc.take(60)}).")
+                                }
+                                svc.atualizarPopupTrabalho("Etapa 2/2 · Preparando vídeo comercial…")
+                                ui.prepararVideoDeStoryboard(pacote.prompts[cena.indice], storyboardDesc)
+                            } else {
+                                svc.atualizarPopupTrabalho("$rotuloCena · Preenchendo prompt…")
+                                ui.prepararGeracao(pacote.prompts[cena.indice], refAtual?.contentDesc)
+                            }
                             conferir()
                             // Intenção durável ANTES do toque que pode consumir créditos.
                             sessao = FlowAutoStore.alterar(svc, id, pacote.versao) {
                                 it.atualizar(it.cenas[cena.indice].armarEnvio(System.currentTimeMillis()))
                             }
-                            svc.atualizarPopupTrabalho("$rotuloCena · Iniciando geração…")
+                            svc.atualizarPopupTrabalho("$rotuloCena · Iniciando geração de vídeo…")
                             ui.gerar(pacote.prompts[cena.indice])
                         }
                         AcaoCenaFlow.OBSERVAR_GERACAO -> {
                             // O recibo é observado na interface. Nunca repete Gerar após uma interrupção.
                             svc.atualizarPopupTrabalho("$rotuloCena · Gerando vídeo no Flow…")
-                            val refDesc = withContext(Dispatchers.IO) { arquivoRefCena.takeIf(File::isFile)?.readText() }
-                            aguardarResultado(svc, ui, id, pacote, cena, refDesc, ::conferir)
+                            val refsIgnorar = withContext(Dispatchers.IO) {
+                                listOfNotNull(
+                                    arquivoRefCena.takeIf(File::isFile)?.readText()?.trim()?.takeIf(String::isNotBlank),
+                                    arquivoStoryboardDesc.takeIf(File::isFile)?.readText()?.trim()?.takeIf(String::isNotBlank),
+                                ).toSet()
+                            }
+                            aguardarResultado(svc, ui, id, pacote, cena, refsIgnorar, ::conferir)
                             sessao = FlowAutoStore.obter(svc, id)!!
                         }
                         AcaoCenaFlow.REPETIR_FALHA_CONFIRMADA -> {
@@ -280,13 +304,50 @@ internal object FlowAutomatico {
             (n.clickable && (desc.startsWith("Falhou", true) || desc.startsWith("Failed", true)))
     }
 
+    private suspend fun aguardarImagemStoryboard(
+        svc: ShopeeAutoPosterService,
+        ui: FlowInterface,
+        projeto: String,
+        refsAntes: Set<String>,
+        conferir: suspend () -> Unit,
+    ): String {
+        ui.projeto(projeto, criarSeAusente = false)
+        ui.imagens()
+        repeat(45) {
+            conferir()
+            if (it % 4 == 0) {
+                svc.atualizarPopupTrabalho("Etapa 1/2 · Gerando Storyboard 2×3 (${it * 3}s)…")
+            }
+            val nos = ui.todosNos()
+            val textoTela = nos.filterNot { n -> n.editable }.flatMap { n -> listOf(n.texto, n.contentDesc) }.joinToString("\n")
+            if (RecusaGeracao.ehLimiteCota(textoTela)) {
+                throw FlowSemCreditosException("Google Flow informou limite de créditos durante o Storyboard 2×3.")
+            }
+            val falhaCartao = nos.firstOrNull(::ehCartaoFalhaFlow)
+            if (falhaCartao != null) {
+                error("Storyboard 2×3 falhou no Flow: ${falhaCartao.contentDesc.take(160)}")
+            }
+            val gerando = nos.any { n ->
+                n.clickable && (n.contentDesc.contains("Gerando", true) || n.contentDesc.contains("Generating", true))
+            }
+            val novasImagens = nos.filter { n ->
+                ui.ehRecursoValido(n) && n.contentDesc !in refsAntes
+            }
+            if (!gerando && novasImagens.isNotEmpty()) {
+                return novasImagens.first().contentDesc
+            }
+            PausaAcao.polling()
+        }
+        error("Storyboard 2×3 não apareceu no projeto do Flow dentro do tempo limite.")
+    }
+
     private suspend fun aguardarResultado(
         svc: ShopeeAutoPosterService,
         ui: FlowInterface,
         id: Long,
         pacote: PacoteFlow,
         cena: CenaFlowAuto,
-        referenciaDesc: String?,
+        refsIgnorar: Set<String>,
         conferir: suspend () -> Unit,
     ) {
         if (cena.fase == FaseCenaFlow.GERANDO && cena.resultado != null) {
@@ -294,7 +355,7 @@ internal object FlowAutomatico {
         }
         ui.projeto(cena.projeto, criarSeAusente = false)
         val somenteVideos = ui.videos()
-        check(somenteVideos || !referenciaDesc.isNullOrBlank()) {
+        check(somenteVideos || refsIgnorar.isNotEmpty()) {
             "O Flow exibiu grade unificada sem referência registrada; confira os recursos no projeto."
         }
         var ticksOcioso = 0
@@ -341,7 +402,7 @@ internal object FlowAutomatico {
                 n.clickable && (n.contentDesc.contains("Gerando…") || n.contentDesc.contains("Gerando", true) || n.contentDesc.contains("Generating", true))
             }
             val resultados = nos.filter { n ->
-                ui.ehRecursoValido(n) && (somenteVideos || n.contentDesc != referenciaDesc)
+                ui.ehRecursoValido(n) && (somenteVideos || n.contentDesc !in refsIgnorar)
             }
             check(gerando.size <= 1) { "Há mais de uma geração no projeto desta cena." }
             check(resultados.size <= 1) { "Há resultados ambíguos no projeto desta cena." }

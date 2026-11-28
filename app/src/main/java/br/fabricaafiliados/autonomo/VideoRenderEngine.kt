@@ -118,7 +118,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
         palavrasWhisper: List<PalavraWhisper> = emptyList(),
         deslocamentoWhisperSeg: Double = 0.0,
     ): File {
-        require(imagens.size in 1..3 && imagens.all(File::isFile))
+        require(imagens.size in 1..6 && imagens.all(File::isFile))
         var semSilencio = if (!removerSilencio || trechos.isNotEmpty()) wav else File(pasta, "fala-ativa.wav")
         if (removerSilencio && trechos.isEmpty()) {
             val ok = runCatching {

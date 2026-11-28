@@ -384,6 +384,28 @@ class ConferenciaActivity : Tela() {
             cardFotos.addView(scrollFotos)
             cardFotos.textoMuted("Toque em qualquer foto para ampliar.")
         }
+        val arquivoStoryboard = FlowRepositorio.arquivoStoryboard(this, id)
+        if (arquivoStoryboard.isFile && arquivoStoryboard.length() > 0L) {
+            cardFotos.botaoSecundario("🧩 Fatiar Storyboard 2×3 em 6 quadros para Montagem Local") {
+                tarefas.launch {
+                    try {
+                        val quadros: List<String> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            val pastaQuadros = File(filesDir, "videos/$id/storyboard-quadros")
+                            StoryboardFatiador.fatiarParaArquivos(arquivoStoryboard, pastaQuadros)
+                                .map { it.absolutePath }
+                        }
+                        val novaBase = FotosBase.Conjunto(
+                            aprovadas = (quadros + base.aprovadas).distinct(),
+                            usadas = quadros,
+                        )
+                        regenerar(novaBase, "local")
+                        aviso("Storyboard 2×3 fatiado em ${quadros.size} quadros editoriais! Montando vídeo local…")
+                    } catch (e: Exception) {
+                        aviso("Falha ao fatiar storyboard: ${e.message}")
+                    }
+                }
+            }
+        }
 
         // --- Card 4: Roteiro & Legenda ---
         cardRoteiro.removeAllViews()

@@ -46,14 +46,28 @@ class FlowActivity : Tela() {
         raiz.removeAllViews()
         raiz.tituloSecao(produto?.titulo ?: "Anúncio #$id")
         val qtdCenas = pacoteAtual?.prompts?.size ?: 2
+        val flowComercial = pacoteAtual?.modoComercialStoryboard == true
         raiz.textoMuted(when {
-            localGemini -> "$nomeMotor · fotos reais do anúncio percorrendo no fundo + voz do Gemini (sem legenda)"
+            localGemini -> "$nomeMotor · fotos reais do anúncio percorrendo no fundo + voz do Gemini"
             gemini -> "$nomeMotor · 1 vídeo de 10 segundos · 9:16"
             local -> "$nomeMotor · Motion design local (fotos reais) com voz e legendas"
-            else -> "$nomeMotor · $qtdCenas cenas de 6 segundos · 9:16 (1 foto real por cena)"
+            flowComercial -> "🎬 Flow Comercial · Storyboard 2×3 (6 cenas) → 1 vídeo fluido multi-cena · 9:16"
+            else -> "🎞 Flow Clássico · $qtdCenas cenas de 6 segundos · 9:16 (1 foto real por cena)"
         })
+        if (!gemini && !local) {
+            val comercialPadrao = Configuracoes.flowComercialStoryboard(this)
+            raiz.botaoSecundario(
+                if (comercialPadrao) "🎬 Padrão Flow: Comercial (Storyboard 6 cenas → 1 vídeo) · tocar p/ mudar"
+                else "🎞 Padrão Flow: Clássico (2–3 cenas separadas) · tocar p/ mudar"
+            ) {
+                val novo = !Configuracoes.flowComercialStoryboard(this)
+                Configuracoes.definirFlowComercialStoryboard(this, novo)
+                assinatura = ""
+                aviso(if (novo) "Próximos pacotes Flow usarão modo Comercial (Storyboard 2×3)." else "Próximos pacotes Flow usarão modo Clássico.")
+            }
+        }
         if (gemini && pacoteAtual?.vozNoGemini == true) {
-            raiz.textoMuted(if (localGemini) "A voz gerada pelo Gemini será aplicada na montagem local sem legendas." else "Voz gerada pelo próprio Gemini, preservada no vídeo final.")
+            raiz.textoMuted(if (localGemini) "A voz gerada pelo Gemini será aplicada na montagem local." else "Voz gerada pelo próprio Gemini, preservada no vídeo final.")
         }
         CotaGemini.resumoEspera(this)?.let { espera ->
             raiz.badge("⏳ $espera", COR_AMBER_TEXTO, COR_AMBER_FUNDO)

@@ -1170,6 +1170,146 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         }
     }
 
+    /**
+     * Configura o painel de modo do Flow para Imagem ou Vídeo (9:16, x1),
+     * aceitando Omni ou Veo no modo vídeo conforme disponível na conta.
+     */
+    private suspend fun configurarModoFlow(modoImagem: Boolean) {
+        val seletorModelo = esperarSeletorModelo(
+            if (modoImagem) "Configurações de imagem indisponíveis no Flow." else "Configurações de vídeo indisponíveis no Flow.",
+            20_000,
+        )
+        tocar(seletorModelo)
+        delay(450)
+
+        // Alterna aba Imagem / Vídeo quando presente no menu de configurações do Flow
+        val abaDesejada = nos().firstOrNull { n ->
+            if (modoImagem) ControlesFlow.abaModoImagem(n) else ControlesFlow.abaModoVideo(n)
+        }
+        if (abaDesejada != null && !abaDesejada.selected) {
+            tocar(abaDesejada)
+            delay(450)
+        }
+
+        val opcoes = listOf(
+            "9:16" to { n: CandidatoNo -> n.contentDesc == "9:16\nGuia 2 de 2" || n.contentDesc.startsWith("9:16\n") || n.contentDesc.equals("9:16", true) },
+            "x1" to { n: CandidatoNo -> n.contentDesc == "x1\nGuia 1 de 4" || n.contentDesc.startsWith("x1\n") || n.contentDesc.equals("x1", true) },
+        )
+        for ((rotulo, predicado) in opcoes) {
+            val n = nos().firstOrNull(predicado)
+                ?: runCatching { esperar("Configuração $rotulo indisponível.", 10_000, teste = predicado) }.getOrNull()
+            if (n != null) {
+                if (!n.selected) tocar(n)
+                runCatching { esperar("O Flow não confirmou $rotulo.", 10_000) { predicado(it) && it.selected } }
+            }
+        }
+
+        // No modo Vídeo, aceita Omni ou Veo conforme já selecionado ou disponível
+        if (!modoImagem) {
+            val modeloAtual = nos().firstOrNull { ControlesFlow.ehModeloVideoAceito(it) }
+            if (modeloAtual != null) {
+                FabricaLog.i("FlowAuto", "Modelo de vídeo no Flow: ${modeloAtual.contentDesc.ifBlank { modeloAtual.texto }.replace('\n', ' ')}")
+            }
+        }
+
+        val fecharCfg = esperarSeletorModelo("Controle para fechar configurações indisponível.", 15_000)
+        tocar(fecharCfg)
+        delay(700)
+        if (nos().any { it.contentDesc.startsWith("9:16\n") }) {
+            nos().firstOrNull(::ehSeletorModeloFlow)?.let { tocar(it) }
+            delay(700)
+        }
+    }
+
+    /**
+     * Etapa 1 do Flow Comercial Cinematográfico: seleciona a foto real do produto no projeto,
+     * entra no modo Imagem (9:16, x1) e prepara o prompt do Storyboard 2×3.
+     */
+    suspend fun prepararGeracaoStoryboard(promptStoryboard: String, referenciaDesc: String? = null) {
+        svc.atualizarPopupTrabalho("Etapa 1/2 · Preparando Storyboard 2×3…")
+        aceitarAvisoSePresente()
+        val imagem = esperar("A referência não apareceu no projeto.", 25_000) { n ->
+            if (!referenciaDesc.isNullOrBlank()) n.clickable && n.contentDesc == referenciaDesc
+            else ehRecursoValido(n)
+        }
+        tocar(imagem)
+        aceitarAvisoSePresente()
+        // Tenta abrir o compositor de imagem a partir da referência (Editar / Usar como referência / Animar -> trocar para Imagem)
+        val gatilho = runCatching {
+            esperar("Controle de referência indisponível no Flow.", 12_000) { n ->
+                n.clickable && (
+                    n.contentDesc.equals("Editar", true) ||
+                        n.contentDesc.equals("Edit", true) ||
+                        n.contentDesc.contains("referência", true) ||
+                        n.contentDesc.contains("reference", true) ||
+                        n.contentDesc.equals("Animar", true) ||
+                        n.contentDesc.equals("Animate", true)
+                    )
+            }
+        }.getOrNull()
+        if (gatilho != null) tocar(gatilho)
+
+        val campo = esperar("O Flow não abriu o campo de prompt para o Storyboard.", 20_000) { it.editable }
+        preencher(campo, promptStoryboard)
+        fecharTecladoSeAberto()
+
+        configurarModoFlow(modoImagem = true)
+
+        val textosTela = todosNos().flatMap { listOf(it.texto, it.contentDesc) }.filter(String::isNotBlank).joinToString("\n")
+        if (RecusaGeracao.confirmada(textosTela)) {
+            if (RecusaGeracao.ehLimiteCota(textosTela)) throw FlowSemCreditosException("Google Flow sem créditos disponíveis.")
+            error("Google Flow recusou o Storyboard: ${textosTela.take(200)}")
+        }
+        if (!aguardarBotaoGerar(12_000L)) {
+            nos().firstOrNull { it.editable }?.let {
+                preencher(it, promptStoryboard)
+                fecharTecladoSeAberto()
+                PausaAcao.aguardar(500L, 1_000L)
+            }
+            check(aguardarBotaoGerar(10_000L)) { "O Flow não habilitou a geração do Storyboard 2×3." }
+        }
+    }
+
+    /**
+     * Etapa 2 do Flow Comercial Cinematográfico: toca no Storyboard 2×3 gerado no mesmo projeto,
+     * seleciona modo Vídeo (Animar/Vídeo, 9:16, x1, Omni ou Veo) e prepara o prompt comercial curto.
+     */
+    suspend fun prepararVideoDeStoryboard(promptVideo: String, storyboardDesc: String) {
+        svc.atualizarPopupTrabalho("Etapa 2/2 · Preparando vídeo comercial…")
+        aceitarAvisoSePresente()
+        val storyboard = esperar("Imagem do Storyboard 2×3 não encontrada no projeto.", 25_000) { n ->
+            n.clickable && (n.contentDesc == storyboardDesc || n.contentDesc.removeSuffix(", 1 item") == storyboardDesc.removeSuffix(", 1 item"))
+        }
+        tocar(storyboard)
+        aceitarAvisoSePresente()
+        tocar(esperar("Controle 'Animar' indisponível no Storyboard.", 20_000) {
+            it.clickable && (
+                it.contentDesc.equals("Animar", true) ||
+                    it.contentDesc.equals("Animate", true) ||
+                    ControlesFlow.abaModoVideo(it)
+                )
+        })
+        val campo = esperar("O Flow não abriu o compositor de vídeo do Storyboard.", 20_000) { it.editable }
+        preencher(campo, promptVideo)
+        fecharTecladoSeAberto()
+
+        configurarModoFlow(modoImagem = false)
+
+        val textosTela = todosNos().flatMap { listOf(it.texto, it.contentDesc) }.filter(String::isNotBlank).joinToString("\n")
+        if (RecusaGeracao.confirmada(textosTela)) {
+            if (RecusaGeracao.ehLimiteCota(textosTela)) throw FlowSemCreditosException("Google Flow sem créditos disponíveis.")
+            error("Google Flow sem créditos disponíveis: ${textosTela.take(200)}")
+        }
+        if (!aguardarBotaoGerar(12_000L)) {
+            nos().firstOrNull { it.editable }?.let {
+                preencher(it, promptVideo)
+                fecharTecladoSeAberto()
+                PausaAcao.aguardar(500L, 1_000L)
+            }
+            check(aguardarBotaoGerar(10_000L)) { "O Flow não habilitou a geração do vídeo a partir do Storyboard." }
+        }
+    }
+
     private suspend fun aguardarBotaoGerar(tempoMs: Long): Boolean {
         val fim = SystemClock.elapsedRealtime() + tempoMs
         while (SystemClock.elapsedRealtime() < fim) {

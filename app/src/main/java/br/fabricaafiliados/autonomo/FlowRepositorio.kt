@@ -27,6 +27,8 @@ internal data class PacoteFlow(
     val vozNoGemini: Boolean = false,
     val referenciasMultiplas: Boolean = false,
     val motoresReprovados: List<String> = emptyList(),
+    val modoComercialStoryboard: Boolean = false,
+    val promptStoryboard: String = "",
 )
 
 internal object FlowRepositorio {
@@ -97,13 +99,22 @@ internal object FlowRepositorio {
         require(cena in 0..2)
         return File(pasta(c, id), "cena-${cena + 1}.mp4")
     }
+    fun arquivoStoryboard(c: Context, id: Long): File =
+        File(pasta(c, id), "storyboard-2x3.jpg")
     fun carregar(c: Context, id: Long): PacoteFlow? = synchronized(trava) {
         val f = File(pasta(c, id), "pacote.json")
         if (!f.isFile) return@synchronized null
         runCatching {
             val o = JSONObject(f.readText()); val a = o.getJSONArray("prompts")
             val motorCarregado = o.optString("motor", "flow")
-            require(if (OrdemGeracao.usaGemini(motorCarregado)) a.length() == 1 else a.length() in 2..3)
+            val modoComercial = o.optBoolean("modo_comercial_storyboard", false)
+            require(
+                when {
+                    OrdemGeracao.usaGemini(motorCarregado) -> a.length() == 1
+                    modoComercial -> a.length() == 1
+                    else -> a.length() in 2..3
+                }
+            )
             PacoteFlow(
                 id = id,
                 versao = o.getLong("versao"),
@@ -119,6 +130,8 @@ internal object FlowRepositorio {
                 vozNoGemini = o.optBoolean("voz_no_gemini", false),
                 referenciasMultiplas = o.optBoolean("referencias_multiplas", false),
                 motoresReprovados = o.lista("motores_reprovados"),
+                modoComercialStoryboard = modoComercial,
+                promptStoryboard = o.optString("prompt_storyboard", ""),
             )
         }.getOrNull()
     }
@@ -136,11 +149,20 @@ internal object FlowRepositorio {
         motoresReprovados: List<String> = emptyList(),
         aplicarCorrecoesNoPrompt: Boolean = true,
         quantidadeCenasFlow: Int = 2,
+        forcarModoComercial: Boolean? = null,
     ): PacoteFlow = synchronized(trava) {
         val gemini = OrdemGeracao.usaGemini(motor)
-        val prompts = PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro, quantidadeCenas = quantidadeCenasFlow)
+        val comercialStoryboard = motor == "flow" && (forcarModoComercial ?: Configuracoes.flowComercialStoryboard(c))
         val correcoesPrompt = if (aplicarCorrecoesNoPrompt) correcoesVisuais else emptyList()
-        val promptsCorrigidos = (if (gemini) listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz)) else prompts).map { PromptFlow.corrigir(it, correcoesPrompt) }
+        val promptStoryboard = if (comercialStoryboard) {
+            PromptFlow.corrigir(PromptFlow.storyboardComercial(produto, conteudo.promptVisual), correcoesPrompt)
+        } else ""
+        val promptsBase = when {
+            gemini -> listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz))
+            comercialStoryboard -> listOf(PromptFlow.videoComercialStoryboard(produto, conteudo.promptVisual, conteudo.roteiro))
+            else -> PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro, quantidadeCenas = quantidadeCenasFlow)
+        }
+        val promptsCorrigidos = promptsBase.map { PromptFlow.corrigir(it, correcoesPrompt) }
         val pacote = PacoteFlow(
             id = id,
             versao = maxOf(System.currentTimeMillis(), (carregar(c, id)?.versao ?: 0) + 1),
@@ -156,9 +178,26 @@ internal object FlowRepositorio {
             vozNoGemini = gemini,
             referenciasMultiplas = motor == "flow",
             motoresReprovados = motoresReprovados.distinct(),
+            modoComercialStoryboard = comercialStoryboard,
+            promptStoryboard = promptStoryboard,
         )
         (0..2).forEach { clipe(c, id, it).delete() }
-        val o = JSONObject().put("versao", pacote.versao).put("prompts", JSONArray(pacote.prompts)).put("automatico", pacote.automatico).put("motor", pacote.motor).put("ordem", JSONArray(pacote.ordem)).put("visual", pacote.visual).put("indisponiveis", JSONArray(pacote.indisponiveis)).put("direcao_voz", pacote.direcaoVoz).put("contas_gemini_tentadas", JSONArray(pacote.contasGeminiTentadas)).put("correcoes_visuais", JSONArray(pacote.correcoesVisuais)).put("voz_no_gemini", pacote.vozNoGemini).put("referencias_multiplas", pacote.referenciasMultiplas).put("motores_reprovados", JSONArray(pacote.motoresReprovados))
+        val o = JSONObject()
+            .put("versao", pacote.versao)
+            .put("prompts", JSONArray(pacote.prompts))
+            .put("automatico", pacote.automatico)
+            .put("motor", pacote.motor)
+            .put("ordem", JSONArray(pacote.ordem))
+            .put("visual", pacote.visual)
+            .put("indisponiveis", JSONArray(pacote.indisponiveis))
+            .put("direcao_voz", pacote.direcaoVoz)
+            .put("contas_gemini_tentadas", JSONArray(pacote.contasGeminiTentadas))
+            .put("correcoes_visuais", JSONArray(pacote.correcoesVisuais))
+            .put("voz_no_gemini", pacote.vozNoGemini)
+            .put("referencias_multiplas", pacote.referenciasMultiplas)
+            .put("motores_reprovados", JSONArray(pacote.motoresReprovados))
+            .put("modo_comercial_storyboard", pacote.modoComercialStoryboard)
+            .put("prompt_storyboard", pacote.promptStoryboard)
         val atomico = AtomicFile(File(pasta(c, id), "pacote.json"))
         val stream = atomico.startWrite()
         try { stream.write(o.toString().toByteArray()); atomico.finishWrite(stream) }
@@ -167,7 +206,7 @@ internal object FlowRepositorio {
     }
     fun arquivarTentativa(c: Context, pacote: PacoteFlow) = synchronized(trava) {
         val destino = File(pasta(c, pacote.id), "historico-${pacote.versao}").apply { mkdirs() }
-        for (nome in listOf("pacote.json", "cena-1.mp4", "cena-2.mp4", "cena-3.mp4")) {
+        for (nome in listOf("pacote.json", "cena-1.mp4", "cena-2.mp4", "cena-3.mp4", "storyboard-2x3.jpg")) {
             val origem = File(pasta(c, pacote.id), nome)
             if (origem.isFile) origem.copyTo(File(destino, nome), overwrite = true)
         }

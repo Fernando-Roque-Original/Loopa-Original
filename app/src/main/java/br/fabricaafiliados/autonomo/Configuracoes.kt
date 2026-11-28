@@ -73,6 +73,14 @@ internal object Configuracoes {
         check(prefs(c).edit().putBoolean("legendasWhisperLocalGemini", ativa).commit())
     }
 
+    /** Modo do Google Flow: true = Comercial Cinematográfico (Storyboard 2×3 -> 1 vídeo); false = Clássico (2–3 cenas separadas). */
+    fun flowComercialStoryboard(c: Context): Boolean =
+        prefs(c).getBoolean("flowComercialStoryboard", true)
+
+    fun definirFlowComercialStoryboard(c: Context, ativo: Boolean) {
+        check(prefs(c).edit().putBoolean("flowComercialStoryboard", ativo).commit())
+    }
+
     const val BACKOFF_REVISAO_PUBLICACAO_MS = 30L * 60 * 1000L
     const val QUARENTENA_PRODUTO_INDISPONIVEL_MS = 12L * 60 * 60 * 1000L
 

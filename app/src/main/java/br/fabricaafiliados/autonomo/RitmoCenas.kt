@@ -7,7 +7,7 @@ internal object RitmoCenas {
     data class Cena(val foto: Int, val duracaoSeg: Double)
 
     fun planejar(quantidadeFotos: Int, totalSeg: Double): List<Cena> {
-        require(quantidadeFotos in 1..3)
+        require(quantidadeFotos in 1..6)
         require(totalSeg.isFinite() && totalSeg > 0)
         if (quantidadeFotos == 1 || totalSeg <= .8) return listOf(Cena(0, totalSeg))
         val restante = totalSeg - .8

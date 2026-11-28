@@ -76,4 +76,46 @@ internal object PromptFlow {
             ).joinToString("\n")
         }
     }
+
+    /**
+     * Etapa 1 do Flow Comercial Cinematográfico: gera 1 imagem 9:16 com storyboard
+     * realista de 6 cenas em grade 2×3 destacando o produto exato da referência.
+     */
+    fun storyboardComercial(produto: String, visual: String): String {
+        require(produto.isNotBlank())
+        val nomeSeguro = SanitizadorComercial.nomeSeguro(produto).ifBlank { "featured product" }
+        val visualLimpo = SanitizadorComercial.limpar(visual).take(180)
+        return listOf(
+            "Create a single vertical 9:16 photorealistic commercial storyboard arranged in a clean 2x3 grid (2 columns, 3 rows, 6 distinct editorial panels) featuring the EXACT physical product from the attached reference photo ($nomeSeguro).",
+            "Maintain complete visual fidelity to the reference product's exact shape, visible color, texture, print placement, seams and proportions across all 6 panels. Never invent extra accessories, alter the design or switch variants.",
+            "Editorial studio lighting with soft directional rim light, crisp shadows and realistic physical grounding (solidly resting on a clean surface or plain faceless mannequin, never floating).",
+            "Panel 1: striking hero full-product studio shot. Panel 2: clean three-quarter commercial angle. Panel 3: natural lifestyle tabletop composition. Panel 4: complementary side angle showing craftsmanship and finish. Panel 5: bright minimal everyday setting highlighting practical form. Panel 6: uncluttered hero closing frame with balanced breathing room.",
+            if (visualLimpo.isNotBlank()) "Visual mood: $visualLimpo." else "",
+            "Strictly no text, no letters, no labels, no promotional overlays, no watermarks, no platform UI elements and no human faces.",
+        ).filter(String::isNotBlank).joinToString(" ")
+    }
+
+    /**
+     * Etapa 2 do Flow Comercial Cinematográfico: prompt curto, direto e cinematográfico
+     * para animar o storyboard 2×3 em 1 único vídeo comercial fluido multi-cena.
+     */
+    fun videoComercialStoryboard(
+        produto: String,
+        visual: String,
+        roteiro: String,
+        direcaoCinematografica: String = "",
+    ): String {
+        require(produto.isNotBlank() && roteiro.isNotBlank())
+        SanitizadorComercial.exigirSeguro(roteiro)
+        val direcaoLimpa = direcaoCinematografica.trim()
+            .takeIf { it.isNotBlank() && !SanitizadorComercial.contem(it) }
+            ?: SanitizadorComercial.limpar(visual).take(220)
+        return listOf(
+            "Transform the attached 2x3 storyboard into one seamless, high-impact vertical 9:16 commercial video featuring the exact product shown in the 6 panels.",
+            "Follow all 6 storyboard scenes in sequence as crisp full-frame shots with snappy rhythmic cuts, smooth studio camera glides, soft editorial lighting and natural shadows.",
+            "Show one full-frame scene at a time—never display the grid layout or panel borders. Keep the exact product shape, color, print and proportions strictly consistent and physically grounded in every shot.",
+            if (direcaoLimpa.isNotBlank()) "Cinematography: $direcaoLimpa." else "",
+            "Silent commercial video (no speech, music or sound effects; voice-over is added in post). Zero text, zero watermarks, zero logos, zero human faces.",
+        ).filter(String::isNotBlank).joinToString(" ")
+    }
 }
