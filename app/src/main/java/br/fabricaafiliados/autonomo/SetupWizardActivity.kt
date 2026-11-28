@@ -84,7 +84,15 @@ class SetupWizardActivity : Tela() {
 
         provedor = Spinner(this).apply {
             adapter = ArrayAdapter(this@SetupWizardActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Google Gemini", "NVIDIA NIM", "River / OpenAI compatível (Recomendado)"))
+                listOf(
+                    "Google Gemini",
+                    "NVIDIA NIM",
+                    "River / OpenAI compatível (Recomendado)",
+                    "Cerebras (Qwen 3.8 Vision)",
+                    "Groq (Qwen 3.8 Vision)",
+                    "Cohere (Command A Vision)",
+                    "OpenRouter (Free Vision)",
+                ))
         }
         cardIa.addView(provedor)
         // A escolha aparece como cartões com o logo de cada provedor; a lista acima continua
@@ -92,7 +100,7 @@ class SetupWizardActivity : Tela() {
         provedor.visibility = android.view.View.GONE
 
         // ① Escolha a IA
-        passoIa(cardIa, 1, "Escolha a IA (você pode salvar todas as 3)")
+        passoIa(cardIa, 1, "Escolha a IA (pode salvar todas ao mesmo tempo)")
         construirCartoesIa(cardIa)
         resumoProvedoresIa = TextView(this).apply {
             textSize = 13f
@@ -236,6 +244,11 @@ class SetupWizardActivity : Tela() {
     private fun linkChave(pos: Int): String? = when (pos) {
         0 -> "https://aistudio.google.com/apikey"
         1 -> "https://build.nvidia.com/settings/api-keys"
+        2 -> "https://console.river.ai/"
+        3 -> "https://cloud.cerebras.ai/"
+        4 -> "https://console.groq.com/keys"
+        5 -> "https://dashboard.cohere.com/api-keys"
+        6 -> "https://openrouter.ai/keys"
         else -> "https://console.river.ai/"
     }
 
@@ -501,11 +514,7 @@ class SetupWizardActivity : Tela() {
                         "SetupWizard",
                         "Config carregada do banco: provedor=${atual.provedor} modelo=${atual.modelo} endpoint=${atual.endpoint} setupCompleto=${atual.setupCompleto}"
                     )
-                    val posDb = when {
-                        atual.provedor == Provedor.GEMINI.name -> 0
-                        atual.endpoint.contains("nvidia", ignoreCase = true) -> 1
-                        else -> 2
-                    }
+                    val posDb = SlotIa.deConfig(atual.provedor, atual.endpoint).indiceCartao
                     provedor.setSelection(posDb, false)
                     atualizarCartoesIa()
                     if (atual.modelo.isNotBlank()) modelo.setText(atual.modelo)
@@ -525,10 +534,14 @@ class SetupWizardActivity : Tela() {
                     if (!extraEndpoint.isNullOrBlank()) endpoint.setText(extraEndpoint)
                     if (!extraProvedor.isNullOrBlank()) {
                         val posExtra = when {
-                            extraProvedor.contains("NVIDIA", ignoreCase = true) -> 1
+                            extraProvedor.contains("NVIDIA", ignoreCase = true) -> SlotIa.NVIDIA.indiceCartao
+                            extraProvedor.contains("CEREBRAS", ignoreCase = true) -> SlotIa.CEREBRAS.indiceCartao
+                            extraProvedor.contains("GROQ", ignoreCase = true) -> SlotIa.GROQ.indiceCartao
+                            extraProvedor.contains("COHERE", ignoreCase = true) -> SlotIa.COHERE.indiceCartao
+                            extraProvedor.contains("OPENROUTER", ignoreCase = true) -> SlotIa.OPENROUTER.indiceCartao
                             extraProvedor.contains("OPENAI", ignoreCase = true) ||
-                                extraProvedor.contains("RIVER", ignoreCase = true) -> 2
-                            else -> 0
+                                extraProvedor.contains("RIVER", ignoreCase = true) -> SlotIa.RIVER.indiceCartao
+                            else -> SlotIa.GEMINI.indiceCartao
                         }
                         provedor.setSelection(posExtra, false)
                         endpoint.isEnabled = posExtra != 0
@@ -563,72 +576,81 @@ class SetupWizardActivity : Tela() {
     private val cartoesIa = mutableListOf<CartaoIa>()
 
     private fun construirCartoesIa(destino: LinearLayout) {
-        val dados = listOf(
-            Triple("Gemini", R.drawable.ic_ia_gemini, Color.parseColor("#8E75B2")),
-            Triple("NVIDIA", R.drawable.ic_ia_nvidia, Color.parseColor("#76B900")),
-            Triple("River", R.drawable.ic_ia_river, Color.parseColor("#254F9F")),
+        val cores = listOf(
+            Color.parseColor("#8E75B2"), // Gemini
+            Color.parseColor("#76B900"), // NVIDIA
+            Color.parseColor("#254F9F"), // River
+            Color.parseColor("#F15A29"), // Cerebras
+            Color.parseColor("#E14B28"), // Groq
+            Color.parseColor("#39594D"), // Cohere
+            Color.parseColor("#6467F2"), // OpenRouter
         )
-        val linha = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(4), 0, dp(12))
-        }
         cartoesIa.clear()
-        dados.forEachIndexed { i, (nomeTxt, icone, cor) ->
-            // Logos originais: Gemini = ícone do próprio app instalado (ou a estrela com degradê);
-            // NVIDIA = olho verde sobre branco; River = marca neutra (onda) em azul.
-            val circulo = android.widget.ImageView(this).also { LogoIa.aplicar(this, it, i, ::dp) }
-            val nome = TextView(this).apply {
-                text = nomeTxt
-                textSize = 14f
-                typeface = fonteSemi
-                setTextColor(COR_TEXTO_TITULO)
-                gravity = android.view.Gravity.CENTER
-                setPadding(0, dp(8), 0, 0)
+        val linhasIndices = listOf(listOf(0, 1, 2), listOf(3, 4, 5, 6))
+        linhasIndices.forEachIndexed { idxLinha, indices ->
+            val linha = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(if (idxLinha == 0) 4 else 0), 0, dp(if (idxLinha == 0) 8 else 12))
             }
-            val detalhe = TextView(this).apply {
-                textSize = 11.5f
-                typeface = fonteMedia
-                gravity = android.view.Gravity.CENTER
-            }
-            val corpo = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = android.view.Gravity.CENTER_HORIZONTAL
-                setPadding(dp(6), dp(14), dp(6), dp(12))
-                addView(circulo, LinearLayout.LayoutParams(dp(50), dp(50)))
-                addView(nome)
-                addView(detalhe)
-            }
-            val selo = android.widget.ImageView(this)
-            val cartao = android.widget.FrameLayout(this).apply {
-                contentDescription = "Provedor $nomeTxt"
-                addView(corpo, android.widget.FrameLayout.LayoutParams(
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
-                addView(selo, android.widget.FrameLayout.LayoutParams(dp(20), dp(20), android.view.Gravity.TOP or android.view.Gravity.END).apply {
-                    topMargin = dp(8); rightMargin = dp(8)
-                })
-                setOnClickListener {
-                    animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).withEndAction {
-                        animate().scaleX(1f).scaleY(1f).setDuration(140).start()
-                    }.start()
-                    provedor.setSelection(i)
-                    // A lista está escondida, então o Android não avisa a troca: disparamos a mesma reação dela
-                    // (preenche modelo/endereço padrão da IA escolhida e atualiza os cartões).
-                    provedor.onItemSelectedListener?.onItemSelected(provedor, null, i, i.toLong())
-                    token.postDelayed({
-                        token.requestFocus()
-                        val scroll = generateSequence(token.parent) { it.parent }
-                            .filterIsInstance<android.widget.ScrollView>().firstOrNull()
-                        val alvo = IntArray(2).also { token.getLocationInWindow(it) }[1]
-                        scroll?.smoothScrollBy(0, alvo - dp(260))
-                    }, 120)
+            indices.forEachIndexed { posNaLinha, i ->
+                val nomeTxt = LogoIa.nomes[i]
+                val cor = cores[i]
+                val circulo = android.widget.ImageView(this).also { LogoIa.aplicar(this, it, i, ::dp) }
+                val compacto = indices.size >= 4
+                val nome = TextView(this).apply {
+                    text = nomeTxt
+                    textSize = if (compacto) 12f else 14f
+                    typeface = fonteSemi
+                    setTextColor(COR_TEXTO_TITULO)
+                    gravity = android.view.Gravity.CENTER
+                    maxLines = 1
+                    setPadding(0, dp(6), 0, 0)
                 }
+                val detalhe = TextView(this).apply {
+                    textSize = if (compacto) 10.5f else 11.5f
+                    typeface = fonteMedia
+                    gravity = android.view.Gravity.CENTER
+                    maxLines = 1
+                }
+                val ladoLogo = dp(if (compacto) 42 else 50)
+                val corpo = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = android.view.Gravity.CENTER_HORIZONTAL
+                    setPadding(dp(4), dp(12), dp(4), dp(10))
+                    addView(circulo, LinearLayout.LayoutParams(ladoLogo, ladoLogo))
+                    addView(nome)
+                    addView(detalhe)
+                }
+                val selo = android.widget.ImageView(this)
+                val cartao = android.widget.FrameLayout(this).apply {
+                    contentDescription = "Provedor $nomeTxt"
+                    addView(corpo, android.widget.FrameLayout.LayoutParams(
+                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
+                    addView(selo, android.widget.FrameLayout.LayoutParams(dp(18), dp(18), android.view.Gravity.TOP or android.view.Gravity.END).apply {
+                        topMargin = dp(6); rightMargin = dp(6)
+                    })
+                    setOnClickListener {
+                        animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).withEndAction {
+                            animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                        }.start()
+                        provedor.setSelection(i)
+                        provedor.onItemSelectedListener?.onItemSelected(provedor, null, i, i.toLong())
+                        token.postDelayed({
+                            token.requestFocus()
+                            val scroll = generateSequence(token.parent) { it.parent }
+                                .filterIsInstance<android.widget.ScrollView>().firstOrNull()
+                            val alvo = IntArray(2).also { token.getLocationInWindow(it) }[1]
+                            scroll?.smoothScrollBy(0, alvo - dp(260))
+                        }, 120)
+                    }
+                }
+                linha.addView(cartao, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (posNaLinha < indices.lastIndex) rightMargin = dp(6)
+                })
+                cartoesIa += CartaoIa(cartao, circulo, nome, detalhe, selo, cor)
             }
-            linha.addView(cartao, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (i < dados.lastIndex) rightMargin = dp(8)
-            })
-            cartoesIa += CartaoIa(cartao, circulo, nome, detalhe, selo, cor)
+            destino.addView(linha)
         }
-        destino.addView(linha)
     }
 
     /** Colorido + ✓ verde em todas as IAs configuradas; ★ na principal; borda laranja na selecionada. */
@@ -640,6 +662,11 @@ class SetupWizardActivity : Tela() {
         ajudaChave?.text = when (escolhido) {
             0 -> "Onde pego minha chave? Abrir o Google AI Studio  ›"
             1 -> "Onde pego minha chave? Abrir o painel da NVIDIA  ›"
+            2 -> "Onde pego minha chave? Abrir o console do River  ›"
+            3 -> "Onde pego minha chave? Abrir o painel da Cerebras  ›"
+            4 -> "Onde pego minha chave? Abrir o console da Groq  ›"
+            5 -> "Onde pego minha chave? Abrir o painel da Cohere  ›"
+            6 -> "Onde pego minha chave? Abrir o OpenRouter  ›"
             else -> "Onde pego minha chave? Abrir o console do River  ›"
         }
         ajudaChave?.setTextColor(if (linkChave(escolhido) != null) COR_SHOPEE_PRESS else COR_TEXTO_MUTED)
@@ -662,8 +689,8 @@ class SetupWizardActivity : Tela() {
                 c.detalhe.text = when {
                     ehPrincipal -> "★ Principal"
                     temChave -> "Salva ✓"
-                    marcado -> "Falta a chave"
-                    else -> "Toque para usar"
+                    marcado -> "Falta chave"
+                    else -> "Toque"
                 }
                 c.detalhe.setTextColor(when {
                     ehPrincipal -> Color.parseColor("#00875A")
@@ -681,10 +708,10 @@ class SetupWizardActivity : Tela() {
             }
             val totalSalvos = salvos.size
             resumoProvedoresIa?.text = if (totalSalvos == 0) {
-                "Nenhuma chave salva ainda. Você pode cadastrar River, Gemini e NVIDIA juntos."
+                "Nenhuma chave salva ainda. Você pode cadastrar vários provedores juntos."
             } else {
                 val baseResumo = ProvedoresIa.resumo(this@SetupWizardActivity)
-                "$baseResumo ($totalSalvos/3 salvas)"
+                "$baseResumo ($totalSalvos/${SlotIa.entries.size} salvas)"
             }
             val escolhidoSalvo = slotEscolhido in salvos
             val escolhidoEhPrincipal = slotEscolhido == principal && escolhidoSalvo

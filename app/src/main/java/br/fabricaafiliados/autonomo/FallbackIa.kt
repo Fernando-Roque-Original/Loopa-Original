@@ -3,7 +3,7 @@ package br.fabricaafiliados.autonomo
 import android.content.Context
 
 /**
- * Os três slots de IA suportados simultaneamente pela Loopa.
+ * Os sete slots de IA suportados simultaneamente pela Loopa.
  * Todos podem ficar salvos ao mesmo tempo; o operador escolhe qual é o principal
  * no aplicativo e os demais atuam automaticamente como fallback em cadeia.
  */
@@ -38,20 +38,53 @@ internal enum class SlotIa(
         modeloPadrao = "deepseek-ai/DeepSeek-V4.1-Flash",
         endpointPadrao = "https://api.river.ai/v1",
         indiceCartao = 2,
+    ),
+    CEREBRAS(
+        id = "cerebras",
+        titulo = "Cerebras",
+        provedor = Provedor.OPENAI_COMPATIVEL,
+        modeloPadrao = "qwen-3.8-27b",
+        endpointPadrao = "https://api.cerebras.ai/v1",
+        indiceCartao = 3,
+    ),
+    GROQ(
+        id = "groq",
+        titulo = "Groq",
+        provedor = Provedor.OPENAI_COMPATIVEL,
+        modeloPadrao = "qwen/qwen3.8-27b",
+        endpointPadrao = "https://api.groq.com/openai/v1",
+        indiceCartao = 4,
+    ),
+    COHERE(
+        id = "cohere",
+        titulo = "Cohere",
+        provedor = Provedor.OPENAI_COMPATIVEL,
+        modeloPadrao = "command-a-vision-07-2025",
+        endpointPadrao = "https://api.cohere.ai/compatibility/v1",
+        indiceCartao = 5,
+    ),
+    OPENROUTER(
+        id = "openrouter",
+        titulo = "OpenRouter",
+        provedor = Provedor.OPENAI_COMPATIVEL,
+        modeloPadrao = "nvidia/nemotron-3.5-super-vl:free",
+        endpointPadrao = "https://openrouter.ai/api/v1",
+        indiceCartao = 6,
     );
 
     companion object {
         fun deConfig(provedor: String, endpoint: String): SlotIa = when {
             provedor == Provedor.GEMINI.name -> GEMINI
             endpoint.contains("nvidia", ignoreCase = true) -> NVIDIA
+            endpoint.contains("cerebras", ignoreCase = true) -> CEREBRAS
+            endpoint.contains("groq", ignoreCase = true) -> GROQ
+            endpoint.contains("cohere", ignoreCase = true) -> COHERE
+            endpoint.contains("openrouter", ignoreCase = true) -> OPENROUTER
             else -> RIVER
         }
 
-        fun deIndice(indice: Int): SlotIa = when (indice) {
-            0 -> GEMINI
-            1 -> NVIDIA
-            else -> RIVER
-        }
+        fun deIndice(indice: Int): SlotIa =
+            entries.firstOrNull { it.indiceCartao == indice } ?: RIVER
 
         fun deId(id: String?): SlotIa? = entries.firstOrNull { it.id.equals(id?.trim(), ignoreCase = true) }
     }
@@ -68,7 +101,15 @@ internal data class PerfilProvedorIa(
 
 /** Regras puras de ordenação (principal primeiro, depois fallbacks na ordem determinística). */
 internal object OrdemProvedoresIa {
-    private val ORDEM_FALLBACK = listOf(SlotIa.RIVER, SlotIa.GEMINI, SlotIa.NVIDIA)
+    private val ORDEM_FALLBACK = listOf(
+        SlotIa.RIVER,
+        SlotIa.GEMINI,
+        SlotIa.CEREBRAS,
+        SlotIa.GROQ,
+        SlotIa.COHERE,
+        SlotIa.NVIDIA,
+        SlotIa.OPENROUTER,
+    )
 
     fun <T> ordenar(principal: SlotIa?, salvos: Map<SlotIa, T>): List<Pair<SlotIa, T>> {
         if (salvos.isEmpty()) return emptyList()

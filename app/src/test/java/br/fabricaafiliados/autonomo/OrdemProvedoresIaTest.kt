@@ -37,4 +37,21 @@ class OrdemProvedoresIaTest {
             OrdemProvedoresIa.ordenar(SlotIa.RIVER, parcial).map { it.first },
         )
     }
+
+    @Test fun identificaEOrdenaNovosSlotsCerebrasGroqCohereOpenRouter() {
+        assertEquals(SlotIa.CEREBRAS, SlotIa.deConfig(Provedor.OPENAI_COMPATIVEL.name, "https://api.cerebras.ai/v1"))
+        assertEquals(SlotIa.GROQ, SlotIa.deConfig(Provedor.OPENAI_COMPATIVEL.name, "https://api.groq.com/openai/v1"))
+        assertEquals(SlotIa.COHERE, SlotIa.deConfig(Provedor.OPENAI_COMPATIVEL.name, "https://api.cohere.ai/compatibility/v1"))
+        assertEquals(SlotIa.OPENROUTER, SlotIa.deConfig(Provedor.OPENAI_COMPATIVEL.name, "https://openrouter.ai/api/v1"))
+
+        val todos7 = SlotIa.entries.associateWith { it.id }
+        assertEquals(
+            listOf(SlotIa.RIVER, SlotIa.GEMINI, SlotIa.CEREBRAS, SlotIa.GROQ, SlotIa.COHERE, SlotIa.NVIDIA, SlotIa.OPENROUTER),
+            OrdemProvedoresIa.ordenar(SlotIa.RIVER, todos7).map { it.first },
+        )
+        assertEquals(
+            listOf(SlotIa.CEREBRAS, SlotIa.RIVER, SlotIa.GEMINI, SlotIa.GROQ, SlotIa.COHERE, SlotIa.NVIDIA, SlotIa.OPENROUTER),
+            OrdemProvedoresIa.ordenar(SlotIa.CEREBRAS, todos7).map { it.first },
+        )
+    }
 }

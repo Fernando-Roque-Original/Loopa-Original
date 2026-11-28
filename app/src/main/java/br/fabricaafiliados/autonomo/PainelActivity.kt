@@ -373,61 +373,76 @@ class PainelActivity : Tela() {
         cardResumo.addView(dicaResumo, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
 
-        // Motor de IA à vista na primeira tela: logos com ✓/✕; tocar abre a configuração das chaves
+        // Motor de IA à vista na primeira tela: logos com ✓/✕; tocar troca principal ou abre a configuração
         cardMotorIa = raiz.card()
         cardMotorIa.tituloSecao("🤖 Motor de IA")
-        val linhaIa = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        cardMotorIa.addView(linhaIa)
+        val gradeIa = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        cardMotorIa.addView(gradeIa)
         logosIa.clear()
-        LogoIa.nomes.forEachIndexed { i, nome ->
-            val logo = android.widget.ImageView(this)
-            val selo = android.widget.ImageView(this)
-            val rotulo = TextView(this).apply {
-                text = nome; textSize = 12f; typeface = fonteMedia; gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0)
+        val linhasIndices = listOf(listOf(0, 1, 2), listOf(3, 4, 5, 6))
+        linhasIndices.forEachIndexed { idxLinha, indices ->
+            val linhaIa = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                if (idxLinha > 0) setPadding(0, dp(8), 0, 0)
             }
-            val moldura = android.widget.FrameLayout(this).apply {
-                addView(logo, android.widget.FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER))
-                addView(selo, android.widget.FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP or Gravity.END))
-            }
-            val coluna = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(4), dp(4), dp(4), dp(4))
-                isClickable = true
-                addView(moldura, LinearLayout.LayoutParams(dp(54), dp(52)))
-                addView(rotulo)
-                setOnClickListener {
-                    val slot = SlotIa.deIndice(i)
-                    tarefas.launch {
-                        val (salvo, principalAtual) = withContext(Dispatchers.IO) {
-                            val cfg = db.dao().config()
-                            (slot in ProvedoresIa.salvos(this@PainelActivity, cfg)) to
-                                ProvedoresIa.principal(this@PainelActivity, cfg)
-                        }
-                        if (salvo && principalAtual != slot) {
-                            val ok = withContext(Dispatchers.IO) {
-                                ProvedoresIa.definirPrincipal(this@PainelActivity, db.dao(), slot)
+            indices.forEach { i ->
+                val nome = LogoIa.nomes[i]
+                val logo = android.widget.ImageView(this)
+                val selo = android.widget.ImageView(this)
+                val rotulo = TextView(this).apply {
+                    text = nome
+                    textSize = if (indices.size >= 4) 11f else 12f
+                    typeface = fonteMedia
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    setPadding(0, dp(5), 0, 0)
+                }
+                val moldura = android.widget.FrameLayout(this).apply {
+                    addView(logo, android.widget.FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER))
+                    addView(selo, android.widget.FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP or Gravity.END))
+                }
+                val coluna = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(dp(2), dp(4), dp(2), dp(4))
+                    isClickable = true
+                    addView(moldura, LinearLayout.LayoutParams(dp(50), dp(48)))
+                    addView(rotulo)
+                    setOnClickListener {
+                        val slot = SlotIa.deIndice(i)
+                        tarefas.launch {
+                            val (salvo, principalAtual) = withContext(Dispatchers.IO) {
+                                val cfg = db.dao().config()
+                                (slot in ProvedoresIa.salvos(this@PainelActivity, cfg)) to
+                                    ProvedoresIa.principal(this@PainelActivity, cfg)
                             }
-                            if (ok) {
-                                ResumoAgenda.atualizarLogo(this@PainelActivity)
-                                atualizarMotorIa()
-                                aviso("★ ${slot.titulo} agora é a IA principal (demais seguem como fallback).")
-                                return@launch
+                            if (salvo && principalAtual != slot) {
+                                val ok = withContext(Dispatchers.IO) {
+                                    ProvedoresIa.definirPrincipal(this@PainelActivity, db.dao(), slot)
+                                }
+                                if (ok) {
+                                    ResumoAgenda.atualizarLogo(this@PainelActivity)
+                                    atualizarMotorIa()
+                                    aviso("★ ${slot.titulo} agora é a IA principal (demais seguem como fallback).")
+                                    return@launch
+                                }
                             }
+                            startActivity(
+                                Intent(this@PainelActivity, SetupWizardActivity::class.java)
+                                    .putExtra("editar", true)
+                                    .putExtra("rolar_para", "ia")
+                                    .putExtra("slot_ia", slot.id)
+                            )
                         }
-                        startActivity(
-                            Intent(this@PainelActivity, SetupWizardActivity::class.java)
-                                .putExtra("editar", true)
-                                .putExtra("rolar_para", "ia")
-                                .putExtra("slot_ia", slot.id)
-                        )
                     }
                 }
+                linhaIa.addView(coluna, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                logo.layoutParams = android.widget.FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER)
+                LogoIa.aplicar(this, logo, i, ::dp)
+                logosIa += Triple(logo, selo, rotulo)
             }
-            linhaIa.addView(coluna, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            logo.layoutParams = android.widget.FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER)
-            LogoIa.aplicar(this, logo, i, ::dp)
-            logosIa += Triple(logo, selo, rotulo)
+            gradeIa.addView(linhaIa)
         }
         statusMotorIa = cardMotorIa.texto("", tamanhoSp = 13f).apply { setPadding(0, dp(10), 0, 0); gravity = Gravity.CENTER }
         cardMotorIa.isClickable = true

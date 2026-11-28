@@ -276,7 +276,8 @@ internal class ClienteIa(
             val mensagens = JSONArray().put(JSONObject().put("role", "system").put("content", instrucao))
                 .put(JSONObject().put("role", "user").put("content", if (b64 == null) entrada else partes))
             val dados = JSONObject().put("model", modelo).put("messages", mensagens)
-                .put("response_format", JSONObject().put("type", "json_object")).put("max_tokens", maxTokens)
+                .put("response_format", JSONObject().put("type", "json_object"))
+                .put("max_tokens", maxOf(maxTokens, 512))
             val urlBase = requireNotNull(base)
             if (urlBase.host.endsWith("nvidia.com", ignoreCase = true) || modelo.contains("nemotron", ignoreCase = true)) {
                 dados.put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
