@@ -258,7 +258,11 @@ internal object FilaLocal {
                     reservarProxima(db)?.let { enfileirarPreparacao(c, it) }
                     return
                 }
+                // Só vale a sessão do pacote atual. Antes, ao tocar em Começar de novo depois de um
+                // "Cancelar fila", o pacote novo herdava a sessão cancelada da tentativa anterior e o
+                // item voltava para a espera logo em seguida, parecendo cancelar sozinho.
                 val sessao = runCatching { FlowAutoStore.obter(c, id) }.getOrNull()
+                    ?.takeIf { it.versaoPacote == pacote.versao }
                 if (sessao?.cancelada == true) {
                     FabricaLog.w("FilaLocal", "Postagem $id em AGUARDANDO_FLOW com sessão cancelada; devolvendo para espera.")
                     db.dao().mudarEstado(
