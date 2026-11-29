@@ -30,6 +30,7 @@ internal data class PacoteFlow(
     val modoComercialStoryboard: Boolean = false,
     val promptStoryboard: String = "",
     val storyboard: PlanoStoryboard? = null,
+    val nivelCriatividade: NivelCriatividade = NivelCriatividade.PADRAO,
 )
 
 internal object FlowRepositorio {
@@ -106,39 +107,41 @@ internal object FlowRepositorio {
     fun carregar(c: Context, id: Long): PacoteFlow? = synchronized(trava) {
         val f = File(pasta(c, id), "pacote.json")
         if (!f.isFile) return@synchronized null
-        runCatching {
-            val o = JSONObject(f.readText()); val a = o.getJSONArray("prompts")
-            val motorCarregado = o.optString("motor", "flow")
-            val modoComercial = o.optBoolean("modo_comercial_storyboard", false)
-            val storyboard = o.optJSONObject("storyboard")?.let(PlanoStoryboard::de)
-            require((motorCarregado == OrdemGeracao.MOTOR_STORYBOARD) == (storyboard != null))
-            require(
-                when {
-                    storyboard != null || OrdemGeracao.usaGemini(motorCarregado) -> a.length() == 1
-                    modoComercial -> a.length() == 1
-                    else -> a.length() in 2..3
-                }
-            )
-            PacoteFlow(
-                id = id,
-                versao = o.getLong("versao"),
-                prompts = (0 until a.length()).map(a::getString),
-                automatico = o.optBoolean("automatico", false),
-                motor = motorCarregado,
-                ordem = o.lista("ordem"),
-                visual = o.optString("visual", ""),
-                indisponiveis = o.lista("indisponiveis"),
-                direcaoVoz = o.optString("direcao_voz", ""),
-                contasGeminiTentadas = o.lista("contas_gemini_tentadas"),
-                correcoesVisuais = o.lista("correcoes_visuais"),
-                vozNoGemini = o.optBoolean("voz_no_gemini", false),
-                referenciasMultiplas = o.optBoolean("referencias_multiplas", false),
-                motoresReprovados = o.lista("motores_reprovados"),
-                modoComercialStoryboard = modoComercial,
-                promptStoryboard = o.optString("prompt_storyboard", ""),
-                storyboard = storyboard,
-            )
-        }.getOrNull()
+        runCatching { decodificar(id, f.readText()) }.getOrNull()
+    }
+    internal fun decodificar(id: Long, texto: String): PacoteFlow {
+        val o = JSONObject(texto); val a = o.getJSONArray("prompts")
+        val motorCarregado = o.optString("motor", "flow")
+        val modoComercial = o.optBoolean("modo_comercial_storyboard", false)
+        val storyboard = o.optJSONObject("storyboard")?.let(PlanoStoryboard::de)
+        require((motorCarregado == OrdemGeracao.MOTOR_STORYBOARD) == (storyboard != null))
+        require(
+            when {
+                storyboard != null || OrdemGeracao.usaGemini(motorCarregado) -> a.length() == 1
+                modoComercial -> a.length() == 1
+                else -> a.length() in 2..3
+            }
+        )
+        return PacoteFlow(
+            id = id,
+            versao = o.getLong("versao"),
+            prompts = (0 until a.length()).map(a::getString),
+            automatico = o.optBoolean("automatico", false),
+            motor = motorCarregado,
+            ordem = o.lista("ordem"),
+            visual = o.optString("visual", ""),
+            indisponiveis = o.lista("indisponiveis"),
+            direcaoVoz = o.optString("direcao_voz", ""),
+            contasGeminiTentadas = o.lista("contas_gemini_tentadas"),
+            correcoesVisuais = o.lista("correcoes_visuais"),
+            vozNoGemini = o.optBoolean("voz_no_gemini", false),
+            referenciasMultiplas = o.optBoolean("referencias_multiplas", false),
+            motoresReprovados = o.lista("motores_reprovados"),
+            modoComercialStoryboard = modoComercial,
+            promptStoryboard = o.optString("prompt_storyboard", ""),
+            storyboard = storyboard,
+            nivelCriatividade = NivelCriatividade.deNome(o.optString("nivel_criatividade", "")),
+        )
     }
     private fun JSONObject.lista(chave: String): List<String> = optJSONArray(chave)?.let { a -> (0 until a.length()).map(a::getString) } ?: emptyList()
     fun preparar(
@@ -156,6 +159,7 @@ internal object FlowRepositorio {
         quantidadeCenasFlow: Int = 2,
         forcarModoComercial: Boolean? = null,
         planoStoryboard: PlanoStoryboard? = null,
+        nivelCriatividade: NivelCriatividade = Configuracoes.nivelCriatividade(c),
     ): PacoteFlow = synchronized(trava) {
         val plano = if (motor == OrdemGeracao.MOTOR_STORYBOARD) planoStoryboard ?: PlanoStoryboard.configurado(c) else null
         val gemini = OrdemGeracao.usaGemini(motor) || plano?.video == GeradorStoryboard.GEMINI
@@ -165,8 +169,8 @@ internal object FlowRepositorio {
         val cenasStoryboard = if (comercialStoryboard || plano != null) conteudo.cenas.ifEmpty {
             NarracaoRepositorio.carregar(c, id, conteudo.roteiro)
         } else emptyList()
-        // Lido uma vez por pacote: retomadas reaproveitam os prompts já salvos com o nível da época.
-        val nivel = Configuracoes.nivelCriatividade(c)
+        // Novas produções usam o painel; tentativas seguintes recebem o nível salvo no pacote.
+        val nivel = nivelCriatividade
         val promptStoryboard = if (comercialStoryboard || plano != null) {
             PromptFlow.corrigir(PromptFlow.storyboardComercial(produto, conteudo.promptVisual, conteudo.roteiro, cenasStoryboard, nivel), correcoesPrompt, nivel)
         } else ""
@@ -196,8 +200,16 @@ internal object FlowRepositorio {
             modoComercialStoryboard = comercialStoryboard,
             promptStoryboard = promptStoryboard,
             storyboard = plano,
+            nivelCriatividade = nivel,
         )
         (0..2).forEach { clipe(c, id, it).delete() }
+        val atomico = AtomicFile(File(pasta(c, id), "pacote.json"))
+        val stream = atomico.startWrite()
+        try { stream.write(codificar(pacote).toByteArray()); atomico.finishWrite(stream) }
+        catch (e: Exception) { atomico.failWrite(stream); throw e }
+        pacote
+    }
+    internal fun codificar(pacote: PacoteFlow): String {
         val o = JSONObject()
             .put("versao", pacote.versao)
             .put("prompts", JSONArray(pacote.prompts))
@@ -214,12 +226,9 @@ internal object FlowRepositorio {
             .put("motores_reprovados", JSONArray(pacote.motoresReprovados))
             .put("modo_comercial_storyboard", pacote.modoComercialStoryboard)
             .put("prompt_storyboard", pacote.promptStoryboard)
+            .put("nivel_criatividade", pacote.nivelCriatividade.name)
         pacote.storyboard?.let { o.put("storyboard", it.json()) }
-        val atomico = AtomicFile(File(pasta(c, id), "pacote.json"))
-        val stream = atomico.startWrite()
-        try { stream.write(o.toString().toByteArray()); atomico.finishWrite(stream) }
-        catch (e: Exception) { atomico.failWrite(stream); throw e }
-        pacote
+        return o.toString()
     }
     fun arquivarTentativa(c: Context, pacote: PacoteFlow) = synchronized(trava) {
         val destino = File(pasta(c, pacote.id), "historico-${pacote.versao}").apply { mkdirs() }

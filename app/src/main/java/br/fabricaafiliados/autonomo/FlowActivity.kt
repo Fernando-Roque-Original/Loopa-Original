@@ -265,6 +265,7 @@ class FlowActivity : Tela() {
                                                 ordem,
                                                 emptyList(),
                                                 quantidadeCenasFlow = qtdCenasFlow,
+                                                nivelCriatividade = pac.nivelCriatividade,
                                             ).also { FlowAutoStore.iniciar(this@FlowActivity, it) }
                                         }
                                     }

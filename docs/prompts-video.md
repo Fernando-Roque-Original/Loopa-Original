@@ -90,8 +90,12 @@ Em todos os níveis permanecem: foto como única fonte, mesma forma/cor/estampa/
 sem flutuar, sem acessórios ou ângulos inventados, sem demonstrar função não
 comprovada, sem preço/nota, `NEGATIVO` e `CONFIRA JÁ` na montagem. A análise visual
 (`ClienteIa.conferirVideoProduto`) já tolera close moderado, cenário e mãos, então
-não muda. O nível é lido ao preparar o pacote; retomadas usam os prompts salvos.
-`NivelCriatividadeTest` cobre os três níveis.
+não muda. O nível é lido do painel no início de uma nova produção e salvo em
+`nivel_criatividade` no pacote. Retomadas usam os prompts salvos; novas tentativas
+após reprovação, trocas de conta e trocas de gerador herdam o nível do pacote,
+mesmo que o painel tenha mudado. Pacotes antigos sem esse campo usam Fiel ao
+recriar os prompts, preservando os prompts já salvos até essa recriação.
+`NivelCriatividadeTest` cobre os três níveis e a persistência do pacote.
 
 ## Fonte visual e regras dos pedidos
 

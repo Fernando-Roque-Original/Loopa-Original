@@ -2,6 +2,7 @@ package br.fabricaafiliados.autonomo
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONObject
 
 class NivelCriatividadeTest {
     private val roteiro = "Organizador pra separar os talheres? São dois compartimentos pra cada tipo no seu lugar. Clica no carrinho."
@@ -73,5 +74,41 @@ class NivelCriatividadeTest {
         assertFalse(corrigido.contains("never use ANY close-up"))
         assertTrue(corrigido.contains("camera motion"))
         assertTrue(corrigido.contains("1. Cor diferente."))
+    }
+
+    @Test fun pacotePreservaNivelEPromptsAoSalvarEReabrirEmTodosOsGeradores() {
+        for (nivel in NivelCriatividade.entries) {
+            val pacotes = listOf(
+                PacoteFlow(1, 10, listOf(PromptFlow.gemini("Organizador", "POV", roteiro, nivel = nivel)), motor = "gemini", nivelCriatividade = nivel),
+                PacoteFlow(1, 10, PromptFlow.cenas("Organizador", "POV", roteiro, nivel = nivel), nivelCriatividade = nivel),
+                PacoteFlow(1, 10, listOf(PromptFlow.videoComercialStoryboard("Organizador", "POV", roteiro, nivel = nivel)), modoComercialStoryboard = true, nivelCriatividade = nivel),
+            ) + PlanoStoryboard.combinacoes.map { plano ->
+                PacoteFlow(1, 10,
+                    listOf(PromptFlow.videoStoryboard("Organizador", "POV", roteiro, "", plano.video, nivel = nivel)),
+                    motor = "storyboard", storyboard = plano,
+                    promptStoryboard = PromptFlow.storyboardComercial("Organizador", "POV", roteiro, nivel = nivel),
+                    nivelCriatividade = nivel)
+            }
+            for (pacote in pacotes) {
+                val salvo = FlowRepositorio.codificar(pacote)
+                assertEquals(nivel.name, JSONObject(salvo).getString("nivel_criatividade"))
+                assertEquals(pacote, FlowRepositorio.decodificar(pacote.id, salvo))
+            }
+        }
+    }
+
+    @Test fun pacoteLegadoSemNivelRetomaEmFielSemReescreverPrompts() {
+        val antigo = """{"versao":10,"prompts":["pedido antigo"],"motor":"gemini"}"""
+        val pacote = FlowRepositorio.decodificar(1, antigo)
+        assertEquals(NivelCriatividade.FIEL, pacote.nivelCriatividade)
+        assertEquals(listOf("pedido antigo"), pacote.prompts)
+        assertEquals(pacote, FlowRepositorio.decodificar(1, FlowRepositorio.codificar(pacote)))
+    }
+
+    @Test fun nivelDesconhecidoNaoInvalidaPacoteNemMudaPromptSalvo() {
+        val salvo = """{"versao":10,"prompts":["pedido salvo"],"motor":"gemini","nivel_criatividade":"DESCONHECIDO"}"""
+        val pacote = FlowRepositorio.decodificar(1, salvo)
+        assertEquals(NivelCriatividade.FIEL, pacote.nivelCriatividade)
+        assertEquals(listOf("pedido salvo"), pacote.prompts)
     }
 }

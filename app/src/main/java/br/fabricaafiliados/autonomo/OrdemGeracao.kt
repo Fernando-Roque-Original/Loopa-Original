@@ -166,6 +166,7 @@ internal object OrdemGeracao {
             historico,
             correcoesVisuais = pacote.correcoesVisuais,
             quantidadeCenasFlow = qtdCenasFlow,
+            nivelCriatividade = pacote.nivelCriatividade,
         )
         FlowAutoStore.iniciar(c, novo)
         dao.mudarEstado(id, Estado.AGUARDANDO_FLOW.name, Estado.AGUARDANDO_FLOW.name,
@@ -237,6 +238,7 @@ internal object OrdemGeracao {
             ordemBase,
             indisponiveis,
             quantidadeCenasFlow = qtdCenasFlow,
+            nivelCriatividade = pacote.nivelCriatividade,
         )
         FlowAutoStore.iniciar(c, novo)
         dao.mudarEstado(
@@ -267,7 +269,8 @@ internal object OrdemGeracao {
         FlowRepositorio.arquivarTentativa(c, anterior)
         val novo = FlowRepositorio.preparar(c, id, dao.produto(item.produtoId)?.titulo.orEmpty(),
             ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(), anterior.visual, anterior.direcaoVoz),
-            MOTOR_STORYBOARD, listOf(MOTOR_STORYBOARD), planoStoryboard = plano.copy(video = video))
+            MOTOR_STORYBOARD, listOf(MOTOR_STORYBOARD), planoStoryboard = plano.copy(video = video),
+            nivelCriatividade = anterior.nivelCriatividade)
         StoryboardStore.reaproveitar(c, anterior, novo)
         FlowAutoStore.iniciar(c, novo)
         check(dao.mudarEstado(id, item.estado, Estado.AGUARDANDO_FLOW.name,

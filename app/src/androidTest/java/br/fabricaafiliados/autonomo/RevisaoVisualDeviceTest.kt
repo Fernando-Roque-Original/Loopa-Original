@@ -16,15 +16,22 @@ class RevisaoVisualDeviceTest {
     @Test fun primeiraReprovacaoReenviaPromptCorrigidoESegundaSegueParaLocal() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val dir = File(base.cacheDir, "revisao-${System.nanoTime()}").apply { mkdirs() }
-        val c = object : ContextWrapper(base) { override fun getFilesDir() = dir }
+        val preferencias = mutableSetOf<String>()
+        val c = object : ContextWrapper(base) {
+            override fun getFilesDir() = dir
+            override fun getSharedPreferences(name: String, mode: Int) =
+                base.getSharedPreferences("${dir.name}-$name".also(preferencias::add), mode)
+        }
         val db = Room.inMemoryDatabaseBuilder(base, FabricaDb::class.java).build()
         try {
             val dao = db.dao()
             val item = db.receber("https://shopee.com.br/product/904/1", "Vestido")
             dao.iniciarPreparacao(item.id, 1)
             dao.aguardarFlow(item.id, "roteiro", "legenda", "{}", 2)
+            Configuracoes.definirNivelCriatividade(c, NivelCriatividade.EQUILIBRADO)
             val inicial = FlowRepositorio.preparar(c, item.id, "Vestido", ConteudoUgc("roteiro", "legenda", "POV"),
                 "gemini", listOf("gemini", "local", "flow"))
+            Configuracoes.definirNivelCriatividade(c, NivelCriatividade.FIEL)
             fun concluir(pacote: PacoteFlow) {
                 FlowAutoStore.iniciar(c, pacote)
                 FlowAutoStore.alterar(c, pacote.id, pacote.versao) { sessao ->
@@ -41,6 +48,9 @@ class RevisaoVisualDeviceTest {
             val motivo = "Faltou a amarração nas costas."
             val segunda = RevisaoVisual.encaminhar(c, db, inicial, ParecerVideoProduto(false, motivo))
             assertEquals("gemini", segunda.motor)
+            assertEquals(NivelCriatividade.EQUILIBRADO, segunda.nivelCriatividade)
+            assertTrue(segunda.prompts.single().contains("camera motion"))
+            assertFalse(segunda.prompts.single().contains("NO CLOSE-UPS OF ANY KIND"))
             assertTrue(segunda.versao > inicial.versao)
             assertEquals(listOf(motivo), segunda.correcoesVisuais)
             assertTrue(segunda.prompts.single().contains(motivo))
@@ -54,10 +64,15 @@ class RevisaoVisualDeviceTest {
             dao.mudarEstado(item.id, Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name, null, 4)
             val local = RevisaoVisual.encaminhar(c, db, segunda, ParecerVideoProduto(false, "Modelo ainda diferente."))
             assertEquals("local", local.motor)
+            assertEquals(NivelCriatividade.EQUILIBRADO, local.nivelCriatividade)
             assertEquals(2, local.correcoesVisuais.size)
             assertEquals(local, FlowRepositorio.carregar(c, item.id))
             assertEquals(Estado.AGUARDANDO_FLOW.name, dao.postagem(item.id)!!.estado)
             assertNull(dao.postagem(item.id)!!.aprovadaEm)
-        } finally { db.close(); dir.deleteRecursively() }
+        } finally {
+            db.close()
+            dir.deleteRecursively()
+            preferencias.forEach(base::deleteSharedPreferences)
+        }
     }
 }

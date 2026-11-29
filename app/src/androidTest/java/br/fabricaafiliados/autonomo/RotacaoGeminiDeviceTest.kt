@@ -27,8 +27,10 @@ class RotacaoGeminiDeviceTest {
             val item = db.receber("https://shopee.com.br/product/900001/1", "Produto de teste")
             dao.iniciarPreparacao(item.id, 1)
             dao.aguardarFlow(item.id, "roteiro", "legenda", "{}", 2)
+            Configuracoes.definirNivelCriatividade(c, NivelCriatividade.CRIATIVO)
             var pacote = FlowRepositorio.preparar(c, item.id, "Produto", ConteudoUgc("roteiro", "legenda", "Product"),
                 "gemini", listOf("gemini", "flow", "local"))
+            Configuracoes.definirNivelCriatividade(c, NivelCriatividade.FIEL)
             for ((indice, conta) in contas.withIndex()) {
                 val sessao = FlowAutoStore.iniciar(c, pacote)
                 assertEquals(conta, ContasGemini.reservar(c, pacote, true))
@@ -46,10 +48,14 @@ class RotacaoGeminiDeviceTest {
                     assertEquals(proximo, pacote)
                     assertEquals(contas.take(indice + 1), pacote.contasGeminiTentadas)
                     assertEquals("gemini", pacote.motor)
+                    assertEquals(NivelCriatividade.CRIATIVO, pacote.nivelCriatividade)
+                    assertTrue(pacote.prompts.single().contains("enthusiastic creator"))
                 } else {
                     assertNull(proximo)
                     val fallback = OrdemGeracao.alternar(c, dao, pacote, "Todas as contas falharam")!!
                     assertEquals("flow", fallback.motor)
+                    assertEquals(NivelCriatividade.CRIATIVO, fallback.nivelCriatividade)
+                    assertEquals(fallback, FlowRepositorio.carregar(c, item.id))
                 }
             }
             // O próximo vídeo volta ao início do ciclo; uma seleção malsucedida também avança.
@@ -58,6 +64,7 @@ class RotacaoGeminiDeviceTest {
             assertEquals(contas[1], ContasGemini.disponivel(c))
             // Falha antes do envio permite trocar sem registrar uma cota fictícia.
             pacote = FlowRepositorio.preparar(c, item.id, "Produto", ConteudoUgc("roteiro", "legenda", "Product"), "gemini")
+            assertEquals(NivelCriatividade.FIEL, pacote.nivelCriatividade) // Nova produção usa o painel.
             FlowAutoStore.iniciar(c, pacote)
             assertEquals(contas[1], ContasGemini.reservar(c, pacote, true))
             assertNotNull(GeminiAutomatico.alternarConta(c, dao, pacote))
