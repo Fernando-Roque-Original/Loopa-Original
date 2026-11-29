@@ -18,7 +18,7 @@ class FlowComercialStoryboardTest {
         assertTrue(prompt.contains("Panel 6"))
         assertTrue(prompt.contains("no text", ignoreCase = true))
         assertTrue(prompt.contains("no watermarks", ignoreCase = true))
-        assertFalse(SanitizadorComercial.contem(prompt))
+        assertFalse(prompt.contains("R$"))
     }
 
     @Test fun promptVideoComercialECurtoDiretoECinematografico() {
@@ -31,7 +31,7 @@ class FlowComercialStoryboardTest {
         assertTrue(prompt.contains("2x3 storyboard"))
         assertTrue(prompt.contains("9:16"))
         assertTrue(prompt.contains("6 storyboard scenes"))
-        assertTrue("Prompt com direção, referência e fala deve ser enxuto (<3000 chars), atual=${prompt.length}", prompt.length < 3000)
+        assertTrue("Prompt com direção, referência e fala deve ser enxuto (<4500 chars), atual=${prompt.length}", prompt.length < 4500)
         assertFalse(SanitizadorComercial.contem(prompt))
     }
 

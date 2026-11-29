@@ -10,15 +10,15 @@ package br.fabricaafiliados.autonomo
 enum class NivelCriatividade(val rotulo: String, val descricao: String) {
     FIEL(
         "🔒 Fiel",
-        "Só as vistas fotografadas, produto inteiro, cortes secos e sem close. Mais seguro, menos criativo.",
+        "Produto inteiro, mãos apresentando, câmera na mão e cortes entre vistas fotografadas. Sem close ou zoom de textura.",
     ),
     EQUILIBRADO(
         "⚖️ Equilibrado",
-        "Câmera em movimento (aproximação lenta, paralaxe, foco), close de detalhes que aparecem nas fotos e um cenário coerente com o produto.",
+        "Aproximações moderadas e planos médios com mãos, cenário coerente e cortes conectados. Sem macro ou zoom de textura.",
     ),
     CRIATIVO(
         "✨ Criativo",
-        "Tudo do Equilibrado + cenário de estilo de vida, transições mais ousadas, mãos segurando o produto e voz mais animada.",
+        "Tudo do Equilibrado + transições mais expressivas e voz animada, mantendo o cenário e o produto reconhecíveis. Sem macro ou zoom de textura.",
     );
 
     companion object {

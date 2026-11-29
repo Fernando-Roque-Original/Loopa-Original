@@ -17,7 +17,7 @@ class MotionDesignELegendasTest {
         assertTrue(ass.contains("Style: Default,Roboto,${LegendasAss.TAMANHO_FONTE},"))
         assertTrue(ass.contains(",${LegendasAss.ALINHAMENTO},${LegendasAss.MARGEM_LATERAL},${LegendasAss.MARGEM_LATERAL},${LegendasAss.MARGEM_VERTICAL},1"))
         assertTrue(ass.contains("CONFIRA JÁ"))
-        assertTrue(ass.contains("\\pos(540,200)"))
+        assertTrue(ass.contains("\\pos(540,960)"))
     }
 
     @Test fun agrupamentoCortesMantemBlocosCurtosELegiveis() {
@@ -51,22 +51,22 @@ class MotionDesignELegendasTest {
         assertFalse(g3.contains("fade=t=in"))
         assertFalse(g3.contains("pow(max(0,1-t/0.45)"))
         assertFalse(g3.contains("zoompan"))
-        assertTrue(g3.contains("apad,atrim=duration=10.10000"))
+        assertTrue(g3.contains("apad,atrim=duration=10.00000"))
 
         val gLongo = MotionDesignLocal.montarFiltroGrafico(3, "/tmp/l.ass", 1.12, duracaoTotalSeg = 13.0)
         assertTrue(gLongo.contains("fade=t=out:st=12.78000:d=0.22"))
         assertTrue(gLongo.contains("apad,atrim=duration=13.00000"))
     }
 
-    @Test fun planejamentoAudioPreservaVozCompletaEMinimoDeDezSegundos() {
-        for (segundos in listOf(.2, 6.5, 10.0, 14.5, 22.0, 65.0, 180.0)) {
-            val plano = PlanejamentoAudioLocal.calcular(segundos)
-            assertTrue(plano.duracaoTotalSeg >= 10.0)
-            assertTrue(plano.duracaoTotalSeg > segundos)
-            assertEquals(1.0, plano.tempoAudio, .0001)
-            assertEquals(segundos, plano.duracaoFalaFinalSeg, .0001)
+    @Test fun planejamentoComercialTemDezSegundosSemCortarPalavras() {
+        for (segundos in listOf(.2, 6.5, 9.7, 10.0, 11.0)) {
+            val p = PlanejamentoAudioLocal.calcular(segundos)
+            assertEquals(10.0, p.duracaoTotalSeg, .0001)
+            assertTrue(p.tempoAudio in 1.0..1.15)
+            assertEquals(segundos, p.duracaoFalaFinalSeg * p.tempoAudio, .0001)
+            assertTrue(p.duracaoFalaFinalSeg <= 9.701)
         }
-        for (invalido in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+        for (invalido in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY, 14.5, 65.0)) {
             assertThrows(IllegalArgumentException::class.java) { PlanejamentoAudioLocal.calcular(invalido) }
         }
     }

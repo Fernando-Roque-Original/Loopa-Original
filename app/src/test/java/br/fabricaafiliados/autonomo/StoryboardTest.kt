@@ -84,7 +84,7 @@ class StoryboardTest {
         val roteiro = "Conheça este produto. Confira já!"
         val gemini = PromptFlow.videoStoryboard("Produto", "Clean studio", roteiro, "Voz animada", GeradorStoryboard.GEMINI)
         assertTrue(gemini.contains("2x3 storyboard"))
-        assertTrue(gemini.contains("one full-frame scene at a time"))
+        assertTrue(gemini.contains("one full-frame shot at a time"))
         assertTrue(gemini.contains(roteiro))
         assertTrue(gemini.contains("pt-BR"))
         assertFalse(gemini.contains("Silent commercial video"))

@@ -54,7 +54,7 @@ class LinguagemProdutoTest {
         val fechamento = linhas.single { it.contains("CONFIRA JÁ") }.split(',')
         val inicio = fechamento[1]
         assertTrue(linhas.filter { it.startsWith("Dialogue: 0") }.all { it.split(',')[2] <= inicio })
-        assertTrue(ass.contains("\\an8\\pos(540,200)"))
-        assertFalse(ass.contains("\\pos(540,960)"))
+        assertTrue(ass.contains("\\an5\\pos(540,960)"))
+        assertFalse(ass.contains("\\pos(540,200)"))
     }
 }

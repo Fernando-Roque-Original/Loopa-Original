@@ -4,137 +4,69 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PromptFlowTest {
-    private fun regras(c: String) {
-        for (regra in listOf("9:16", "720x1280", "30 fps", "reference-framed shots", "actual visible image", "No faces", "hidden surfaces", "No added text", "time zero", "CONFIRA JÁ", PromptFlow.NEGATIVO)) {
-            assertTrue("Regra ausente: $regra", c.contains(regra))
-        }
-    }
+    private val fala = "Organizador pra separar os talheres? São dois compartimentos para manter cada tipo no seu lugar na gaveta. Clica no carrinho."
+    private fun pedidos() = PromptFlow.cenas("Organizador", "POV", fala) + PromptFlow.gemini("Organizador", "POV", fala)
 
-    @Test fun todosOsPedidosIncluindoCorrecaoMantemProdutoReconhecivelSemAcaoInventada() {
-        val pedidos = PromptFlow.cenas("Produto", "POV", "roteiro") + PromptFlow.gemini("Produto", "POV", "roteiro")
-        (pedidos + pedidos.map { PromptFlow.corrigir(it, listOf("Não foi possível reconhecer o produto.")) }).forEach {
-            assertTrue(it.contains("No texture close-ups"))
-            assertTrue(it.contains("Never add hands"))
-            assertTrue(it.contains("A still photo proves appearance, not an action"))
-            assertTrue(it.contains("Preserve the entire product silhouette"))
-            assertTrue(it.contains("PRESERVE MARKINGS PRINTED ON THE PHYSICAL PRODUCT"))
-            assertTrue(it.contains("NEVER show clothes or objects floating"))
-            assertTrue(it.contains("faceless mannequin"))
-            assertTrue(it.contains("clean bed"))
-            assertTrue(it.contains("NO FLOATING OR LEVITATING CLOTHES OR OBJECTS"))
-            assertFalse(it.contains("quick drop"))
-            assertFalse(it.contains("Hands demonstrate"))
-            assertFalse(it.contains("use a close crop"))
+    @Test fun identidadeEMovimentoSeguroValemInclusiveNaCorrecao() {
+        for (base in pedidos()) for (p in listOf(base, PromptFlow.corrigir(base, listOf("Cor alterada")))) {
+            assertTrue(p.contains("sole visual source of truth"))
+            assertTrue(p.contains("Do not invent unseen angles"))
+            assertTrue(p.contains("NO TEXTURE ZOOM"))
+            assertTrue(p.contains("NO MACRO"))
+            assertTrue(p.contains("Only hands and the product"))
+            assertTrue(p.contains("NO FLOATING OR LEVITATING"))
+            assertFalse(p.contains("Never add hands"))
+            assertFalse(p.contains("gentle detail close-up"))
+            assertTrue(p.contains(PromptFlow.NEGATIVO))
         }
-        assertTrue(RegrasUgc.instrucao.contains("Proibido roupas ou objetos flutuando"))
-        assertTrue(RegrasUgc.instrucao.contains("manequim liso sem rosto"))
     }
-    @Test fun geminiGeraVozPropriaComRoteiroEFlowContinuaSemFala() {
-        val roteiro = "Veja este suporte. Clica no carrinho laranja aqui embaixo."
-        val gemini = PromptFlow.gemini("Suporte", "POV", roteiro, "Voz PT-BR animada")
+    @Test fun geminiRecebeUmaFaixaDeFalaEFlowRecebeSomenteVisual() {
+        val gemini = PromptFlow.gemini("Organizador", "POV", fala, "Voz clara")
+        assertTrue(gemini.contains(fala))
         assertTrue(gemini.contains("AUDIO REQUIRED"))
-        assertTrue(gemini.contains("Brazilian Portuguese (pt-BR)"))
-        assertTrue(gemini.contains(roteiro))
-        assertTrue(gemini.contains("Voz PT-BR animada"))
-        assertTrue(gemini.contains("voice will be kept"))
-        assertFalse(gemini.contains("Silent video"))
-        assertFalse(gemini.contains("Do not generate speech"))
-        PromptFlow.cenas("Suporte", "POV", roteiro).forEach {
-            assertTrue(it.contains("Silent video"))
-            assertTrue(it.contains("Do not generate speech"))
-            assertFalse(it.contains("AUDIO REQUIRED"))
+        assertTrue(gemini.contains("ONCE, only at the end"))
+        assertTrue(gemini.contains("Do not restart"))
+        val storyboard = PromptFlow.videoStoryboard("Organizador", "POV", fala, "", GeradorStoryboard.GEMINI)
+        assertEquals(1, Regex(Regex.escape("Clica no carrinho.")).findAll(storyboard).count())
+        PromptFlow.cenas("Organizador", "POV", fala).forEach {
+            assertTrue(it.contains("Silent video")); assertFalse(it.contains("AUDIO REQUIRED"))
         }
     }
-
-    @Test fun direcaoDeVozConversacionalEPreservacaoDoTextoChegamAosDoisCaminhosGemini() {
-        val roteiro = "Organizador pra separar os talheres? São dois compartimentos para manter cada tipo no seu lugar na gaveta. Clica no carrinho."
-        listOf(PromptFlow.gemini("Organizador", "Reference", roteiro),
-            PromptFlow.videoStoryboard("Organizador", "Reference", roteiro, "Voz feminina PT-BR", GeradorStoryboard.GEMINI)).forEach {
-            assertTrue(it.contains(roteiro))
-            assertTrue(it.contains("without truncation, paraphrasing, adding words"))
-            assertTrue(it.contains("No shouting"))
-            assertTrue(it.contains("interested in the hook, clear in the explanation, inviting in the CTA"))
-        }
-        val pedidos = PromptFlow.cenas("Organizador", "Reference", roteiro) + PromptFlow.gemini("Organizador", "Reference", roteiro)
-        pedidos.forEach {
-            assertTrue(it.contains("Give each cut a narrative purpose"))
-            assertTrue(it.contains("first-person observational viewpoint"))
-        }
+    @Test fun timelineTemTresFasesComProdutoDesdeZero() {
+        val p = PromptFlow.gemini("Organizador", "POV", fala)
+        for (s in listOf("9:16", "30 fps", "10-second", "0.0-1.5s", "1.5-7.0s", "7.0-10.0s", "NO FADE-IN", "fade to black ending at 10.0s")) assertTrue(s, p.contains(s))
+        assertTrue(p.contains("SEO post caption is separate"))
     }
-
-    @Test fun escolheFotoMaisCondizenteSemObrigarAPrimeiraEmTodosOsMotores() {
-        val pedidos = PromptFlow.cenas("Produto", "POV", "roteiro") + PromptFlow.gemini("Produto", "POV", "roteiro")
-        pedidos.forEach {
+    @Test fun tresReferenciasRecebemPapeisSemObrigarVariantesIncompativeis() {
+        pedidos().forEach {
             assertTrue(it.contains("Do not automatically choose the first photo"))
-            assertTrue(it.contains("best represents the advertised product"))
-            assertFalse(it.contains("The first photo defines"))
-        }
-        assertTrue(RegrasUgc.instrucao.contains("Nunca escolha automaticamente a primeira imagem"))
-    }
-
-    @Test fun aberturaImediataCortesEntreFotosESemQualquerCloseInclusiveNaCorrecao() {
-        val pedidos = PromptFlow.cenas("Produto", "POV", "roteiro") + PromptFlow.gemini("Produto", "POV", "roteiro")
-        (pedidos + pedidos.map { PromptFlow.corrigir(it, listOf("Mantenha o enquadramento.")) }).forEach {
-            assertTrue(it.contains("NO CLOSE-UPS OF ANY KIND"))
-            assertTrue(it.contains("including moderate close-ups"))
-            assertTrue(it.contains("NO FADE-IN"))
-            assertTrue(it.contains("first hard cut within 0.8 seconds"))
-            assertTrue(it.contains("HARD CUTS"))
+            assertTrue(it.contains("Assign each compatible reference to a different shot"))
+            assertTrue(it.contains("Never combine different variants"))
             assertTrue(it.contains("If there is only one usable photo"))
-            assertFalse(it.contains("one continuous"))
-            assertFalse(it.contains("hold the same visible side and composition"))
         }
-        assertTrue(RegrasUgc.instrucao.contains("Proibido QUALQUER close"))
-        assertTrue(RegrasUgc.instrucao.contains("cortes secos e dinâmicos"))
-        assertTrue(RegrasUgc.instrucao.contains("gancho curto, forte e enfático"))
     }
-
-    @Test fun duasCenasMantemSeisSegundosComReferenciaSemDescricoesInventadas() {
-        val cenas = PromptFlow.cenas("Organizador Azul", "Invented green hidden buttons", "Roteiro em português")
-        assertEquals(2, cenas.size)
-        assertNotEquals(cenas[0], cenas[1])
-        for (c in cenas) {
-            regras(c)
-            assertTrue(c.contains("6-second"))
-            assertFalse(c.contains("8-second"))
-            assertFalse(c.contains("Organizador Azul"))
-            assertFalse(c.contains("Invented green hidden buttons"))
-            assertFalse("Prompt não deve ter indentação acidental", c.lines().any { it.startsWith("    ") })
+    @Test fun tituloETextoVisualLivreNaoContaminamProdutoOuMarcas() {
+        val p = PromptFlow.gemini("Disney Marvel Avengers Motorola PRETO", "Invented green hidden buttons", fala)
+        for (s in listOf("Disney", "Marvel", "Avengers", "Motorola", "PRETO", "Invented green")) assertFalse(s, p.contains(s))
+    }
+    @Test fun flowMantemDoisOuTresPedidosDiferentesDeSeisSegundos() {
+        for (n in 2..3) {
+            val p = PromptFlow.cenas("Organizador", "POV", fala, quantidadeCenas = n)
+            assertEquals(n, p.size); assertEquals(n, p.toSet().size)
+            p.forEachIndexed { i, s -> assertTrue(s.contains("6-second")); assertTrue(s.contains("scene ${i+1} of $n")) }
         }
-        assertTrue(cenas[0].contains("0.0-0.8s"))
-        assertTrue(cenas[1].contains("4.0-6.0s"))
     }
-    @Test fun geminiUnicoDezSegundosComAsTresFasesETituloSemContaminarImagem() {
-        val prompt = PromptFlow.gemini("Disney Marvel Avengers Motorola PRETO", "Rotate to show an invented back button", "Narração")
-        regras(prompt)
-        for (nome in listOf("Disney", "Marvel", "Avengers", "Motorola", "PRETO", "invented back button")) assertFalse(prompt.contains(nome))
-        assertTrue(prompt.contains("10-second"))
-        assertTrue(prompt.contains("0.0-0.8s"))
-        assertTrue(prompt.contains("2.4-4.6s"))
-        assertTrue(prompt.contains("7.0-10.0s"))
-        assertTrue(prompt.contains("fade to black ending at 10.0s"))
-    }
-    @Test fun imagensSaoReferenciaObrigatoriaEGeminiAceitaTresVistasSemMisturarVariantes() {
-        val gemini = PromptFlow.gemini("Vestido", "POV", "roteiro")
-        assertTrue(gemini.contains("Use ALL attached reference photos (up to three)"))
-        assertTrue(gemini.contains("Never combine different variants"))
-        assertTrue(gemini.contains("numbered contact sheet"))
-        assertTrue(PromptFlow.cenas("Vestido", "POV", "roteiro").all { it.contains("up to three") && it.contains("numbered contact sheet") })
-        assertTrue(RegrasUgc.instrucao.contains("referência visual obrigatória"))
-        assertTrue(RegrasUgc.instrucao.contains("TODAS as cenas"))
-    }
-
-    @Test fun tresCenasComTresFotosGeramTresPromptsDistintosDeSeisSegundos() {
-        val cenas = PromptFlow.cenas("Suporte Veicular", "POV", "Roteiro comercial", quantidadeCenas = 3)
-        assertEquals(3, cenas.size)
-        assertEquals(3, cenas.toSet().size)
-        cenas.forEach {
-            regras(it)
-            assertTrue(it.contains("6-second"))
-            assertTrue(it.contains("Silent video"))
+    @Test fun roupaNoStoryboardPermiteModeloSemRostoNemLadosOcultos() {
+        for (g in GeradorStoryboard.entries) {
+            val p = PromptFlow.videoStoryboard("Vestido", "POV", fala, "", g, roupaComModelo = true)
+            assertTrue(p.contains("one adult male or female model"))
+            assertTrue(p.contains("Crop the face out"))
+            assertTrue(p.contains("never turn to an unphotographed side"))
+            assertFalse(p.contains("DO NOT GENERATE THE HUMAN MODEL"))
+            assertFalse(p.contains("Only hands and the product may appear"))
         }
-        assertTrue(cenas[0].contains("scene 1 of 3"))
-        assertTrue(cenas[1].contains("scene 2 of 3"))
-        assertTrue(cenas[2].contains("scene 3 of 3"))
+        val imagem = PromptFlow.storyboardComercial("Vestido", "POV", roupaComModelo = true)
+        assertTrue(imagem.contains("EXACT referenced garment"))
+        assertTrue(imagem.contains("NO TEXTURE ZOOM"))
     }
 }

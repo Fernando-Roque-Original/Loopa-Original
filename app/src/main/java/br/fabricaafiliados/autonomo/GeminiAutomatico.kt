@@ -50,7 +50,7 @@ internal object GeminiAutomatico {
         val novo = FlowRepositorio.preparar(c, pacote.id, dao.produto(item.produtoId)?.titulo.orEmpty(),
             ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(), pacote.visual, pacote.direcaoVoz),
             pacote.motor, pacote.ordem, pacote.indisponiveis, tentadas, pacote.correcoesVisuais,
-            nivelCriatividade = pacote.nivelCriatividade)
+            nivelCriatividade = pacote.nivelCriatividade, roupaComModelo = pacote.roupaComModelo)
         FlowAutoStore.iniciar(c, novo)
         return novo
     }

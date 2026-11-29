@@ -92,19 +92,20 @@ class RemontagemVozWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, 
                 .ifEmpty { base.aprovadas.map(::File).filter(File::isFile).take(3) }
             val roteiro = item.roteiro.orEmpty()
             val render = VideoRenderEngine(c)
-            val bruto = if (usarVozGemini) {
-                render.renderizarComVozExterna(
-                    imagens = fotos,
-                    roteiro = roteiro,
-                    fonteAudio = File(requireNotNull(fonteAudioGemini)),
-                    pasta = pasta,
-                    comLegendas = false,
-                    adicionarTrilhaInstrumental = false,
-                )
+            val fonte = fonteAudioGemini?.let(::File)
+            val wav = if (fonte != null) render.extrairWavDeVideo(fonte, File(pasta, "voz-auditoria.wav")) else null
+            val transcricao = wav?.let { GroqWhisper.transcrever(c, it) }
+            val vozConferida = transcricao != null && AuditoriaVozGemini.auditar(transcricao, roteiro).aprovado
+            val bruto = if (usarVozGemini && vozConferida) {
+                render.renderizarComVozExterna(imagens = fotos, roteiro = roteiro, fonteAudio = requireNotNull(fonte),
+                    pasta = pasta, comLegendas = Configuracoes.legendasWhisperLocalGemini(c),
+                    palavrasWhisper = requireNotNull(transcricao).palavras, wavJaExtraido = wav,
+                    adicionarTrilhaInstrumental = false)
             } else {
+                if (usarVozGemini) FabricaLog.w("RemontagemVoz", "Voz do Gemini não aprovada; usada narração offline para evitar repetição ou corte.")
                 render.renderizar(fotos, roteiro, pasta, NarracaoRepositorio.carregar(c, id, roteiro))
             }
-            val video = render.incorporarProduto(bruto, fotos.first(), pasta)
+            val video = bruto
             val sha = render.hash(video)
             check(dao.postagem(id)?.estado == Estado.IMPORTANDO_VIDEO.name) { "Postagem removida." }
             val motorCandidato = if (usarVozGemini) OrdemGeracao.MOTOR_LOCAL_GEMINI else "local"

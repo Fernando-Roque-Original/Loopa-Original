@@ -233,6 +233,37 @@ class PainelActivity : Tela() {
             estilizarChave(this)
         })
         cardHero.textoMuted("Desligado (padrão): sem legenda sobre o vídeo. A auditoria automática da voz (mudo/portunhol/CTA cortado) e o corte de silêncio continuam sempre ativos.")
+        cardHero.botaoSecundario("🎨 Capa Ofertas Absurdas e foto no vídeo") {
+            val opcoes = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(24, 16, 24, 16)
+            }
+            fun chave(texto: String, atual: Boolean, salvar: (Boolean) -> Unit) {
+                opcoes.addView(android.widget.Switch(this).apply {
+                    text = texto; isChecked = atual
+                    setOnCheckedChangeListener { _, ativo -> salvar(ativo) }
+                    estilizarChave(this)
+                })
+            }
+            chave("Capa Ofertas Absurdas (laranja e branco)", Configuracoes.capaOfertasAbsurdas(this)) { Configuracoes.definirCapaOfertasAbsurdas(this, it) }
+            chave("Legendas da fala na tela (separadas do post)", Configuracoes.legendasFalaVideo(this)) { Configuracoes.definirLegendasFalaVideo(this, it) }
+            chave("Roupas: começar por Storyboard com modelo", Configuracoes.storyboardRoupas(this)) { Configuracoes.definirStoryboardRoupas(this, it) }
+            opcoes.addView(android.widget.Button(this).apply {
+                fun atualizar() { text = "Foto nos vídeos gerados: ${Configuracoes.fotoIdentificacao(this@PainelActivity).rotulo}" }
+                atualizar()
+                setOnClickListener {
+                    val modos = FotoIdentificacao.entries
+                    AlertDialog.Builder(this@PainelActivity).setTitle("Foto real nos vídeos gerados")
+                        .setSingleChoiceItems(modos.map { it.rotulo }.toTypedArray(), modos.indexOf(Configuracoes.fotoIdentificacao(this@PainelActivity))) { d, i ->
+                            Configuracoes.definirFotoIdentificacao(this@PainelActivity, modos[i]); atualizar(); d.dismiss()
+                        }.setNegativeButton("Cancelar", null).show()
+                }
+            })
+            opcoes.addView(android.widget.TextView(this).apply {
+                text = "Montagens locais usam as fotos do anúncio e não recebem foto fixa no canto. A capa entra no primeiro quadro; textos ficam à frente das imagens. Vale nas próximas montagens."
+            })
+            AlertDialog.Builder(this).setTitle("Identidade dos vídeos").setView(opcoes).setPositiveButton("Concluir", null).show()
+        }
         cardHero.addView(android.widget.Switch(this).apply {
             text = "Usar modo Storyboard nas próximas produções"
             isChecked = PlanoStoryboard.padrao(this@PainelActivity)

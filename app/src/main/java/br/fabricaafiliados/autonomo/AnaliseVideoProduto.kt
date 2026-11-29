@@ -10,6 +10,45 @@ internal data class ParecerVideoProduto(val aprovado: Boolean, val motivo: Strin
 
 /** Examina os clipes originais ANTES de queimar legendas ou acrescentar a foto fixa do anúncio. */
 internal object AnaliseVideoProduto {
+    /** Confere os seis painéis de roupa antes de consumir uma geração de vídeo. */
+    suspend fun conferirStoryboardRoupa(c: Context, pacote: PacoteFlow, fotos: List<File>, titulo: String): ParecerVideoProduto {
+        val cfg = FabricaDb.obter(c).dao().config() ?: return ParecerVideoProduto(false, "IA de análise não configurada.", false)
+        val pasta = File(c.cacheDir, "conferencia-storyboard-${pacote.id}-${pacote.versao}").apply { mkdirs() }
+        return try {
+            val imagem = StoryboardStore.imagemPronta(c, pacote)
+            val assinatura = (listOf(imagem) + fotos).joinToString("|") { VideoRenderEngine(c).hash(it) }
+            val selo = File(imagem.parentFile, "conferencia-roupa-${pacote.versao}.txt")
+            if (selo.isFile && selo.readText() == assinatura) return ParecerVideoProduto(true, "Storyboard já conferido para estas referências.")
+            val quadros = StoryboardFatiador.fatiarParaArquivos(imagem, pasta)
+            for (grupo in quadros.chunked(3)) {
+                val prancha = Bitmap.createBitmap(1440, 1280, Bitmap.Config.ARGB_8888)
+                try {
+                    val canvas = Canvas(prancha).apply { drawColor(Color.WHITE) }
+                    val tinta = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                    fun desenhar(f: File, coluna: Int, linha: Int) {
+                        val b = requireNotNull(BitmapFactory.decodeFile(f.path))
+                        try {
+                            val k = minOf(460f / b.width, 600f / b.height)
+                            val w = b.width*k; val h = b.height*k
+                            canvas.drawBitmap(b, null, RectF(coluna*480+(480-w)/2, linha*640+(640-h)/2,
+                                coluna*480+(480+w)/2, linha*640+(640+h)/2), tinta)
+                        } finally { b.recycle() }
+                    }
+                    fotos.take(3).forEachIndexed { i, f -> desenhar(f, i, 0) }
+                    grupo.forEachIndexed { i, f -> desenhar(f, i, 1) }
+                    val jpeg = ByteArrayOutputStream().use { prancha.compress(Bitmap.CompressFormat.JPEG, 92, it); it.toByteArray() }
+                    val parecer = ClienteIa.deConfiguracao(c, cfg).conferirVideoProduto(jpeg, titulo)
+                    if (!parecer.aprovado) return parecer.copy(motivo = "Storyboard de roupa: ${parecer.motivo}")
+                } finally { prancha.recycle() }
+            }
+            selo.writeText(assinatura)
+            ParecerVideoProduto(true, "Seis painéis da roupa conferidos com as fotos reais.")
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) {
+            ParecerVideoProduto(false, "Conferência do storyboard indisponível; imagem preservada para retomar.", false)
+        } finally { pasta.deleteRecursively() }
+    }
+
     suspend fun conferir(c: Context, video: File, foto: File, titulo: String): ParecerVideoProduto =
         conferirClipes(c, listOf(video), listOf(foto), titulo)
 

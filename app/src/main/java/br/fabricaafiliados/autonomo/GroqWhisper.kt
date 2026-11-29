@@ -153,6 +153,15 @@ internal object AuditoriaVozGemini {
                 (transcricao.palavras.last().fimSeg - transcricao.palavras.first().inicioSeg).coerceAtLeast(0.0)
             else -> transcricao.duracaoSeg
         }
+        val repetiuCta = RoteiroUgc.contarCta(textoLimpo) > maxOf(1, RoteiroUgc.contarCta(roteiroEsperado))
+        val esperadoTokens = PALAVRAS_REGEX.findAll(normalizar(roteiroEsperado)).map { it.value }.toList()
+        val repetiuFrase = tokensTranscritos.windowed(4).groupingBy { it }.eachCount().any { (trecho, n) ->
+            n > maxOf(1, esperadoTokens.windowed(4).count { it == trecho })
+        }
+        if (repetiuCta || repetiuFrase) return ParecerAuditoriaVoz(
+            aprovado = false, motivo = if (repetiuCta) "CTA repetido na narração." else "Frase repetida na narração.",
+            textoTranscrito = textoLimpo, idiomaDetectado = transcricao.idioma, duracaoFalaSeg = durFala,
+        )
 
         // 1. Verifica se há fala audível (não mudo)
         if (tokensTranscritos.size < 4 || textoLimpo.length < 15) {
@@ -214,6 +223,18 @@ internal object AuditoriaVozGemini {
             )
         }
 
+        // Na direção nova o convite é único e a última frase, não apenas palavras soltas.
+        if (normalizar(roteiroEsperado).trimEnd('.', '!', '?').endsWith("clica no carrinho") &&
+            tokensTranscritos.takeLast(3) != listOf("clica", "no", "carrinho")) {
+            return ParecerAuditoriaVoz(false, "CTA final alterado ou com palavras extras depois do convite.", textoLimpo,
+                coberturaRoteiro = cobertura, idiomaDetectado = transcricao.idioma, duracaoFalaSeg = durFala)
+        }
+        if (RoteiroUgc.contarCta(roteiroEsperado) == 1 && esperadoTokens.size >= 8 &&
+            similaridadeOrdenada(esperadoTokens, tokensTranscritos) < .85) {
+            return ParecerAuditoriaVoz(false, "Sequência da fala divergiu do roteiro.", textoLimpo,
+                coberturaRoteiro = cobertura, idiomaDetectado = transcricao.idioma, duracaoFalaSeg = durFala)
+        }
+
         // 4. Verifica se o CTA final não foi cortado
         val metadeFinal = tokensTranscritos.drop((tokensTranscritos.size / 2).coerceAtLeast(0)).toSet()
         val esperaCtaCarrinho = TERMOS_CTA_CARRINHO.any { normEsperado.contains(it) }
@@ -268,6 +289,17 @@ internal object AuditoriaVozGemini {
             .lowercase(Locale.ROOT)
             .replace(Regex("""\s+"""), " ")
             .trim()
+
+    private fun similaridadeOrdenada(a: List<String>, b: List<String>): Double {
+        var anterior = IntArray(b.size + 1) { it }
+        for (i in a.indices) {
+            val atual = IntArray(b.size + 1); atual[0] = i + 1
+            for (j in b.indices) atual[j + 1] = minOf(atual[j] + 1, anterior[j + 1] + 1,
+                anterior[j] + if (a[i] == b[j]) 0 else 1)
+            anterior = atual
+        }
+        return 1.0 - anterior.last().toDouble() / maxOf(a.size, b.size, 1)
+    }
 
     private fun semelhante(a: String, b: String): Boolean {
         if (a == b) return true

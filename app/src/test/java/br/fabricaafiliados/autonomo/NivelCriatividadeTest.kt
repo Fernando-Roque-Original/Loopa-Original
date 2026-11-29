@@ -51,17 +51,17 @@ class NivelCriatividadeTest {
     @Test fun equilibradoLiberaCameraCloseDeDetalheFotografadoECenarioSemMaos() {
         val p = PromptFlow.gemini("Organizador", "POV", roteiro, "", NivelCriatividade.EQUILIBRADO)
         assertFalse(p.contains("NO CLOSE-UPS OF ANY KIND"))
-        assertTrue(p.contains("slow push-in"))
-        assertTrue(p.contains("clearly visible in a reference photo"))
+        assertTrue(p.contains("gentle push-ins"))
+        assertTrue(p.contains("Do not invent unseen angles"))
         assertTrue(p.contains("plausible everyday setting"))
-        assertTrue(p.contains("Never add hands"))
+        assertTrue(p.contains("Only hands and the product"))
         assertFalse(p.contains("Hands (no faces or bodies) may appear"))
     }
 
     @Test fun criativoPermiteMaosSoSegurandoEVozMaisAnimada() {
         val p = PromptFlow.gemini("Organizador", "POV", roteiro, "", NivelCriatividade.CRIATIVO)
-        assertTrue(p.contains("Hands (no faces or bodies) may appear only to hold"))
-        assertTrue(p.contains("Never demonstrate a function"))
+        assertTrue(p.contains("Hands may hold, place or slide"))
+        assertTrue(p.contains("never demonstrate a function"))
         assertTrue(p.contains("lifestyle setting"))
         assertTrue(p.contains("enthusiastic creator"))
         assertTrue(p.contains("No shouting"))

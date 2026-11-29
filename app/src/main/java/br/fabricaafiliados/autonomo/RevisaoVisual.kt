@@ -69,7 +69,7 @@ internal object RevisaoVisual {
             aplicarCorrecoesNoPrompt = !trocouMotor,
             quantidadeCenasFlow = qtdCenasFlow,
             planoStoryboard = pacote.storyboard,
-            nivelCriatividade = pacote.nivelCriatividade,
+            nivelCriatividade = pacote.nivelCriatividade, roupaComModelo = pacote.roupaComModelo,
         )
         FlowAutoStore.iniciar(c, novo)
         val nomeDestino = OrdemGeracao.nome(destino)

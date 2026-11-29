@@ -24,7 +24,7 @@ class RevisaoVisualTest {
             val corrigido = PromptFlow.corrigir(prompt, listOf(motivo))
             assertTrue(corrigido.contains(motivo))
             assertTrue(corrigido.contains("never invent hidden details"))
-            assertTrue(corrigido.contains("Build every scene directly from these uploaded images"))
+            assertTrue(corrigido.contains("sole visual source of truth"))
         }
     }
 

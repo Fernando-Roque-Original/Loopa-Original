@@ -64,12 +64,12 @@ class ImportacaoVideoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c
                 }
             } ?: error("Não foi possível ler o vídeo escolhido.")
             val render = VideoRenderEngine(c)
-            val montado = render.montarClipesFlow(listOf(fonte), item.roteiro.orEmpty(), pasta,
-                manterAudio = inputData.getBoolean("audio", false), manterLegendas = inputData.getBoolean("legendas", false),
-                cenas = NarracaoRepositorio.carregar(c, id, item.roteiro.orEmpty()))
             val fotos = FotosBase.Conjunto.de(item.fotosBase)
             val fotosLista = (fotos.usadas + fotos.aprovadas).distinct().map(::File).filter(File::isFile)
             val foto = fotosLista.first()
+            val montado = render.montarClipesFlow(listOf(fonte), item.roteiro.orEmpty(), pasta,
+                manterAudio = inputData.getBoolean("audio", false), manterLegendas = inputData.getBoolean("legendas", false),
+                cenas = NarracaoRepositorio.carregar(c, id, item.roteiro.orEmpty()), fotoProduto = foto)
             val produtoObj = dao.produto(item.produtoId)
             // Confere o vídeo importado ANTES de embutir a foto fixa (sem IA + IA se inconclusivo)
             // para impedir que um vídeo de outro produto seja importado por engano.
@@ -87,7 +87,7 @@ class ImportacaoVideoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c
             if (verifImportado != null && !verifImportado.aprovado && verifImportado.usouIa) {
                 error("Vídeo importado não corresponde ao produto: ${verifImportado.motivo}")
             }
-            val video = render.incorporarProduto(montado, foto, pasta)
+            val video = montado
             val hash = render.hash(video)
             check(dao.duplicados(hash, id) == 0) { "Este vídeo já existe na fila." }
             check(dao.postagem(id)?.estado == Estado.IMPORTANDO_VIDEO.name) { "Postagem removida durante a importação." }

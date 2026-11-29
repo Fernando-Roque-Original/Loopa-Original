@@ -16,6 +16,15 @@ internal object Configuracoes {
 
     private fun prefs(c: Context) = c.getSharedPreferences(ARQUIVO, Context.MODE_PRIVATE)
 
+    fun capaOfertasAbsurdas(c: Context) = prefs(c).getBoolean("capaOfertasAbsurdas", true)
+    fun definirCapaOfertasAbsurdas(c: Context, ativa: Boolean) { check(prefs(c).edit().putBoolean("capaOfertasAbsurdas", ativa).commit()) }
+    fun fotoIdentificacao(c: Context) = FotoIdentificacao.de(prefs(c).getString("fotoIdentificacao", null))
+    fun definirFotoIdentificacao(c: Context, modo: FotoIdentificacao) { check(prefs(c).edit().putString("fotoIdentificacao", modo.name).commit()) }
+    fun storyboardRoupas(c: Context) = prefs(c).getBoolean("storyboardRoupas", true)
+    fun definirStoryboardRoupas(c: Context, ativo: Boolean) { check(prefs(c).edit().putBoolean("storyboardRoupas", ativo).commit()) }
+    fun legendasFalaVideo(c: Context) = prefs(c).getBoolean("legendasFalaVideo", false)
+    fun definirLegendasFalaVideo(c: Context, ativa: Boolean) { check(prefs(c).edit().putBoolean("legendasFalaVideo", ativa).commit()) }
+
     /** Quantidade máxima de postagens automáticas por dia na agenda (1..30, padrão 15). */
     fun limiteDiario(c: Context): Int =
         prefs(c).getInt(CHAVE_LIMITE_DIARIO, Agenda.LIMITE_DIARIO)

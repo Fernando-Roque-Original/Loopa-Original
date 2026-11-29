@@ -17,8 +17,14 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class KokoroMontagemDeviceTest {
     @Test fun montaVideoComDuplaClimaEBlocosMusicaisContinuos() = runBlocking {
-        val c = InstrumentationRegistry.getInstrumentation().targetContext
-        val pasta = File(c.filesDir, "homologacao-kokoro/montagem").apply { mkdirs() }
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val pasta = File(base.cacheDir, "teste-kokoro-comercial-${System.nanoTime()}").apply { mkdirs() }
+        val preferencias = mutableSetOf<String>()
+        val c = object : android.content.ContextWrapper(base) {
+            override fun getFilesDir() = pasta
+            override fun getSharedPreferences(name: String, mode: Int) =
+                base.getSharedPreferences("${pasta.name}-$name".also(preferencias::add), mode)
+        }
         val config = ConfigVoz(c)
         val anterior = config.obter()
         try {
@@ -51,6 +57,13 @@ class KokoroMontagemDeviceTest {
                 assertTrue(formatos.any { it.getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm" })
             } finally { extrator.release() }
             println("KOKORO_MONTAGEM_OK bytes=${saida.length()} cenas=3 blocos=2 saida=${saida.name}")
-        } finally { config.salvar(anterior) }
+            val evidencias = File(base.filesDir, "homologacao-comercial").apply { mkdirs() }
+            saida.copyTo(File(evidencias, "vozes-offline.mp4"), true)
+            Unit
+        } finally {
+            config.salvar(anterior)
+            preferencias.forEach(base::deleteSharedPreferences)
+            pasta.deleteRecursively()
+        }
     }
 }

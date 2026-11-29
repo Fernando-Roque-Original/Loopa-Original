@@ -29,6 +29,17 @@ internal object StoryboardAutomatico {
         }
         check(registro.fase == FaseImagemStoryboard.PRONTA)
         withContext(Dispatchers.IO) { StoryboardStore.imagemPronta(svc, pacote) }
+        if (pacote.roupaComModelo) {
+            svc.atualizarPopupTrabalho("Conferindo a roupa nos seis painéis antes de animar…")
+            val parecer = withContext(Dispatchers.IO) {
+                val dao = FabricaDb.obter(svc).dao()
+                val item = requireNotNull(dao.postagem(id))
+                AnaliseVideoProduto.conferirStoryboardRoupa(svc, pacote,
+                    ReferenciasGemini.selecionar(FotosBase.Conjunto.de(item.fotosBase)),
+                    dao.produto(item.produtoId)?.titulo.orEmpty())
+            }
+            check(parecer.aprovado) { parecer.motivo }
+        }
         conferir()
         exigirProvedor(svc, plano.video)
         svc.atualizarPopupTrabalho("Storyboard · Etapa 2/2 · Vídeo no ${plano.video.titulo} · Imagem salva")

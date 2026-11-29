@@ -3,7 +3,7 @@
 Documentação revisada em **29/11/2026**. Os pedidos de vídeo enviados aos apps
 Google são montados em inglês por `PromptFlow`. O Gemini recebe um único pedido
 de 10s/9:16/720×1280/30 fps; o Google Flow recebe duas cenas de 6s no mesmo
-formato, com cortes secos entre vistas completas das referências.
+formato. A direção atual, os controles visuais e as exceções para roupas estão em [Comerciais Ofertas Absurdas](comerciais-ofertas-absurdas.md).
 
 ## Método UGC e roteiro de fala
 
@@ -67,35 +67,11 @@ os trechos de `NarracaoRepositorio` somente se pertencerem ao mesmo roteiro.
 Sem metadados, usa a separação por frases compatível com roteiros antigos.
 Alterar o painel ou outra postagem não reescreve um pacote em andamento.
 
-As ações físicas, mãos adicionadas e macros da skill antiga foram adaptados às
-travas atuais de fidelidade: continuamos com produto inteiro, sem close ou ação
-de funcionamento inferida de uma foto. A energia vem da fala e da edição.
-O texto curto e o fade permanecem na montagem final, onde já são controlados.
+## Direção comercial atual
 
-## Nível de criatividade
+A versão de 29/11/2026 usa mãos, câmera na mão e cortes entre referências do mesmo produto. Não permite macro ou zoom de textura em nenhum nível. Roupas podem começar por storyboard com modelo adulto e rosto fora do quadro. A capa Ofertas Absurdas, a foto de identificação e as legendas internas têm controles separados.
 
-No Painel, **🎨 Criatividade dos vídeos** escolhe quanto os pedidos de Gemini,
-Flow e Storyboard podem ousar (`NivelCriatividade`, salvo em `Configuracoes`):
-
-- **Fiel (padrão):** exatamente as regras descritas abaixo, sem close, só vistas
-  fotografadas e cortes secos.
-- **Equilibrado:** câmera em movimento (aproximação lenta, dolly, paralaxe, foco),
-  mistura de planos com close suave **só de detalhes visíveis numa foto** e um
-  cenário cotidiano coerente com a categoria. Continua sem mãos ou pessoas.
-- **Criativo:** o do Equilibrado mais cenário de estilo de vida (pode variar entre
-  cortes e ter um plano curto só de contexto), transições mais ousadas, mãos que
-  apenas seguram ou posicionam o produto e voz Gemini mais animada.
-
-Em todos os níveis permanecem: foto como única fonte, mesma forma/cor/estampa/proporção,
-sem flutuar, sem acessórios ou ângulos inventados, sem demonstrar função não
-comprovada, sem preço/nota, `NEGATIVO` e `CONFIRA JÁ` na montagem. A análise visual
-(`ClienteIa.conferirVideoProduto`) já tolera close moderado, cenário e mãos, então
-não muda. O nível é lido do painel no início de uma nova produção e salvo em
-`nivel_criatividade` no pacote. Retomadas usam os prompts salvos; novas tentativas
-após reprovação, trocas de conta e trocas de gerador herdam o nível do pacote,
-mesmo que o painel tenha mudado. Pacotes antigos sem esse campo usam Fiel ao
-recriar os prompts, preservando os prompts já salvos até essa recriação.
-`NivelCriatividadeTest` cobre os três níveis e a persistência do pacote.
+O nível de criatividade é salvo em nivel_criatividade no pacote; trocas de conta/gerador e repetição após reprovação o preservam. Pacotes antigos sem o campo usam Fiel quando precisarem reconstruir prompts. Os pedidos já salvos não são reescritos. Consulte o [contrato atual e a validação](comerciais-ofertas-absurdas.md). As seções abaixo registram detalhes de versões anteriores; em caso de diferença, prevalece o contrato atual.
 
 ## Fonte visual e regras dos pedidos
 

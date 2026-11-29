@@ -145,6 +145,9 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                                 "Postagem $id: $avisoAuditoriaVoz Transcrição='${parecerVoz.textoTranscrito.take(120)}'"
                             )
                         }
+                    } else {
+                        vozGeminiReprovada = true
+                        avisoAuditoriaVoz = "Não foi possível conferir a voz do Gemini; usada narração offline para evitar fala repetida ou cortada."
                     }
                 }
             }
@@ -187,12 +190,14 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                         manterAudio = manterVozGeminiFinal,
                         // Quando mantém a voz nativa do Gemini, não queima legenda do roteiro escrito para
                         // impedir divergência entre o texto na tela e a fala gerada pelo modelo.
-                        manterLegendas = manterVozGeminiFinal,
+                        manterLegendas = false,
+                        palavrasWhisper = transcricaoWhisper?.palavras.orEmpty(),
+                        fotoProduto = foto,
                         cenas = cenas,
                     )
                 }
             }
-            val video = render.incorporarProduto(bruto, foto, pasta)
+            val video = bruto
             val sha = render.hash(video)
 
             // Camada intermediária determinística (sem IA) + IA quando inconclusivo:

@@ -200,7 +200,7 @@ internal class ClienteIa(
 
             O QUE É NORMAL E DEVE SER APROVADO:
             - Variações naturais de iluminação, brilho, reflexos, sombras, temperatura de cor e cenário/fundo entre foto de catálogo e vídeo.
-            - Ângulos diferentes, planos médios, pequenos movimentos de câmera ou close moderado que ainda permitam reconhecer claramente o mesmo produto.
+            - Somente ângulos fotografados, planos abertos/médios e aproximações moderadas que mantenham o produto reconhecível. Sem ampliação de textura.
             - Mostrar o produto fora da caixa/embalagem (ou sem a caixa visível em todos os quadros).
             - Apoios naturais (mesa, cama, bancada, prateleira, manequim sem rosto, ou mãos segurando/apresentando o item) e decoração neutra de ambiente (como cadeiras perto de uma mesa, objetos de fundo desfocados) desde que não confundam o que vem incluído.
             - Múltiplas cenas/cortes mostrando vistas diferentes do mesmo produto.
@@ -209,6 +209,8 @@ internal class ClienteIa(
             - Produto diferente do anunciado (outro modelo, outra categoria, cor principal totalmente errada ou estampa completamente diferente).
             - Produto ausente do vídeo ou irreconhecível.
             - Distorção severa de IA (derretimento, deformação grotesca, produto se transformando em outro objeto).
+            - Macro, zoom de textura, fibras/tramas ampliadas ou recorte de superfície que perde a silhueta reconhecível do produto.
+            - Rosto humano visível. Para roupas admite-se modelo adulto vestindo a peça com rosto fora do quadro; nos demais produtos, somente mãos e produto.
             - Produto flutuando/levitando bizarramente no ar sem nenhum apoio.
             - Interface da Shopee/TikTok, selos de preço/promoção, marcas d'água de plataforma ou telas de anúncio reproduzidas dentro do vídeo.
             - Acessórios ou itens extras enganosos claramente apresentados como parte do kit sem existir no anúncio.

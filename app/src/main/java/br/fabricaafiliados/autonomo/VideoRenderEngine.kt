@@ -112,7 +112,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
         roteiro: String,
         wav: File,
         pasta: File,
-        comLegendas: Boolean = true,
+        comLegendas: Boolean = Configuracoes.legendasFalaVideo(contexto),
         removerSilencio: Boolean = true,
         adicionarTrilhaInstrumental: Boolean = true,
         palavrasWhisper: List<PalavraWhisper> = emptyList(),
@@ -130,8 +130,19 @@ internal class VideoRenderEngine(private val contexto: Context) {
             }.getOrDefault(false)
             if (!ok) semSilencio = wav
         }
-        val duracao = FFprobeKit.getMediaInformation(semSilencio.path).mediaInformation?.duration?.toDoubleOrNull()
+        var duracao = FFprobeKit.getMediaInformation(semSilencio.path).mediaInformation?.duration?.toDoubleOrNull()
             ?: error("A voz não produziu áudio utilizável.")
+        // Encurta somente a cauda silenciosa; nunca remove o CTA para alcançar 10s.
+        if (duracao > 9.7) {
+            val fimFala = SincronizadorLegendaVoz.analisarWav(semSilencio)?.fimFalaSeg
+            if (fimFala != null && fimFala + .15 < duracao) {
+                val limite = maxOf(9.7, fimFala + .15).coerceAtMost(duracao)
+                val aparado = File(pasta, "fala-sem-cauda-excessiva.wav")
+                ffmpeg(listOf("-nostdin", "-y", "-i", semSilencio.path, "-t", limite.toString(), "-c:a", "pcm_s16le", aparado.path))
+                semSilencio = aparado
+                duracao = duracaoAudio(aparado)
+            }
+        }
         val plano = PlanejamentoAudioLocal.calcular(duracao)
         val total = plano.duracaoTotalSeg
         val tempo = plano.tempoAudio
@@ -144,7 +155,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
                     palavras = palavrasWhisper,
                     deslocamentoCorteSeg = deslocamentoWhisperSeg,
                     fechamento = true,
-                    centesimosVideo = (total * 100).toInt(),
+                    centesimosVideo = (total * 100).toInt(), tempoAudio = tempo,
                 )
             } else {
                 val trechosLegenda = trechos.ifEmpty {
@@ -163,14 +174,15 @@ internal class VideoRenderEngine(private val contexto: Context) {
                 LegendasAss.gerarSincronizado(
                     trechos = trechosLegenda,
                     fechamento = true,
-                    centesimosVideo = (total * 100).toInt(),
+                    centesimosVideo = (total * 100).toInt(), tempoAudio = tempo,
                 )
             }
             val legenda = File(pasta, "legenda.ass").apply { writeText(textoAss) }
             val caminhoAss = legenda.path.also { require(it.matches(Regex("[a-zA-Z0-9/_.-]+"))) }
             "ass=filename=$caminhoAss:fontsdir=/system/fonts,"
         } else {
-            ""
+            val ass = File(pasta, "fechamento.ass").apply { writeText(LegendasAss.montarAss(emptyList(), true, (total * 100).toInt())) }
+            "ass=filename=${ass.path}:fontsdir=/system/fonts,"
         }
         val camadas = MotionDesignLocal.prepararCamadas(imagens, pasta)
         val planoCenas = RitmoCenas.planejar(imagens.size, total)
@@ -208,9 +220,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
                 .getOrNull()
         } else null
 
-        val fadeOutSt = (total - 0.22).coerceAtLeast(0.5)
-        val filtroFinal = "[0:v]fps=30,setpts=PTS-STARTPTS,$filtroAss" +
-            "fade=t=out:st=${num(fadeOutSt)}:d=0.22[v];" +
+        val filtroFinal = "[0:v]fps=30,setpts=PTS-STARTPTS,format=yuv420p[v];" +
             "[1:a]atempo=${num(tempo)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000," +
             "alimiter=limit=0.84:level=false,apad,atrim=duration=${num(total)}[a]"
         if (videoBase != null && videoBase.isFile) {
@@ -241,7 +251,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
         }
         arquivosCena.forEach { it.delete() }
         verificarSaida(saida)
-        return if (adicionarTrilhaInstrumental) adicionarTrilha(saida, pasta, roteiro) else saida
+        return comporIdentidade(if (adicionarTrilhaInstrumental) adicionarTrilha(saida, pasta, roteiro) else saida, imagens.first(), pasta, true, filtroAss)
     }
 
     /** Encadeia cenas 2 a 2 com `xfade`, mantendo no máximo 2 decodificadores simultâneos em RAM. */
@@ -276,7 +286,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
         return atual
     }
 
-    suspend fun montarClipesFlow(clipes: List<File>, roteiro: String, pasta: File, manterAudio: Boolean = false, manterLegendas: Boolean = false, cenas: List<CenaNarracao> = emptyList()): File {
+    suspend fun montarClipesFlow(clipes: List<File>, roteiro: String, pasta: File, manterAudio: Boolean = false, manterLegendas: Boolean = false, cenas: List<CenaNarracao> = emptyList(), palavrasWhisper: List<PalavraWhisper> = emptyList(), fotoProduto: File? = null): File {
         require(clipes.size in 1..3)
         clipes.forEach { validarClipeFlow(it, duracaoMinUs = 4_000_000L, duracaoMaxUs = 12_500_000L) }
         val wav = File(pasta, "fala-flow.wav")
@@ -290,27 +300,31 @@ internal class VideoRenderEngine(private val contexto: Context) {
             check(clipes.size == 1 && FFprobeKit.getMediaInformation(clipes.single().path).mediaInformation?.streams?.any {
                 it.type == "audio"
             } == true) { "O vídeo não contém áudio para preservar. Refaça a geração com voz ou importe um vídeo com áudio." }
-            duracao = duracaoFonte
+            duracao = (palavrasWhisper.lastOrNull()?.fimSeg?.plus(.1) ?: duracaoFonte).coerceAtMost(duracaoFonte)
             trechos = emptyList()
         } else {
             narrar(roteiro, wav, cenas)
             duracao = FFprobeKit.getMediaInformation(wav.path).mediaInformation?.duration?.toDoubleOrNull()
                 ?: error("A voz não produziu áudio utilizável.")
         }
-        val numTransicoes = (clipes.size - 1).coerceAtLeast(0)
-        val overlapFlow = if (numTransicoes > 0) 0.35 else 0.0
-        val duracaoFonteUtil = (duracaoFonte - overlapFlow * numTransicoes).coerceAtLeast(1.0)
-        val total = maxOf(10.1, if (clipes.size == 3) minOf(duracaoFonteUtil, maxOf(11.0, duracao + 0.25)) else duracaoFonteUtil, duracao + if (manterAudio) 0.0 else 0.15)
-        val tempo = 1.0
+        val plano = if (manterAudio && duracao <= 10.0) PlanejamentoAudioLocal.Plano(10.0, 1.0, duracao)
+            else PlanejamentoAudioLocal.calcular(duracao)
+        val total = plano.duracaoTotalSeg
+        val tempo = plano.tempoAudio
         fun numero(n: Double) = String.format(Locale.ROOT, "%.5f", n)
-        val duracaoFalaFinal = (duracao / tempo).coerceAtMost(total)
+        val duracaoFalaFinal = plano.duracaoFalaFinalSeg
+        val corteInicioAudio = if (manterAudio) (palavrasWhisper.firstOrNull()?.inicioSeg?.minus(.02) ?: 0.0).coerceAtLeast(0.0) else 0.0
         val ass = File(pasta, "flow.ass").apply {
             writeText(
-                if (!manterAudio && trechos.isNotEmpty()) {
+                if (manterLegendas || !Configuracoes.legendasFalaVideo(contexto)) {
+                    LegendasAss.montarAss(emptyList(), true, (total * 100).toInt())
+                } else if (manterAudio && palavrasWhisper.isNotEmpty()) {
+                    LegendasAss.gerarPorPalavras(palavrasWhisper, deslocamentoCorteSeg = corteInicioAudio, fechamento = true, centesimosVideo = (total * 100).toInt(), tempoAudio = tempo)
+                } else if (!manterAudio && trechos.isNotEmpty()) {
                     LegendasAss.gerarSincronizado(
                         trechos = trechos,
                         fechamento = true,
-                        centesimosVideo = (total * 100).toInt(),
+                        centesimosVideo = (total * 100).toInt(), tempoAudio = tempo,
                     )
                 } else {
                     LegendasAss.gerar(
@@ -324,35 +338,30 @@ internal class VideoRenderEngine(private val contexto: Context) {
         }
         val filtroVideo = when (clipes.size) {
             3 -> {
-                val durCada = ((total + 2.0 * overlapFlow) / 3.0).coerceAtLeast(1.5)
-                val durC0 = durCada
-                val durC1 = durCada
-                val durC2 = (total + 2.0 * overlapFlow - durC0 - durC1).coerceAtLeast(1.5)
-                val off1 = (durC0 - overlapFlow).coerceAtLeast(0.5)
-                val off2 = (durC0 + durC1 - 2.0 * overlapFlow).coerceAtLeast(off1 + 0.5)
+                val durC0 = 1.5
+                val durC1 = 5.5
+                val durC2 = 3.0
                 "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
-                    "hue=s=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
+                    "hue=s=1.06,setsar=1,settb=AVTB,setpts=${numero(maxOf(1.0, durC0 / duracoesClipes[0]))}*(PTS-STARTPTS)," +
                     "tpad=stop_mode=clone:stop_duration=${numero(durC0)},trim=duration=${numero(durC0)}[v0];" +
                     "[1:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
-                    "hue=s=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
+                    "hue=s=1.06,setsar=1,settb=AVTB,setpts=${numero(maxOf(1.0, durC1 / duracoesClipes[1]))}*(PTS-STARTPTS)," +
                     "tpad=stop_mode=clone:stop_duration=${numero(durC1)},trim=duration=${numero(durC1)}[v1];" +
                     "[2:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
                     "hue=s=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
                     "tpad=stop_mode=clone:stop_duration=${numero(durC2)},trim=duration=${numero(durC2)}[v2];" +
-                    "[v0][v1]xfade=transition=smoothleft:duration=${numero(overlapFlow)}:offset=${numero(off1)},format=yuv420p[j01];" +
-                    "[j01][v2]xfade=transition=slideleft:duration=${numero(overlapFlow)}:offset=${numero(off2)},format=yuv420p[j]"
+                    "[v0][v1][v2]concat=n=3:v=1:a=0,format=yuv420p[j]"
             }
             2 -> {
-                val durC0 = ((total + overlapFlow) / 2.0).coerceAtLeast(1.5)
-                val durC1 = (total + overlapFlow - durC0).coerceAtLeast(1.5)
-                val offset = (durC0 - overlapFlow).coerceAtLeast(0.5)
+                val durC0 = 7.0
+                val durC1 = 3.0
                 "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
-                    "hue=s=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
+                    "hue=s=1.06,setsar=1,settb=AVTB,setpts=${numero(maxOf(1.0, durC0 / duracoesClipes[0]))}*(PTS-STARTPTS)," +
                     "tpad=stop_mode=clone:stop_duration=${numero(durC0)},trim=duration=${numero(durC0)}[v0];" +
                     "[1:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
-                    "hue=s=1.06,setsar=1,settb=AVTB,setpts=PTS-STARTPTS," +
+                    "hue=s=1.06,setsar=1,settb=AVTB,setpts=${numero(maxOf(1.0, durC1 / duracoesClipes[1]))}*(PTS-STARTPTS)," +
                     "tpad=stop_mode=clone:stop_duration=${numero(durC1)},trim=duration=${numero(durC1)}[v1];" +
-                    "[v0][v1]xfade=transition=smoothleft:duration=${numero(overlapFlow)}:offset=${numero(offset)},format=yuv420p[j]"
+                    "[v0][v1]concat=n=2:v=1:a=0,format=yuv420p[j]"
             }
             else -> {
                 "[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920," +
@@ -360,17 +369,21 @@ internal class VideoRenderEngine(private val contexto: Context) {
                     "tpad=stop_mode=clone:stop_duration=${numero(total)},trim=duration=${numero(total)}[j]"
             }
         }
-        val filtros = "$filtroVideo;[j]" +
-            (if (manterLegendas) "" else "ass=filename=${ass.path}:fontsdir=/system/fonts,") +
-            "fade=t=out:st=${numero(total - .22)}:d=0.18[v];" +
-            "[${if (manterAudio) 0 else clipes.size}:a]atempo=${numero(tempo)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.84:level=false,apad,atrim=duration=${numero(total)}[a]"
+        val filtros = "$filtroVideo;[j]format=yuv420p[v];" +
+            "[${if (manterAudio) 0 else clipes.size}:a]atrim=start=${numero(corteInicioAudio)},asetpts=PTS-STARTPTS,atempo=${numero(tempo)},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.84:level=false,apad,atrim=duration=${numero(total)}[a]"
         val saida = File(pasta, "video-flow.mp4")
         ffmpeg((listOf("-nostdin", "-y", "-threads", "2") + clipes.flatMap { listOf("-i", it.path) } + (if (manterAudio) emptyList() else listOf("-i", wav.path)) + listOf(
             "-filter_complex_threads", "2", "-filter_complex", filtros,
             "-map", "[v]", "-map", "[a]", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12", "-b:v", "5M",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-map_metadata", "-1", "-t", numero(total), saida.path)))
         verificarSaida(saida)
-        return if (manterAudio) saida else adicionarTrilha(saida, pasta, roteiro)
+        val comAudio = if (manterAudio) saida else adicionarTrilha(saida, pasta, roteiro)
+        if (fotoProduto != null) return comporIdentidade(comAudio, fotoProduto, pasta, false, "ass=filename=${ass.path}:fontsdir=/system/fonts,")
+        // Chamadores sem foto (testes e utilitários) ainda recebem o texto e o fade finais.
+        val final = File(pasta, "video-flow-final.mp4")
+        ffmpeg(listOf("-nostdin", "-y", "-i", comAudio.path, "-vf", "ass=filename=${ass.path}:fontsdir=/system/fonts,fade=t=out:st=9.78:d=0.22", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12", "-b:v", "5M", "-r", "30", "-c:a", "copy", "-t", "10", final.path))
+        verificarSaida(final)
+        return final
     }
 
     /** Trilha animada CC0 segue os tempos reais dos WAVs, sem alterar imagens ou fatos do anúncio. */
@@ -432,16 +445,38 @@ internal class VideoRenderEngine(private val contexto: Context) {
             "-filter_complex", filtros, "-map", "[a]", "-c:a", "pcm_s16le", "-ar", taxa.toString(), destino.path))
     }
 
-    /** Queima a foto verdadeira no MP4: acompanha o vídeo também fora do aplicativo. */
-    suspend fun incorporarProduto(video: File, foto: File, pasta: File): File {
-        require(foto.isFile) { "Foto real do produto indisponível. Refaça a preparação do anúncio." }
-        val saida = File(pasta, "video-produto.mp4")
-        ffmpeg(listOf("-nostdin", "-y", "-threads", "2", "-i", video.path,
-            "-loop", "1", "-i", foto.path, "-filter_complex_threads", "2", "-filter_complex",
-            "[1:v]scale=300:300:force_original_aspect_ratio=decrease,pad=320:340:(ow-iw)/2:(oh-ih)/2:color=white,setsar=1[p];" +
-                "[0:v][p]overlay=40:240:shortest=1[v]",
-            "-map", "[v]", "-map", "0:a:0", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12", "-b:v", "5M",
-            "-c:a", "copy", "-movflags", "+faststart", "-map_metadata", "-1", saida.path))
+    /** Textos são aplicados por último, acima da capa e de qualquer foto. */
+    private suspend fun comporIdentidade(video: File, foto: File, pasta: File, local: Boolean, texto: String): File {
+        require(foto.isFile) { "Foto real do produto indisponível." }
+        val capaAtiva = Configuracoes.capaOfertasAbsurdas(contexto)
+        val modo = if (local) FotoIdentificacao.DESLIGADA else Configuracoes.fotoIdentificacao(contexto)
+        val entradas = mutableListOf("-nostdin", "-y", "-threads", "2", "-i", video.path)
+        val filtros = mutableListOf("[0:v]fps=30,setpts=PTS-STARTPTS,setsar=1[base]")
+        var atual = "base"
+        var indice = 1
+        if (modo != FotoIdentificacao.DESLIGADA) {
+            entradas += listOf("-loop", "1", "-framerate", "30", "-i", foto.path)
+            val fixa = modo == FotoIdentificacao.FIXA
+            val lado = if (fixa) 300 else 860
+            val largura = if (fixa) 320 else 900
+            val altura = if (fixa) 340 else 1000
+            filtros += "[$indice:v]scale=$lado:$lado:force_original_aspect_ratio=decrease,pad=$largura:$altura:(ow-iw)/2:(oh-ih)/2:color=white,setsar=1[p]"
+            val x = if (fixa) "40" else "(W-w)/2"
+            val y = if (fixa) "240" else "(H-h)/2"
+            filtros += "[$atual][p]overlay=x=$x:y=$y:enable='${DirecaoComercial.janelaFoto(modo)}':shortest=1[foto]"
+            atual = "foto"; indice++
+        }
+        if (capaAtiva) {
+            val capa = CapaOfertasAbsurdas.criar(foto, File(pasta, "capa-ofertas-absurdas.png"))
+            entradas += listOf("-loop", "1", "-framerate", "30", "-i", capa.path)
+            filtros += "[$atual][$indice:v]overlay=0:0:enable='lt(t,0.20)':shortest=1[capa]"
+            atual = "capa"
+        }
+        filtros += "[$atual]${texto}fade=t=out:st=9.78:d=0.22,format=yuv420p[v]"
+        val saida = File(pasta, if (local) "video-local-identidade.mp4" else "video-produto.mp4")
+        ffmpeg(entradas + listOf("-filter_complex_threads", "2", "-filter_complex", filtros.joinToString(";"),
+            "-map", "[v]", "-map", "0:a:0", "-c:v", "h264_mediacodec", "-pix_fmt", "nv12", "-b:v", "5M", "-r", "30",
+            "-c:a", "aac", "-b:a", "128k", "-t", "10.000", "-movflags", "+faststart", "-map_metadata", "-1", saida.path))
         verificarSaida(saida)
         return saida
     }

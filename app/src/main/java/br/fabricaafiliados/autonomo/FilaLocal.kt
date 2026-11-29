@@ -819,8 +819,9 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
 
             val inicioVideo = System.currentTimeMillis()
             val desativados = FlowRepositorio.desativados(c)
-            val ordemInicial = if (item.metodoGeracao == null && PlanoStoryboard.padrao(c)) listOf(OrdemGeracao.MOTOR_STORYBOARD)
-                else MetodoGeracao.ordem(item.metodoGeracao, FlowRepositorio.ordem(c), desativados)
+            val ordemInicial = DirecaoComercial.ordem(produto.titulo.orEmpty(), item.metodoGeracao, Configuracoes.storyboardRoupas(c),
+                if (item.metodoGeracao == null && PlanoStoryboard.padrao(c)) listOf(OrdemGeracao.MOTOR_STORYBOARD)
+                else MetodoGeracao.ordem(item.metodoGeracao, FlowRepositorio.ordem(c), desativados))
             val autoLocalComplexos = Configuracoes.autoLocalProdutosComplexos(c)
             val parecerComplexidade = if (
                 item.metodoGeracao == null &&
@@ -875,7 +876,7 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             }
             dao.detalhar(id, Estado.PREPARANDO.name, "Renderizando vídeo local…", System.currentTimeMillis())
             val render = VideoRenderEngine(c)
-            val video = render.incorporarProduto(render.renderizar(fotos, conteudo.roteiro, pasta, conteudo.cenas), fotos.first(), pasta)
+            val video = render.renderizar(fotos, conteudo.roteiro, pasta, conteudo.cenas)
             val sha = render.hash(video)
             val fotosJson = FotosBase.Conjunto(aprovadas = caminhos, usadas = usadas).toJson()
             runCatching {

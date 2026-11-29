@@ -31,6 +31,7 @@ internal data class PacoteFlow(
     val promptStoryboard: String = "",
     val storyboard: PlanoStoryboard? = null,
     val nivelCriatividade: NivelCriatividade = NivelCriatividade.PADRAO,
+    val roupaComModelo: Boolean = false,
 )
 
 internal object FlowRepositorio {
@@ -141,6 +142,7 @@ internal object FlowRepositorio {
             promptStoryboard = o.optString("prompt_storyboard", ""),
             storyboard = storyboard,
             nivelCriatividade = NivelCriatividade.deNome(o.optString("nivel_criatividade", "")),
+            roupaComModelo = o.optBoolean("roupa_com_modelo", false),
         )
     }
     private fun JSONObject.lista(chave: String): List<String> = optJSONArray(chave)?.let { a -> (0 until a.length()).map(a::getString) } ?: emptyList()
@@ -160,6 +162,7 @@ internal object FlowRepositorio {
         forcarModoComercial: Boolean? = null,
         planoStoryboard: PlanoStoryboard? = null,
         nivelCriatividade: NivelCriatividade = Configuracoes.nivelCriatividade(c),
+        roupaComModelo: Boolean = motor == OrdemGeracao.MOTOR_STORYBOARD && DirecaoComercial.roupa(produto),
     ): PacoteFlow = synchronized(trava) {
         val plano = if (motor == OrdemGeracao.MOTOR_STORYBOARD) planoStoryboard ?: PlanoStoryboard.configurado(c) else null
         val gemini = OrdemGeracao.usaGemini(motor) || plano?.video == GeradorStoryboard.GEMINI
@@ -172,12 +175,12 @@ internal object FlowRepositorio {
         // Novas produções usam o painel; tentativas seguintes recebem o nível salvo no pacote.
         val nivel = nivelCriatividade
         val promptStoryboard = if (comercialStoryboard || plano != null) {
-            PromptFlow.corrigir(PromptFlow.storyboardComercial(produto, conteudo.promptVisual, conteudo.roteiro, cenasStoryboard, nivel), correcoesPrompt, nivel)
+            PromptFlow.corrigir(PromptFlow.storyboardComercial(produto, conteudo.promptVisual, conteudo.roteiro, cenasStoryboard, nivel, roupaComModelo), correcoesPrompt, nivel)
         } else ""
         val promptsBase = when {
-            plano != null -> listOf(PromptFlow.videoStoryboard(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz, plano.video, cenasStoryboard, nivel))
+            plano != null -> listOf(PromptFlow.videoStoryboard(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz, plano.video, cenasStoryboard, nivel, roupaComModelo))
             gemini -> listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz, nivel))
-            comercialStoryboard -> listOf(PromptFlow.videoComercialStoryboard(produto, conteudo.promptVisual, conteudo.roteiro, cenas = cenasStoryboard, nivel = nivel))
+            comercialStoryboard -> listOf(PromptFlow.videoComercialStoryboard(produto, conteudo.promptVisual, conteudo.roteiro, cenas = cenasStoryboard, nivel = nivel, roupaComModelo = roupaComModelo))
             else -> PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro, quantidadeCenas = quantidadeCenasFlow, nivel = nivel)
         }
         if (nivel != NivelCriatividade.FIEL) FabricaLog.i("FlowRepositorio", "Pacote $id com nível de criatividade ${nivel.name}.")
@@ -201,6 +204,7 @@ internal object FlowRepositorio {
             promptStoryboard = promptStoryboard,
             storyboard = plano,
             nivelCriatividade = nivel,
+            roupaComModelo = roupaComModelo,
         )
         (0..2).forEach { clipe(c, id, it).delete() }
         val atomico = AtomicFile(File(pasta(c, id), "pacote.json"))
@@ -227,6 +231,7 @@ internal object FlowRepositorio {
             .put("modo_comercial_storyboard", pacote.modoComercialStoryboard)
             .put("prompt_storyboard", pacote.promptStoryboard)
             .put("nivel_criatividade", pacote.nivelCriatividade.name)
+            .put("roupa_com_modelo", pacote.roupaComModelo)
         pacote.storyboard?.let { o.put("storyboard", it.json()) }
         return o.toString()
     }

@@ -4,6 +4,8 @@ package br.fabricaafiliados.autonomo
 internal object RoteiroUgc {
     const val CTA = "Clica no carrinho."
     private val palavras = Regex("""[\p{L}\p{N}]+(?:[.,'-][\p{L}\p{N}]+)*""")
+    fun contarCta(texto: String): Int = Regex("\\b(?:clica|clique|toca|toque)\\s+no\\s+carrinho\\b")
+        .findAll(RegrasUgc.removerAcentos(texto).lowercase(java.util.Locale.ROOT).replace(Regex("[^a-z0-9]+"), " ")).count()
     private val cliches = Regex("""\b(?:voce precisa conhecer|voce nao vai acreditar|vai mudar (?:a|sua) vida|qualidade e praticidade|ideal para qualquer ocasiao|perfeito para voce|nao fique de fora)\b""")
     private val depoimento = Regex("""\b(?:eu (?:comprei|testei|uso|adorei|amei)|aqui em casa|depois que comprei|minha experiencia)\b""")
     private val marcacoes = Regex("""(?iu)\[[^\]]+]|\([^)]*(?:voz|pausa|tom|cena)[^)]*\)|\b(?:gancho|detalhe(?:/uso)?|cta|demonstra[cç][aã]o|encerramento|cena\s*\d|voz\s+(?:feminina|masculina)|dire[cç][aã]o\s+de\s+voz)\s*:|<[^>]+>""")
@@ -28,6 +30,7 @@ internal object RoteiroUgc {
             "Divida a fala em exatamente três cenas: gancho, detalhe/uso e CTA, reproduzindo o roteiro inteiro."
         }
         PlanoNarracao.validar(c.roteiro, c.cenas)
+        require(contarCta(c.roteiro) == 1) { "O CTA deve aparecer uma única vez, somente no encerramento." }
         require(palavras.findAll(c.cenas.first().texto).count() <= 10) {
             "Encurte o gancho para até 10 palavras; deixe o detalhe para a segunda cena."
         }
@@ -46,7 +49,8 @@ internal object RoteiroUgc {
         Construa uma micro-história em exatamente três cenas de fala, com 18 a 32 palavras no total (alvo: 22 a 28, incluindo CTA), para cerca de 10 segundos em ritmo natural:
         1. GANCHO: frase curta, até 10 palavras, que já identifica o nome comum do produto e desperta interesse por uma situação, escolha ou detalhe específico. Pode ser pergunta, contraste ou observação direta; não use sempre a mesma fórmula. Sem gritar, anunciar uma lista ou dizer apenas "olha esse produto".
         2. DETALHE/USO: conecte UM atributo comprovado a UMA utilidade concreta em uma frase falável. Mostre por que aquele detalhe interessa a quem vê. Não enumere especificações nem repita o gancho. A fala deve combinar com o produto que aparece na tela, sem dizer "veja funcionar" se só temos fotos.
-        3. CTA: termine com "$CTA" em uma cena própria, clima conclusao, sem palavras depois.
+        3. CTA: termine com "$CTA" UMA ÚNICA VEZ em uma cena própria, clima conclusao, sem palavras depois. Nunca use o CTA no gancho ou no detalhe.
+        Para maior impacto, abra com uma observação curta de até seis palavras; faça o desenvolvimento acrescentar uma informação visível em vez de repetir o nome do produto. Alterne perguntas, contrastes e observações entre produtos, sem uma fórmula fixa. Alvo de 20 a 24 palavras para terminar a locução até 9,7 segundos com voz natural.
         Prefira "esse", "essa", "pra" quando soar natural, frases ligadas entre si e vocabulário de conversa. Não use depoimento pessoal fictício, chavão de vendedor ou entusiasmo vazio. Evite "você precisa conhecer", "você não vai acreditar", "vai mudar sua vida", "qualidade e praticidade", "ideal para qualquer ocasião" e "perfeito para você".
         Não transforme finalidade em promessa absoluta: sem "nunca mais", "resolve tudo" ou resultado garantido. Não invente dor do público, desempenho, sensação tátil, resistência ou experiência de uso a partir da aparência.
         Exemplo de construção, SOMENTE se houver prova de dois compartimentos: "Organizador pra separar os talheres? São dois compartimentos pra manter cada tipo no seu lugar, sem misturar as peças na gaveta. Clica no carrinho."

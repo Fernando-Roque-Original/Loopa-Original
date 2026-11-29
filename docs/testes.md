@@ -1,5 +1,13 @@
 # Testes e validação
 
+## Comerciais Ofertas Absurdas — 29/11/2026
+
+- **451 testes JVM aprovados**, sem falhas ou erros. APK debug e instrumentado compilados com JDK 17.
+- **10 testes isolados aprovados no Redmi Note 8**: capa laranja no primeiro quadro, local sem foto fixa no canto, fechamento sobre a foto, controles/persistência de Storyboard de roupa, narração offline Dora/Alex, áudio original preservado, retirada de silêncio inicial e saída de 10s sem cortar fala. Narração excessivamente longa é recusada.
+- Arquivo exportado conferido também com ffprobe: **1080×1920, 30/1 fps e 10,000000s** na faixa de vídeo. Capa com uma foto real do anúncio e controles do painel inspecionados visualmente.
+- Os testes usam mídia controlada e síntese de voz offline; não consomem geração remota nem publicam. O teste de roupa prepara e reabre as quatro combinações de geradores, sem afirmar qualidade de uma geração real ainda não realizada.
+- Logs e quadros locais: saida/comercial-2026-11-29/ (ignorado pelo Git). Contrato e opções: [Comerciais Ofertas Absurdas](comerciais-ofertas-absurdas.md).
+
 ## Revisão de seleção da Farmação — 29/11/2026
 
 - **439 testes JVM aprovados**, zero falhas/erros; APK debug e instrumentado

@@ -58,6 +58,7 @@ internal object LegendasAss {
         centesimosLegenda: Int = 965,
         fechamento: Boolean = false,
         centesimosVideo: Int = centesimosLegenda,
+        tempoAudio: Double = 1.0,
     ): String {
         val blocos = agruparPalavras(roteiro)
         val totalCentesimosLegenda = centesimosLegenda.coerceAtLeast(100)
@@ -68,7 +69,7 @@ internal object LegendasAss {
             fimSeg = totalCentesimosLegenda / 100.0,
             maxCentVideo = totalCentesimosVideo,
         )
-        return montarAss(cues, fechamento, totalCentesimosVideo)
+        return montarAss(ajustarTempo(cues, tempoAudio), fechamento, totalCentesimosVideo)
     }
 
     /**
@@ -79,10 +80,11 @@ internal object LegendasAss {
         trechos: List<TrechoSincronizado>,
         fechamento: Boolean = false,
         centesimosVideo: Int,
+        tempoAudio: Double = 1.0,
     ): String {
         val totalCentesimosVideo = centesimosVideo.coerceAtLeast(100)
         val cues = SincronizadorLegendaVoz.planejarCuesPorTrechos(trechos, totalCentesimosVideo)
-        return montarAss(cues, fechamento, totalCentesimosVideo)
+        return montarAss(ajustarTempo(cues, tempoAudio), fechamento, totalCentesimosVideo)
     }
 
     /**
@@ -94,10 +96,16 @@ internal object LegendasAss {
         deslocamentoCorteSeg: Double = 0.0,
         fechamento: Boolean = false,
         centesimosVideo: Int,
+        tempoAudio: Double = 1.0,
     ): String {
         val totalCentesimosVideo = centesimosVideo.coerceAtLeast(100)
         val cues = LegendasWhisper.gerarCuesPorPalavras(palavras, deslocamentoCorteSeg, totalCentesimosVideo)
-        return montarAss(cues, fechamento, totalCentesimosVideo)
+        return montarAss(ajustarTempo(cues, tempoAudio), fechamento, totalCentesimosVideo)
+    }
+
+    internal fun ajustarTempo(cues: List<CueLegenda>, tempo: Double): List<CueLegenda> {
+        require(tempo.isFinite() && tempo > 0)
+        return cues.map { it.copy(inicioCent = (it.inicioCent / tempo).roundToInt(), fimCent = (it.fimCent / tempo).roundToInt()) }
     }
 
     internal fun montarAss(cues: List<CueLegenda>, fechamento: Boolean, totalCentesimosVideo: Int): String =
@@ -123,7 +131,7 @@ internal object LegendasAss {
             if (fechamento) {
                 val inicio = inicioFechamento
                 val fim = (totalCentesimosVideo - 22).coerceAtLeast(inicio + 30)
-                appendLine("Dialogue: 1,${assTempo(inicio)},${assTempo(fim)},Default,,0,0,0,,{\\an8\\pos(540,$MARGEM_VERTICAL)\\fs$TAMANHO_FECHAMENTO\\b1\\bord7\\shad4\\fscx92\\fscy92\\t(0,90,\\fscx104\\fscy104)\\t(90,170,\\fscx100\\fscy100)\\fad(80,80)}CONFIRA JÁ")
+                appendLine("Dialogue: 1,${assTempo(inicio)},${assTempo(fim)},Default,,0,0,0,,{\\an5\\pos(540,960)\\fs$TAMANHO_FECHAMENTO\\b1\\bord7\\shad4\\fscx92\\fscy92\\t(0,90,\\fscx104\\fscy104)\\t(90,170,\\fscx100\\fscy100)\\fad(80,80)}CONFIRA JÁ")
             }
         }
 
@@ -136,13 +144,15 @@ internal object LegendasAss {
     }
 }
 
-/** Mantém a voz natural e expande o vídeo para conter toda a fala. */
+/** Comercial de 10s: preserva palavras, limita ajuste de cadência e recusa fala longa. */
 internal object PlanejamentoAudioLocal {
-    const val DURACAO_PADRAO_SEG = 10.1
+    const val DURACAO_PADRAO_SEG = 10.0
     internal data class Plano(val duracaoTotalSeg: Double, val tempoAudio: Double, val duracaoFalaFinalSeg: Double)
     fun calcular(duracaoAudioSeg: Double): Plano {
         require(duracaoAudioSeg.isFinite() && duracaoAudioSeg > 0.0) { "A voz não produziu áudio utilizável." }
-        return Plano(maxOf(DURACAO_PADRAO_SEG, duracaoAudioSeg + 0.15), 1.0, duracaoAudioSeg)
+        val tempo = maxOf(1.0, duracaoAudioSeg / 9.7)
+        require(tempo <= 1.15) { "Narração longa para o comercial de 10s. Encurte o roteiro e remonte; nenhuma palavra foi cortada." }
+        return Plano(DURACAO_PADRAO_SEG, tempo, duracaoAudioSeg / tempo)
     }
 }
 
