@@ -31,6 +31,14 @@ A auditoria de voz rejeita CTA e frases repetidos. Para a direção nova, també
 
 A capa e as fotos são opções visuais; não garantem aprovação, relevância ou entrega pela Shopee. A conferência do vídeo e a aprovação humana continuam necessárias. Alterações no painel valem para as próximas montagens; pedidos de geração em andamento mantêm seus prompts e criatividade salvos.
 
+## Quando uma geração para com erro
+
+Na fila ou na conferência, use **Ver / retomar geração** ou **Continuar geração existente** para abrir o pedido salvo. A retomada preserva roteiro, fotos, imagem e recibos; pedidos já enviados continuam sendo acompanhados sem reenviar silenciosamente. **Tentar preparar novamente** aparece somente quando ainda não existe um pacote de geração.
+
+Se a imagem já foi gerada, mas precisa ser substituída (por exemplo, veio horizontal), a tela da geração oferece **Preparar nova imagem do Storyboard**. Essa ação pede confirmação, mantém roteiro e plano, arquiva a tentativa anterior e prepara outra versão. A geração começa ao tocar em **Iniciar ou retomar**. Um envio de imagem ainda incerto ou um vídeo em andamento impede essa substituição.
+
+No Flow, o app precisa confirmar **9:16 e x1** antes de enviar. O resumo “Imagem · x1” não é tratado como aba de modo, e “a geração vai usar 0 créditos” não é interpretado como saldo esgotado. Imagens horizontais continuam sendo recusadas na importação.
+
 ## Base da direção
 
 - [Google: boas práticas de vídeo](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/best-practice): ações específicas, referência visual e gerações curtas focadas.

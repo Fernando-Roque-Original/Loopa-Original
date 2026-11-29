@@ -489,8 +489,13 @@ class ConferenciaActivity : Tela() {
             }
         }
         if (atual.estado == Estado.ERRO.name) {
-            cardAcoes.botaoPrimario("Tentar preparar novamente") {
+            val temGeracaoSalva = FlowRepositorio.carregar(this, id) != null
+            cardAcoes.botaoPrimario(if (temGeracaoSalva) "Continuar geração existente" else "Tentar preparar novamente") {
                 if (!exigirModoTrabalho()) return@botaoPrimario
+                if (temGeracaoSalva) {
+                    startActivity(Intent(this, FlowActivity::class.java).putExtra("id", id))
+                    return@botaoPrimario
+                }
                 tarefas.launch {
                     val mudado = db.dao().mudarEstado(id, Estado.ERRO.name, Estado.PENDENTE.name, null, System.currentTimeMillis())
                     if (mudado == 1) {

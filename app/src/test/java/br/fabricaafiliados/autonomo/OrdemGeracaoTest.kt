@@ -62,4 +62,14 @@ class OrdemGeracaoTest {
         assertTrue(RecusaGeracao.ehLimiteCota("Faça upgrade para o Google AI Pro para continuar."))
         assertTrue(RecusaGeracao.ehLimiteCota("Upgrade to Google AI Pro to continue generating"))
     }
+    @Test fun custoZeroDaGeracaoNaoSignificaCreditosEsgotados() {
+        for (t in listOf("A geração vai usar\n0 créditos de IA", "This generation will use 0 AI credits",
+            "Imagem\nx1\nA geração vai usar 0 créditos de IA\n9:16\nNano Banana 2.1")) {
+            assertFalse(RecusaGeracao.ehLimiteCota(t))
+            assertFalse(RecusaGeracao.confirmada(t))
+        }
+        assertTrue(RecusaGeracao.ehLimiteCota("A geração vai usar 0 créditos de IA\nSaldo: 0"))
+        assertTrue(RecusaGeracao.ehLimiteCota("0 créditos de IA restantes"))
+        assertTrue(RecusaGeracao.ehLimiteCota("0 AI credits remaining"))
+    }
 }

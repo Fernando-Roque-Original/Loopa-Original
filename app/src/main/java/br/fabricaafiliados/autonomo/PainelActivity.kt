@@ -981,12 +981,13 @@ class PainelActivity : Tela() {
                                 sub.botaoPrimario(if (jaTemClipe) "🎬 Montar vídeo já gerado" else "🎥 Ver / retomar geração") {
                                     startActivity(Intent(this@PainelActivity, FlowActivity::class.java).putExtra("id", item.id))
                                 }
-                            }
-                            sub.botao("Tentar preparar novamente") {
-                                if (!exigirModoTrabalho()) return@botao
-                                tarefas.launch {
-                                    val mudado = db.dao().mudarEstado(item.id, Estado.ERRO.name, Estado.PENDENTE.name, null, System.currentTimeMillis())
-                                    if (mudado == 1) FilaLocal.preparar(this@PainelActivity, item.id, substituir = true)
+                            } else {
+                                sub.botao("Tentar preparar novamente") {
+                                    if (!exigirModoTrabalho()) return@botao
+                                    tarefas.launch {
+                                        val mudado = db.dao().mudarEstado(item.id, Estado.ERRO.name, Estado.PENDENTE.name, null, System.currentTimeMillis())
+                                        if (mudado == 1) FilaLocal.preparar(this@PainelActivity, item.id, substituir = true)
+                                    }
                                 }
                             }
                         }

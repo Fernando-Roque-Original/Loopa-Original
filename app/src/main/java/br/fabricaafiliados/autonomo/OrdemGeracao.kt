@@ -252,6 +252,15 @@ internal object OrdemGeracao {
         return novo
     }
 
+    internal suspend fun prepararNovaImagemStoryboard(c: Context, id: Long): PacoteFlow {
+        val dao = FabricaDb.obter(c).dao()
+        val item = requireNotNull(dao.postagem(id))
+        check(item.estado == Estado.ERRO.name && item.aprovadaEm == null && item.horario == null)
+        check(ShopeeAutoPosterService.instancia?.flowEmExecucao(id) != true) { "Aguarde a operação atual terminar." }
+        check(dao.producoesAtivas() == 0) { "Outra produção está em andamento." }
+        return FlowRepositorio.renovarImagemStoryboard(c, requireNotNull(FlowRepositorio.carregar(c, id)))
+    }
+
     internal suspend fun trocarVideoStoryboard(c: Context, id: Long, video: GeradorStoryboard): PacoteFlow {
         val dao = FabricaDb.obter(c).dao()
         val item = requireNotNull(dao.postagem(id))
@@ -324,8 +333,10 @@ internal object RecusaGeracao {
     )
 
     private val PADROES_COTA_REGEX = listOf(
-        Regex("""\b0\s+creditos?\b"""),
-        Regex("""\b0\s+credits?\b"""),
+        // “A geração vai usar 0 créditos” é custo grátis, não saldo esgotado.
+        Regex("""\b0\s+creditos?(?:\s+de ia)?\s+(?:restantes|disponiveis)\b"""),
+        Regex("""\b0\s+(?:ai\s+)?credits?\s+(?:left|remaining|available)\b"""),
+        Regex("""\bsaldo(?:\s+de)?(?:\s+creditos?)?\s*[:=]?\s*0\b"""),
         Regex("""\b(?:faca|fazer)\s+upgrade\b[^\n]{0,80}\b(?:para continuar|para gerar|para criar|mais creditos|continuar gerando)\b"""),
         Regex("""\bupgrade\b[^\n]{0,80}\b(?:to continue|to generate|to create|for more credits)\b"""),
     )

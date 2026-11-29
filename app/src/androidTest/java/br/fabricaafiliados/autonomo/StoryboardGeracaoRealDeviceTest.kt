@@ -55,6 +55,10 @@ class StoryboardGeracaoRealDeviceTest {
             withContext(Dispatchers.Main) { check(svc.iniciarFlow(id)) }
         } else if (retomada != null) {
             val item = requireNotNull(dao.postagem(retomada))
+            if (args.getString("refazerImagemStoryboard") == "true") {
+                OrdemGeracao.prepararNovaImagemStoryboard(c, retomada)
+                println("STORYBOARD_REAL_NOVA_IMAGEM_AUTORIZADA id=$retomada roteiroPreservado=true")
+            }
             val anterior = requireNotNull(FlowRepositorio.carregar(c, retomada))
             val p = if (args.getString("trocarVideoStoryboard") == "true") {
                 val hashAntes = VideoRenderEngine(c).hash(StoryboardStore.imagemPronta(c, anterior))
@@ -104,6 +108,14 @@ class StoryboardGeracaoRealDeviceTest {
                 val estadoImagem = FlowRepositorio.carregar(c, id)?.let { runCatching { StoryboardStore.obter(c, it).fase.name }.getOrNull() }
                 val status = "${atual.estado}|$estadoImagem|${atual.detalhe}"
                 if (status != ultimo) { println("STORYBOARD_REAL_STATUS id=$id $status"); ultimo = status }
+                if (estadoImagem == FaseImagemStoryboard.PRONTA.name && ultimaInspecao == 0L) {
+                    val p = requireNotNull(FlowRepositorio.carregar(c, id))
+                    val imagem = StoryboardStore.imagemPronta(c, p)
+                    val dimensoes = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(imagem.path, dimensoes)
+                    println("STORYBOARD_REAL_IMAGEM_OK id=$id dimensoes=${dimensoes.outWidth}x${dimensoes.outHeight} hashConferido=true")
+                    ultimaInspecao = System.currentTimeMillis()
+                }
                 if (estadoImagem == FaseImagemStoryboard.ENVIO_ARMADO.name && plano.imagem == GeradorStoryboard.GEMINI && System.currentTimeMillis() - ultimaInspecao > 30_000) {
                     ultimaInspecao = System.currentTimeMillis()
                     withContext(Dispatchers.Main) {

@@ -1,6 +1,10 @@
 package br.fabricaafiliados.autonomo
 
 internal object ControlesFlow {
+    fun opcaoConfiguracao(n: CandidatoNo, rotulo: String): Boolean =
+        n.visible && n.enabled && n.clickable && n.caixa.valida &&
+            n.contentDesc.ifBlank { n.texto }.lineSequence().first().trim().equals(rotulo, true)
+
     fun seletorModelo(n: CandidatoNo): Boolean {
         val rotulo = n.contentDesc.ifBlank { n.texto }
         return n.visible && n.enabled && n.clickable && (
@@ -12,14 +16,14 @@ internal object ControlesFlow {
     }
 
     fun abaModoImagem(n: CandidatoNo): Boolean {
-        if (!n.visible || !n.enabled || !n.clickable) return false
+        if (!n.visible || !n.enabled || !n.clickable || seletorModelo(n)) return false
         val r = n.contentDesc.ifBlank { n.texto }.trim().lowercase()
         val primeiraLinha = r.lineSequence().firstOrNull().orEmpty().trim()
         return primeiraLinha in setOf("imagem", "image", "imagens", "images", "criar imagem", "create image")
     }
 
     fun abaModoVideo(n: CandidatoNo): Boolean {
-        if (!n.visible || !n.enabled || !n.clickable) return false
+        if (!n.visible || !n.enabled || !n.clickable || seletorModelo(n)) return false
         val r = n.contentDesc.ifBlank { n.texto }.trim().lowercase()
         val primeiraLinha = r.lineSequence().firstOrNull().orEmpty().trim()
         return primeiraLinha in setOf("vídeo", "video", "vídeos", "videos", "animar", "animate")

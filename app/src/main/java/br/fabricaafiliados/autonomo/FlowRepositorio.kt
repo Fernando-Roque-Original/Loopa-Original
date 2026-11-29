@@ -242,6 +242,26 @@ internal object FlowRepositorio {
             if (origem.isFile) origem.copyTo(File(destino, nome), overwrite = true)
         }
     }
+    /** Nova imagem autorizada: muda só a versão, preservando texto, direção e plano. */
+    internal fun renovarImagemStoryboard(c: Context, anterior: PacoteFlow): PacoteFlow = synchronized(trava) {
+        require(anterior.storyboard != null)
+        check(carregar(c, anterior.id)?.versao == anterior.versao) { "O pedido mudou. Abra novamente." }
+        check(StoryboardStore.obter(c, anterior).fase >= FaseImagemStoryboard.RESULTADO) {
+            "A imagem anterior ainda não foi confirmada. Acompanhe o mesmo pedido."
+        }
+        val sessao = FlowAutoStore.obter(c, anterior.id)
+        check(sessao == null || (sessao.versaoPacote == anterior.versao && !sessao.cancelada && OrdemGeracao.podeAlternar(sessao.cenas))) {
+            "Há um pedido de vídeo pendente. Confira o resultado antes de pedir outra imagem."
+        }
+        arquivarTentativa(c, anterior)
+        val novo = anterior.copy(versao = maxOf(System.currentTimeMillis(), anterior.versao + 1))
+        val atomico = AtomicFile(File(pasta(c, anterior.id), "pacote.json"))
+        val out = atomico.startWrite()
+        try { out.write(codificar(novo).toByteArray()); atomico.finishWrite(out) }
+        catch (e: Exception) { atomico.failWrite(out); throw e }
+        FlowAutoStore.iniciar(c, novo)
+        novo
+    }
     fun completos(c: Context, id: Long) = (0 until (carregar(c, id)?.prompts?.size ?: 2)).all { clipe(c, id, it).isFile && clipe(c, id, it).length() > 0 }
     fun limpar(c: Context, id: Long) { synchronized(trava) { pasta(c, id).deleteRecursively() } }
 

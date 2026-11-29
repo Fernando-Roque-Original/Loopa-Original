@@ -49,6 +49,22 @@ class FlowStoryboardAgrupadoDeviceTest {
                 }
                 val resultado = ui.nos().single { RecursosFlow.valido(it) && RecursosFlow.novo(it.contentDesc, referencias) }
                 assertTrue(RecursosFlow.interpretar(resultado.contentDesc)!!.quantidade >= 2)
+                if (InstrumentationRegistry.getArguments().getString("testarFormatoStoryboard") == "true") {
+                    ui.prepararGeracaoStoryboard("TEST DRAFT, DO NOT SEND. Vertical six-panel product storyboard.", resultado.contentDesc)
+                    ui.tocar(ui.esperar("Seletor de imagem indisponível.", teste = ControlesFlow::seletorModelo), forcarGesto = true)
+                    for (rotulo in listOf("16:9", "x2")) {
+                        val alvo = ui.esperar("Configuração de controle indisponível: $rotulo") { ControlesFlow.opcaoConfiguracao(it, rotulo) }
+                        if (!alvo.selected) ui.tocar(alvo, forcarGesto = true)
+                    }
+                    ui.tocar(ui.esperar("Seletor de imagem indisponível.", teste = ControlesFlow::seletorModelo), forcarGesto = true)
+                    ui.configurarModoFlow(modoImagem = true)
+                    ui.tocar(ui.esperar("Seletor de imagem indisponível.", teste = ControlesFlow::seletorModelo), forcarGesto = true)
+                    for (rotulo in listOf("9:16", "x1")) assertTrue(ui.nos().any { ControlesFlow.opcaoConfiguracao(it, rotulo) && it.selected })
+                    ui.tocar(ui.esperar("Seletor de imagem indisponível.", teste = ControlesFlow::seletorModelo), forcarGesto = true)
+                    assertNotNull(ControlesFlow.botaoGerar(ui.nos()))
+                    println("STORYBOARD_FORMATO_OK partiuDe16x9=true partiuDeX2=true verticalConfirmado=true quantidadeUnica=true pedidosEnviados=0")
+                    return@withContext
+                }
                 if (InstrumentationRegistry.getArguments().getString("somenteMenuStoryboard") == "true") {
                     ui.abrirRecurso(resultado.contentDesc)
                     val total = RecursosFlow.interpretar(resultado.contentDesc)!!.quantidade

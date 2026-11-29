@@ -131,6 +131,20 @@ class FlowActivity : Tela() {
         if (sessao?.proximaCena == null) sessao?.ultimoErro?.let { raiz.texto(it) }
         registro.exceptionOrNull()?.let { raiz.texto(it.message.orEmpty()) }
         if (!item.detalhe.isNullOrBlank()) raiz.textoMuted(item.detalhe)
+        if (!executando && item.estado == Estado.ERRO.name &&
+            imagemStoryboard?.getOrNull()?.fase?.let { it >= FaseImagemStoryboard.RESULTADO } == true &&
+            sessao?.cenas?.let(OrdemGeracao::podeAlternar) == true) {
+            raiz.botaoSecundario("Preparar nova imagem do Storyboard") {
+                android.app.AlertDialog.Builder(this)
+                    .setMessage("Pedir outra imagem mantendo o roteiro e as fotos? O resultado anterior será preservado. A nova geração pode consumir cota; ela começa somente ao tocar em Iniciar ou retomar.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Preparar nova imagem") { _, _ -> tarefas.launch {
+                        runCatching { withContext(Dispatchers.IO) { OrdemGeracao.prepararNovaImagemStoryboard(this@FlowActivity, id) } }
+                            .onSuccess { aviso("Nova imagem preparada. Toque em Iniciar ou retomar."); assinatura = "" }
+                            .onFailure { aviso(it.message.orEmpty()) }
+                    } }.show()
+            }
+        }
         val esgotouTentativas = sessao?.proximaCena?.let {
             it.fase == FaseCenaFlow.FALHOU_CONFIRMADO && it.falhas.isNotEmpty()
         } == true

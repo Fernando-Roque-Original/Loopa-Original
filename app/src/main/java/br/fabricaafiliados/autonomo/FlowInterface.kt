@@ -202,7 +202,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         error("Gemini não confirmou texto, anexos e botão Enviar após o compartilhamento. Nenhum pedido foi enviado.")
     }
 
-    suspend fun tocar(c: CandidatoNo, pkg: String = google) {
+    suspend fun tocar(c: CandidatoNo, pkg: String = google, forcarGesto: Boolean = false) {
         PausaAutomacao.aguardarLiberacao()
         var ultimoErro = "Controle indisponível antes do toque."
         repeat(3) { tentativa ->
@@ -263,14 +263,16 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
                 PausaAcao.retryCurto()
                 return@repeat
             }
-            var alvo: AccessibilityNodeInfo? = n
-            repeat(4) {
-                val a = alvo
-                if (a != null && a.isClickable && a.isEnabled && a.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    PausaAcao.entreToques()
-                    return
+            if (!forcarGesto) {
+                var alvo: AccessibilityNodeInfo? = n
+                repeat(4) {
+                    val a = alvo
+                    if (a != null && a.isClickable && a.isEnabled && a.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        PausaAcao.entreToques()
+                        return
+                    }
+                    alvo = a?.parent
                 }
-                alvo = a?.parent
             }
             gesto(atual.caixa.centerX.toFloat(), atual.caixa.centerY.toFloat(), pkg)
             return
@@ -660,7 +662,9 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
                 esperar("O projeto $nome não abriu.", 25_000) { it.contentDesc == nome && !it.editable }
                 return
             }
-            if (lista.any(::ehBotaoNovo)) {
+            if (lista.any(::ehBotaoNovo) || lista.any(::ehQualquerCartaoProjeto)) {
+                // A lista pode ter ficado rolada após uma interrupção; procure do topo.
+                voltarAoTopoParaNovo()
                 // Na abertura a frio, o botão "+ Novo" aparece antes de os cartões dos projetos
                 // terminarem de baixar da rede. Aguardamos brevemente a lista popular.
                 val fimCarga = SystemClock.elapsedRealtime() + 4_000L
@@ -1221,27 +1225,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         // Fecha o teclado virtual após colar o prompt para que a barra inferior (Veo / Gerar) fique visível.
         fecharTecladoSeAberto()
 
-        val seletorModelo = esperarSeletorModelo("Configurações de vídeo indisponíveis.", 20_000)
-        tocar(seletorModelo)
-
-        val opcoes = listOf(
-            "9:16" to { n: CandidatoNo -> n.contentDesc == "9:16\nGuia 2 de 2" || n.contentDesc.startsWith("9:16\n") },
-            "x1" to { n: CandidatoNo -> n.contentDesc == "x1\nGuia 1 de 4" || n.contentDesc.startsWith("x1\n") },
-        )
-        for ((rotulo, predicado) in opcoes) {
-            val n = esperar("Configuração $rotulo indisponível.", 15_000, teste = predicado)
-            if (!n.selected) tocar(n)
-            esperar("O Flow não confirmou $rotulo.", 15_000) { predicado(it) && it.selected }
-        }
-        val fecharCfg = esperarSeletorModelo("Controle para fechar configurações indisponível.", 15_000)
-        tocar(fecharCfg)
-        delay(700)
-        if (nos().any { it.contentDesc.startsWith("9:16\n") }) {
-            // Tenta fechar novamente se o toque anterior apenas absorveu o foco
-            nos().firstOrNull(::ehSeletorModeloFlow)?.let { tocar(it) }
-            delay(700)
-        }
-        check(nos().none { it.contentDesc.startsWith("9:16\n") }) { "As configurações do Flow continuam abertas." }
+        configurarModoFlow(modoImagem = false)
 
         // Verifica explicitamente se o Flow avisou falta de créditos antes de esperar "Gerar"
         val textosTela = textoVisivelNaoEditavel(todosNos())
@@ -1283,13 +1267,29 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
      * Configura o painel de modo do Flow para Imagem ou Vídeo (9:16, x1),
      * aceitando Omni ou Veo no modo vídeo conforme disponível na conta.
      */
-    private suspend fun configurarModoFlow(modoImagem: Boolean) {
-        val seletorModelo = esperarSeletorModelo(
-            if (modoImagem) "Configurações de imagem indisponíveis no Flow." else "Configurações de vídeo indisponíveis no Flow.",
-            20_000,
-        )
-        tocar(seletorModelo)
-        delay(450)
+    private suspend fun tocarConfiguracaoConfirmada(
+        mensagem: String, alvo: suspend () -> CandidatoNo, confirmado: (List<CandidatoNo>) -> Boolean,
+    ) {
+        repeat(2) { tentativa ->
+            if (confirmado(nos())) return
+            // Flutter pode aceitar ACTION_CLICK sem executar o controle. Só nesse
+            // caso tenta o gesto, com identidade e bounds novamente conferidos.
+            tocar(alvo(), forcarGesto = tentativa > 0)
+            val fim = SystemClock.elapsedRealtime() + 2_500
+            do {
+                if (confirmado(nos())) return
+                delay(200)
+            } while (SystemClock.elapsedRealtime() < fim)
+        }
+        error("$mensagem Nenhum pedido será enviado.")
+    }
+
+    internal suspend fun configurarModoFlow(modoImagem: Boolean) {
+        val painelAberto: (List<CandidatoNo>) -> Boolean = { lista ->
+            lista.any { ControlesFlow.opcaoConfiguracao(it, "9:16") }
+        }
+        tocarConfiguracaoConfirmada("Configurações de formato indisponíveis no Flow.",
+            { esperarSeletorModelo("Seletor de modo indisponível no Flow.", 20_000) }, painelAberto)
 
         // Alterna aba Imagem / Vídeo quando presente no menu de configurações do Flow
         val abaDesejada = nos().firstOrNull { n ->
@@ -1300,17 +1300,14 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             delay(450)
         }
 
-        val opcoes = listOf(
-            "9:16" to { n: CandidatoNo -> n.contentDesc == "9:16\nGuia 2 de 2" || n.contentDesc.startsWith("9:16\n") || n.contentDesc.equals("9:16", true) },
-            "x1" to { n: CandidatoNo -> n.contentDesc == "x1\nGuia 1 de 4" || n.contentDesc.startsWith("x1\n") || n.contentDesc.equals("x1", true) },
-        )
-        for ((rotulo, predicado) in opcoes) {
-            val n = nos().firstOrNull(predicado)
-                ?: runCatching { esperar("Configuração $rotulo indisponível.", 10_000, teste = predicado) }.getOrNull()
-            if (n != null) {
-                if (!n.selected) tocar(n)
-                runCatching { esperar("O Flow não confirmou $rotulo.", 10_000) { predicado(it) && it.selected } }
-            }
+        for (rotulo in listOf("9:16", "x1")) {
+            tocarConfiguracaoConfirmada("O Flow não confirmou $rotulo.",
+                { esperar("Configuração $rotulo indisponível. Nenhum pedido será enviado.", 15_000) { ControlesFlow.opcaoConfiguracao(it, rotulo) } },
+                { lista -> lista.any { ControlesFlow.opcaoConfiguracao(it, rotulo) && it.selected } })
+        }
+        // A troca de modo ou quantidade pode recriar o painel: confira os dois juntos.
+        check(listOf("9:16", "x1").all { r -> nos().any { ControlesFlow.opcaoConfiguracao(it, r) && it.selected } }) {
+            "O Flow alterou o formato ou a quantidade. Nenhum pedido será enviado."
         }
 
         // No modo Vídeo, aceita Omni ou Veo conforme já selecionado ou disponível
@@ -1321,13 +1318,9 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             }
         }
 
-        val fecharCfg = esperarSeletorModelo("Controle para fechar configurações indisponível.", 15_000)
-        tocar(fecharCfg)
-        delay(700)
-        if (nos().any { it.contentDesc.startsWith("9:16\n") }) {
-            nos().firstOrNull(::ehSeletorModeloFlow)?.let { tocar(it) }
-            delay(700)
-        }
+        tocarConfiguracaoConfirmada("As configurações do Flow continuam abertas.",
+            { esperarSeletorModelo("Controle para fechar configurações indisponível.", 15_000) },
+            { !painelAberto(it) })
     }
 
     /**
