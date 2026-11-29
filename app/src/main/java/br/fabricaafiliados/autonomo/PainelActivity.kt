@@ -24,6 +24,37 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 class PainelActivity : Tela() {
+    private var botaoCapaVideo: android.widget.Button? = null
+    private val pedidoImagemCapa = 3701
+
+    private fun atualizarBotaoCapa() {
+        botaoCapaVideo?.text = "Capa: ${Configuracoes.tipoCapaVideo(this).rotulo}"
+    }
+
+    private fun escolherImagemCapa() {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type = "image/*"; addCategory(Intent.CATEGORY_OPENABLE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }, pedidoImagemCapa)
+    }
+
+    @Deprecated("Compatibilidade com o seletor de documentos do Android")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != pedidoImagemCapa || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        botaoCapaVideo?.isEnabled = false
+        tarefas.launch {
+            try {
+                withContext(Dispatchers.IO) { CapasVideo.importar(this@PainelActivity, uri) }
+                atualizarBotaoCapa()
+                aviso("Sua capa foi salva no aplicativo para as próximas montagens.")
+            } catch (e: Exception) {
+                aviso(if (e is java.io.IOException) "Não foi possível importar essa imagem. Escolha outra capa."
+                    else e.message ?: "Não foi possível importar a capa. Escolha uma imagem válida.")
+            } finally { botaoCapaVideo?.isEnabled = true }
+        }
+    }
     private lateinit var botaoApiShopee: android.widget.Button
     private lateinit var cardRoi: LinearLayout
     private lateinit var statusBadge: TextView
@@ -233,7 +264,7 @@ class PainelActivity : Tela() {
             estilizarChave(this)
         })
         cardHero.textoMuted("Desligado (padrão): sem legenda sobre o vídeo. A auditoria automática da voz (mudo/portunhol/CTA cortado) e o corte de silêncio continuam sempre ativos.")
-        cardHero.botaoSecundario("🎨 Capa Ofertas Absurdas e foto no vídeo") {
+        cardHero.botaoSecundario("🎨 Capa e foto no vídeo") {
             val opcoes = android.widget.LinearLayout(this).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
                 setPadding(24, 16, 24, 16)
@@ -245,7 +276,30 @@ class PainelActivity : Tela() {
                     estilizarChave(this)
                 })
             }
-            chave("Capa Ofertas Absurdas (laranja e branco)", Configuracoes.capaOfertasAbsurdas(this)) { Configuracoes.definirCapaOfertasAbsurdas(this, it) }
+            botaoCapaVideo = android.widget.Button(this).apply {
+                setOnClickListener {
+                    val tipos = TipoCapaVideo.entries
+                    AlertDialog.Builder(this@PainelActivity).setTitle("Escolher capa do vídeo")
+                        .setSingleChoiceItems(tipos.map { it.rotulo }.toTypedArray(), tipos.indexOf(Configuracoes.tipoCapaVideo(this@PainelActivity))) { d, i ->
+                            d.dismiss()
+                            if (tipos[i] == TipoCapaVideo.PERSONALIZADA) {
+                                if (CapasVideo.personalizada(this@PainelActivity).isFile) {
+                                    Configuracoes.definirTipoCapaVideo(this@PainelActivity, TipoCapaVideo.PERSONALIZADA)
+                                    atualizarBotaoCapa()
+                                } else escolherImagemCapa()
+                            } else {
+                                Configuracoes.definirTipoCapaVideo(this@PainelActivity, tipos[i])
+                                atualizarBotaoCapa()
+                            }
+                        }.setNegativeButton("Cancelar", null).show()
+                }
+            }
+            atualizarBotaoCapa()
+            opcoes.addView(botaoCapaVideo)
+            opcoes.addView(android.widget.Button(this).apply {
+                text = "Escolher ou trocar imagem personalizada"
+                setOnClickListener { escolherImagemCapa() }
+            })
             chave("Legendas da fala na tela (separadas do post)", Configuracoes.legendasFalaVideo(this)) { Configuracoes.definirLegendasFalaVideo(this, it) }
             chave("Roupas: começar por Storyboard com modelo", Configuracoes.storyboardRoupas(this)) { Configuracoes.definirStoryboardRoupas(this, it) }
             opcoes.addView(android.widget.Button(this).apply {
@@ -260,9 +314,11 @@ class PainelActivity : Tela() {
                 }
             })
             opcoes.addView(android.widget.TextView(this).apply {
-                text = "Montagens locais usam as fotos do anúncio e não recebem foto fixa no canto. A capa entra no primeiro quadro; textos ficam à frente das imagens. Vale nas próximas montagens."
+                text = "Escolha sem capa, Ofertas Absurdas com a foto do produto ou sua própria imagem pronta. A imagem personalizada é usada inteira, sem marca adicionada; prefira 9:16. Montagens locais não recebem foto fixa no canto. Vale nas próximas montagens."
             })
-            AlertDialog.Builder(this).setTitle("Identidade dos vídeos").setView(opcoes).setPositiveButton("Concluir", null).show()
+            AlertDialog.Builder(this).setTitle("Identidade dos vídeos")
+                .setView(android.widget.ScrollView(this).apply { addView(opcoes) })
+                .setPositiveButton("Concluir", null).show()
         }
         cardHero.addView(android.widget.Switch(this).apply {
             text = "Usar modo Storyboard nas próximas produções"

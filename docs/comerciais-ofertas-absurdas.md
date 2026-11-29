@@ -12,9 +12,11 @@ O storyboard apresenta um único modelo adulto vestindo a peça, com o rosto for
 
 ## Capa e identificação
 
-No Painel, **Capa Ofertas Absurdas e foto no vídeo** reúne os controles:
+No Painel, **Capa e foto no vídeo** reúne os controles:
 
-- Capa Ofertas Absurdas: ligada por padrão, laranja #EE4D2D e branco, fotografia real inteira no centro. Ocupa os primeiros 0,20s sem acrescentar tempo ou atrasar a fala. Não usa o logo da Shopee.
+- Capa: escolha entre **Sem capa**, **Ofertas Absurdas · foto do produto** ou **Minha imagem da galeria**. Instalações sem escolha explícita começam sem capa, sem impor uma marca. Quem marcou a capa antiga mantém sua escolha.
+- Ofertas Absurdas usa laranja #EE4D2D e branco e insere a fotografia real inteira no centro, sem o logo da Shopee. A imagem personalizada é uma arte pronta escolhida pelo usuário: aparece inteira, sem esticar/cortar ou adicionar marcas; imagens fora de 9:16 recebem margens brancas. É copiada para o armazenamento privado do app e continua disponível mesmo sem o arquivo original na galeria.
+- A capa escolhida ocupa os primeiros 0,20s, sem acrescentar tempo ou atrasar a fala. A importação usa o seletor de documentos do Android, aceita até 20 MB e preserva a capa anterior se a nova imagem for inválida. Selecionar Sem capa mantém a arte importada guardada para uma futura escolha.
 - Foto nos vídeos gerados: fixa no canto (padrão preservado), transições, fechamento, transições + fechamento ou desligada. As transições inserem breves cartões da foto em tempos definidos (1,5, 4,2 e 6,6s); o fechamento usa 7–9,78s.
 - Montagens locais, inclusive Local + voz Gemini, não recebem foto fixa extra no canto. As fotos já compõem a apresentação.
 - Legendas da fala na tela: controle independente, desligado por padrão. A opção específica de Whisper no Local + voz Gemini continua independente.

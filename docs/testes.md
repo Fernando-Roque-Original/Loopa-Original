@@ -1,5 +1,13 @@
 # Testes e validação
 
+## Capa configurável — 29/11/2026
+
+- **454 testes JVM aprovados**, sem falhas ou erros. APK debug e instrumentado compilados com JDK 17.
+- **4 testes isolados aprovados no Redmi Note 8**: padrão sem marca e migração da escolha explícita antiga; cópia privada da imagem e preservação da capa anterior após importação inválida; primeiro quadro com a imagem personalizada inteira e sem marca adicionada; regressão da capa Ofertas Absurdas na montagem local de 10s, sem foto fixa no canto.
+- APK final instalado e SHA-256 conferido com o build local. Tela inspecionada no aparelho com as três opções; seletor de imagens aberto e cancelado sem alterar a escolha. Ofertas Absurdas selecionada neste aparelho, mantendo o padrão sem capa para quem ainda não escolheu.
+- Os 247 registros da fila foram preservados e nove arquivos de preferências sensíveis permaneceram idênticos. Durante a conferência, um agendamento existente venceu e passou normalmente para conferência manual. Serviços de acessibilidade do Loopa e TTokMachine continuam conectados.
+- Testes de renderização usam mídia controlada, sem geração remota ou publicação. Logs e captura da tela em saida/capas-configuraveis-2026-11-29/ (ignorado pelo Git).
+
 ## Comerciais Ofertas Absurdas — 29/11/2026
 
 - **451 testes JVM aprovados**, sem falhas ou erros. APK debug e instrumentado compilados com JDK 17.

@@ -448,7 +448,6 @@ internal class VideoRenderEngine(private val contexto: Context) {
     /** Textos são aplicados por último, acima da capa e de qualquer foto. */
     private suspend fun comporIdentidade(video: File, foto: File, pasta: File, local: Boolean, texto: String): File {
         require(foto.isFile) { "Foto real do produto indisponível." }
-        val capaAtiva = Configuracoes.capaOfertasAbsurdas(contexto)
         val modo = if (local) FotoIdentificacao.DESLIGADA else Configuracoes.fotoIdentificacao(contexto)
         val entradas = mutableListOf("-nostdin", "-y", "-threads", "2", "-i", video.path)
         val filtros = mutableListOf("[0:v]fps=30,setpts=PTS-STARTPTS,setsar=1[base]")
@@ -466,8 +465,8 @@ internal class VideoRenderEngine(private val contexto: Context) {
             filtros += "[$atual][p]overlay=x=$x:y=$y:enable='${DirecaoComercial.janelaFoto(modo)}':shortest=1[foto]"
             atual = "foto"; indice++
         }
-        if (capaAtiva) {
-            val capa = CapaOfertasAbsurdas.criar(foto, File(pasta, "capa-ofertas-absurdas.png"))
+        val capa = CapasVideo.criar(contexto, foto, File(pasta, "capa-ofertas-absurdas.png"))
+        if (capa != null) {
             entradas += listOf("-loop", "1", "-framerate", "30", "-i", capa.path)
             filtros += "[$atual][$indice:v]overlay=0:0:enable='lt(t,0.20)':shortest=1[capa]"
             atual = "capa"

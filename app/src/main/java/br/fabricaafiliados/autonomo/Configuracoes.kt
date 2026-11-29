@@ -16,8 +16,18 @@ internal object Configuracoes {
 
     private fun prefs(c: Context) = c.getSharedPreferences(ARQUIVO, Context.MODE_PRIVATE)
 
-    fun capaOfertasAbsurdas(c: Context) = prefs(c).getBoolean("capaOfertasAbsurdas", true)
-    fun definirCapaOfertasAbsurdas(c: Context, ativa: Boolean) { check(prefs(c).edit().putBoolean("capaOfertasAbsurdas", ativa).commit()) }
+    fun tipoCapaVideo(c: Context): TipoCapaVideo {
+        val p = prefs(c)
+        return TipoCapaVideo.resolver(p.getString("tipoCapaVideo", null),
+            if (p.contains("capaOfertasAbsurdas")) p.getBoolean("capaOfertasAbsurdas", false) else null)
+    }
+    fun definirTipoCapaVideo(c: Context, tipo: TipoCapaVideo) {
+        check(prefs(c).edit().putString("tipoCapaVideo", tipo.name).commit())
+    }
+    fun capaOfertasAbsurdas(c: Context) = tipoCapaVideo(c) == TipoCapaVideo.OFERTAS_ABSURDAS
+    fun definirCapaOfertasAbsurdas(c: Context, ativa: Boolean) {
+        definirTipoCapaVideo(c, if (ativa) TipoCapaVideo.OFERTAS_ABSURDAS else TipoCapaVideo.SEM_CAPA)
+    }
     fun fotoIdentificacao(c: Context) = FotoIdentificacao.de(prefs(c).getString("fotoIdentificacao", null))
     fun definirFotoIdentificacao(c: Context, modo: FotoIdentificacao) { check(prefs(c).edit().putString("fotoIdentificacao", modo.name).commit()) }
     fun storyboardRoupas(c: Context) = prefs(c).getBoolean("storyboardRoupas", true)

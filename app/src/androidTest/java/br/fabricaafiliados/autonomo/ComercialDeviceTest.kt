@@ -17,6 +17,53 @@ import java.nio.ByteOrder
 
 /** Disco e preferências isolados: não altera fila, não gera nem publica na rede. */
 class ComercialDeviceTest {
+    @Test fun configuracaoNeutraEMigracaoSomenteDeEscolhaExplicita() = isolado { c, _, _ ->
+        assertEquals(TipoCapaVideo.SEM_CAPA, Configuracoes.tipoCapaVideo(c))
+        val p = c.getSharedPreferences("operacao", 0)
+        p.edit().putBoolean("capaOfertasAbsurdas", true).commit()
+        assertEquals(TipoCapaVideo.OFERTAS_ABSURDAS, Configuracoes.tipoCapaVideo(c))
+        Configuracoes.definirTipoCapaVideo(c, TipoCapaVideo.SEM_CAPA)
+        assertEquals(TipoCapaVideo.SEM_CAPA, Configuracoes.tipoCapaVideo(c))
+    }
+
+    @Test fun capaPersonalizadaEhCopiadaEImportacaoInvalidaPreservaEscolha() = isolado { c, pasta, _ ->
+        val origem = foto(pasta)
+        CapasVideo.importar(c, android.net.Uri.fromFile(origem))
+        assertEquals(TipoCapaVideo.PERSONALIZADA, Configuracoes.tipoCapaVideo(c))
+        val salvo = CapasVideo.personalizada(c).readBytes()
+        origem.delete()
+        assertTrue(CapasVideo.personalizada(c).isFile)
+        val invalida = File(pasta, "invalida.txt").apply { writeText("isto não é uma imagem") }
+        try {
+            CapasVideo.importar(c, android.net.Uri.fromFile(invalida))
+            fail("Uma imagem inválida não pode substituir a capa escolhida.")
+        } catch (_: java.io.IOException) { /* ImageDecoder recusa sem alterar a escolha anterior. */ }
+        assertEquals(TipoCapaVideo.PERSONALIZADA, Configuracoes.tipoCapaVideo(c))
+        assertArrayEquals(salvo, CapasVideo.personalizada(c).readBytes())
+        Configuracoes.definirTipoCapaVideo(c, TipoCapaVideo.SEM_CAPA)
+        assertNull(CapasVideo.criar(c, invalida, File(pasta, "sem-capa.png")))
+    }
+
+    @Test fun primeiroFrameUsaMinhaImagemSemMarcaAdicionada() = isolado { c, pasta, evidencias ->
+        val origem = foto(pasta)
+        CapasVideo.importar(c, android.net.Uri.fromFile(origem))
+        val imagem = android.graphics.BitmapFactory.decodeFile(CapasVideo.personalizada(c).path)
+        try {
+            assertEquals(1080, imagem.width); assertEquals(1920, imagem.height)
+            assertEquals(Color.WHITE, imagem.getPixel(20, 100))
+        } finally { imagem.recycle() }
+        val wav = File(pasta, "fala.wav").apply { writeBytes(wav()) }
+        val saida = VideoRenderEngine(c).renderizarComAudio(listOf(origem), "Teste. Clica no carrinho.", wav, pasta, adicionarTrilhaInstrumental = false)
+        duracao(saida)
+        frame(saida, 0, File(evidencias, "capa-personalizada-primeiro-frame.png")) { b ->
+            val topo = b.getPixel(20, 100)
+            assertTrue("Barras brancas preservam a imagem inteira", Color.red(topo) > 230 && Color.green(topo) > 230)
+            val centro = b.getPixel(540, 1000)
+            assertTrue("A imagem escolhida deve estar no centro", Color.red(centro) < 40 && Color.green(centro) > 100)
+        }
+        saida.copyTo(File(evidencias, "capa-personalizada.mp4"), true)
+    }
+
     @Test fun capaLocalSemPretoSemFotoNoCantoEComDezSegundos() = isolado { c, pasta, evidencias ->
         val foto = foto(pasta)
         Configuracoes.definirCapaOfertasAbsurdas(c, true)
