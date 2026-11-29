@@ -29,6 +29,7 @@ internal object RegrasUgc {
 
     fun validarGerado(c: ConteudoUgc, titulo: String? = null) {
         validar(c, titulo)
+        LinguagemProduto.exigirIdentificacaoNarrada(c.roteiro, titulo)
         RoteiroUgc.validar(c)
     }
 
@@ -178,6 +179,7 @@ internal object RegrasUgc {
         Use curioso no gancho, precisao para detalhe comprovado, processo para explicação, tensao só para dar ênfase a um fato comprovado e conclusao no CTA.
         O foco é anunciar o produto vinculado na Shopee Video: identifique o tipo real do produto já na abertura
         e mantenha todos os trechos ligados a esse mesmo produto. Evite histórias, curiosidades e ganchos genéricos sem relação com o anúncio.
+        Use nome_comum_para_fala explicitamente no roteiro, não apenas na legenda. A embalagem e o cenário não são o produto: um perfume deve ser anunciado como perfume/fragrância em uso, nunca como decoração da penteadeira ou apenas um frasco bonito. Não invente notas olfativas, fixação ou duração sem comprovação.
         Não invente depoimento de uso, resultados, benefícios, escassez, urgência, oferta ou disponibilidade.
         Clima tensao significa somente cadência mais enfática; nunca é permissão para criar alegações comerciais.
         direcao_voz é um cabeçalho separado, não narrado: indique voz PT-BR próxima e confiante, adequada ao nicho (geek, streetwear, fitness, tech ou festa).

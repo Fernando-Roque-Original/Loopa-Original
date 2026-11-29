@@ -25,6 +25,7 @@ internal object DecisaoMontagemFlow {
         "pacote de geração indisponível",
         "não cite notas",
         "não leia o título",
+        "o roteiro deve identificar",
     )
 
     fun deveSeguirSemAnaliseIa(runAttemptCount: Int): Boolean =
@@ -82,6 +83,7 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             val produtoObj = dao.produto(item.produtoId)
             val tituloProduto = produtoObj?.titulo.orEmpty()
             LinguagemProduto.exigirNatural(item.roteiro.orEmpty(), tituloProduto)
+            LinguagemProduto.exigirIdentificacaoNarrada(item.roteiro.orEmpty(), tituloProduto)
             LinguagemProduto.exigirNatural(item.legenda.orEmpty(), tituloProduto)
 
             val clipesBrutos = if (pacote.motor == "local") emptyList()
@@ -134,12 +136,15 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                     transcricaoWhisper = GroqWhisper.transcrever(c, wavGeminiAuditoria)
                     if (transcricaoWhisper != null) {
                         val parecerVoz = AuditoriaVozGemini.auditar(transcricaoWhisper, item.roteiro.orEmpty())
-                        val linguagemPermitida = runCatching { LinguagemProduto.exigirNatural(parecerVoz.textoTranscrito, tituloProduto) }.isSuccess
+                        val linguagemPermitida = runCatching {
+                            LinguagemProduto.exigirNatural(parecerVoz.textoTranscrito, tituloProduto)
+                            LinguagemProduto.exigirIdentificacaoNarrada(parecerVoz.textoTranscrito, tituloProduto)
+                        }.isSuccess
                         if (parecerVoz.aprovado && linguagemPermitida) {
                             FabricaLog.i("GroqWhisper", "Postagem $id: ${parecerVoz.motivo}")
                         } else {
                             vozGeminiReprovada = true
-                            avisoAuditoriaVoz = "Voz do Gemini reprovada (${if (linguagemPermitida) parecerVoz.motivo else "mencionou avaliação ou leu o título do anúncio"}); usada narração offline."
+                            avisoAuditoriaVoz = "Voz do Gemini reprovada (${if (linguagemPermitida) parecerVoz.motivo else "não identificou o produto ou usou linguagem inadequada"}); usada narração offline."
                             FabricaLog.w(
                                 "GroqWhisper",
                                 "Postagem $id: $avisoAuditoriaVoz Transcrição='${parecerVoz.textoTranscrito.take(120)}'"

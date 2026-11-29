@@ -27,6 +27,8 @@ Fotos e capa são compostas antes dos textos. Legendas internas e o fechamento *
 
 O roteirista busca 20–24 palavras, um gancho específico, um detalhe comprovado e **Clica no carrinho.** uma única vez no final. A legenda SEO do POST continua separada: até 149 caracteres e zero emojis; seu limite não se aplica a falas ou textos internos.
 
+O tipo reconhecido do produto também deve aparecer na fala, não somente na legenda. Perfume/Deo Parfum precisa ser identificado na abertura como perfume ou fragrância: o cenário e o frasco não substituem o produto anunciado. A conferência de voz usa o roteiro e a identificação do produto; repetir corretamente um roteiro sobre o objeto errado não basta para validá-lo.
+
 A auditoria de voz rejeita CTA e frases repetidos. Para a direção nova, também exige o convite no final, sem palavras acrescentadas depois. Quando não é possível auditar a voz do Gemini, o vídeo recebe a narração offline em vez de aprovar áudio não conferido. Não são misturadas duas locuções. A montagem admite ajuste de cadência de até 15% para acomodar a fala completa até 9,7s; roteiros maiores exigem encurtar/remontar, sem cortar palavras silenciosamente.
 
 A capa e as fotos são opções visuais; não garantem aprovação, relevância ou entrega pela Shopee. A conferência do vídeo e a aprovação humana continuam necessárias. Alterações no painel valem para as próximas montagens; pedidos de geração em andamento mantêm seus prompts e criatividade salvos.

@@ -412,6 +412,13 @@ interface FabricaDao {
     suspend fun salvarVideoImportado(id: Long, uri: String, sha: String, agora: Long,
         detalhe: String = "Vídeo importado e finalizado com foto do produto. Confira antes de aprovar."): Int
 
+    @Query("""UPDATE PostagemAgendada SET estado='PRONTO', videoUri=:uri, videoSha256=:sha,
+        roteiro=:roteiro, legenda=:legenda, detalhe=:detalhe, aprovadaEm=NULL, horario=NULL,
+        publicacaoObservada=NULL, atualizadoEm=:agora
+        WHERE id=:id AND estado='IMPORTANDO_VIDEO' AND videoUri=:uriAnterior AND roteiro=:roteiroAnterior""")
+    suspend fun salvarNarracaoCorrigida(id: Long, uriAnterior: String, roteiroAnterior: String,
+        uri: String, sha: String, roteiro: String, legenda: String, detalhe: String, agora: Long): Int
+
     @Query("""
         UPDATE PostagemAgendada SET estado='PRONTO', horario=NULL, aprovadaEm=NULL,
         detalhe=:detalhe, atualizadoEm=:agora WHERE id=:id AND estado='IMPORTANDO_VIDEO'

@@ -11,6 +11,7 @@ internal object LinguagemProduto {
     }
 
     private val nomes = listOf(
+        "perfume", "penteadeira", "frasco", "mesa",
         "air fryer", "caixa de som", "fone de ouvido", "fita led", "porta temperos", "porta tempero",
         "papel de parede", "jogo de cama", "garrafa", "caneca", "panela", "frigideira", "cafeteira",
         "liquidificador", "processador", "triturador", "mixer", "pipoqueira", "marmita", "organizador",
@@ -21,14 +22,32 @@ internal object LinguagemProduto {
         "carregador", "câmera", "teclado", "mouse", "capinha", "brinquedo", "comedouro", "coleira",
         "parafusadeira", "furadeira", "alicate", "seladora", "massageador", "travesseiro", "almofada",
     )
+    private val aliases = mapOf("deo parfum" to "perfume", "eau de parfum" to "perfume",
+        "eau de toilette" to "perfume", "colonia" to "perfume", "fragrancia" to "perfume",
+        "porta perfume" to "organizador", "fritadeira" to "air fryer")
+    private fun reconhecido(titulo: String?): String? {
+        val limpo = norm(SanitizadorComercial.nomeSeguro(titulo))
+        return (nomes.map { it to it } + aliases.toList()).mapNotNull { (termo, nome) ->
+            Regex("\\b${Regex.escape(norm(termo))}s?\\b").find(limpo)?.let { Triple(nome, it.range.first, it.value.length) }
+        }.minWithOrNull(compareBy<Triple<String, Int, Int>> { it.second }.thenByDescending { it.third })?.first
+    }
     fun nomeComum(titulo: String?): String {
         val limpo = norm(SanitizadorComercial.nomeSeguro(titulo))
-        val nome = nomes.mapNotNull { nome ->
-            Regex("\\b${Regex.escape(norm(nome))}s?\\b").find(limpo)?.let { Triple(nome, it.range.first, it.value.length) }
-        }.minWithOrNull(compareBy<Triple<String, Int, Int>> { it.second }.thenByDescending { it.third })?.first
+        val nome = reconhecido(titulo)
             ?: limpo.split(' ').firstOrNull { it.length >= 3 && it !in setOf("kit", "conjunto", "pacote", "combo", "novo", "nova", "original", "para", "com") && it.none(Char::isDigit) }
             ?: "produto"
         return nome.replaceFirstChar { it.uppercaseChar() }
+    }
+    /** Cenário ou embalagem não substituem a identificação do produto anunciado. */
+    fun exigirIdentificacaoNarrada(texto: String, titulo: String?) {
+        val nome = reconhecido(titulo) ?: return
+        val alternativas = listOf(nome) + aliases.filterValues { it == nome }.keys
+        val trecho = if (nome == "perfume") texto.split(Regex("[.!?]"), limit = 2).first() else texto
+        val fala = norm(trecho)
+        require((nome != "perfume" || reconhecido(trecho) == nome) &&
+            alternativas.any { Regex("\\b${Regex.escape(norm(it))}s?\\b").containsMatchIn(fala) }) {
+            "O roteiro deve identificar ${nomeComum(titulo)}${if (nome == "perfume") " já na abertura" else " na fala"}. Fale do produto em uso, sem anunciar o cenário ou somente a embalagem."
+        }
     }
     fun leTituloDoAnuncio(texto: String, titulo: String?): Boolean {
         val t = norm(SanitizadorComercial.nomeSeguro(titulo))
