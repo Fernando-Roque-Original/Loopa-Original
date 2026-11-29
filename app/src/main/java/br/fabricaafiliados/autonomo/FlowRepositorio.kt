@@ -165,16 +165,19 @@ internal object FlowRepositorio {
         val cenasStoryboard = if (comercialStoryboard || plano != null) conteudo.cenas.ifEmpty {
             NarracaoRepositorio.carregar(c, id, conteudo.roteiro)
         } else emptyList()
+        // Lido uma vez por pacote: retomadas reaproveitam os prompts já salvos com o nível da época.
+        val nivel = Configuracoes.nivelCriatividade(c)
         val promptStoryboard = if (comercialStoryboard || plano != null) {
-            PromptFlow.corrigir(PromptFlow.storyboardComercial(produto, conteudo.promptVisual, conteudo.roteiro, cenasStoryboard), correcoesPrompt)
+            PromptFlow.corrigir(PromptFlow.storyboardComercial(produto, conteudo.promptVisual, conteudo.roteiro, cenasStoryboard, nivel), correcoesPrompt, nivel)
         } else ""
         val promptsBase = when {
-            plano != null -> listOf(PromptFlow.videoStoryboard(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz, plano.video, cenasStoryboard))
-            gemini -> listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz))
-            comercialStoryboard -> listOf(PromptFlow.videoComercialStoryboard(produto, conteudo.promptVisual, conteudo.roteiro, cenas = cenasStoryboard))
-            else -> PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro, quantidadeCenas = quantidadeCenasFlow)
+            plano != null -> listOf(PromptFlow.videoStoryboard(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz, plano.video, cenasStoryboard, nivel))
+            gemini -> listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz, nivel))
+            comercialStoryboard -> listOf(PromptFlow.videoComercialStoryboard(produto, conteudo.promptVisual, conteudo.roteiro, cenas = cenasStoryboard, nivel = nivel))
+            else -> PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro, quantidadeCenas = quantidadeCenasFlow, nivel = nivel)
         }
-        val promptsCorrigidos = promptsBase.map { PromptFlow.corrigir(it, correcoesPrompt) }
+        if (nivel != NivelCriatividade.FIEL) FabricaLog.i("FlowRepositorio", "Pacote $id com nível de criatividade ${nivel.name}.")
+        val promptsCorrigidos = promptsBase.map { PromptFlow.corrigir(it, correcoesPrompt, nivel) }
         val pacote = PacoteFlow(
             id = id,
             versao = maxOf(System.currentTimeMillis(), (carregar(c, id)?.versao ?: 0) + 1),

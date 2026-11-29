@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
@@ -75,10 +76,13 @@
             android:screenOrientation="portrait" android:showWhenLocked="true"
             android:turnScreenOn="true"/>
         <service android:name=".ShopeeAutoPosterService"
-            android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:foregroundServiceType="specialUse">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService"/>
             </intent-filter>
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Mantém a automação de publicação agendada ativa enquanto o app está em segundo plano."/>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/servico_acessibilidade"/>
         </service>
         <service android:name=".MacroRecorderOverlayService" android:exported="false"/>

@@ -251,6 +251,23 @@ class PainelActivity : Tela() {
                 }.setNegativeButton("Cancelar", null).show()
         }
         cardHero.textoMuted("Storyboard: gera e salva uma imagem 2×3; depois anima essa imagem no gerador escolhido. Também disponível como método de cada item da fila.")
+        fun rotuloCriatividade(): String = "🎨 Criatividade dos vídeos: ${Configuracoes.nivelCriatividade(this).rotulo}"
+        val botaoCriatividade = cardHero.botaoSecundario(rotuloCriatividade()) { }
+        botaoCriatividade.setOnClickListener {
+            val niveis = NivelCriatividade.entries
+            val opcoes = niveis.map { "${it.rotulo}\n${it.descricao}" }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle("Criatividade dos vídeos (Gemini, Flow e Storyboard)")
+                .setSingleChoiceItems(opcoes, niveis.indexOf(Configuracoes.nivelCriatividade(this))) { dialogo, indice ->
+                    Configuracoes.definirNivelCriatividade(this, niveis[indice])
+                    botaoCriatividade.text = rotuloCriatividade()
+                    dialogo.dismiss()
+                    aviso("Nível ${niveis[indice].rotulo} vale para as próximas produções. Vídeos já em andamento mantêm o pedido original.")
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
+        cardHero.textoMuted("Em todos os níveis o produto continua copiado das fotos reais e passa pela análise visual. Equilibrado e Criativo mudam câmera, enquadramento e cenário; a montagem local não muda.")
         fun rotuloModoFlow(): String =
             if (Configuracoes.flowComercialStoryboard(this)) "🎬 Modo Flow: Comercial (Storyboard 6 cenas → 1 vídeo)"
             else "🎞 Modo Flow: Clássico (2–3 cenas separadas)"

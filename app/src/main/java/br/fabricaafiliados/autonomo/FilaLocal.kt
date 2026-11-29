@@ -602,8 +602,10 @@ class AgendaReceiver : BroadcastReceiver() {
         val cfg = dao.config()
         val agora = System.currentTimeMillis()
         if (cfg?.setupCompleto == true && cfg.agendaLigada && item != null && (item.horario ?: Long.MAX_VALUE) <= agora) {
-            val temMacro = Configuracoes.macroDePublicacao(c) != null &&
-                ShopeeAutoPosterService.instancia != null
+            val macroConfigurada = Configuracoes.macroDePublicacao(c) != null
+            val temMacro = macroConfigurada && ShopeeAutoPosterService.instancia != null
+            // Antes o item caía calado para conferência manual; agora o operador sabe o porquê.
+            if (macroConfigurada && !temMacro) GuardiaoServico.avisarAcessibilidadeDesligada(c)
             when {
                 // A publicação reserva a tela e tenta acordá-la antes de exigir ação manual.
                 temMacro -> publicar(item.id, agora)

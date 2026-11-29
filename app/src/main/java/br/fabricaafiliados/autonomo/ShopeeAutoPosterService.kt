@@ -86,6 +86,8 @@ class ShopeeAutoPosterService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instancia = this
+        // Sem isto a MIUI mata o processo em segundo plano e a acessibilidade cai junto.
+        GuardiaoServico.manterVivo(this)
         if (popupTrabalho == null) popupTrabalho = PopupTrabalhoOverlay(this, aoCancelarFila = { cancelarFilaInteira() }) { pararAutomacao() }
         // O MIUI reinicia o serviço com a Shopee já aberta; sem novo evento de janela a bolha não voltaria.
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
@@ -160,6 +162,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        GuardiaoServico.liberar(this)
         preparacaoPublicacao?.liberar()
         preparacaoPublicacao = null
         telaDaMacro?.liberar()

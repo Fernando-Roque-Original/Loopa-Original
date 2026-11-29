@@ -81,6 +81,14 @@ internal object Configuracoes {
         check(prefs(c).edit().putBoolean("flowComercialStoryboard", ativo).commit())
     }
 
+    /** Quanto os prompts de vídeo podem ousar em câmera, enquadramento e cenário (padrão: Fiel). */
+    fun nivelCriatividade(c: Context): NivelCriatividade =
+        NivelCriatividade.deNome(prefs(c).getString("nivelCriatividade", null))
+
+    fun definirNivelCriatividade(c: Context, nivel: NivelCriatividade) {
+        check(prefs(c).edit().putString("nivelCriatividade", nivel.name).commit())
+    }
+
     /** Quando ligado, o próximo item produzido na fila é o de maior comissão estimada (R$) em vez de ordem de chegada. */
     fun priorizarFilaPorComissao(c: Context): Boolean =
         prefs(c).getBoolean("priorizarFilaPorComissao", false)

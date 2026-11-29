@@ -24,6 +24,8 @@ import kotlinx.coroutines.launch
  * plataforma, associacao por par loja/item e confirmacao externa.
  */
 internal object Publicacao {
+    /** Quanto adiar um item agendado enquanto houver preparação manual pendente na Conferência. */
+    const val ADIAMENTO_PREPARACAO_MANUAL_MS = 15L * 60_000L
 
     enum class Resultado {
         /** Macro reproduzida; registrado conforme a preferencia do operador. */
@@ -59,7 +61,19 @@ internal object Publicacao {
         val dao = db.dao()
         val item = dao.postagem(postagemId) ?: return Resultado.FALHOU
         val cfg = dao.config() ?: return Resultado.FALHOU
-        if (!aprovarNaConferencia && dao.preparacoesManuaisPendentes() > 0) return Resultado.FALHOU
+        if (!aprovarNaConferencia && dao.preparacoesManuaisPendentes() > 0) {
+            // Antes saía calado: o item seguia AGENDADO com horário vencido e o
+            // alarme era remarcado para daqui a 2s, em loop, sem nunca publicar.
+            // Agora adia este item e explica ao operador o que destrava a agenda.
+            val motivo = "Agenda pausada: há vídeo na Conferência marcado como \"Preparado sem clicar em Publicar\". " +
+                "Publique ou cancele esse vídeo para a agenda voltar a postar sozinha."
+            if (item.estado == Estado.AGENDADO.name) {
+                dao.moverHorario(postagemId, agora + ADIAMENTO_PREPARACAO_MANUAL_MS, agora)
+            }
+            FabricaLog.w("Publicacao", "Postagem $postagemId adiada: $motivo")
+            FilaLocal.notificar(c, motivo)
+            return Resultado.FALHOU
+        }
         val fuso = java.time.ZoneId.of(cfg.fuso)
         val dia = java.time.Instant.ofEpochMilli(agora).atZone(fuso).toLocalDate()
         val inicio = dia.atStartOfDay(fuso).toInstant().toEpochMilli()

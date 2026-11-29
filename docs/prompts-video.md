@@ -72,6 +72,27 @@ travas atuais de fidelidade: continuamos com produto inteiro, sem close ou açã
 de funcionamento inferida de uma foto. A energia vem da fala e da edição.
 O texto curto e o fade permanecem na montagem final, onde já são controlados.
 
+## Nível de criatividade
+
+No Painel, **🎨 Criatividade dos vídeos** escolhe quanto os pedidos de Gemini,
+Flow e Storyboard podem ousar (`NivelCriatividade`, salvo em `Configuracoes`):
+
+- **Fiel (padrão):** exatamente as regras descritas abaixo, sem close, só vistas
+  fotografadas e cortes secos.
+- **Equilibrado:** câmera em movimento (aproximação lenta, dolly, paralaxe, foco),
+  mistura de planos com close suave **só de detalhes visíveis numa foto** e um
+  cenário cotidiano coerente com a categoria. Continua sem mãos ou pessoas.
+- **Criativo:** o do Equilibrado mais cenário de estilo de vida (pode variar entre
+  cortes e ter um plano curto só de contexto), transições mais ousadas, mãos que
+  apenas seguram ou posicionam o produto e voz Gemini mais animada.
+
+Em todos os níveis permanecem: foto como única fonte, mesma forma/cor/estampa/proporção,
+sem flutuar, sem acessórios ou ângulos inventados, sem demonstrar função não
+comprovada, sem preço/nota, `NEGATIVO` e `CONFIRA JÁ` na montagem. A análise visual
+(`ClienteIa.conferirVideoProduto`) já tolera close moderado, cenário e mãos, então
+não muda. O nível é lido ao preparar o pacote; retomadas usam os prompts salvos.
+`NivelCriatividadeTest` cobre os três níveis.
+
 ## Fonte visual e regras dos pedidos
 
 A imagem anexada é a única fonte de características visuais. Título e
