@@ -1,5 +1,6 @@
 package br.fabricaafiliados.autonomo
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal enum class TipoFarmacao(val rotulo: String, val termos: List<String>) {
@@ -10,16 +11,28 @@ internal enum class TipoFarmacao(val rotulo: String, val termos: List<String>) {
     LIMPEZA("Limpeza", listOf("limpeza", "mop", "aspirador", "sabao", "percarbonato", "escova", "tira manchas")),
     ORGANIZACAO("Organização", listOf("organizador", "cabide", "prateleira", "gaveta", "caixa organizadora")),
     COZINHA("Cozinha", listOf("panela", "copo", "garrafa", "caneca", "xicara", "taca", "frigideira", "forma", "faca", "talher", "pote", "marmita", "cafeteira", "air fryer", "triturador", "cozinha")),
-    TECNOLOGIA("Tecnologia", listOf("fone", "relogio", "carregador", "camera", "caixa de som", "teclado", "mouse", "celular", "usb")),
+    TECNOLOGIA("Tecnologia", listOf("fone", "microfone", "relogio", "carregador", "camera", "caixa de som", "teclado", "mouse", "celular", "usb")),
     FERRAMENTAS("Ferramentas", listOf("ferramenta", "furadeira", "parafusadeira", "alicate", "chave", "serra")),
     ESPORTES("Esportes e lazer", listOf("esporte", "academia", "fitness", "bicicleta", "halter", "pesca", "camping")),
     CASA("Casa e decoração", listOf("toalha", "lencol", "cama", "tapete", "luminaria", "lampada", "led", "cortina", "ventilador", "umidificador", "decoracao")),
     OUTROS("Outros", emptyList());
 
     companion object {
+        private val padroes by lazy {
+            entries.associateWith { tipo -> tipo.termos.map { termo ->
+                val palavras = termo.split(' ').joinToString("[\\s-]+") { palavra ->
+                    when (palavra) {
+                        "infantil" -> "(?:infantil|infantis)"
+                        "som" -> "(?:som|sons)"
+                        else -> Regex.escape(palavra) + if (palavra.length > 2 && !palavra.endsWith('s')) "(?:s|es)?" else ""
+                    }
+                }
+                Regex("(?<![\\p{L}\\p{N}])$palavras(?![\\p{L}\\p{N}])")
+            } }
+        }
         fun de(produto: Produto): TipoFarmacao {
             val titulo = InteligenciaOfertasShopee.normalizar(produto.titulo)
-            return entries.firstOrNull { tipo -> tipo.termos.any { titulo.contains(it) } } ?: OUTROS
+            return entries.firstOrNull { tipo -> padroes.getValue(tipo).any { it.containsMatchIn(titulo) } } ?: OUTROS
         }
     }
 }
@@ -40,6 +53,7 @@ internal data class ConfigFarmacao(
         require(porTipo.all { (tipo, qtd) -> TipoFarmacao.entries.any { it.name == tipo } && qtd in 1..1000 }) { "Confira as quantidades por tipo (1 a 1.000)." }
         require(bateriaMin != null || duracaoMin != null || maxProdutos != null || porTipo.isNotEmpty()) { "Escolha pelo menos um limite para a sessão." }
         require(palavraChave.length <= 100) { "Busca específica: até 100 caracteres." }
+        MetodoGeracao.especifico(metodo)
     }
     fun aceita(tipo: TipoFarmacao, contagem: Map<String, Int>): Boolean = porTipo.isEmpty() ||
         (contagem[tipo.name] ?: 0) < (porTipo[tipo.name] ?: 0)
@@ -71,14 +85,20 @@ internal data class ConfigFarmacao(
 internal data class CandidatoFarmacao(val produto: Produto, val tipo: TipoFarmacao, val score: Double, val motivo: String)
 
 internal object RankingFarmacao {
-    fun ordenar(produtos: List<Produto>, cfg: ConfigFarmacao, contagem: Map<String, Int>): List<CandidatoFarmacao> =
+    fun ordenar(produtos: List<Produto>, cfg: ConfigFarmacao, contagem: Map<String, Int>,
+        subcategoriasRecentes: Map<String, Int> = emptyMap()): List<CandidatoFarmacao> =
         produtos.distinctBy { ImportacaoLojaShopee.chaveProduto(it) }.mapNotNull { p ->
             val tipo = TipoFarmacao.de(p)
             val relevancia = FiltroRelevanciaProduto.avaliar(p)
-            val pontuacao = InteligenciaOfertasShopee.pontuarProduto(p)
+            val pontuacao = InteligenciaOfertasShopee.pontuarProduto(p, subcategoriasRecentes)
+            val temFoto = runCatching {
+                ShopeeGraphql.strings(JSONArray(p.imagens)).any(ShopeeGraphql::imagemValida)
+            }.getOrDefault(false)
             if (!cfg.aceita(tipo, contagem) || !pontuacao.elegivel || !relevancia.podeGarimpar ||
-                (p.nota ?: 0.0) < 4.7 || (p.vendas ?: 0) < 20 || (p.comissaoPct ?: 0.0) <= 0.0 ||
-                p.imagens.isBlank() || p.imagens == "[]") return@mapNotNull null
+                p.nota?.let { it.isFinite() && it in 4.7..5.0 } != true || (p.vendas ?: 0) < 20 ||
+                (p.comissaoPct ?: 0.0) <= 0.0 ||
+                listOfNotNull(p.precoMin, p.precoMax, p.comissaoPct, p.comissaoValor).any { !it.isFinite() || it < 0 } ||
+                !temFoto) return@mapNotNull null
             val variacaoPreco = if ((p.precoMin ?: 0.0) > 0.0) ((p.precoMax ?: p.precoMin!!) - p.precoMin!!) / p.precoMin else 0.0
             val penalidadeVisual = relevancia.alertas.size * 12.0 + (if (relevancia.quantidade != null) 6.0 else 0.0) +
                 variacaoPreco.coerceIn(0.0, 2.0) * 10.0
@@ -92,6 +112,22 @@ internal object RankingFarmacao {
 
 /** Consulta somente o catálogo oficial; uma falha de API nunca abre a interface como fallback. */
 internal object CatalogoFarmacao {
+    /** O pool pode esperar vários minutos por um vídeo: não o trate como oferta atual. */
+    fun revalidar(api: CatalogoShopee, candidato: CandidatoFarmacao, cfg: ConfigFarmacao,
+        contagem: Map<String, Int>, piso: Double, agora: Long,
+        subcategoriasRecentes: Map<String, Int> = emptyMap(), verificar: () -> Unit): CandidatoFarmacao? {
+        verificar()
+        val p = candidato.produto
+        val loja = requireNotNull(p.lojaId)
+        val item = requireNotNull(p.itemId)
+        val ofertas = api.ofertas(itemId = item, shopId = loja, limit = 1, fresco = true)
+        verificar()
+        val oferta = ofertas.firstOrNull { it.shopId == loja && it.itemId == item }
+        if (GuardaOfertaShopee.avaliar(oferta, agora, piso) != null) return null
+        return RankingFarmacao.ordenar(listOf(requireNotNull(oferta).aplicar(p, agora)), cfg, contagem,
+            subcategoriasRecentes).firstOrNull()
+    }
+
     fun buscar(api: CatalogoShopee, cfg: ConfigFarmacao, contagem: Map<String, Int>, conhecidos: Set<String>,
         pagina: Int, piso: Double, agora: Long, verificar: () -> Unit): List<CandidatoFarmacao> {
         val tipos = TipoFarmacao.entries.filter { cfg.porTipo.isNotEmpty() && cfg.aceita(it, contagem) }

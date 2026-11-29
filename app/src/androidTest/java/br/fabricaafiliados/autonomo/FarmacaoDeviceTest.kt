@@ -31,6 +31,17 @@ class FarmacaoDeviceTest {
             assertEquals(item.id, FilaLocal.reservarProxima(db))
         } finally { db.close() }
     }
+    @Test fun historicoDeDiversidadeUsaSomenteProdutosDaSessaoAtual() = runBlocking {
+        val db = novoDb()
+        try {
+            db.receberFarmacao(1, candidato("1"), ConfigFarmacao(), 1)
+            db.receberFarmacao(1, candidato("2"), ConfigFarmacao(), 1)
+            db.receberFarmacao(2, candidato("3"), ConfigFarmacao(), 1)
+            assertEquals(listOf("1", "2"), db.dao().produtosFarmacao(1).map { it.itemId })
+            assertEquals(listOf("3"), db.dao().produtosFarmacao(2).map { it.itemId })
+            assertTrue(db.dao().produtosFarmacao(99).isEmpty())
+        } finally { db.close() }
+    }
     @Test fun producaoVaiParaLojaEApenasVideoProntoVaiParaPostagem() = runBlocking {
         val db = novoDb()
         try {

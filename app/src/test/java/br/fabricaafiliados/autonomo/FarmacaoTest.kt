@@ -40,7 +40,8 @@ class FarmacaoTest {
     @Test fun configuracaoRecusaValoresInvalidosENenhumLimite() {
         for (cfg in listOf(ConfigFarmacao(bateriaMin = 101), ConfigFarmacao(duracaoMin = 0),
             ConfigFarmacao(maxProdutos = -1), ConfigFarmacao(porTipo = mapOf("TIPO_INVALIDO" to 1)),
-            ConfigFarmacao(porTipo = mapOf("MODA" to 0)), ConfigFarmacao(bateriaMin = null, duracaoMin = null, maxProdutos = null))) {
+            ConfigFarmacao(porTipo = mapOf("MODA" to 0)), ConfigFarmacao(metodo = "gerador_inexistente"),
+            ConfigFarmacao(bateriaMin = null, duracaoMin = null, maxProdutos = null))) {
             assertThrows(IllegalArgumentException::class.java) { cfg.validar() }
         }
     }
@@ -57,6 +58,91 @@ class FarmacaoTest {
         assertEquals(TipoFarmacao.COZINHA, TipoFarmacao.de(produto()))
         assertEquals(TipoFarmacao.MODA, TipoFarmacao.de(produto(titulo = "Vestido feminino")))
         assertEquals(TipoFarmacao.TECNOLOGIA, TipoFarmacao.de(produto(titulo = "Mini caixa de som portátil")))
+    }
+    @Test fun classificaPalavrasInteirasSemTransformarTapeteEmPet() {
+        assertEquals(TipoFarmacao.CASA, TipoFarmacao.de(produto(titulo = "Tapete decorativo para sala")))
+        assertEquals(TipoFarmacao.PETS, TipoFarmacao.de(produto(titulo = "Tapete para gatos")))
+        assertEquals(TipoFarmacao.TECNOLOGIA, TipoFarmacao.de(produto(titulo = "Caixas de som portáteis")))
+        assertEquals(TipoFarmacao.TECNOLOGIA, TipoFarmacao.de(produto(titulo = "Microfone sem fio")))
+        assertEquals(TipoFarmacao.INFANTIL, TipoFarmacao.de(produto(titulo = "Brinquedos infantis")))
+        assertEquals(TipoFarmacao.COZINHA, TipoFarmacao.de(produto(titulo = "Talheres de inox")))
+        assertEquals(TipoFarmacao.OUTROS, TipoFarmacao.de(produto(titulo = "Bebedouro para aves")))
+        assertEquals(TipoFarmacao.MODA, TipoFarmacao.de(produto(titulo = "Tênis masculino")))
+    }
+    @Test fun diversidadeTambemConsideraSubcategoriasDentroDoMesmoTipo() {
+        val panela = produto("1", "Panela de inox para cozinha")
+        val garrafa = produto("2", "Garrafa de inox para cozinha")
+        val neutro = RankingFarmacao.ordenar(listOf(panela, garrafa), ConfigFarmacao(), emptyMap())
+        val variado = RankingFarmacao.ordenar(listOf(panela, garrafa), ConfigFarmacao(), emptyMap(), mapOf("panela_forma" to 3))
+        assertEquals("1", neutro.first().produto.itemId)
+        assertEquals("2", variado.first().produto.itemId)
+        assertTrue(variado.single { it.produto.itemId == "1" }.score < neutro.first().score)
+    }
+    @Test fun rankingRecusaFotoInutilEMetricasNaoFinitas() {
+        val p = produto()
+        val invalidos = listOf(p.copy(imagens = "[null]"), p.copy(imagens = "[\"\"]"),
+            p.copy(imagens = "{malformado}"), p.copy(imagens = "[\"https://exemplo.invalid/foto\"]"),
+            p.copy(nota = Double.NaN), p.copy(nota = Double.POSITIVE_INFINITY),
+            p.copy(comissaoPct = Double.NaN), p.copy(comissaoValor = Double.POSITIVE_INFINITY),
+            p.copy(precoMin = Double.NaN))
+        invalidos.forEach { assertTrue(RankingFarmacao.ordenar(listOf(it), ConfigFarmacao(), emptyMap()).isEmpty()) }
+    }
+
+    @Test fun revalidacaoConsultaOParExatoSemCacheEAtualizaOsDados() {
+        var consultou = false
+        val api = object : CatalogoTeste() {
+            override fun ofertas(itemId: String?, shopId: String?, keyword: String?, page: Int, limit: Int,
+                fresco: Boolean, sortType: Int?, listType: Int?, isAMSSeller: Boolean?, isKeySeller: Boolean?, productCatId: Long?): List<OfertaShopee> {
+                assertEquals("200", itemId); assertEquals("100", shopId); assertEquals(1, limit); assertTrue(fresco)
+                consultou = true
+                return listOf(ofertaTeste().copy(titulo = "Garrafa de inox", comissao = .2, valorComissao = 6.0))
+            }
+        }
+        val candidato = CandidatoFarmacao(produto("200"), TipoFarmacao.COZINHA, 99.0, "Pool antigo")
+        var verificacoes = 0
+        val atualizado = CatalogoFarmacao.revalidar(api, candidato, ConfigFarmacao(), emptyMap(), .1,
+            1_800_000_000_000L) { verificacoes++ }
+        assertTrue(consultou); assertEquals(2, verificacoes)
+        assertEquals("Garrafa de inox", atualizado!!.produto.titulo)
+        assertEquals(.2, atualizado.produto.comissaoPct!!, .0001)
+        assertEquals(1_800_000_000_000L, atualizado.produto.dadosApiAtualizadosEm)
+        assertNotEquals("Pool antigo", atualizado.motivo)
+    }
+    @Test fun revalidacaoDescartaOfertaVencidaSemComissaoSemDemandaOuDeOutroVendedor() {
+        val base = ofertaTeste()
+        val invalidas = listOf(null, base.copy(fim = 1_799_999_999L), base.copy(comissao = .01),
+            base.copy(vendas = 2), base.copy(nota = 3.0), base.copy(shopId = "999"),
+            base.copy(itemId = "999"), base.copy(titulo = "Vape descartável"))
+        val candidato = CandidatoFarmacao(produto("200"), TipoFarmacao.COZINHA, 99.0, "Anterior")
+        for (oferta in invalidas) {
+            val api = CatalogoTeste().also { it.oferta = oferta }
+            assertNull(CatalogoFarmacao.revalidar(api, candidato, ConfigFarmacao(), emptyMap(), .1,
+                1_800_000_000_000L) {})
+        }
+    }
+    @Test fun revalidacaoRespeitaCotasMesmoSeOTituloMudarDeTipo() {
+        val candidato = CandidatoFarmacao(produto("200"), TipoFarmacao.COZINHA, 99.0, "Anterior")
+        val api = CatalogoTeste().also { it.oferta = ofertaTeste().copy(titulo = "Camiseta masculina") }
+        assertNull(CatalogoFarmacao.revalidar(api, candidato, ConfigFarmacao(porTipo = mapOf("COZINHA" to 2)),
+            emptyMap(), 0.0, 1_800_000_000_000L) {})
+    }
+    @Test fun interrupcaoDepoisDaRevalidacaoEFalhaDeRedeNaoLiberamCandidatoAntigo() {
+        val candidato = CandidatoFarmacao(produto("200"), TipoFarmacao.COZINHA, 99.0, "Anterior")
+        var verificacoes = 0
+        val api = CatalogoTeste()
+        assertThrows(IllegalStateException::class.java) {
+            CatalogoFarmacao.revalidar(api, candidato, ConfigFarmacao(), emptyMap(), 0.0, 1_800_000_000_000L) {
+                if (++verificacoes == 2) error("Sessão pausada durante a consulta")
+            }
+        }
+        assertEquals(1, api.chamadasOferta)
+        val quebrada = object : CatalogoTeste() {
+            override fun ofertas(itemId: String?, shopId: String?, keyword: String?, page: Int, limit: Int,
+                fresco: Boolean, sortType: Int?, listType: Int?, isAMSSeller: Boolean?, isKeySeller: Boolean?, productCatId: Long?): List<OfertaShopee> = throw ErroShopeeApi(true, "Sem rede")
+        }
+        assertThrows(ErroShopeeApi::class.java) {
+            CatalogoFarmacao.revalidar(quebrada, candidato, ConfigFarmacao(), emptyMap(), 0.0, 1_800_000_000_000L) {}
+        }
     }
     @Test fun rankingConsideraComissaoEDemandaMasPenalizaComplexidadeVisual() {
         val simples = produto("1")

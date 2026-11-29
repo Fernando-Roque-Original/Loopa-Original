@@ -1,5 +1,23 @@
 # Testes e validação
 
+## Revisão de seleção da Farmação — 29/11/2026
+
+- **439 testes JVM aprovados**, zero falhas/erros; APK debug e instrumentado
+  compilados com JDK 17. Os testes novos cobrem palavras inteiras/plurais na
+  classificação, diversidade dentro do mesmo tipo, fotos/dados inválidos e
+  revalidação pelo par exato de loja/item sem cache.
+- Dublês confirmam atualização da oferta, recusa de item vencido, comissão
+  abaixo do piso, demanda/nota insuficiente, vendedor/item divergente, produto
+  restrito e troca para um tipo excluído pela configuração. Interrupção após a
+  resposta e falha de rede não devolvem o candidato antigo como elegível.
+- Nova consulta Room isola o histórico de diversidade por sessão, sem migração
+  de schema. O caso instrumentado correspondente foi adicionado e compilado;
+  não foi executado no aparelho nesta revisão.
+- Nenhuma sessão real de Farmação, API Shopee, geração ou publicação foi
+  acionada. A instalação do celular permanece a da validação anterior.
+
+Log local: `saida/farmacao-revisao-2026-11-29/build-final.txt` (ignorado pelo Git).
+
 ## Storyboard com fala UGC e silêncio final — 29/11/2026
 
 - **432 testes JVM aprovados**, zero falhas/erros; APK debug e instrumentado

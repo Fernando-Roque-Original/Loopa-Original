@@ -118,9 +118,22 @@ class FarmacaoService : Service() {
                             delay(3_000); continue
                         }
                     }
-                    val reranqueados = RankingFarmacao.ordenar(pool.map { it.produto }, s.config, contagem)
-                    escolhido = reranqueados.firstOrNull()
-                    if (escolhido != null) pool.removeAll { it.produto.lojaId == escolhido.produto.lojaId && it.produto.itemId == escolhido.produto.itemId }
+                    val subcategorias = dao.produtosFarmacao(sessaoId)
+                        .groupingBy { InteligenciaOfertasShopee.subcategoria(it.titulo) }.eachCount()
+                    val candidato = RankingFarmacao.ordenar(pool.map { it.produto }, s.config, contagem, subcategorias).firstOrNull()
+                    escolhido = candidato?.let {
+                        informar("Confirmando se o produto continua elegível antes de colocá-lo na fila…")
+                        CatalogoFarmacao.revalidar(requireNotNull(ConfigShopeeApi.cliente(c)), it, s.config, contagem,
+                            ConfigShopeeApi.piso(c), System.currentTimeMillis(), subcategorias) { ModoFarmacao.verificar(c, sessaoId) }
+                    }
+                    // Falha de rede mantém o candidato para retry; oferta recusada sai do pool.
+                    if (candidato != null) pool.removeAll {
+                        it.produto.lojaId == candidato.produto.lojaId && it.produto.itemId == candidato.produto.itemId
+                    }
+                    falhas = 0
+                    if (candidato != null && escolhido == null) {
+                        informar("Oferta mudou ou deixou de cumprir os filtros. Buscando outro candidato…")
+                    }
                 } else {
                     if (dao.producoesAtivas() > 0 || dao.proximaProducao() != null) {
                         informar("Aguardando a produção atual para buscar pela interface da Shopee…"); delay(3_000); continue

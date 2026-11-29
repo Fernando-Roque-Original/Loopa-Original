@@ -262,6 +262,9 @@ interface FabricaDao {
     suspend fun autorizarLoja(lojaId: String?, agora: Long): Int
     @Query("SELECT * FROM PostagemAgendada WHERE farmacaoSessao=:sessao ORDER BY id")
     suspend fun itensFarmacao(sessao: Long): List<PostagemAgendada>
+    @Query("""SELECT Produto.* FROM Produto INNER JOIN PostagemAgendada ON Produto.id=PostagemAgendada.produtoId
+        WHERE PostagemAgendada.farmacaoSessao=:sessao ORDER BY PostagemAgendada.id""")
+    suspend fun produtosFarmacao(sessao: Long): List<Produto>
     @Query("""UPDATE PostagemAgendada SET farmacaoPausada=1, atualizadoEm=:agora
         WHERE farmacaoSessao=:sessao AND farmacaoManual=0 AND estado IN ('PENDENTE','PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW','IMPORTANDO_VIDEO')""")
     suspend fun pausarFarmacao(sessao: Long, agora: Long): Int

@@ -20,6 +20,32 @@ Penaliza kits com quantidade, variações de preço e alertas de identidade visu
 Bloqueios e kits mistos/sortidos seguem o filtro de relevância existente. O score
 é uma heurística de seleção, não uma garantia de venda.
 
+Revisão de seleção em **29/11/2026**:
+
+- A classificação compara palavras inteiras e expressões, incluindo plurais
+  comuns. “Tapete decorativo” pertence a Casa; “tapete para gatos” pertence a
+  Pets. A sequência `pet` dentro de `tapete` não decide mais o tipo.
+- Além da diversidade por tipo, o ranking considera subcategorias dos produtos
+  já separados **na mesma sessão**. Após várias panelas, uma garrafa elegível
+  pode ganhar prioridade. A penalidade de subcategoria usa o motor existente,
+  com teto de 15 pontos, mantendo os demais fatores de qualidade/comissão.
+- Candidatos do pool da API são consultados novamente pelo par loja/item antes
+  de entrar na fila, sem cache. Comissão/piso, validade, demanda, nota, tipo e
+  filtros são recalculados com a resposta atual; mudanças podem descartar o
+  candidato sem consumir cota. São consultas adicionais: uma por candidato
+  efetivamente escolhido para conferência, além das buscas paginadas.
+- Erro de rede mantém o candidato para nova tentativa. Interrupção durante a
+  consulta não libera o produto antigo; a sessão é conferida antes/depois da
+  resposta e novamente dentro da inserção transacional.
+- O ranking da API rejeita arrays de fotos vazios, inválidos ou sem uma URL de
+  imagem aceita pelo adaptador Shopee, além de nota/comissão/preço não finitos.
+  O método de geração também é validado antes de iniciar a sessão.
+
+Essas mudanças não migram os tipos dos produtos já separados. A classificação
+por título e o ranking continuam heurísticos. A diversidade depende dos
+produtos disponíveis no lote consultado; não comprova procura ou conversão
+futura. A conferência do vídeo e a aprovação continuam necessárias.
+
 Sem API, usa o mesmo caminho de leitura de Tendências/Mais Vendidos do modo
 noturno: página normal do anúncio, compartilhamento e identidade conferidos,
 sem comprar, curtir ou publicar. Preserva os filtros da busca original e aceita
