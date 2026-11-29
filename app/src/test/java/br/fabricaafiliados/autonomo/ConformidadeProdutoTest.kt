@@ -49,7 +49,7 @@ class ConformidadeProdutoTest {
         assertThrows(IllegalArgumentException::class.java) { FiltroRelevanciaProduto.validarQuantidade("São 10 copos.", 6) }
         assertThrows(IllegalArgumentException::class.java) { FiltroRelevanciaProduto.validarQuantidade("São copos de vidro.", 6) }
         val c = ConteudoUgc("Confira os seis copos. Clica no carrinho laranja aqui embaixo",
-            "Kit 6 copos de vidro #casa #cozinha", "Same reference product")
+            "Seis copos de vidro para sua cozinha #casa #cozinha", "Same reference product")
         RegrasUgc.validar(c, "Kit 6 copos de vidro")
         assertThrows(IllegalArgumentException::class.java) { RegrasUgc.validar(c.copy(legenda = "Kit copos de vidro #casa #cozinha"), "Kit 6 copos de vidro") }
     }

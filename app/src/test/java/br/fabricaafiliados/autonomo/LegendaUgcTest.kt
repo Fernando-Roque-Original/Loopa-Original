@@ -12,7 +12,8 @@ class LegendaUgcTest {
         val original = "$titulo para transformar a decoração do quarto com muito conforto e praticidade #infantil #decoracao #casa"
         val corrigida = RegrasUgc.normalizarLegenda(original, titulo)
         assertTrue(corrigida.length <= 149)
-        assertTrue(corrigida.startsWith("Tapete Infantil Decorativo 118x68cm Emborrachado Antiderrapante"))
+        assertTrue(corrigida.startsWith("Tapete para o dia a dia"))
+        assertFalse(corrigida.contains("118x68cm"))
         validar(corrigida)
     }
     @Test fun normalizaQuebrasEPontuacaoDepoisDasHashtags() {
@@ -26,9 +27,9 @@ class LegendaUgcTest {
         assertTrue(corrigida.endsWith("#achadinhos #shopee"))
         validar(corrigida)
     }
-    @Test fun corrigeNomeGenericoUsandoOTituloReal() {
+    @Test fun identificaTipoComumSemLerTituloDoAnuncio() {
         val corrigida = RegrasUgc.normalizarLegenda("Decore sua casa com praticidade #casa #decoracao", titulo)
-        assertTrue(corrigida.startsWith("Tapete Infantil Decorativo"))
+        assertTrue(corrigida.startsWith("Tapete para o dia a dia"))
         validar(corrigida)
     }
     @Test fun tituloMuitoLongoMantemIdentificacaoSemEstourarOLimite() {

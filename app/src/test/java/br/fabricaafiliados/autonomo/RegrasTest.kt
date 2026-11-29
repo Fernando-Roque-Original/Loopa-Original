@@ -23,15 +23,13 @@ class RegrasTest {
     @Test fun aceitaConteudoValidoComTitulo() =
         RegrasUgc.validar(base, "Suporte para fone de mesa ajustavel")
 
-    @Test fun bloqueiaLegendaComNomeGenerico() {
-        // O caso real: o anuncio era "Organizador Movel Com 4 Prateleiras..."
-        // mas a legenda dizia "Organizador multiuso", entao nao casava com o
-        // produto vinculado no video.
-        val generica = base.copy(legenda = "Organizador multiuso para sua casa #casa #organizacao")
-        val e = assertThrows(IllegalArgumentException::class.java) {
-            RegrasUgc.validar(generica, "Organizador Movel Com 4 Prateleiras Para Diversos Itens")
+    @Test fun aceitaNomeComumMasRecusaTipoDeProdutoErrado() {
+        val titulo = "Organizador Movel Com 4 Prateleiras Para Diversos Itens"
+        RegrasUgc.validar(base.copy(legenda = "Organizador para sua casa #casa #organizacao"), titulo)
+        val erro = assertThrows(IllegalArgumentException::class.java) {
+            RegrasUgc.validar(base.copy(legenda = "Panela para sua casa #casa #cozinha"), titulo)
         }
-        assertTrue("mensagem pouco clara: ${e.message}", e.message!!.contains("não cita o produto"))
+        assertTrue(erro.message.orEmpty().contains("tipo de produto"))
     }
 
     @Test fun tituloNuloNaoExigeNome() = RegrasUgc.validar(base, null)

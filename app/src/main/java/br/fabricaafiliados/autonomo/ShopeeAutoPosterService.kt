@@ -30,6 +30,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -54,6 +56,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
     private var tarefa: Job? = null
     private var recuperandoPublicacoes = true
     private var buscaNoturna = false
+    private var buscaFarmacao = false
     private val capturaMutex = Mutex()
     private var ultimaCapturaMs = 0L
     private data class CapturaTela(val bitmap: Bitmap?, val erro: Int? = null)
@@ -328,7 +331,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         }
     }
 
-    internal fun estaOcupado(): Boolean = recuperandoPublicacoes || buscaNoturna || tarefa?.isActive == true || gravando != null || preparacaoPublicacao != null
+    internal fun estaOcupado(): Boolean = recuperandoPublicacoes || buscaNoturna || buscaFarmacao || tarefa?.isActive == true || gravando != null || preparacaoPublicacao != null
 
     internal fun prontoParaMacros(): Boolean = instancia === this && escopo.isActive &&
         runCatching {
@@ -519,6 +522,32 @@ class ShopeeAutoPosterService : AccessibilityService() {
     }
 
     internal suspend fun cancelarBuscaNoturna() { if (buscaNoturna) tarefa?.cancelAndJoin() }
+
+    internal suspend fun buscarFarmacao(sessao: Long, verificar: () -> Unit, aceitar: (Produto) -> Boolean): ProdutoGarimpado? =
+        withContext(Dispatchers.Main.immediate) {
+            check(prontoParaMacros() && !estaOcupado()) { "Celular ocupado ou acessibilidade indisponível." }
+            buscaFarmacao = true
+            val busca = escopo.async {
+                @Suppress("DEPRECATION")
+                val energia = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "$packageName:garimpo-farmacao")
+                mostrarPopupTrabalho("Farmação", "Buscando um produto nas listas oficiais da Shopee…")
+                try {
+                    energia.acquire(7 * 60_000L)
+                    verificar()
+                    val tela = DespertarAgenda.preparar(this@ShopeeAutoPosterService)
+                    check(tela.pronta) { tela.motivo }
+                    withTimeout(6 * 60_000L) { GarimpoNoturno.buscar(this@ShopeeAutoPosterService, sessao + System.currentTimeMillis(), aceitar, verificar) }
+                } finally {
+                    buscaFarmacao = false
+                    ocultarPopupTrabalho()
+                    if (energia.isHeld) energia.release()
+                }
+            }
+            tarefa = busca
+            try { busca.await() } finally { if (busca.isActive) busca.cancelAndJoin() }
+        }
+
+    internal suspend fun cancelarBuscaFarmacao() { if (buscaFarmacao) tarefa?.cancelAndJoin() }
 
     internal suspend fun cancelarFlow(id: Long) {
         if (flowId == id) tarefa?.cancelAndJoin()
@@ -1434,20 +1463,35 @@ class ShopeeAutoPosterService : AccessibilityService() {
     /**
      * Captura a tela atual usando API oficial do AccessibilityService (Android 11+ / API 30+).
      * Retorna um Bitmap ARGB_8888 em software pronto para leitura de pixels e gravação PNG.
+     * Por padrão oculta temporariamente o overlay flutuante (pílula + botões Pausar/Parar/Cancelar)
+     * para que nunca cubra miniaturas de produtos ou controles analisados visualmente.
      */
-    internal suspend fun capturarTelaBitmap(): Bitmap? {
+    internal suspend fun capturarTelaBitmap(ocultarOverlay: Boolean = true): Bitmap? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         return capturaMutex.withLock {
-            repeat(3) {
-                val espera = (ultimaCapturaMs + 650L - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-                if (espera > 0) delay(espera)
-                ultimaCapturaMs = SystemClock.elapsedRealtime()
-                val captura = capturarTelaUmaVez() ?: return@withLock null
-                captura.bitmap?.let { bitmap -> return@withLock bitmap }
-                if (captura.erro != ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) return@withLock null
-                FabricaLog.i("Screenshot", "Android limitou o intervalo; aguardando para repetir a captura.")
+            val ocultou = ocultarOverlay && popupTrabalho?.estaVisivel() == true
+            if (ocultou) {
+                withContext(Dispatchers.Main) { popupTrabalho?.definirOcultoTemporariamente(true) }
+                delay(120L)
             }
-            null
+            try {
+                repeat(3) {
+                    val espera = (ultimaCapturaMs + 650L - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                    if (espera > 0) delay(espera)
+                    ultimaCapturaMs = SystemClock.elapsedRealtime()
+                    val captura = capturarTelaUmaVez() ?: return@withLock null
+                    captura.bitmap?.let { bitmap -> return@withLock bitmap }
+                    if (captura.erro != ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) return@withLock null
+                    FabricaLog.i("Screenshot", "Android limitou o intervalo; aguardando para repetir a captura.")
+                }
+                null
+            } finally {
+                if (ocultou) {
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        popupTrabalho?.definirOcultoTemporariamente(false)
+                    }
+                }
+            }
         }
     }
 

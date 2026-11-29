@@ -67,7 +67,7 @@ class LinksEPrecosTest {
         // faziam a legenda ser recusada com "mencao a preco".
         val c = conteudo(
             "Seque os pés na hora com este tapete absorvente antiderrapante de sessenta por quarenta para banheiro e mantenha o piso sempre seco. Clica no carrinho laranja aqui embaixo",
-            "Tapete Antiderrapante 60x40 Para Banheiro Absorvente #banheiro #casa",
+            "Tapete para banheiro, tamanho 60x40 #banheiro #casa",
         )
         RegrasUgc.validar(c, tituloTapete)
     }
@@ -76,7 +76,7 @@ class LinksEPrecosTest {
     fun `tres dimensoes seguidas tambem sao aceitas`() {
         val c = conteudo(
             "Organize seus itens com esta caixa pratica de trinta por vinte por quinze centimetros e veja cada detalhe deste produto em uso. Clica no carrinho laranja aqui embaixo",
-            "Caixa Organizadora 30x20x15 Para Diversos Itens #casa #organizacao",
+            "Caixa 30x20x15 para organizar seus itens #casa #organizacao",
         )
         RegrasUgc.validar(c, "Caixa Organizadora 30x20x15 Para Diversos Itens")
     }

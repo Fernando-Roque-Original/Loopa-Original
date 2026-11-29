@@ -109,4 +109,43 @@ class ContasFlowEPausaTest {
         assertEquals(4, RotacaoContasFlow.limiteTrocas(5))
         assertEquals(6, RotacaoContasFlow.limiteTrocas(7))
     }
+
+    @Test fun rotacaoContasFlowReconheceTelaLoginEContaSelecionadaSemConfundirAvatar() {
+        val telaBoasVindas = listOf(
+            no(0, desc = "Google Flow", clickable = false),
+            no(1, desc = "Criar com o Google Flow"),
+        )
+        assertTrue(RotacaoContasFlow.ehTelaLogin(telaBoasVindas))
+
+        val telaHome = listOf(
+            no(0, desc = "Google Flow", clickable = false),
+            no(1, desc = "Usar avatar"),
+            no(2, desc = "Novo"),
+        )
+        assertFalse(RotacaoContasFlow.ehTelaLogin(telaHome))
+        assertTrue(RotacaoContasFlow.extrairOpcoes(telaHome).isEmpty())
+
+        val menuAberto = listOf(
+            no(0, desc = "Menu de contas aberto. Toque para fechar esse menu"),
+            no(1, desc = "Pedro Paulo primeiro@gmail.com. Conta selecionada. 1 de 3, Menu de contas aberto. Toque para fechar esse menu"),
+            no(2, desc = "Usar Segundo segundo@gmail.com Conta do Google One. 2 de 3"),
+            no(3, desc = "Adicionar outra conta"),
+            no(4, desc = "Continuar como Pedro Paulo"),
+        )
+        assertTrue(RotacaoContasFlow.ehTelaLogin(menuAberto))
+        val opcoes = RotacaoContasFlow.extrairOpcoes(menuAberto)
+        assertEquals(2, opcoes.size)
+        assertEquals(RotacaoContasFlow.chave("primeiro@gmail.com"), opcoes[0].chave)
+        assertTrue(opcoes[0].jaSelecionada)
+        assertEquals(RotacaoContasFlow.chave("segundo@gmail.com"), opcoes[1].chave)
+        assertFalse(opcoes[1].jaSelecionada)
+        assertTrue(opcoes[1].googleOne)
+
+        val alvoPrimeira = RotacaoContasFlow.escolherProxima(
+            opcoes = opcoes,
+            esgotadas = emptySet(),
+            emailAlvo = "primeiro@gmail.com",
+        )
+        assertEquals(opcoes[0].chave, alvoPrimeira?.chave)
+    }
 }

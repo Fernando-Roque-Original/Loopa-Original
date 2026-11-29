@@ -58,7 +58,8 @@ internal object SelecaoFotosVariante {
 }
 
 /**
- * Formata prova social real vinda da Shopee API (vendas, nota e selo de loja)
+ * Formata prova social real vinda da Shopee API (vendas e selo de loja).
+ * Notas/estrelas são usadas apenas no ranking, nunca no conteúdo gerado.
  * respeitando rigorosamente a regra de ZERO menção a preço, desconto ou promoção.
  */
 internal object ProvaSocialProduto {
@@ -81,10 +82,6 @@ internal object ProvaSocialProduto {
             val formatado = formatoInteiroPtBr.format(vendas)
             partes += if (vendas >= 1000) "mais de $formatado unidades vendidas na Shopee"
             else "$formatado unidades vendidas na Shopee"
-        }
-        val nota = produto.nota
-        if (nota != null && nota.isFinite() && nota >= 4.0 && nota <= 5.0) {
-            partes += "avaliação ${String.format(Locale.forLanguageTag("pt-BR"), "%.1f", nota)} de 5 estrelas"
         }
         descreverTipoLoja(produto.tipoLoja)?.let { partes += it }
 

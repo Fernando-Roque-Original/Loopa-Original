@@ -30,7 +30,8 @@ internal object PromptFlow {
         "Exclude reference captions, badges, interface screenshots and watermarks. Never animate these artifacts. Keep the photographed product clearly grounded on its original surface, a clean bed, a table or a plain faceless mannequin so it never floats.",
         "Preserve the original shape and material appearance. Do not stretch, melt, morph, deform or infer physical properties from a title.",
         "Never include prices, discounts, coupons or promotional claims in audio or imagery.",
-        "No added text, subtitles or generated lettering. The final editor adds CONFIRA JÁ as the short centered uppercase closing caption inside the safe zone, never more than two words.",
+        "Never speak product ratings, review scores or stars, even when visible in references. Never read the listing title, brand/model catalogue string or metadata. Use only the supplied natural narration and its common product name.",
+        "No added text, subtitles or generated lettering. The final editor adds CONFIRA JÁ as the short uppercase closing caption in the upper safe area, never more than two words. Keep that upper area clear of the product when the reference framing permits, preserving the whole product.",
     ).joinToString("\n")
 
     fun corrigir(prompt: String, motivos: List<String>): String {
@@ -46,6 +47,7 @@ internal object PromptFlow {
     fun gemini(produto: String, visual: String, roteiro: String, direcaoVoz: String = ""): String {
         require(produto.isNotBlank() && visual.isNotBlank() && roteiro.isNotBlank())
         SanitizadorComercial.exigirSeguro(roteiro)
+        LinguagemProduto.exigirNatural(roteiro, produto)
         SanitizadorComercial.exigirSeguro(direcaoVoz)
         return listOf(
             "Create a single 10-second vertical 9:16 photorealistic product video, 720x1280, 30 fps, using dynamic reference-framed shots and hard cuts.",
@@ -64,6 +66,7 @@ internal object PromptFlow {
     fun cenas(produto: String, visual: String, roteiro: String, quantidadeCenas: Int = 2): List<String> {
         require(produto.isNotBlank() && visual.isNotBlank() && roteiro.isNotBlank())
         SanitizadorComercial.exigirSeguro(roteiro)
+        LinguagemProduto.exigirNatural(roteiro, produto)
         val total = quantidadeCenas.coerceIn(2, 3)
         val acoes = if (total == 3) {
             listOf(
@@ -119,6 +122,7 @@ internal object PromptFlow {
     ): String {
         require(produto.isNotBlank() && roteiro.isNotBlank())
         SanitizadorComercial.exigirSeguro(roteiro)
+        LinguagemProduto.exigirNatural(roteiro, produto)
         val direcaoLimpa = direcaoCinematografica.trim()
             .takeIf { it.isNotBlank() && !SanitizadorComercial.contem(it) }
             ?: SanitizadorComercial.limpar(visual).take(220)

@@ -584,7 +584,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             n.contentDesc.startsWith("Project title is ", true)
 
     private fun interfaceFlowCarregada(lista: List<CandidatoNo>, nome: String): Boolean =
-        lista.any {
+        RotacaoContasFlow.ehTelaLogin(lista) || lista.any {
             it.contentDesc.equals("Novo", true) ||
                 it.contentDesc.equals("New", true) ||
                 it.contentDesc.equals("Criar", true) ||
@@ -632,6 +632,23 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             }
             if (aceitarAvisoSePresente()) return@repeat
             val lista = nos()
+            if (RotacaoContasFlow.ehTelaLogin(lista)) {
+                FabricaLog.i("FlowAuto", "Google Flow abriu na tela de login; conectando conta automaticamente.")
+                val alvoLogin = ContasFlow.proximaParaRodizio(svc)
+                if (ContasFlow.efetivas(svc).isNotEmpty() && alvoLogin == null) {
+                    throw FlowSemCreditosException(
+                        "Google Flow está desconectado e todas as contas configuradas estão marcadas sem créditos hoje. Limpe o bloqueio em Contas do Flow ou aguarde a renovação."
+                    )
+                }
+                val entrou = trocarContaFlow(svc, marcarSemCreditos = false, emailAlvo = alvoLogin)
+                if (!entrou) {
+                    if (ContasFlow.efetivas(svc).isNotEmpty() && ContasFlow.proximaParaRodizio(svc) == null) {
+                        throw FlowSemCreditosException("Todas as contas configuradas no Google Flow estão sem créditos hoje.")
+                    }
+                    error("Google Flow está na tela de login e nenhuma conta disponível pôde ser conectada.")
+                }
+                return@repeat
+            }
             if (lista.any { it.editable && it.texto == nome }) {
                 confirmarNome(nome)
                 return
@@ -667,7 +684,23 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
                     check(criarSeAusente) { "O projeto $nome não foi localizado. A geração existente será preservada, sem criar outro projeto." }
                     voltarAoTopoParaNovo()
                     tocar(esperar("Botão Novo indisponível no Flow.", 25_000, teste = ::ehBotaoNovo))
-                    esperar("Novo projeto não ficou pronto.", 45_000) {
+                    val fimNovo = SystemClock.elapsedRealtime() + 45_000L
+                    while (SystemClock.elapsedRealtime() < fimNovo) {
+                        if (aceitarAvisoSePresente()) continue
+                        val atualNovo = nos()
+                        val prontoNovo = atualNovo.any {
+                            it.contentDesc.equals("Criar", true) ||
+                                it.contentDesc.equals("Create", true) ||
+                                it.contentDesc.equals("Enviar", true) ||
+                                it.contentDesc.equals("Upload", true) ||
+                                it.contentDesc.equals("Adicionar mídia", true) ||
+                                it.contentDesc.equals("Add media", true) ||
+                                it.editable
+                        }
+                        if (prontoNovo) break
+                        PausaAcao.retryCurto()
+                    }
+                    check(nos().any {
                         it.contentDesc.equals("Criar", true) ||
                             it.contentDesc.equals("Create", true) ||
                             it.contentDesc.equals("Enviar", true) ||
@@ -675,7 +708,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
                             it.contentDesc.equals("Adicionar mídia", true) ||
                             it.contentDesc.equals("Add media", true) ||
                             it.editable
-                    }
+                    }) { "Novo projeto não ficou pronto." }
                     tocar(esperar("Controle 'Mais opções' indisponível no Flow.", 20_000) {
                         it.clickable && (it.contentDesc.equals("Mais opções", true) || it.contentDesc.equals("More options", true))
                     })
@@ -1431,6 +1464,12 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
                 n.contentDesc.contains("Account menu closed", true)
             )
 
+    private fun ehBotaoContinuarFlow(n: CandidatoNo): Boolean =
+        n.clickable && (
+            n.contentDesc.startsWith("Continuar como ", true) ||
+                n.contentDesc.startsWith("Continue as ", true)
+            )
+
     /**
      * Alterna para a próxima conta Google disponível no Google Flow (ou para [emailAlvo] no rodízio
      * proativo), validando identidade do e-mail e evitando sair caso já esteja na conta alvo.
@@ -1442,25 +1481,21 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
     ): Boolean {
         svc.atualizarPopupTrabalho("Alternando conta no Google Flow…")
         garantirAppAberto(google, google, 25_000L) { lista ->
-            lista.any {
+            RotacaoContasFlow.ehTelaLogin(lista) || lista.any {
                 ehPerfilFlow(it) ||
-                    ehCtaCriarFlow(it) ||
-                    ehMenuContasFlow(it) ||
                     it.contentDesc.equals("Fechar", true) ||
                     it.contentDesc.equals("Close", true) ||
                     it.contentDesc.equals("Voltar", true) ||
                     it.contentDesc.equals("Back", true)
             }
         }
-        repeat(8) {
+        for (tentativa in 0 until 8) {
             val lista = nos()
-            if (lista.any(::ehPerfilFlow) ||
-                lista.any { ehCtaCriarFlow(it) && it.clickable } ||
-                lista.any { ehMenuContasFlow(it) && it.clickable }) return@repeat
+            if (lista.any(::ehPerfilFlow) || RotacaoContasFlow.ehTelaLogin(lista)) break
             val dispensar = lista.firstOrNull {
                 it.clickable && (it.contentDesc.equals("Dispensar", true) || it.contentDesc.equals("Dismiss", true))
             }
-            if (dispensar != null) { tocar(dispensar); return@repeat }
+            if (dispensar != null) { tocar(dispensar); continue }
             val fechar = lista.firstOrNull {
                 it.clickable && (
                     it.contentDesc.equals("Fechar", true) ||
@@ -1479,7 +1514,8 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             val contaAnterior = RotacaoContasFlow.emailContaAtiva(nos())
                 ?: error("Não foi possível identificar a conta atual do Flow. Troca interrompida antes de sair.")
             chaveAnterior = RotacaoContasFlow.chave(contaAnterior)
-            if (!marcarSemCreditos && !emailAlvo.isNullOrBlank() && chaveAnterior == RotacaoContasFlow.chave(emailAlvo)) {
+            val contaAtualSemCreditos = marcarSemCreditos || RecusaGeracao.ehLimiteCota(textoVisivelNaoEditavel(todosNos()))
+            if (!contaAtualSemCreditos && !emailAlvo.isNullOrBlank() && chaveAnterior == RotacaoContasFlow.chave(emailAlvo)) {
                 ContasFlow.registrarUso(c, contaAnterior)
                 voltar()
                 FabricaLog.i("ContasFlow", "Google Flow já está na conta alvo (chave=$chaveAnterior); troca dispensada.")
@@ -1488,12 +1524,12 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             val permitidasPrevias = ContasFlow.chavesPermitidas(c)
             val ignoradasPrevias = ContasFlow.esgotadasHoje(c) + chaveAnterior
             if (!RotacaoContasFlow.temOutraDisponivel(permitidasPrevias, ignoradasPrevias, chaveAnterior)) {
-                if (marcarSemCreditos) ContasFlow.marcarEsgotadaHoje(c, contaAnterior)
+                if (contaAtualSemCreditos) ContasFlow.marcarEsgotadaHoje(c, contaAnterior)
                 voltar()
                 FabricaLog.w("ContasFlow", "Nenhuma outra conta Flow disponível além da atual (chave=$chaveAnterior); mantendo sessão logada.")
                 return false
             }
-            if (marcarSemCreditos) ContasFlow.marcarEsgotadaHoje(c, contaAnterior)
+            if (contaAtualSemCreditos) ContasFlow.marcarEsgotadaHoje(c, contaAnterior)
             var sair = nos().firstOrNull(::ehBotaoSairFlow)
             var tentativasScroll = 0
             while (sair == null && tentativasScroll < 6) {
@@ -1503,48 +1539,70 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
             }
             tocar(requireNotNull(sair) { "Botão Sair não encontrado na tela Conta do Flow." })
             esperar("Tela de login do Flow não abriu após Sair.", 20_000) {
-                ehCtaCriarFlow(it) || ehMenuContasFlow(it)
+                ehCtaCriarFlow(it) || ehMenuContasFlow(it) || ehBotaoContinuarFlow(it)
             }
         }
         nos().firstOrNull { ehCtaCriarFlow(it) && it.clickable }?.let {
             tocar(it)
-            esperar("Menu de contas do Flow não apareceu.", 15_000, teste = ::ehMenuContasFlow)
-        }
-        val menuFechado = nos().firstOrNull(::ehMenuContasFechado)
-        if (menuFechado != null) {
-            tocar(menuFechado)
-            esperar("Lista de contas do Flow não abriu.", 15_000) { n ->
-                n.contentDesc.startsWith("Usar ", true) || n.contentDesc.startsWith("Use ", true)
+            esperar("Menu de contas do Flow não apareceu.", 15_000) { n ->
+                ehMenuContasFlow(n) || ehBotaoContinuarFlow(n)
             }
         }
         val ignoradas = ContasFlow.esgotadasHoje(c) + listOfNotNull(chaveAnterior)
         val permitidas = ContasFlow.chavesPermitidas(c)
         var escolhida: OpcaoContaFlow? = null
-        repeat(4) { tentativaLista ->
-            val opcoes = RotacaoContasFlow.extrairOpcoes(nos())
-            escolhida = RotacaoContasFlow.escolherProxima(
-                opcoes = opcoes,
+        var jaSelecionadaSemAbrirMenu = false
+
+        val menuFechado = nos().firstOrNull(::ehMenuContasFechado)
+        if (menuFechado != null) {
+            val preSelecionada = RotacaoContasFlow.escolherProxima(
+                opcoes = RotacaoContasFlow.extrairOpcoes(listOf(menuFechado)),
                 esgotadas = ignoradas,
                 emailAlvo = emailAlvo,
                 permitidas = permitidas,
             )
-            if (escolhida != null) return@repeat
-            if (tentativaLista < 3) {
-                if (!rolarContainerVertical(google, paraFrente = true, duracaoMs = 360L)) return@repeat
+            val podeConfirmarDireto = preSelecionada != null && (
+                (!emailAlvo.isNullOrBlank() && preSelecionada.chave == RotacaoContasFlow.chave(emailAlvo)) ||
+                    (emailAlvo.isNullOrBlank() && preSelecionada.googleOne)
+                )
+            if (podeConfirmarDireto) {
+                escolhida = preSelecionada
+                jaSelecionadaSemAbrirMenu = true
+            } else {
+                tocar(menuFechado)
+                esperar("Lista de contas do Flow não abriu.", 15_000) { n ->
+                    n.contentDesc.startsWith("Usar ", true) ||
+                        n.contentDesc.startsWith("Use ", true) ||
+                        n.contentDesc.contains("Menu de contas aberto", true) ||
+                        n.contentDesc.contains("Account menu open", true)
+                }
+            }
+        }
+        if (escolhida == null) {
+            for (tentativaLista in 0 until 4) {
+                val opcoes = RotacaoContasFlow.extrairOpcoes(nos())
+                escolhida = RotacaoContasFlow.escolherProxima(
+                    opcoes = opcoes,
+                    esgotadas = ignoradas,
+                    emailAlvo = emailAlvo,
+                    permitidas = permitidas,
+                )
+                if (escolhida != null) break
+                if (tentativaLista < 3) {
+                    if (!rolarContainerVertical(google, paraFrente = true, duracaoMs = 360L)) break
+                }
             }
         }
         val alvoConta = escolhida ?: return false
-        val noConta = nos().firstOrNull { it.clickable && it.contentDesc == alvoConta.descricao } ?: return false
-        tocar(noConta)
-        val continuar = esperar("Botão Continuar não apareceu no Flow.", 15_000) {
-            it.clickable && (
-                it.contentDesc.startsWith("Continuar como ", true) ||
-                    it.contentDesc.startsWith("Continue as ", true)
-                )
+        if (!jaSelecionadaSemAbrirMenu) {
+            val noConta = nos().firstOrNull { it.clickable && it.contentDesc == alvoConta.descricao } ?: return false
+            tocar(noConta)
         }
+        val continuar = esperar("Botão Continuar não apareceu no Flow.", 15_000, teste = ::ehBotaoContinuarFlow)
         tocar(continuar)
         val fim = SystemClock.elapsedRealtime() + 25_000L
         while (SystemClock.elapsedRealtime() < fim) {
+            if (aceitarAvisoSePresente()) continue
             val atuais = nos()
             if (atuais.any {
                     it.contentDesc.contains("labs.google/fx", true) ||

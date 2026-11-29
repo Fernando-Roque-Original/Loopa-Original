@@ -88,8 +88,20 @@ internal object OrdemGeracao {
         while (true) {
             val pacote = requireNotNull(FlowRepositorio.carregar(svc, id))
             val dao = FabricaDb.obter(svc).dao()
+            check(dao.postagem(id)?.let { ModoFarmacao.podeProduzir(svc, it) } == true) { "Produção pausada pela Farmação. Retome a sessão ou libere o item no painel." }
             check(dao.producaoAtual()?.id == id) { "Outro vídeo está sendo produzido. Aguarde a sequência da fila." }
             check(dao.postagem(id)?.estado == Estado.AGUARDANDO_FLOW.name) { "A postagem saiu da geração." }
+            val item = requireNotNull(dao.postagem(id))
+            val titulo = dao.produto(item.produtoId)?.titulo
+            val erroTexto = runCatching {
+                LinguagemProduto.exigirNatural(item.roteiro.orEmpty(), titulo)
+                LinguagemProduto.exigirNatural(item.legenda.orEmpty(), titulo)
+            }.exceptionOrNull()
+            if (erroTexto != null) {
+                dao.mudarEstado(id, Estado.AGUARDANDO_FLOW.name, Estado.ERRO.name,
+                    "${erroTexto.message} Refaça a preparação para gerar um novo roteiro.", System.currentTimeMillis())
+                return
+            }
             try {
                 val motivo = motivoIndisponivel(svc, pacote.motor)
                 check(motivo == null) { motivo.orEmpty() }

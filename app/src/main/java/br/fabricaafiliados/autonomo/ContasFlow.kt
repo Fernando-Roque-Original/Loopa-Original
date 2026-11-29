@@ -18,13 +18,20 @@ import java.util.Locale
 
 internal class FlowSemCreditosException(mensagem: String) : IllegalStateException(mensagem)
 
-internal data class OpcaoContaFlow(val indice: Int, val descricao: String, val chave: String, val googleOne: Boolean)
+internal data class OpcaoContaFlow(
+    val indice: Int,
+    val descricao: String,
+    val chave: String,
+    val googleOne: Boolean,
+    val jaSelecionada: Boolean = false,
+)
 
 /** Lógica pura para escolher a próxima conta disponível no menu do Google Flow sem expor e-mails. */
 internal object RotacaoContasFlow {
+    private val REGEX_EMAIL = Regex("[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}")
+
     fun chave(descricao: String): String {
-        val email = Regex("[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}")
-            .find(descricao)?.value?.lowercase(Locale.ROOT)
+        val email = REGEX_EMAIL.find(descricao)?.value?.lowercase(Locale.ROOT)
         val base = email ?: descricao.lowercase(Locale.ROOT)
             .removePrefix("perfil,")
             .removePrefix("profile,")
@@ -38,24 +45,43 @@ internal object RotacaoContasFlow {
         return digest.take(8).joinToString("") { "%02x".format(it.toInt() and 255) }
     }
 
+    fun ehTelaLogin(nos: List<CandidatoNo>): Boolean = nos.any { n ->
+        n.visible && n.enabled && (
+            n.contentDesc.equals("Criar com o Google Flow", true) ||
+                n.contentDesc.equals("Create with Google Flow", true) ||
+                n.contentDesc.contains("Menu de contas", true) ||
+                n.contentDesc.contains("Account menu", true) ||
+                n.contentDesc.startsWith("Continuar como ", true) ||
+                n.contentDesc.startsWith("Continue as ", true)
+            )
+    }
+
     fun extrairOpcoes(nos: List<CandidatoNo>): List<OpcaoContaFlow> =
-        nos.filter {
-            it.visible && it.enabled && it.clickable &&
-                (it.contentDesc.startsWith("Usar ", true) || it.contentDesc.startsWith("Use ", true))
-        }
-            .map { n ->
-                OpcaoContaFlow(
-                    indice = n.indice,
-                    descricao = n.contentDesc,
-                    chave = chave(n.contentDesc),
-                    googleOne = n.contentDesc.contains("Google One", true),
-                )
-            }
+        nos.mapNotNull { n ->
+            if (!n.visible || !n.enabled || !n.clickable) return@mapNotNull null
+            val desc = n.contentDesc
+            val ehUsar = (desc.startsWith("Usar ", true) || desc.startsWith("Use ", true)) &&
+                !desc.equals("Usar avatar", true) &&
+                !desc.equals("Use avatar", true) &&
+                (REGEX_EMAIL.containsMatchIn(desc) ||
+                    desc.contains("Conta", true) ||
+                    desc.contains("Account", true) ||
+                    desc.contains("Google", true))
+            val ehSelecionada = (desc.contains("Conta selecionada", true) || desc.contains("Selected account", true)) &&
+                REGEX_EMAIL.containsMatchIn(desc)
+            if (!ehUsar && !ehSelecionada) return@mapNotNull null
+            OpcaoContaFlow(
+                indice = n.indice,
+                descricao = desc,
+                chave = chave(desc),
+                googleOne = desc.contains("Google One", true),
+                jaSelecionada = ehSelecionada,
+            )
+        }.distinctBy { it.chave }
 
     fun emailContaAtiva(nos: List<CandidatoNo>): String? {
-        val email = Regex("[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}")
         return nos.filter { it.visible }.flatMap { n ->
-            email.findAll(n.contentDesc.ifBlank { n.texto }).map { it.value.lowercase(Locale.ROOT) }.toList()
+            REGEX_EMAIL.findAll(n.contentDesc.ifBlank { n.texto }).map { it.value.lowercase(Locale.ROOT) }.toList()
         }.distinct().singleOrNull()
     }
 

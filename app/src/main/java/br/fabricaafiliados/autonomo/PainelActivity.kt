@@ -34,6 +34,7 @@ class PainelActivity : Tela() {
     private lateinit var publicacao: LinearLayout
     private lateinit var conferir: LinearLayout
     private lateinit var comecarTodos: android.widget.Button
+    private lateinit var filasProducao: LinearLayout
     private lateinit var fila: LinearLayout
     private lateinit var macros: LinearLayout
     private var macrosCadastradas = emptyList<Macro>()
@@ -42,9 +43,7 @@ class PainelActivity : Tela() {
     private lateinit var statusMotorIa: TextView
     private val logosIa = mutableListOf<Triple<android.widget.ImageView, android.widget.ImageView, TextView>>()
     private lateinit var opcoesPublicar: LinearLayout
-    private val gruposAbertos = mutableMapOf<GrupoFila, Boolean>().apply {
-        GrupoFila.entries.forEach { put(it, it.abertoPorPadrao) }
-    }
+    private val gruposAbertos = mutableMapOf<String, Boolean>()
     private var abaSelecionada = 0
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -364,6 +363,13 @@ class PainelActivity : Tela() {
         cardNoturno = raiz.card()
         desenharModoNoturno()
 
+        val cardFarmacao = raiz.card()
+        cardFarmacao.tituloSecao("🌱 Farmação")
+        cardFarmacao.textoMuted("Busque os melhores produtos pela API Shopee ou pelas listas do modo noturno. Escolha só separar ou também gerar vídeos, com limites por bateria, tempo, quantidade total e por tipo.")
+        cardFarmacao.botaoPrimario("🌱 Configurar e acompanhar Farmação") {
+            startActivity(Intent(this, FarmacaoActivity::class.java))
+        }
+
         // CARD 2: Publicação Automática Shopee (Boxes Nomeados + Teste Completo)
         val cardShopee = raiz.card()
         cardShopee.tituloSecao("🎬 Publicação automática na Shopee")
@@ -424,10 +430,10 @@ class PainelActivity : Tela() {
         cardConferir.tituloSecao("👀 Vídeos para você conferir")
         conferir = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardConferir::addView)
 
-        // CARD 6: Fila de Postagens do Dia
-        val cardFila = raiz.card()
-        cardFila.tituloSecao("📦 Sua fila de vídeos")
-        comecarTodos = cardFila.botaoPrimario("▶ Começar todos em espera") {
+        val cardProducao = raiz.card()
+        cardProducao.tituloSecao("🏪 Filas de produção por loja")
+        cardProducao.textoMuted("Cada loja tem sua fila e seu botão Começar. O celular produz um vídeo por vez. Só vídeos concluídos seguem para a fila de postagem.")
+        comecarTodos = cardProducao.botaoPrimario("▶ Começar todas as lojas em espera") {
             if (!exigirModoTrabalho()) return@botaoPrimario
             tarefas.launch {
                 processarCompartilhamentosPendentes()
@@ -435,10 +441,14 @@ class PainelActivity : Tela() {
                 aviso(if (total > 0) "$total anúncio(s) na fila. Serão produzidos um por vez." else "Nenhum anúncio aguardando início.")
             }
         }
+        filasProducao = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardProducao::addView)
+
+        val cardFila = raiz.card()
+        cardFila.tituloSecao("📦 Fila de postagem · vídeos concluídos")
         cardFila.botaoSecundario("🧹 Limpar armazenamento (já postados e cache)") {
             abrirLimpezaArmazenamento()
         }
-        cardFila.textoMuted("Links recebidos ficam em espera. Toque nos grupos abaixo para abrir ou fechar.")
+        cardFila.textoMuted("Confira e aprove os vídeos concluídos para agendar a postagem. Toque nos grupos para abrir ou fechar.")
         fila = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardFila::addView)
 
         // CARD 7: Automações Extras (Discreto no rodapé)
@@ -563,10 +573,10 @@ class PainelActivity : Tela() {
                 listOf(cardMotorIa, cardHero, cardRoi, cardGuia), destaque = cardResumo),
             Aba("Produtos", R.drawable.ic_aba_produtos, "PASSO 1 · ESCOLHER PRODUTOS",
                 "Encontre produtos com o Radar, cole um link ou deixe o modo noturno buscar enquanto você dorme.",
-                listOf(cardRadar, cardNoturno)),
+                listOf(cardFarmacao, cardRadar, cardNoturno)),
             Aba("Vídeos", R.drawable.ic_aba_videos, "PASSO 2 · PRODUZIR E CONFERIR",
                 "Toque em Começar para produzir os vídeos. Assista e aprove cada um antes de ele ir para a agenda.",
-                listOf(cardConferir, cardFila)),
+                listOf(cardProducao, cardConferir, cardFila)),
             Aba("Postar", R.drawable.ic_aba_postar, "PASSO 3 · PUBLICAR NA SHOPEE",
                 "Escolha a macro do seu celular e como a publicação deve terminar.",
                 listOf(cardAgenda, cardShopee, cardExtras)),
@@ -612,19 +622,23 @@ class PainelActivity : Tela() {
             MacroPadraoShopee.garantirMacroPadrao(this@PainelActivity)
         }
 
-        // Observa a fila de vídeos (agrupada em seções expansíveis/recolhíveis)
+        // Filas de produção por loja e fila de postagem somente com vídeos concluídos.
         tarefas.launch {
             db.dao().fila().collectLatest { itens ->
                 comecarTodos.isEnabled = itens.any { it.estado == Estado.AGUARDANDO_INICIO.name }
-                comecarTodos.text = "▶ Começar todos em espera (${itens.count { it.estado == Estado.AGUARDANDO_INICIO.name }})"
+                comecarTodos.text = "▶ Começar todas as lojas em espera (${itens.count { it.estado == Estado.AGUARDANDO_INICIO.name }})"
+                filasProducao.removeAllViews()
                 fila.removeAllViews()
                 val fuso = ZoneId.of(db.dao().config()?.fuso ?: "America/Bahia")
-                if (itens.isEmpty()) {
-                    fila.estadoVazio("📦", "Sua fila está vazia", "Compartilhe um anúncio da Shopee com a Loopa ou cole um link na aba Produtos.")
-                    return@collectLatest
+                val produtos = db.dao().todosProdutos().associateBy { it.id }
+                val secoes = AgrupamentoFila.agruparPainel(itens, produtos)
+                if (secoes.none { it.filaProducao }) {
+                    filasProducao.estadoVazio("🏪", "Nenhuma produção na fila", "Importe uma loja ou adicione um produto na aba Produtos.")
                 }
-                val secoes = AgrupamentoFila.agrupar(itens)
-                val controlesSecao = mutableListOf<Triple<GrupoFila, TextView, LinearLayout>>()
+                if (secoes.none { !it.filaProducao }) {
+                    fila.estadoVazio("📦", "Nenhum vídeo concluído", "Os vídeos aparecerão aqui quando a produção terminar.")
+                }
+                val controlesSecao = mutableListOf<Triple<String, TextView, LinearLayout>>()
 
                 if (secoes.size > 1) {
                     val barraControle = LinearLayout(this@PainelActivity).apply {
@@ -659,11 +673,12 @@ class PainelActivity : Tela() {
                     }
                     barraControle.addView(botaoControle("▼ Abrir todos", true))
                     barraControle.addView(botaoControle("▶ Fechar todos", false))
-                    fila.addView(barraControle)
+                    (if (secoes.any { it.filaProducao }) filasProducao else fila).addView(barraControle)
                 }
 
                 for (secao in secoes) {
-                    val abertoInicial = gruposAbertos[secao.grupo] ?: secao.grupo.abertoPorPadrao
+                    val destino = if (secao.filaProducao) filasProducao else fila
+                    val abertoInicial = gruposAbertos[secao.chave] ?: secao.abertoPorPadrao
                     val (corBadgeTexto, corBadgeFundo) = when (secao.grupo) {
                         GrupoFila.PUBLICADOS -> COR_EMERALD_TEXTO to COR_EMERALD_FUNDO
                         GrupoFila.AGENDADOS -> COR_AZUL_TEXTO to COR_AZUL_FUNDO
@@ -695,7 +710,7 @@ class PainelActivity : Tela() {
                         setPadding(0, 0, dp(8), 0)
                     }
                     val tituloGrupo = TextView(this@PainelActivity).apply {
-                        text = secao.grupo.titulo
+                        text = secao.titulo
                         textSize = 14f
                         setTypeface(null, android.graphics.Typeface.BOLD)
                         setTextColor(COR_TEXTO_TITULO)
@@ -712,25 +727,38 @@ class PainelActivity : Tela() {
                     cabecalho.addView(seta)
                     cabecalho.addView(tituloGrupo)
                     cabecalho.addView(contador)
-                    fila.addView(cabecalho)
+                    destino.addView(cabecalho)
 
                     val corpoGrupo = LinearLayout(this@PainelActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(dp(6), 0, 0, dp(6))
                         visibility = if (abertoInicial) android.view.View.VISIBLE else android.view.View.GONE
                     }
-                    fila.addView(corpoGrupo)
-                    controlesSecao += Triple(secao.grupo, seta, corpoGrupo)
+                    destino.addView(corpoGrupo)
+                    controlesSecao += Triple(secao.chave, seta, corpoGrupo)
 
                     cabecalho.setOnClickListener {
-                        val novoAberto = !(gruposAbertos[secao.grupo] ?: secao.grupo.abertoPorPadrao)
-                        gruposAbertos[secao.grupo] = novoAberto
+                        val novoAberto = !(gruposAbertos[secao.chave] ?: secao.abertoPorPadrao)
+                        gruposAbertos[secao.chave] = novoAberto
                         seta.text = if (novoAberto) "▼" else "▶"
                         corpoGrupo.visibility = if (novoAberto) android.view.View.VISIBLE else android.view.View.GONE
                     }
 
+                    if (secao.filaProducao) {
+                        val esperando = secao.itens.count { it.estado == Estado.AGUARDANDO_INICIO.name }
+                        val autorizados = secao.itens.count { it.estado == Estado.PENDENTE.name }
+                        corpoGrupo.textoMuted("$esperando em espera · $autorizados autorizados · ${secao.itens.size} no total")
+                        corpoGrupo.botaoPrimario("▶ Começar esta fila ($esperando em espera)") {
+                            if (!exigirModoTrabalho()) return@botaoPrimario
+                            tarefas.launch {
+                                val total = FilaLocal.comecarLoja(this@PainelActivity, secao.lojaId)
+                                aviso("$total produto(s) autorizados nesta fila de produção.")
+                            }
+                        }.isEnabled = esperando > 0
+                    }
+
                     for (item in secao.itens) {
-                        val produto = db.dao().produto(item.produtoId) ?: continue
+                        val produto = produtos[item.produtoId] ?: continue
                         val sub = corpoGrupo.subcard(paddingDp = 14)
                         val horario = item.horario?.let { FORMATAR.format(Instant.ofEpochMilli(it).atZone(fuso)) }.orEmpty()
                         val (rotuloEstado, corEstado) = descreverEstado(item.estado, horario)
@@ -783,6 +811,21 @@ class PainelActivity : Tela() {
                             }
                         })
                         sub.addView(linha)
+                        if (item.farmacaoPausada) {
+                            sub.textoMuted("⏸ Produção pausada pela Farmação. O pedido e os clipes já obtidos foram preservados.")
+                            sub.botaoPrimario("🌱 Configurar / retomar Farmação") {
+                                startActivity(Intent(this@PainelActivity, FarmacaoActivity::class.java))
+                            }
+                            sub.botaoSecundario("Retomar este vídeo fora da Farmação") {
+                                tarefas.launch {
+                                    try {
+                                        aviso(if (ModoFarmacao.liberarItem(this@PainelActivity, item.id)) "Vídeo liberado para continuar na fila."
+                                            else "Aguarde a produção atual terminar e pause a sessão de Farmação antes de liberar este item.")
+                                    } catch (e: Exception) { aviso(e.message.orEmpty()) }
+                                }
+                            }
+                            continue
+                        }
                         if (item.estado in EM_PRODUCAO) {
                             sub.addView(android.widget.ProgressBar(this@PainelActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
                                 isIndeterminate = true
@@ -2119,7 +2162,7 @@ class PainelActivity : Tela() {
                     if (iniciarProducao && resumo.adicionados > 0) {
                         FilaLocal.avancar(this@PainelActivity)
                     }
-                    val acaoTxt = if (iniciarProducao) "e produção iniciada" else "em espera (toque em Começar todos na aba Vídeos)"
+                    val acaoTxt = if (iniciarProducao) "à fila desta loja, com produção autorizada" else "à fila desta loja em espera (abra a loja na aba Vídeos e toque em Começar esta fila)"
                     aviso("🏪 ${resultado.nomeLoja}: ${resumo.adicionados} produto(s) adicionados $acaoTxt!")
                 } catch (e: Exception) {
                     aviso("Erro ao salvar fila da loja: ${e.message}")

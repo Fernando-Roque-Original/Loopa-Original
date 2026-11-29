@@ -1,5 +1,55 @@
 # Testes e validação
 
+## Farmação, legendas superiores e fala natural — 28/11/2026
+
+- **419 testes JVM** aprovados, zero falhas/erros; APK debug e instrumentado
+  compilados e versão final instalada no Redmi Note 8.
+- **14 testes instrumentados** aprovados em 59,803s: `FarmacaoDeviceTest` (7),
+  `FilaInicioManualDeviceTest` (5), `MigracaoNoturnaDeviceTest` (1) e
+  `RenderDeviceTest#codificaH264EAacComMídiaSintética` (1).
+- Farmação: inserção transacional nos dois modos, cotas concorrentes, isolamento
+  entre sessões, deduplicação, pausa sem perder etapa remota, preservação de itens
+  manuais/concluídos e recusa de resultados/workers atrasados.
+- Migração temporária 2→7 aprovada. Atualização real 6→7 preservou **241 produtos,
+  241 postagens, 5 macros e 95 passos**. Sem registros de teste na fila real.
+- Tela conferida no aparelho: detecção da API, duas operações, limites de bateria,
+  tempo, quantidade, configuração por tipo e comandos de início/retomada.
+  Nenhuma sessão real de Farmação foi ativada durante os testes.
+- Render sintético H.264/AAC em 1080×1920 validado com texto branco na faixa
+  superior (pixels de y=160 a 480), sem cobrir o centro; quadro exportado e
+  inspecionado visualmente. O fechamento superior substitui o último bloco,
+  sem empilhar as duas legendas.
+- Regras JVM recusam avaliações numéricas/por extenso, estrelas, leitura do título
+  e uso de avaliação nos campos da criação. Mantêm nome comum, medidas técnicas,
+  quantidade de kits, validação de preço e conferência da identidade do carrinho.
+  A prova social entregue à IA não contém mais a nota da oferta.
+- Acessibilidade restaurada, Loopa vinculada e sem crash; serviço do outro app
+  preservado. Nenhuma publicação ou geração remota foi usada como teste.
+
+Evidências locais ignoradas pelo Git: `saida/farmacao-2026-11-28/` e
+`saida/legendas-linguagem-2026-11-28/`, com testes, capturas e MP4 sintético.
+
+## Temperatura e filas por loja — 28/11/2026
+
+- **400 testes JVM** aprovados; APK debug e APK de testes compilados.
+- **5 testes instrumentados** de `FilaInicioManualDeviceTest` no Redmi Note 8,
+  aprovados em 0,652s. Usam Room em memória e a importação real de produtos de
+  loja, sem iniciar geradores nem publicar conteúdo.
+- Cobrem início por loja, isolamento dos avulsos, entrada posterior aguardando
+  outro comando, executor único entre lojas e passagem apenas do vídeo concluído
+  para postagem. Testes JVM cobrem lojas com nomes iguais, estados intermediários,
+  erros sem vídeo, cancelamento e histórico com mídia já limpa.
+- APK instalado e interface conferida: fila Komtudo Oficial com 35 produtos,
+  31 em espera e 4 autorizados; botão próprio de início; postagem separada com
+  1 vídeo para conferir, 12 agendados/aprovados e 108 publicados.
+- Os 241 produtos/postagens existentes foram preservados. Nenhum produto dos
+  testes foi gravado no banco real. A antiga espera térmica do item #335 saiu
+  para extração de dados. Leitura da bateria antes da instalação: 35,1 °C.
+- Acessibilidade da Loopa restaurada após a conferência, com serviço vinculado,
+  sem serviços em ligação ou com crash; o serviço do outro app foi preservado.
+
+Evidências locais em `saida/filas-lojas-2026-11-28/` (ignoradas pelo Git).
+
 ## API Shopee opcional e conformidade — 26/11/2026
 
 - **247 testes JVM**, zero falhas e erros; APK debug e instrumentado compilados

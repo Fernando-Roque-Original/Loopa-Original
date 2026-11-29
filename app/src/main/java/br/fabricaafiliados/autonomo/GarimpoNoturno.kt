@@ -11,7 +11,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 /** Somente navegação de leitura. Nunca favorita, compra, publica ou envia mensagem. */
 internal object GarimpoNoturno {
     private const val SHOPEE = MacroPadraoShopee.PACOTE_SHOPEE
-    suspend fun buscar(svc: ShopeeAutoPosterService, slot: Long, verificar: () -> Unit): ProdutoGarimpado? {
+    suspend fun buscar(svc: ShopeeAutoPosterService, slot: Long, aceitar: (Produto) -> Boolean = { true },
+        verificar: () -> Unit): ProdutoGarimpado? {
         VolumeAutomacao.zerar(svc)
         val ui = FlowInterface(svc, SHOPEE)
         val vistos = mutableSetOf<String>()
@@ -111,12 +112,13 @@ internal object GarimpoNoturno {
                     val dao = FabricaDb.obter(svc).dao()
                     val duplicado = dao.produtoPeloPar(requireNotNull(produto.lojaId), requireNotNull(produto.itemId)) != null ||
                         dao.produtoPelaOrigem(produto.origem) != null || dao.produtoPelaCanonica(requireNotNull(produto.urlCanonica)) != null
-                    if (!duplicado && FiltroRelevanciaProduto.avaliar(produto).podeGarimpar) {
+                    if (!duplicado && FiltroRelevanciaProduto.avaliar(produto).podeGarimpar && aceitar(produto)) {
                         val evidencia = JSONObject().put("fonte", fonte).put("titulo", candidato.titulo)
                             .put("vendas_exibidas", candidato.vendas).put("nota", candidato.nota).put("comissao_percentual", candidato.comissao)
                             .put("coletado_em", System.currentTimeMillis()).put("anuncio_normal_confirmado", true)
                             .put("url", produto.urlCanonica).toString()
-                        return ProdutoGarimpado(produto, evidencia)
+                        return ProdutoGarimpado(produto.copy(vendas = candidato.vendas.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                            nota = candidato.nota, comissaoPct = candidato.comissao / 100.0), evidencia)
                     }
                     svc.atualizarPopupTrabalho("Produto já visto; procurando outro anúncio…")
                     if (!retornarAoRanking(svc, ui, fonte, pagina)) continue@fontes

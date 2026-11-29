@@ -71,6 +71,7 @@ internal object FilaLocal {
 
     suspend fun preparar(c: Context, id: Long, substituir: Boolean = false) {
         ModoTrabalho.motivoBloqueio(c)?.let { notificar(c, it); return }
+        FabricaDb.obter(c).dao().autorizarProducaoManual(id)
         FabricaDb.obter(c).dao().autorizarInicio(id, System.currentTimeMillis())
         avancar(c, substituir)
     }
@@ -80,6 +81,7 @@ internal object FilaLocal {
      * (nada é apagado) e os trabalhos em segundo plano são cancelados.
      */
     suspend fun cancelarFila(c: Context): Int = withContext(Dispatchers.IO) {
+        if (ModoFarmacao.ativa(c)) ModoFarmacao.suspender(c, "PAUSADA", "Fila interrompida pelo operador. A sessão de Farmação foi pausada.")
         val dao = FabricaDb.obter(c).dao()
         val ids = dao.idsNaFilaDeProducao()
         // Marca primeiro: um worker atrasado não pode continuar um item cancelado.
@@ -102,6 +104,13 @@ internal object FilaLocal {
         return total
     }
 
+    suspend fun comecarLoja(c: Context, lojaId: String?): Int {
+        ModoTrabalho.motivoBloqueio(c)?.let { notificar(c, it); return 0 }
+        val total = FabricaDb.obter(c).dao().autorizarLoja(lojaId, System.currentTimeMillis())
+        avancar(c)
+        return total
+    }
+
     /** Reserva em transação: a preparação seguinte espera geração, análise e montagem. */
     internal suspend fun reservarProxima(db: FabricaDb, priorizarComissao: Boolean = false): Long? = db.withTransaction {
         val dao = db.dao()
@@ -114,18 +123,28 @@ internal object FilaLocal {
 
     suspend fun avancar(c: Context, substituir: Boolean = false) {
         if (!ModoTrabalho.ativo(c)) return
+        ModoFarmacao.recuperarInterrompida(c)
         val db = FabricaDb.obter(c)
         val agora = System.currentTimeMillis()
         val reservada = reservarProxima(db, priorizarComissao = Configuracoes.priorizarFilaPorComissao(c))
         if (reservada != null) {
+            val item = db.dao().postagem(reservada) ?: return
+            if (!ModoFarmacao.podeProduzir(c, item)) return
             enfileirarPreparacao(c, reservada, substituir)
             return
         }
         val atual = db.dao().producaoAtual() ?: return
+        if (!ModoFarmacao.podeProduzir(c, atual)) return
         val id = atual.id
         when (atual.estado) {
             Estado.PREPARANDO.name -> {
-                var forcarSubstituir = substituir
+                // Uma versão anterior pode ter deixado o worker em backoff térmico.
+                // Reinicia sem carregar a contagem de retries dessa pausa removida.
+                val pausaTermicaAntiga = atual.detalhe == "Aguardando o aparelho esfriar para continuar a preparação."
+                var forcarSubstituir = substituir || pausaTermicaAntiga
+                if (pausaTermicaAntiga) {
+                    db.dao().detalhar(id, Estado.PREPARANDO.name, "Retomando preparação do vídeo…", agora)
+                }
                 var presoEmPreparando = false
                 if (!forcarSubstituir) {
                     val trabalhos = runCatching {
@@ -644,6 +663,7 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
         val dao = db.dao()
         val id = inputData.getLong("id", 0)
         val item = dao.postagem(id) ?: return@withContext Result.success()
+        if (!ModoFarmacao.podeProduzir(c, item)) return@withContext Result.success()
         if (runAttemptCount >= FilaLocal.MAX_TENTATIVAS_PREPARACAO) {
             val msg = "Preparação interrompida repetidamente (${runAttemptCount + 1}ª tentativa). Toque para tentar novamente."
             FabricaLog.w("ProducaoWorker", "Postagem $id: $msg")
@@ -664,12 +684,8 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             dao.detalhar(id, Estado.PREPARANDO.name, motivo, System.currentTimeMillis())
             return@withContext Result.retry()
         }
-        if (c.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
-            val motivo = "Aguardando o aparelho esfriar para continuar a preparação."
-            FabricaLog.w("ProducaoWorker", "Postagem $id adiada por temperatura elevada.")
-            dao.detalhar(id, Estado.PREPARANDO.name, motivo, System.currentTimeMillis())
-            return@withContext Result.retry()
-        }
+        // O Android controla a proteção térmica. Não adia a produção por um
+        // status térmico que pode permanecer elevado mesmo com o aparelho frio.
         // Evita rodar Kokoro + FFmpeg simultaneamente com a macro da Shopee (evita OOM no aparelho).
         if (ShopeeAutoPosterService.instancia?.estaOcupado() == true) {
             dao.detalhar(id, Estado.PREPARANDO.name, "Aguardando fim da automação em andamento na Shopee…", System.currentTimeMillis())

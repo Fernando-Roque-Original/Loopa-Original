@@ -79,11 +79,11 @@ class RenderDeviceTest {
                     val contrasteFundo = fundo.max() - fundo.min()
                     assertTrue("Card deve preservar textura nítida: $contrasteCard", contrasteCard > 100)
                     assertTrue("Fundo deve suavizar a textura: $contrasteFundo", contrasteFundo < 30)
-                    val brancosLegenda = (550..795 step 2).sumOf { y -> (70..1010 step 2).count { x ->
+                    val brancosLegenda = (160..480 step 2).sumOf { y -> (70..1010 step 2).count { x ->
                         val p = meio.getPixel(x, y)
                         (p shr 16 and 255) > 225 && (p shr 8 and 255) > 225 && (p and 255) > 225
                     } }
-                    assertTrue("Legenda grande deve aparecer acima do centro: $brancosLegenda pixels", brancosLegenda > 150)
+                    assertTrue("Legenda grande deve aparecer na faixa superior: $brancosLegenda pixels", brancosLegenda > 150)
                     if (InstrumentationRegistry.getArguments().getString("preservarArtefatos") == "true") {
                         val evidencias = File(c.filesDir, "homologacao-render").apply { mkdirs() }
                         saida.copyTo(File(evidencias, "local-$quantidadeFotos.mp4"), overwrite = true)

@@ -23,6 +23,8 @@ internal object DecisaoMontagemFlow {
         "foto real do produto indisponível",
         "fotos de base indisponíveis",
         "pacote de geração indisponível",
+        "não cite notas",
+        "não leia o título",
     )
 
     fun deveSeguirSemAnaliseIa(runAttemptCount: Int): Boolean =
@@ -40,6 +42,8 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
         val c = applicationContext; val id = inputData.getLong("id", 0)
         val db = FabricaDb.obter(c)
         val dao = db.dao()
+        val postagem = dao.postagem(id) ?: return@withContext Result.success()
+        if (!ModoFarmacao.podeProduzir(c, postagem)) return@withContext Result.success()
         // O trabalho único do WorkManager pode retomar após o Android encerrar o processo.
         val estado = dao.postagem(id)?.estado
         if (estado !in setOf(Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name)) return@withContext Result.success()
@@ -77,6 +81,8 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             val referencias = if (pacote.storyboard != null || OrdemGeracao.usaGemini(pacote.motor) || pacote.referenciasMultiplas) ReferenciasGemini.selecionar(base) else listOf(foto)
             val produtoObj = dao.produto(item.produtoId)
             val tituloProduto = produtoObj?.titulo.orEmpty()
+            LinguagemProduto.exigirNatural(item.roteiro.orEmpty(), tituloProduto)
+            LinguagemProduto.exigirNatural(item.legenda.orEmpty(), tituloProduto)
 
             val clipesBrutos = if (pacote.motor == "local") emptyList()
                 else (0 until pacote.prompts.size).map { FlowRepositorio.clipe(c, id, it) }
@@ -128,11 +134,12 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                     transcricaoWhisper = GroqWhisper.transcrever(c, wavGeminiAuditoria)
                     if (transcricaoWhisper != null) {
                         val parecerVoz = AuditoriaVozGemini.auditar(transcricaoWhisper, item.roteiro.orEmpty())
-                        if (parecerVoz.aprovado) {
+                        val linguagemPermitida = runCatching { LinguagemProduto.exigirNatural(parecerVoz.textoTranscrito, tituloProduto) }.isSuccess
+                        if (parecerVoz.aprovado && linguagemPermitida) {
                             FabricaLog.i("GroqWhisper", "Postagem $id: ${parecerVoz.motivo}")
                         } else {
                             vozGeminiReprovada = true
-                            avisoAuditoriaVoz = "Voz do Gemini reprovada (${parecerVoz.motivo}); usada narração offline."
+                            avisoAuditoriaVoz = "Voz do Gemini reprovada (${if (linguagemPermitida) parecerVoz.motivo else "mencionou avaliação ou leu o título do anúncio"}); usada narração offline."
                             FabricaLog.w(
                                 "GroqWhisper",
                                 "Postagem $id: $avisoAuditoriaVoz Transcrição='${parecerVoz.textoTranscrito.take(120)}'"

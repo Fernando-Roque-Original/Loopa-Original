@@ -34,7 +34,7 @@ class InteligenciaMultimodalIaTest {
         )
     }
 
-    @Test fun provaSocialUsaVendasNotaETipoLojaSemMencionarPreco() {
+    @Test fun provaSocialUsaVendasELojaSemEnviarNotaParaNarracao() {
         val produto = Produto(
             origem = "https://shopee.com.br/product/1/2",
             titulo = "Mini Processador Elétrico",
@@ -47,7 +47,8 @@ class InteligenciaMultimodalIaTest {
         val texto = ProvaSocialProduto.montarTexto(produto)
         assertNotNull(texto)
         assertTrue(texto!!.contains("1.520") || texto.contains("1,520"))
-        assertTrue(texto.contains("4,9") || texto.contains("4.9"))
+        assertFalse(texto.contains("4,9") || texto.contains("4.9"))
+        assertFalse(LinguagemProduto.contemAvaliacao(texto))
         assertTrue(texto.contains("Loja Oficial"))
         assertFalse(SanitizadorComercial.contem(texto))
     }

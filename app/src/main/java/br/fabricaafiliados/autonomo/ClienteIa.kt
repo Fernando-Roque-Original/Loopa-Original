@@ -74,6 +74,7 @@ internal class ClienteIa(
         val relevancia = FiltroRelevanciaProduto.avaliar(produto)
         val dados = JSONObject()
             .put("titulo", SanitizadorComercial.nomeSeguro(produto.titulo))
+            .put("nome_comum_para_fala", LinguagemProduto.nomeComum(produto.titulo))
             .put("url", produto.urlCanonica)
             .put("especificacoes_verificaveis", EspecificacoesProduto.extrair(produto.descricao))
             .put("quantidade_obrigatoria", relevancia.instrucaoQuantidade)
@@ -469,7 +470,7 @@ internal class ClienteIa(
                 append(instrucaoQtd)
             }
             if (!provaSocial.isNullOrBlank()) {
-                append("\nPROVA SOCIAL REAL FORNECIDA: quando fizer sentido natural no roteiro, você pode mencionar a prova social real enviada (volume de vendas, nota ou Loja Oficial/Shopee Mall), mantendo ZERO menção a preço, moeda, desconto ou promoção.")
+                append("\nPROVA SOCIAL REAL FORNECIDA: se fizer sentido, use somente volume de vendas ou selo de loja fornecidos. Nunca cite avaliações, notas ou estrelas. Use o nome comum do produto de forma natural; não leia o título do anúncio. Mantenha ZERO menção a preço, moeda, desconto ou promoção.")
             }
             if (!padroesVencedoresRoi.isNullOrBlank()) {
                 append("\nAPRENDIZADO DE CONVERSÃO: use os padrões vencedores do canal apenas como referência de ritmo e gancho para este produto, sem citar outros produtos nem valores monetários.")

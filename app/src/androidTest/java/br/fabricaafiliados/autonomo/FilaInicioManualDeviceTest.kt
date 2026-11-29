@@ -16,6 +16,50 @@ class FilaInicioManualDeviceTest {
     private fun novoDb() = Room.inMemoryDatabaseBuilder(
         InstrumentationRegistry.getInstrumentation().targetContext, FabricaDb::class.java).build()
 
+    private suspend fun adicionarDaLoja(db: FabricaDb, lojaId: String, itemId: String): PostagemAgendada {
+        ImportacaoLojaShopee.enfileirar(db, listOf(Produto(
+            origem = "https://shopee.com.br/product/$lojaId/$itemId", lojaId = lojaId, itemId = itemId,
+        )))
+        return requireNotNull(db.dao().postagemDoProduto(requireNotNull(db.dao().produtoPeloPar(lojaId, itemId)).id))
+    }
+
+    @Test fun inicioPorLojaNaoAutorizaOutrasLojasENovasEntradasContinuamEmEspera() = runBlocking {
+        val db = novoDb()
+        try {
+            val dao = db.dao()
+            val a = adicionarDaLoja(db, "910", "1")
+            val b = adicionarDaLoja(db, "920", "2")
+            val c = adicionarDaLoja(db, "910", "3")
+            assertEquals(2, dao.autorizarLoja("910", 1))
+            assertEquals(0, dao.autorizarLoja("910", 2))
+            assertEquals(Estado.AGUARDANDO_INICIO.name, dao.postagem(b.id)!!.estado)
+            val novo = adicionarDaLoja(db, "910", "4")
+            assertEquals(a.id, FilaLocal.reservarProxima(db))
+            assertEquals(1, dao.autorizarLoja("920", 3))
+            assertNull(FilaLocal.reservarProxima(db)) // filas distintas compartilham o executor
+            assertEquals(1, dao.salvarVideo(a.id, "content://video/1", "hash", "roteiro", "legenda", null, 4))
+            val secoes = AgrupamentoFila.agruparPainel(dao.todasPostagens(), dao.todosProdutos().associateBy { it.id })
+            assertEquals(listOf(c.id, novo.id), secoes.first { it.filaProducao && it.lojaId == "910" }.itens.map { it.id })
+            assertEquals(listOf(a.id), secoes.filterNot { it.filaProducao }.flatMap { it.itens }.map { it.id })
+            assertEquals(b.id, FilaLocal.reservarProxima(db))
+            assertEquals(Estado.AGUARDANDO_INICIO.name, dao.postagem(novo.id)!!.estado)
+        } finally { db.close() }
+    }
+
+    @Test fun iniciarAvulsosNaoAutorizaLojasIdentificadas() = runBlocking {
+        val db = novoDb()
+        try {
+            val dao = db.dao()
+            val loja = adicionarDaLoja(db, "930", "1")
+            for ((i, lojaId) in listOf(null, "", "  ").withIndex()) {
+                val id = dao.inserirProduto(Produto(origem = "avulso-$i", lojaId = lojaId))
+                dao.inserirPostagem(PostagemAgendada(produtoId = id, estado = Estado.AGUARDANDO_INICIO.name))
+            }
+            assertEquals(3, dao.autorizarLoja(null, 1))
+            assertEquals(Estado.AGUARDANDO_INICIO.name, dao.postagem(loja.id)!!.estado)
+        } finally { db.close() }
+    }
+
     @Test fun receberNaoProduzEInicioIndividualNaoAutorizaOutros() = runBlocking {
         val db = novoDb()
         try {

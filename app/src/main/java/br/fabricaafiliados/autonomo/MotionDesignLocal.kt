@@ -19,15 +19,15 @@ import kotlin.math.roundToInt
 
 /**
  * Gerador de legendas ASS estilo "vídeos de cortes":
- * palavras maiores, centralizadas na tela ligeiramente acima do meio (faixa dourada ~38% do topo),
+ * palavras maiores, centralizadas na faixa superior da tela,
  * contorno espesso e micro-animação de entrada para máxima leitura sem cobrir o fechamento ou a UI.
  */
 internal object LegendasAss {
     const val TAMANHO_FONTE = 94
     const val TAMANHO_FECHAMENTO = 96
-    const val ALINHAMENTO = 2
-    /** Em 1920px de altura, MarginV=1130 ancora a base da legenda em y=790 (centro óptico ~y=735, acima do centro). */
-    const val MARGEM_VERTICAL = 1130
+    const val ALINHAMENTO = 8
+    /** Topo central, 200px abaixo da borda em 1920px; libera a região central do produto. */
+    const val MARGEM_VERTICAL = 200
     const val MARGEM_LATERAL = 64
 
     fun agruparPalavras(roteiro: String): List<String> {
@@ -107,19 +107,23 @@ internal object LegendasAss {
             appendLine("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding")
             appendLine("Style: Default,Roboto,$TAMANHO_FONTE,&H00FFFFFF,&H0000FFFF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,7,4,$ALINHAMENTO,$MARGEM_LATERAL,$MARGEM_LATERAL,$MARGEM_VERTICAL,1")
             appendLine("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text")
+            val ultimoFimFala = cues.lastOrNull()?.fimCent ?: 0
+            val inicioFechamento = maxOf(totalCentesimosVideo * 7 / 10, (ultimoFimFala - 90).coerceAtLeast(totalCentesimosVideo * 7 / 10))
+                .coerceAtMost((totalCentesimosVideo - 40).coerceAtLeast(0))
             for (cue in cues) {
+                // O fechamento substitui o último bloco na mesma faixa; não sobrepõe dois textos.
+                val fim = if (fechamento) minOf(cue.fimCent, inicioFechamento) else cue.fimCent
+                if (fim <= cue.inicioCent) continue
                 val textoEstilizado = SincronizadorLegendaVoz.estilizarBlocoAss(cue.texto)
                 appendLine(
-                    "Dialogue: 0,${assTempo(cue.inicioCent)},${assTempo(cue.fimCent)},Default,,0,0,0,," +
+                    "Dialogue: 0,${assTempo(cue.inicioCent)},${assTempo(fim)},Default,,0,0,0,," +
                         "{\\fscx90\\fscy90\\t(0,65,\\fscx104\\fscy104)\\t(65,130,\\fscx100\\fscy100)\\fad(35,35)}$textoEstilizado"
                 )
             }
             if (fechamento) {
-                val ultimoFimFala = cues.lastOrNull()?.fimCent ?: 0
-                val inicio = maxOf(totalCentesimosVideo * 7 / 10, (ultimoFimFala - 90).coerceAtLeast(totalCentesimosVideo * 7 / 10))
-                    .coerceAtMost((totalCentesimosVideo - 40).coerceAtLeast(0))
+                val inicio = inicioFechamento
                 val fim = (totalCentesimosVideo - 22).coerceAtLeast(inicio + 30)
-                appendLine("Dialogue: 1,${assTempo(inicio)},${assTempo(fim)},Default,,0,0,0,,{\\an5\\pos(540,960)\\fs$TAMANHO_FECHAMENTO\\b1\\bord7\\shad4\\fscx92\\fscy92\\t(0,90,\\fscx104\\fscy104)\\t(90,170,\\fscx100\\fscy100)\\fad(80,80)}CONFIRA JÁ")
+                appendLine("Dialogue: 1,${assTempo(inicio)},${assTempo(fim)},Default,,0,0,0,,{\\an8\\pos(540,$MARGEM_VERTICAL)\\fs$TAMANHO_FECHAMENTO\\b1\\bord7\\shad4\\fscx92\\fscy92\\t(0,90,\\fscx104\\fscy104)\\t(90,170,\\fscx100\\fscy100)\\fad(80,80)}CONFIRA JÁ")
             }
         }
 

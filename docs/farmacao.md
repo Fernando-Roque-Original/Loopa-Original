@@ -1,0 +1,83 @@
+# Modo Farmação
+
+Implementado em 28/11/2026. Entrada: **Produtos → Configurar e acompanhar Farmação**.
+
+Antes de iniciar, escolha a operação:
+
+- **Só separar produtos:** cadastra os anúncios em espera nas filas de suas lojas.
+  Não abre geradores nem autoriza vídeos.
+- **Buscar e produzir:** seleciona um anúncio novo, autoriza a produção e aguarda
+  sua conclusão/erro antes de selecionar o seguinte. Vídeos concluídos seguem para
+  conferência, sem aprovação, agendamento ou publicação automáticos.
+
+## Fonte e seleção
+
+Com a API Shopee ativa e validada, consulta páginas do catálogo oficial por maior
+comissão e mais vendidos. Usa nota mínima 4,7, pelo menos 20 vendas, comissão
+positiva e o piso configurado, oferta vigente e foto. Ordena por comissão estimada,
+demanda, avaliação, faixa de compra por impulso, apelo visual e diversidade.
+Penaliza kits com quantidade, variações de preço e alertas de identidade visual.
+Bloqueios e kits mistos/sortidos seguem o filtro de relevância existente. O score
+é uma heurística de seleção, não uma garantia de venda.
+
+Sem API, usa o mesmo caminho de leitura de Tendências/Mais Vendidos do modo
+noturno: página normal do anúncio, compartilhamento e identidade conferidos,
+sem comprar, curtir ou publicar. Preserva os filtros da busca original e aceita
+somente os tipos escolhidos. Uma busca dura no máximo seis minutos.
+
+A fonte é fixada ao iniciar a sessão. Desligar a API ou falhar sua autenticação
+pausa a sessão; não passa silenciosamente para navegação na interface.
+
+## Limites combináveis
+
+- **Bateria:** pausa ao chegar ou ficar abaixo do percentual configurado (5–95%).
+  Leitura indisponível também pausa quando esse limite estiver ligado.
+- **Tempo:** de 1 a 1.440 minutos de trabalho ativo. Pausas explícitas não contam.
+- **Quantidade total:** de 1 a 10.000 produtos novos separados nesta sessão.
+- **Por tipo:** de 1 a 1.000 por tipo; zero exclui um tipo quando essa opção está
+  ligada. Os tipos são Pets, Infantil, Beleza, Moda, Limpeza, Organização,
+  Cozinha, Tecnologia, Ferramentas, Esportes, Casa e Outros, classificados pelo
+  título. Sem cotas por tipo, todos participam com preferência por variedade.
+
+Qualquer limite encerra o trabalho daquela sessão. O limite de quantidade aguarda
+terminar o vídeo atual; bateria e tempo são monitorados separadamente a cada
+segundo e interrompem busca/automação/produção da sessão. Um pedido já enviado ao
+Google pode continuar no servidor; a sessão e seus clipes são preservados para
+retomar, sem reenviar sobre um pedido incerto.
+
+Três páginas/buscas consecutivas sem candidatos elegíveis concluem com os
+produtos encontrados, mesmo que falte alguma cota. Falhas temporárias têm até
+três tentativas, com intervalo; credencial recusada pausa imediatamente.
+
+## Pausar, retomar e recuperar
+
+A notificação e a tela permitem **Pausar** e **Encerrar**. Retomar usa os limites
+atuais do formulário, preservando os produtos e o tempo já trabalhado. Se a
+bateria ainda estiver abaixo do mínimo ou o tempo acumulado já atingir a duração,
+retomar é recusado até ajustar o limite/recuperar carga. Nova sessão tem novas
+contagens, sem apagar produtos anteriores.
+
+A sessão roda em serviço em primeiro plano com `START_NOT_STICKY`. Interrupção
+ou reinício não cria novas buscas silenciosamente: a reabertura/retomada da fila
+pausa a sessão órfã. A produção pertencente a ela fica marcada e sai da seleção
+do executor até retomada explícita. Outras filas continuam disponíveis. Também é
+possível liberar um vídeo pausado individualmente no painel, fora do modo.
+
+O botão geral Cancelar pausa a Farmação antes de cancelar as demais produções;
+assim preserva a etapa do pedido remoto em vez de descartar a sua identidade.
+O modo noturno pula seus horários enquanto houver Farmação ativa.
+
+## Persistência e validação
+
+A configuração/sessão ficam em preferências próprias. Cada postagem registra a
+sessão, tipo e controle de pausa/manual no Room. Inserção, deduplicação e verificação
+de cotas são transacionais. Resultados atrasados após parada são recusados e
+revertidos; os contadores vêm das postagens persistidas, não de incrementos em
+memória. Migração 6→7 aditiva preserva produtos, estados, agenda e macros.
+
+Testes JVM cobrem políticas, percentuais e tempos inclusivos, cotas, serialização,
+ranking, classificação, paginação, deduplicação e falhas da API com dublês.
+Instrumentados usam Room em memória para os dois modos, concorrência nas cotas,
+pausa por sessão, preservação de etapas, início manual e recusa de resultados
+atrasados; a migração é testada em arquivo temporário. Não ativam uma sessão real
+de Farmação nem fazem geração remota/publicação para testar limites.

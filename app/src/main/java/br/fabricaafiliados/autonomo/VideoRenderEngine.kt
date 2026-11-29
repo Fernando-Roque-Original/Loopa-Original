@@ -493,6 +493,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
     }
 
     private suspend fun narrar(texto: String, destino: File, cenas: List<CenaNarracao>) {
+        LinguagemProduto.exigirSemAvaliacao(texto)
         val plano = PlanoNarracao.resolver(texto, cenas)
         val escolha = ConfigVoz(contexto).obter()
         val originais = plano.indices.map { File(destino.parentFile, "voz-original-$it.wav") }

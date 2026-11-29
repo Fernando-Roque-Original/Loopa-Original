@@ -33,6 +33,10 @@ internal object RegrasUgc {
         }
         SanitizadorComercial.exigirSeguro(c.promptVisual)
         SanitizadorComercial.exigirSeguro(c.direcaoVoz)
+        LinguagemProduto.exigirNatural(c.roteiro, titulo)
+        LinguagemProduto.exigirNatural(c.legenda, titulo)
+        LinguagemProduto.exigirSemAvaliacao(c.promptVisual)
+        LinguagemProduto.exigirSemAvaliacao(c.direcaoVoz)
         FiltroRelevanciaProduto.avaliar(titulo).quantidade?.let {
             FiltroRelevanciaProduto.validarQuantidade(c.roteiro, it)
             FiltroRelevanciaProduto.validarQuantidade(c.legenda, it)
@@ -67,8 +71,15 @@ internal object RegrasUgc {
             return prefixo.trimEnd(',', ';', ':', '-') + sufixo
         }
         val candidata = montar(legenda)
+        // Conteúdo proibido segue para a validação e correção da IA; não o oculta
+        // substituindo silenciosamente por uma legenda genérica.
+        if (SanitizadorComercial.contem(candidata) || LinguagemProduto.contemAvaliacao(candidata)) return candidata
+        val nome = LinguagemProduto.nomeComum(titulo)
+        val quantidade = FiltroRelevanciaProduto.avaliar(titulo).quantidade
+        val descricaoNatural = if (quantidade == null) "$nome para o dia a dia" else "$quantidade unidades de ${nome.lowercase()} para o dia a dia"
         return if (hash.replace(candidata, "").isBlank() ||
-            runCatching { exigirNomeDoProduto(candidata, titulo) }.isFailure) montar(SanitizadorComercial.nomeSeguro(titulo)) else candidata
+            LinguagemProduto.leTituloDoAnuncio(candidata, titulo) ||
+            runCatching { exigirNomeDoProduto(candidata, titulo) }.isFailure) montar(descricaoNatural) else candidata
     }
 
     /**
@@ -124,17 +135,12 @@ internal object RegrasUgc {
             .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
 
     /**
-     * A legenda tem de conter o nome real do produto.
-     *
-     * Sem esta trava a IA escrevia um nome generico ("Organizador multiuso")
-     * enquanto o video mostrava e vinculava outro anuncio: a legenda nao casava
-     * com o produto que estava no carrinho.
-     *
-     * Compara as palavras mais distintivas do titulo (as maiores, ignorando
-     * conectivos) com o texto da legenda. Exige que a maioria apareca.
+     * Identifica o tipo comum sem exigir marca, modelo ou leitura do catálogo.
+     * A conferência do anúncio no carrinho continua usando a identidade completa.
      */
     private fun exigirNomeDoProduto(legenda: String, titulo: String?) {
-        val t = SanitizadorComercial.nomeSeguro(titulo).takeIf { it.isNotBlank() } ?: return
+        if (titulo.isNullOrBlank()) return
+        val t = LinguagemProduto.nomeComum(titulo)
         val daLegenda = palavras.findAll(removerAcentos(legenda).lowercase()).map { it.value }.toSet()
         val distintivas = palavras.findAll(removerAcentos(t).lowercase())
             .map { it.value }
@@ -142,10 +148,10 @@ internal object RegrasUgc {
             .distinct()
             .take(6)
             .toList()
-        if (distintivas.size < 2) return
-        val casaram = distintivas.count { it in daLegenda }
-        require(casaram >= (distintivas.size + 1) / 2) {
-            "A legenda não cita o produto anunciado (\"$t\"): faltou dizer " +
+        if (distintivas.isEmpty()) return
+        val casaram = distintivas.count { termo -> daLegenda.any { it.removeSuffix("s") == termo.removeSuffix("s") } }
+        require(casaram >= 1) {
+            "A legenda não identifica o tipo de produto (\"$t\"): faltou dizer " +
                 distintivas.filterNot { it in daLegenda }.take(3).joinToString(", ") + "."
         }
     }
@@ -176,11 +182,9 @@ internal object RegrasUgc {
         Prefira um roteiro objetivo com 20 a 45 palavras. A duração acompanha a locução, com vídeo de pelo menos 10 segundos. Termine exatamente com uma destas frases:
         ${ctas.joinToString(" ou ")}.
         Em nenhuma parte mencione preço, moeda, centavos, parcelas, custo, barato, desconto, porcentagens, oferta relâmpago, promoção imperdível ou cupons. Isso vale para fala, legenda, direção de voz e prompt_visual. Não inclua nem instruções negativas com esses termos no JSON. Use somente especificações técnicas verificáveis fornecidas, sem promessas de saúde nem avaliações inventadas.
-        A legenda tem de citar o nome do produto como ele aparece no anúncio: use as
-        primeiras palavras do título recebido, na mesma ordem e com a mesma grafia.
-        Nunca troque por um nome genérico (ex: se o título é "Organizador Móvel Com 4
-        Prateleiras", não escreva "organizador multiuso"). Sem o nome real a legenda
-        deixa de casar com o produto vinculado no vídeo.
+        Nunca cite notas, estrelas, avaliações, pontuação, rating ou classificação do produto, mesmo quando forem reais ou estiverem nos dados recebidos. Não diga "5 estrelas", "nota 4,9", "bem avaliado" nem equivalentes. Não inclua essas alegações em nenhum campo do JSON.
+        Não leia nem copie o título do anúncio na fala ou na legenda. Use só o nome comum do produto de forma natural, como "essa panela", "esse vestido" ou "essa caixinha de som". Não recite marca, código de modelo, palavras-chave de catálogo ou rótulos como "título do produto". O título recebido serve apenas para identificar internamente o objeto correto.
+        A legenda deve identificar o tipo de produto com uma frase natural, sem exigir as primeiras palavras nem a grafia do título do anúncio.
         Quando o anúncio for um kit ou conjunto com quantidade numérica definida (ex.: Kit 4 ..., 6 unidades), cite essa quantidade exata de forma natural acompanhada de "unidades", "peças" ou da unidade do item (ex.: "4 peças", "4 unidades", "6 copos") TANTO no roteiro (e nas cenas) QUANTO logo na abertura da legenda. Nunca invente outra quantidade nem cite quantidades de atacado da descrição.
         Legenda com até 149 caracteres, zero emojis, frase curta com busca SEO e 2 ou 3 hashtags do nicho.
         Prompt visual em inglês para apresentação fiel do produto, vertical 9:16,

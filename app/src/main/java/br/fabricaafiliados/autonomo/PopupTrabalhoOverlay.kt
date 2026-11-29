@@ -50,11 +50,40 @@ internal class PopupTrabalhoOverlay(
 
     private val main = Handler(Looper.getMainLooper())
     private var view: PilulaTrabalhoView? = null
-    private var visivel = false
+    @Volatile private var visivel = false
+    @Volatile private var ocultoTemporariamente = false
     private var controles: android.widget.LinearLayout? = null
     private var botaoPausa: android.widget.TextView? = null
     private var confirmarParadaAte = 0L
     private var confirmarCancelarAte = 0L
+
+    fun estaVisivel(): Boolean = visivel
+
+    /**
+     * Oculta temporariamente a pílula e os botões laterais sem alterar o estado da pausa
+     * nem remover as janelas, garantindo capturas de tela limpas para visão/comparação.
+     */
+    fun definirOcultoTemporariamente(oculto: Boolean) {
+        executarNaMain {
+            ocultoTemporariamente = oculto
+            val vis = if (oculto) View.INVISIBLE else View.VISIBLE
+            val alfa = if (oculto) 0f else 1f
+            view?.let { v ->
+                if (oculto) v.animate().cancel()
+                else {
+                    v.scaleX = 1f
+                    v.scaleY = 1f
+                    v.translationY = 0f
+                }
+                v.visibility = vis
+                v.alpha = alfa
+            }
+            controles?.let { c ->
+                c.visibility = vis
+                c.alpha = alfa
+            }
+        }
+    }
 
     fun mostrar(titulo: String, subtitulo: String, modo: Modo = Modo.AUTOMACAO) {
         executarNaMain {
@@ -108,14 +137,21 @@ internal class PopupTrabalhoOverlay(
                     )
                 }
                 novaView.iniciarAnimacao()
-                novaView.animate()
-                    .alpha(1f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .translationY(0f)
-                    .setDuration(260L)
-                    .setInterpolator(OvershootInterpolator(1.1f))
-                    .start()
+                if (ocultoTemporariamente) {
+                    novaView.visibility = View.INVISIBLE
+                    novaView.alpha = 0f
+                    controles?.visibility = View.INVISIBLE
+                    controles?.alpha = 0f
+                } else {
+                    novaView.animate()
+                        .alpha(1f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .translationY(0f)
+                        .setDuration(260L)
+                        .setInterpolator(OvershootInterpolator(1.1f))
+                        .start()
+                }
             }.onFailure { e ->
                 FabricaLog.w("PopupTrabalho", "Não foi possível exibir o popup flutuante: ${e.message}")
             }
@@ -133,6 +169,7 @@ internal class PopupTrabalhoOverlay(
 
     fun ocultar() {
         executarNaMain {
+            ocultoTemporariamente = false
             removerControles()
             PausaAutomacao.continuar()
             val atual = view ?: return@executarNaMain

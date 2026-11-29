@@ -109,6 +109,10 @@ substituir uma sessão com erro.
 
 Veja [início manual, lote e revisão visual](docs/fila-manual-e-revisao-visual.md) para detalhes, recuperação e limites.
 
+O [modo Farmação](docs/farmacao.md), na aba **Produtos**, busca pela API Shopee
+ou pelas listas do modo noturno. Permite só separar ou também produzir, com
+limites combináveis de bateria, tempo, quantidade total e por tipo de produto.
+
 ## Macro e confirmação da publicação
 
 Em **Publicação Automática Shopee**, **Escolher macro ativa** seleciona o perfil

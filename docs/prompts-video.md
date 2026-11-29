@@ -1,6 +1,6 @@
 # Direção visual, prompts e duração
 
-Documentação revisada em **24/11/2026**. Os pedidos de vídeo enviados aos apps
+Documentação revisada em **28/11/2026**. Os pedidos de vídeo enviados aos apps
 Google são montados em inglês por `PromptFlow`. O Gemini recebe um único pedido
 de 10s/9:16/720×1280/30 fps; o Google Flow recebe duas cenas de 6s no mesmo
 formato, com cortes secos entre vistas completas das referências.
@@ -11,7 +11,17 @@ A imagem anexada é a única fonte de características visuais. Título e
 `prompt_visual` produzido pela IA de texto não entram como descrição visual no
 pedido enviado ao gerador. No Gemini, o roteiro entra exclusivamente como texto
 a ser falado, junto com a direção de voz; não autoriza inventar detalhes visuais.
-Os nomes do título permanecem na legenda do anúncio para identificar o produto.
+Fala e legenda usam o nome comum de forma natural, como "essa panela". O título
+completo serve à identificação interna e à conferência do carrinho; não deve ser
+lido nem copiado como texto comercial.
+
+Notas, estrelas, avaliações e classificações são proibidas nos roteiros, legendas,
+direção de voz e prompt visual produzido pela IA. A nota da API continua no ranking,
+mas sai da prova social enviada à criação. A validação recusa alegações como
+"5 estrelas", "nota 4,9" e "bem avaliado", além da leitura do título do catálogo.
+Quando a transcrição da voz Gemini está disponível, essas alegações também
+reprovam o áudio e acionam a narração offline do roteiro validado. Pacotes antigos
+com texto incompatível pedem nova preparação, preservando o que já foi gerado.
 
 Na triagem de novas fotos, a IA também atribui adequação de 0 a 100: prioriza o
 modelo/peças do anúncio e uma vista inteira, nítida, reconhecível e com poucos
@@ -82,10 +92,13 @@ CTA do carrinho e a velocidade natural da fala (`tempo = 1.0`).
 Texto e fade são aplicados na montagem (`LegendasAss` e `VideoRenderEngine`):
 
 - Legendas faladas em `Roboto` bold, `94 px`, blocos de até 3 palavras,
-  centralizadas acima do centro (base em `y = 790`, `MarginV = 1130` no canvas
-  `1080×1920`).
-- Fechamento `CONFIRA JÁ` (`96 px`, negrito, centralizado na safe zone em
-  `540,960`) nos últimos 30% do vídeo, seguido de fade-out para preto no final.
+  centralizadas no alto (`Alignment = 8`, `MarginV = 200` no canvas `1080×1920`).
+- Fechamento `CONFIRA JÁ` (`96 px`, negrito, topo central em `540,200`), seguido
+  de fade-out para preto no final. Substitui o último bloco na mesma faixa, sem
+  sobrepor dois textos. A região central fica livre de legendas do editor.
+
+A mudança vale para novas montagens. Textos já queimados em vídeos exportados
+não são reposicionados automaticamente.
 
 ## Música instrumental
 

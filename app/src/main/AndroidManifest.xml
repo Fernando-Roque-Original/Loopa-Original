@@ -67,6 +67,7 @@
         <activity android:name=".LinkNoturnoActivity" android:exported="false" android:excludeFromRecents="true"/>
         <activity android:name=".FlowActivity" android:exported="false"/>
         <activity android:name=".RadarActivity" android:exported="false"/>
+        <activity android:name=".FarmacaoActivity" android:exported="false"/>
         <activity android:name=".AgendaActivity" android:exported="false"/>
         <activity android:name=".MacroEditorActivity" android:exported="false"/>
         <activity android:name=".DespertarAgendaActivity" android:exported="false"
@@ -81,6 +82,7 @@
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/servico_acessibilidade"/>
         </service>
         <service android:name=".MacroRecorderOverlayService" android:exported="false"/>
+        <service android:name=".FarmacaoService" android:exported="false" android:foregroundServiceType="dataSync"/>
         <service android:name=".CalibradorPassosService" android:exported="false"/>
         <service android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync" />

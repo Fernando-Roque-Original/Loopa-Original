@@ -1,6 +1,6 @@
 # Início manual, lote sequencial e revisão visual
 
-Atualizado em **21/11/2026**.
+Atualizado em **28/11/2026**.
 
 ## Receber e começar
 
@@ -9,7 +9,9 @@ anúncio em `AGUARDANDO_INICIO` (**EM ESPERA**). Não extrai fotos, consulta IA,
 abre Gemini/Flow nem monta vídeo até uma ação de início.
 
 - **Começar**, no anúncio: autoriza somente aquele item.
-- **Começar todos em espera**, no painel: autoriza os itens que estão em espera
+- **Começar esta fila**, dentro de uma loja na aba Vídeos: autoriza somente os
+  produtos em espera daquela loja. Outras lojas continuam no estado em que estavam.
+- **Começar todas as lojas em espera**, no painel: autoriza os itens que estão em espera
   naquele momento. Links recebidos depois continuam esperando outro clique.
 - Itens autorizados ficam em `PENDENTE` (**NA FILA**) e seguem do menor ID para
   o maior. A reserva é atômica no Room para impedir início duplicado.
@@ -28,6 +30,28 @@ abre Gemini/Flow nem monta vídeo até uma ação de início.
 `FilaLocal.reservarProxima` coordena o pipeline inteiro, incluindo a espera pelo
 Google. O mutex de `ProducaoWorker`, sozinho, só serializava extração e roteiro;
 ele não garantia uma sequência até o MP4 final.
+
+## Filas por loja e postagem
+
+A aba Vídeos separa **Filas de produção por loja** da **Fila de postagem · vídeos
+concluídos**. A identidade é o `lojaId` do produto, não o nome: lojas com nomes
+iguais têm filas diferentes. Importações anteriores também são agrupadas sem
+migração nem duplicação. Links sem loja identificada ficam em **Produtos avulsos**.
+Cada fila abre e fecha independentemente e tem seu próprio botão de início.
+
+As filas compartilham o executor sequencial do celular. Autorizar várias lojas
+não abre várias automações ao mesmo tempo; preserva FIFO global ou a prioridade
+por comissão configurada. Novos produtos recebidos depois de iniciar uma fila
+continuam em espera até outra autorização explícita.
+
+Itens em preparação, geração, importação ou montagem permanecem na loja. O MP4
+concluído passa para a fila de postagem em `PRONTO`, aguardando conferência; não
+ganha aprovação nem horário automaticamente. Erros sem vídeo permanecem na loja.
+O histórico de vídeos publicados/descartados com hash é preservado mesmo após a
+limpeza da mídia local.
+
+O app não bloqueia mais a preparação por `currentThermalStatus`. A proteção
+térmica do próprio Android continua responsável por limitar o aparelho.
 
 ## Inconsistência: primeira e segunda tentativas
 

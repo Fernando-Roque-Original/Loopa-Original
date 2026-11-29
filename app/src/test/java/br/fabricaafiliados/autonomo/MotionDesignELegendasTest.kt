@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MotionDesignELegendasTest {
-    @Test fun legendasEstiloCortesTemPalavrasMaioresEPosicaoCentralAcimaDoMeio() {
+    @Test fun legendasEFechamentoFicamNaFaixaSuperiorLiberandoOCentro() {
         val ass = LegendasAss.gerar(
             "Organize sua cozinha inteira em segundos com esse suporte prático. Clica no carrinho laranja aqui embaixo",
             centesimosLegenda = 965,
@@ -12,11 +12,12 @@ class MotionDesignELegendasTest {
             centesimosVideo = 1200,
         )
         assertTrue(LegendasAss.TAMANHO_FONTE >= 90)
-        assertTrue("MarginV deve posicionar a legenda acima do centro (y <= 800)", LegendasAss.MARGEM_VERTICAL >= 1100)
+        assertEquals(8, LegendasAss.ALINHAMENTO)
+        assertTrue("Legenda deve começar na faixa superior segura", LegendasAss.MARGEM_VERTICAL in 150..280)
         assertTrue(ass.contains("Style: Default,Roboto,${LegendasAss.TAMANHO_FONTE},"))
         assertTrue(ass.contains(",${LegendasAss.ALINHAMENTO},${LegendasAss.MARGEM_LATERAL},${LegendasAss.MARGEM_LATERAL},${LegendasAss.MARGEM_VERTICAL},1"))
         assertTrue(ass.contains("CONFIRA JÁ"))
-        assertTrue(ass.contains("\\pos(540,960)"))
+        assertTrue(ass.contains("\\pos(540,200)"))
     }
 
     @Test fun agrupamentoCortesMantemBlocosCurtosELegiveis() {

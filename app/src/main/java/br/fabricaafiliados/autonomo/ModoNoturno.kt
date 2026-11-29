@@ -53,6 +53,10 @@ internal object ModoNoturno {
         val dao = FabricaDb.obter(c).dao()
         if (dao.reservarCiclo(CicloNoturno(slot, evidencia = if (ConfigShopeeApi.ativa(c)) "api_catalogo" else null)) == -1L) return
         val cfg = dao.config()
+        if (ModoFarmacao.ativa(c)) {
+            concluir(c, slot, "OCUPADO", "Farmação em andamento; horário noturno pulado.")
+            return
+        }
         val ocupado = dao.producoesAtivas() > 0 || dao.proximaProducao() != null
         if (cfg?.setupCompleto != true || ocupado) {
             concluir(c, slot, if (ocupado) "OCUPADO" else "ERRO", if (ocupado) "Produção anterior em andamento; horário pulado." else "Complete a configuração do aplicativo.")
