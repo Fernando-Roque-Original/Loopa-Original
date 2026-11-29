@@ -1,5 +1,15 @@
 # Testes e validação
 
+## Flow: resultado do grupo já selecionado — 29/11/2026
+
+- Logs dos pedidos 379, 380 e 381 mostraram a mesma falha: “O Flow não mostrou o item 2 do grupo.” Na tela real, a imagem correta já estava aberta com a descrição acessível “2 de 2”, sem controles “Ir para o item”. A abertura agora aceita essa confirmação antes de procurar um seletor; quando precisa selecionar outro item, continua exigindo a confirmação do índice e total exatos.
+- **457 testes JVM aprovados**, sem falhas/erros. APK debug e instrumentado compilados com JDK 17. Regressão cobre confirmação por ImageView não clicável e recusa de índice, total ou visibilidade incorretos.
+- **1 teste de interface aprovado no Redmi Note 8**, usando o projeto de imagem já existente do pedido 381: índice 2 confirmado, seletor ausente e menu de download disponível. Nenhuma geração, download ou publicação solicitado. A primeira tentativa de teste usou o nome do projeto de vídeo (`C1`), inexistente nesse plano; o parâmetro foi corrigido para o projeto de imagem (`IMG`).
+- O teste opt-in passou a ler referências dos registros atuais de Storyboard, mantendo suporte ao arquivo legado. `somenteMenuStoryboard=true` limita a inspeção à abertura da imagem e do menu.
+- APK instalado com SHA-256 igual ao build; preferências, produtos, postagens e nove arquivos dos pedidos 379–381 permaneceram idênticos aos snapshots. Os dois serviços de acessibilidade foram conferidos conectados após os testes.
+- O pedido 378 teve outra recusa, anterior à geração: roteiro fora do limite de palavras. Os filtros de voz continuam ativos. Pedidos com erro foram preservados para retomada explícita em “Iniciar ou retomar geração automática”.
+- Evidências locais em saida/macro-diagnostico-2026-11-29/ (ignorado pelo Git).
+
 ## Diagnóstico e correção da Farmação — 29/11/2026
 
 - A última sessão do aparelho havia concluído com zero produtos. Consulta somente de leitura confirmou 300 ofertas da API, todas com imagens em `cf.shopee.com.br`; esse CDN era rejeitado pelo adaptador. Mesmo ofertas com nota e vendas suficientes ficavam sem foto e saíam do ranking.

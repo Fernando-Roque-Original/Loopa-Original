@@ -894,8 +894,12 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         val indice = RecursosFlow.interpretar(identidade)?.quantidade ?: grupo.quantidade
         tocar(cartao)
         if (grupo.quantidade > 1) {
-            val opcao = esperar("O Flow não mostrou o item $indice do grupo.", 10_000) { RecursosFlow.opcaoItem(it, indice) }
-            tocar(opcao)
+            // Algumas versões abrem diretamente o último resultado e não expõem os
+            // seletores do carrossel. A confirmação “2 de 2” já identifica o item.
+            val opcao = esperar("O Flow não mostrou o item $indice do grupo.", 10_000) {
+                RecursosFlow.itemSelecionado(it, indice, grupo.quantidade) || RecursosFlow.opcaoItem(it, indice)
+            }
+            if (!RecursosFlow.itemSelecionado(opcao, indice, grupo.quantidade)) tocar(opcao)
             esperar("O Flow não confirmou o item $indice do grupo.", 10_000) {
                 RecursosFlow.itemSelecionado(it, indice, grupo.quantidade)
             }

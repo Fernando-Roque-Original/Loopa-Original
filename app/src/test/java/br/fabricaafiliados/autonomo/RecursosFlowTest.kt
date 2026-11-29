@@ -47,6 +47,14 @@ class RecursosFlowTest {
         assertTrue(RecursosFlow.itemSelecionado(no("2 of 3"), 2, 3))
         assertFalse(RecursosFlow.itemSelecionado(no("1 de 2"), 2, 2))
     }
+    @Test fun resultadoAbertoDiretoEhConfirmadoSemExigirImagemClicavel() {
+        val imagem = no("2 de 2").copy(className = "android.widget.ImageView", clickable = false)
+        assertTrue(RecursosFlow.itemSelecionado(imagem, 2, 2))
+        assertFalse(RecursosFlow.opcaoItem(imagem, 2))
+        assertFalse(RecursosFlow.itemSelecionado(imagem, 1, 2))
+        assertFalse(RecursosFlow.itemSelecionado(imagem, 2, 3))
+        assertFalse(RecursosFlow.itemSelecionado(imagem.copy(visible = false), 2, 2))
+    }
 }
 
 class RegistroStoryboardFlowTest {

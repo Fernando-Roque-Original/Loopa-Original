@@ -42,9 +42,24 @@ class FlowStoryboardAgrupadoDeviceTest {
                 ui.projeto(requireNotNull(projeto), criarSeAusente = false)
                 ui.imagens()
                 val id = Regex("^FAB([1-9][0-9]*)-").find(projeto)!!.groupValues[1]
-                val referencia = File(c.filesDir, "flow/$id/referencia-flow-0.txt").readText().trim()
-                val resultado = ui.nos().single { RecursosFlow.valido(it) && RecursosFlow.novo(it.contentDesc, setOf(referencia)) }
+                val pacote = requireNotNull(FlowRepositorio.carregar(c, id.toLong()))
+                val referencias = (RegistroStoryboardStore.obter(c, projeto)?.referenciasAntes
+                    ?: StoryboardStore.obter(c, pacote).referencias).ifEmpty {
+                    setOf(File(c.filesDir, "flow/$id/referencia-flow-0.txt").readText().trim())
+                }
+                val resultado = ui.nos().single { RecursosFlow.valido(it) && RecursosFlow.novo(it.contentDesc, referencias) }
                 assertTrue(RecursosFlow.interpretar(resultado.contentDesc)!!.quantidade >= 2)
+                if (InstrumentationRegistry.getArguments().getString("somenteMenuStoryboard") == "true") {
+                    ui.abrirRecurso(resultado.contentDesc)
+                    val total = RecursosFlow.interpretar(resultado.contentDesc)!!.quantidade
+                    val abertos = ui.nos()
+                    assertTrue(abertos.any { RecursosFlow.itemSelecionado(it, total, total) })
+                    println("STORYBOARD_ITEM_CONFIRMADO indice=$total seletorDisponivel=${abertos.any { RecursosFlow.opcaoItem(it, total) }}")
+                    ui.menuDownloadImagem(projeto, resultado.contentDesc)
+                    assertTrue(ui.nos().any { it.clickable && it.contentDesc in setOf("Baixar", "Download") })
+                    println("STORYBOARD_MENU_OK itemCorreto=true downloadDisponivel=true pedidosEnviados=0")
+                    return@withContext
+                }
                 ui.prepararVideoDeStoryboard("Show the exact referenced product in motion, preserving its real features. No text.", resultado.contentDesc)
                 assertNotNull(ControlesFlow.botaoGerar(ui.nos()))
                 assertTrue(ui.nos().any { it.editable && it.texto.contains("exact referenced product") })
@@ -56,7 +71,7 @@ class FlowStoryboardAgrupadoDeviceTest {
                     android.util.Log.i("StoryboardDevice", "menu_imagem_aberto")
                     val antes = withContext(Dispatchers.IO) { DownloadsImagemStoryboard.listar(c).map { it.id }.toSet() }
                     val registro = ImagemStoryboard(1, PlanoStoryboard(GeradorStoryboard.FLOW, GeradorStoryboard.GEMINI))
-                        .armar(setOf(referencia), System.currentTimeMillis()).receber(resultado.contentDesc)
+                        .armar(referencias, System.currentTimeMillis()).receber(resultado.contentDesc)
                         .baixar(antes, System.currentTimeMillis())
                     android.util.Log.i("StoryboardDevice", "clicando_download_imagem")
                     ui.baixar()
