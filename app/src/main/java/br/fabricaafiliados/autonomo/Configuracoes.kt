@@ -92,7 +92,7 @@ internal object Configuracoes {
         check(prefs(c).edit().putBoolean("legendasWhisperLocalGemini", ativa).commit())
     }
 
-    /** Modo do Google Flow: true = Comercial Cinematográfico (Storyboard 2×3 -> 1 vídeo); false = Clássico (2–3 cenas separadas). */
+    /** Modo do Google Flow: true = Comercial Cinematográfico (1 imagem Storyboard 2×3 -> 3 trechos de vídeo); false = Clássico (2–3 cenas separadas). */
     fun flowComercialStoryboard(c: Context): Boolean =
         prefs(c).getBoolean("flowComercialStoryboard", true)
 

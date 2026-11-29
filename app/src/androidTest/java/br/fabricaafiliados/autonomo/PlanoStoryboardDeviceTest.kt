@@ -84,13 +84,49 @@ class PlanoStoryboardDeviceTest {
                 assertEquals(p, recarregado)
                 assertEquals(plano, recarregado.storyboard)
                 assertEquals(plano.video == GeradorStoryboard.GEMINI, recarregado.vozNoGemini)
-                assertEquals(1, recarregado.prompts.size)
+                assertEquals(if (plano.video == GeradorStoryboard.FLOW) 3 else 1, recarregado.prompts.size)
                 assertTrue(recarregado.promptStoryboard.contains("2"))
+                val sessao = FlowAutoStore.iniciar(c, recarregado)
+                assertEquals(recarregado.prompts.size, sessao.cenas.size)
+                assertEquals(sessao.cenas.size, sessao.cenas.map { it.projeto }.toSet().size)
             }
         } finally {
             pasta.deleteRecursively()
             c.getSharedPreferences("storyboard", 0).edit().clear().commit()
         }
+    }
+
+    @Test fun flowComercialTambemPreparaUmaImagemETresTrechos() = isolado { c ->
+        val p = FlowRepositorio.preparar(c, 987654323L, "Organizador",
+            ConteudoUgc("Veja este organizador. Clica no carrinho.", "Organizador #casa #achados", "Use real photos"),
+            "flow", listOf("flow"), forcarModoComercial = true)
+        assertEquals(PlanoStoryboard(GeradorStoryboard.FLOW, GeradorStoryboard.FLOW), p.storyboard)
+        assertEquals(3, p.prompts.size)
+        assertFalse(p.vozNoGemini)
+        assertEquals(p, FlowRepositorio.carregar(c, p.id))
+        assertEquals(3, FlowAutoStore.iniciar(c, p).cenas.size)
+        assertEquals(FaseImagemStoryboard.PREPARAR, StoryboardStore.obter(c, p).fase)
+        StoryboardStore.salvar(c, p, recibo(p).baixar(emptySet(), 2000))
+        val entrada = File(c.filesDir, "storyboard-teste.png")
+        val bitmap = android.graphics.Bitmap.createBitmap(720, 1280, android.graphics.Bitmap.Config.ARGB_8888)
+        try { entrada.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+        finally { bitmap.recycle() }
+        StoryboardStore.importar(c, p, android.net.Uri.fromFile(entrada))
+        val reciboImagem = StoryboardStore.obter(c, p)
+        val imagem = StoryboardStore.imagemPronta(c, p)
+        for (i in p.prompts.indices) {
+            val sessao = FlowAutoStore.iniciar(c, requireNotNull(FlowRepositorio.carregar(c, p.id)))
+            assertEquals(i, sessao.proximaCena?.indice)
+            assertEquals(imagem, StoryboardStore.imagemPronta(c, p))
+            assertEquals(reciboImagem, StoryboardStore.obter(c, p))
+            // Recibos sintéticos isolados: nenhuma interface remota ou vídeo real é usado.
+            FlowAutoStore.alterar(c, p.id, p.versao) { s -> s.atualizar(s.cenas[i]
+                .armarEnvio(3000L + i).observarResultado("Resultado $i")
+                .armarDownload(4000L + i, emptySet()).observarDownload("content://media/external/video/media/${i + 1}", i + 1L)
+                .concluir(i.toString().repeat(64))) }
+        }
+        assertTrue(FlowAutoStore.iniciar(c, p).concluida)
+        assertEquals(reciboImagem, StoryboardStore.obter(c, p))
     }
 
     @Test fun tresTrechosAprovadosChegamAImagemEVideoEPersistemNaRetomada() {
@@ -115,7 +151,7 @@ class PlanoStoryboardDeviceTest {
                     OrdemGeracao.MOTOR_STORYBOARD, listOf(OrdemGeracao.MOTOR_STORYBOARD), planoStoryboard = plano)
                 val salvo = requireNotNull(FlowRepositorio.carregar(c, id))
                 assertEquals(pacote, salvo)
-                for (pedido in listOf(salvo.promptStoryboard, salvo.prompts.single())) {
+                for (pedido in listOf(salvo.promptStoryboard) + salvo.prompts) {
                     cenas.forEach { assertTrue(pedido.contains(it.texto)); assertTrue(pedido.contains(it.clima!!)) }
                     assertTrue(pedido.contains("1-2 HOOK"))
                     assertTrue(pedido.contains("3-5 DETAIL"))

@@ -356,13 +356,13 @@ class PainelActivity : Tela() {
         }
         cardHero.textoMuted("Em todos os níveis o produto continua copiado das fotos reais e passa pela análise visual. Equilibrado e Criativo mudam câmera, enquadramento e cenário; a montagem local não muda.")
         fun rotuloModoFlow(): String =
-            if (Configuracoes.flowComercialStoryboard(this)) "🎬 Modo Flow: Comercial (Storyboard 6 cenas → 1 vídeo)"
+            if (Configuracoes.flowComercialStoryboard(this)) "🎬 Modo Flow: Comercial (1 imagem Storyboard → 3 trechos)"
             else "🎞 Modo Flow: Clássico (2–3 cenas separadas)"
         val botaoModoFlow = cardHero.botaoSecundario(rotuloModoFlow()) { }
         botaoModoFlow.setOnClickListener {
             val comercialAtual = Configuracoes.flowComercialStoryboard(this)
             val opcoes = arrayOf(
-                "🎬 Flow Comercial (Storyboard 6 cenas → 1 vídeo)",
+                "🎬 Flow Comercial (1 imagem Storyboard → 3 trechos)",
                 "🎞 Flow Clássico (2–3 cenas separadas)",
             )
             AlertDialog.Builder(this)
@@ -373,7 +373,7 @@ class PainelActivity : Tela() {
                     botaoModoFlow.text = rotuloModoFlow()
                     dialogo.dismiss()
                     aviso(
-                        if (novoComercial) "Flow Comercial ativado: gera Storyboard 2×3 e anima em 1 vídeo multi-cena."
+                        if (novoComercial) "Flow Comercial ativado: gera uma imagem Storyboard 2×3 e três trechos de vídeo para a montagem."
                         else "Flow Clássico ativado: gera 2–3 cenas separadas."
                     )
                 }

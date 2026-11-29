@@ -105,7 +105,8 @@ internal object OrdemGeracao {
             try {
                 val motivo = motivoIndisponivel(svc, pacote.motor)
                 check(motivo == null) { motivo.orEmpty() }
-                when (pacote.motor) {
+                if (pacote.storyboard != null) StoryboardAutomatico.executar(svc, id)
+                else when (pacote.motor) {
                     MOTOR_STORYBOARD -> StoryboardAutomatico.executar(svc, id)
                     "gemini", MOTOR_LOCAL_GEMINI -> GeminiAutomatico.executar(svc, id)
                     "local" -> FlowRepositorio.montar(svc, id)
@@ -135,7 +136,7 @@ internal object OrdemGeracao {
     }
 
     internal suspend fun alternar(c: Context, dao: FabricaDao, pacote: PacoteFlow, motivo: String): PacoteFlow? {
-        if (pacote.storyboard != null) return null // A combinação escolhida permanece fixa, inclusive após falha.
+        if (pacote.motor == MOTOR_STORYBOARD) return null // A combinação escolhida permanece fixa, inclusive após falha.
         val id = pacote.id
         val desat = FlowRepositorio.desativados(c)
         val especifico = dao.postagem(id)?.metodoGeracao
@@ -192,7 +193,7 @@ internal object OrdemGeracao {
         val item = dao.postagem(id) ?: return null
         if (item.estado != Estado.AGUARDANDO_FLOW.name) return null
         val pacote = FlowRepositorio.carregar(c, id) ?: return null
-        if (pacote.storyboard != null && forcarMotor == null) return pacote
+        if (pacote.motor == MOTOR_STORYBOARD && forcarMotor == null) return pacote
         val motorAtualDesativado = !FlowRepositorio.ativo(c, pacote.motor)
         val especificoDesativado = item.metodoGeracao != null && !FlowRepositorio.ativo(c, item.metodoGeracao)
         if (item.metodoGeracao != null && !especificoDesativado && forcarMotor == null) return pacote

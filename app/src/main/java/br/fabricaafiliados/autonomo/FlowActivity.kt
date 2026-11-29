@@ -51,7 +51,7 @@ class FlowActivity : Tela() {
         val qtdCenas = pacoteAtual?.prompts?.size ?: 2
         val flowComercial = pacoteAtual?.modoComercialStoryboard == true
         raiz.textoMuted(when {
-            pacoteAtual?.storyboard != null -> "Storyboard · ${pacoteAtual.storyboard.resumo} · imagem 2×3 → vídeo 9:16"
+            pacoteAtual?.storyboard != null -> "Storyboard · ${pacoteAtual.storyboard.resumo} · 1 imagem 2×3 → $qtdCenas ${if (qtdCenas == 1) "vídeo" else "trechos de vídeo"} · 9:16"
             localGemini -> "$nomeMotor · fotos reais do anúncio percorrendo no fundo + voz do Gemini"
             gemini -> "$nomeMotor · 1 vídeo de 10 segundos · 9:16"
             local -> "$nomeMotor · Motion design local (fotos reais) com voz e legendas"
@@ -61,7 +61,7 @@ class FlowActivity : Tela() {
         if (!gemini && !local && pacoteAtual?.storyboard == null) {
             val comercialPadrao = Configuracoes.flowComercialStoryboard(this)
             raiz.botaoSecundario(
-                if (comercialPadrao) "🎬 Padrão Flow: Comercial (Storyboard 6 cenas → 1 vídeo) · tocar p/ mudar"
+                if (comercialPadrao) "🎬 Padrão Flow: Comercial (1 imagem Storyboard → 3 trechos) · tocar p/ mudar"
                 else "🎞 Padrão Flow: Clássico (2–3 cenas separadas) · tocar p/ mudar"
             ) {
                 val novo = !Configuracoes.flowComercialStoryboard(this)
@@ -90,7 +90,7 @@ class FlowActivity : Tela() {
         raiz.texto(if (local) "Montando o vídeo com motion design local, fotos do produto, voz e legendas."
             else if (jaTemClipePronto) "O vídeo do $nomeMotor já foi baixado e está preservado. Toque abaixo para montar a versão final."
             else if (executando) "O app está operando o $nomeMotor. Deixe o celular desbloqueado e aguarde."
-            else if (pacoteAtual?.storyboard != null) "O app salva a imagem do Storyboard e usa somente ela para gerar o vídeo. A imagem pronta será reaproveitada ao retomar."
+            else if (pacoteAtual?.storyboard != null) "O app salva uma única imagem do Storyboard e usa a mesma imagem para gerar $qtdCenas ${if (qtdCenas == 1) "vídeo" else "trechos"} no ${pacoteAtual.storyboard.video.titulo}. A imagem pronta será reaproveitada ao retomar."
             else "O app anexa a foto, gera e baixa ${if (gemini) "um vídeo de 10s no Gemini" else "$qtdCenas cenas de 6s no Flow"} e monta o vídeo final. Deixe o celular desbloqueado e a conta conectada.")
         pacoteAtual?.ordem?.takeIf { it.isNotEmpty() }?.let { ordem ->
             raiz.textoMuted("Ordem deste vídeo: " + ordem.joinToString(" → ", transform = OrdemGeracao::nome))

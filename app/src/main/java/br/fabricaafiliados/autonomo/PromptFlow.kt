@@ -64,7 +64,7 @@ internal object PromptFlow {
     fun storyboardComercial(produto: String, visual: String, roteiro: String = "", cenas: List<CenaNarracao> = emptyList(), nivel: NivelCriatividade = FIEL, roupaComModelo: Boolean = false): String {
         validar(produto, roteiro)
         return listOf(
-            "Create a single vertical 9:16 photorealistic UGC commercial storyboard arranged in a clean 2x3 grid (2 columns, 3 rows, 6 distinct editorial panels).",
+            "Create a single vertical 9:16 photorealistic UGC commercial storyboard arranged in a clean 2x3 grid (2 columns, 3 rows, 6 distinct editorial panels). Deliver exactly ONE image containing all six panels, never separate image files.",
             regras(nivel, roupaComModelo),
             "Panel 1: HOOK, complete recognizable product from the strongest matching reference. Panel 2: reinforce that hook with simple hand interaction or the same adult wearing the garment. Panel 3: DETAIL, a medium composition from reference 2 when compatible. Panel 4: another supported composition from reference 3 when compatible, never invent another side. Panel 5: reinforce the visible feature and everyday purpose. Panel 6: CLOSING, complete aligned product, stable and uncluttered. Only use photographed views. With one photo, reuse its framing with safe hand and composition changes. No texture close-ups.",
             StoryboardUgc.contexto(roteiro, cenas),
@@ -95,6 +95,25 @@ internal object PromptFlow {
         val semFalaDuplicada = base.replace(StoryboardUgc.contexto(roteiro, cenas),
             "EDITORIAL SEQUENCE: 1-2 HOOK, 3-5 DETAIL, 6 CLOSING. Delivery beats: $climas. Photos remain the sole visual evidence. Never draw this narration as text.")
         return semFalaDuplicada.replace("Silent commercial video (no speech, music or sound effects; voice-over is added in post).", audioGemini(roteiro, direcaoVoz, nivel))
+    }
+
+    /** Flow recebe três pedidos independentes; todos usam a mesma imagem 2×3 já salva. */
+    fun videosStoryboardFlow(produto: String, visual: String, roteiro: String, cenas: List<CenaNarracao> = emptyList(), nivel: NivelCriatividade = FIEL, roupaComModelo: Boolean = false): List<String> {
+        require(visual.isNotBlank() && roteiro.isNotBlank())
+        validar(produto, roteiro)
+        val partes = listOf(
+            "HOOK: animate ONLY panels 1-2. Show the complete recognizable product immediately, no fade-in. Reinforce the hook with safe natural movement. Keep the opening action within the first 1.5 seconds.",
+            "DETAIL: animate ONLY panels 3-5 in their order. Use purposeful cuts between supported photographed views, no texture zoom or invented operation.",
+            "CLOSING: animate ONLY panel 6. Align the complete product and hold a stable uncluttered composition for the closing call to action.",
+        )
+        val contexto = StoryboardUgc.contexto(roteiro, cenas)
+        return partes.mapIndexed { i, parte -> listOf(
+            "Create a single 6-second vertical 9:16 photorealistic UGC product video, 720x1280, 30 fps, scene ${i + 1} of 3, from the attached 2x3 storyboard image.",
+            "This is one separate clip for a later edit, not the entire commercial. Use the SAME supplied storyboard; do not generate another storyboard image. Render one full-frame shot at a time, never the grid, borders or panel labels.",
+            regras(nivel, roupaComModelo), parte, contexto,
+            "Silent commercial video (no speech, music or sound effects; one continuous voice-over is added in post). Animate simple real actions, not a static slideshow. No generated text or fade.",
+            negativo(roupaComModelo),
+        ).joinToString("\n") }
     }
 
     fun corrigir(prompt: String, motivos: List<String>, nivel: NivelCriatividade = FIEL): String {

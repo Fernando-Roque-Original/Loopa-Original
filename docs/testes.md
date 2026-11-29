@@ -1,5 +1,12 @@
 # Testes e validação
 
+## Storyboard único, vídeo conforme o gerador — 29/11/2026
+
+- O Storyboard continua sendo uma única imagem vertical 2×3. Vídeo no Gemini conserva um pedido único com voz; vídeo no Flow passa a três pedidos de 6 segundos (gancho, detalhe e fechamento), todos usando a mesma imagem salva. O Flow Comercial também compartilha essa imagem entre os três trechos. A montagem final permanece com 10 segundos e uma narração contínua.
+- **469 testes JVM aprovados**, sem falhas, erros ou testes ignorados. A regressão verifica os painéis de cada trecho, a conservação do vídeo único com voz no Gemini, a serialização dos novos pacotes e a leitura dos pacotes antigos sem alterar pedidos já preparados.
+- **6 testes isolados no Redmi Note 8 aprovados** (`PlanoStoryboardDeviceTest`), cobrindo as quatro combinações, os três recibos de vídeo no Flow, um recibo no Gemini e o reaproveitamento da mesma imagem/recibo ao retomar cada trecho. O teste usa arquivos sintéticos e preferências isoladas, sem solicitar geração remota.
+- APK instalado com SHA-256 igual ao build. Os 247 produtos e as 247 postagens permaneceram idênticos à cópia anterior à instalação e aos testes. Evidências locais ignoradas pelo Git: `saida/storyboard-flow-partes-2026-11-29/`.
+
 ## Narração deve anunciar o produto — 29/11/2026
 
 - O usuário identificou que o pedido 381 mostrava perfume, mas a fala valorizava a penteadeira. A auditoria anterior comprovava fidelidade da voz ao roteiro, sem comprovar que esse roteiro identificava o produto. O texto antigo dizia “Esse frasco facetado…” e não mencionava perfume. “Deo Parfum” era reduzido a “Deo”, termo curto demais para a checagem de identificação.

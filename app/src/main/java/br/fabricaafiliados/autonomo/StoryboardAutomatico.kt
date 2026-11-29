@@ -42,7 +42,7 @@ internal object StoryboardAutomatico {
         }
         conferir()
         exigirProvedor(svc, plano.video)
-        svc.atualizarPopupTrabalho("Storyboard · Etapa 2/2 · Vídeo no ${plano.video.titulo} · Imagem salva")
+        svc.atualizarPopupTrabalho("Storyboard · Etapa 2/2 · ${pacote.prompts.size} ${if (pacote.prompts.size == 1) "vídeo" else "trechos"} no ${plano.video.titulo} · Imagem salva")
         when (plano.video) {
             GeradorStoryboard.FLOW -> FlowAutomatico.executar(svc, id)
             GeradorStoryboard.GEMINI -> GeminiAutomatico.executar(svc, id)

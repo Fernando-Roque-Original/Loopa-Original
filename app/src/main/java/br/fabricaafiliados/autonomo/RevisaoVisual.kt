@@ -32,7 +32,7 @@ internal object RevisaoVisual {
     }
 
     internal suspend fun encaminhar(c: Context, db: FabricaDb, pacote: PacoteFlow, parecer: ParecerVideoProduto): PacoteFlow = db.withTransaction {
-        val acao = decidir(parecer, pacote.correcoesVisuais, pacote.storyboard != null)
+        val acao = decidir(parecer, pacote.correcoesVisuais, pacote.motor == OrdemGeracao.MOTOR_STORYBOARD)
         require(acao in setOf(AcaoRevisaoVisual.REPETIR, AcaoRevisaoVisual.LOCAL))
         val dao = db.dao()
         val item = requireNotNull(dao.postagem(pacote.id))

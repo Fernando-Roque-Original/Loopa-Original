@@ -86,7 +86,7 @@ internal object FlowAutomatico {
             while (!sessao.concluida) {
                 conferir()
                 val cena = sessao.proximaCena ?: error("Sessão cancelada.")
-                val rotuloCena = if (pacote.modoComercialStoryboard) "Flow Comercial" else "Cena ${cena.indice + 1}/${sessao.cenas.size}"
+                val rotuloCena = "${if (pacote.modoComercialStoryboard) "Flow Comercial · " else ""}Cena ${cena.indice + 1}/${sessao.cenas.size}"
                 val (arquivoRefCena, arquivoStoryboardDesc) = withContext(Dispatchers.IO) {
                     CacheRecursosFlow.arquivo(pastaFlow, "referencia-flow", cena.projeto, cena.indice, pacote.versao, cena.falhas.isEmpty()) to
                         CacheRecursosFlow.arquivo(pastaFlow, "storyboard-desc", cena.projeto, cena.indice, pacote.versao, cena.falhas.isEmpty())
@@ -124,7 +124,7 @@ internal object FlowAutomatico {
                                 withContext(Dispatchers.IO) { arquivoRefCena.writeText(refAtual.contentDesc) }
                             }
 
-                            if (pacote.modoComercialStoryboard && pacote.promptStoryboard.isNotBlank()) {
+                            if (pacote.storyboard == null && pacote.modoComercialStoryboard && pacote.promptStoryboard.isNotBlank()) {
                                 var registro = withContext(Dispatchers.IO) { RegistroStoryboardStore.obter(svc, cena.projeto) }
                                 var storyboardDesc = registro?.resultado ?: withContext(Dispatchers.IO) {
                                     arquivoStoryboardDesc.takeIf(File::isFile)?.readText()?.trim()?.takeIf(String::isNotBlank)

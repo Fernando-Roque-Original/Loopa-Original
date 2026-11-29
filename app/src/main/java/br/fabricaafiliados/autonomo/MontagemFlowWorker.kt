@@ -94,7 +94,7 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             // então não há necessidade de reprovar quadros visuais do Gemini.
             val parecer = if (pacote.motor == "local" || ehLocalGemini) null else
                 AnaliseVideoProduto.conferirClipes(c, clipesBrutos, referencias, tituloProduto)
-            val semFallbackLocal = pacote.storyboard != null || item.metodoGeracao != null || !FlowRepositorio.ativo(c, "local")
+            val semFallbackLocal = pacote.motor == OrdemGeracao.MOTOR_STORYBOARD || item.metodoGeracao != null || !FlowRepositorio.ativo(c, "local")
             val acaoRevisao = parecer?.let { RevisaoVisual.decidir(it, pacote.correcoesVisuais, semFallbackLocal) }
 
             val seguirSemAnaliseIa = acaoRevisao == AcaoRevisaoVisual.AGUARDAR_ANALISE &&

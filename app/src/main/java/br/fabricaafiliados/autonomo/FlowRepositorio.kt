@@ -115,9 +115,12 @@ internal object FlowRepositorio {
         val motorCarregado = o.optString("motor", "flow")
         val modoComercial = o.optBoolean("modo_comercial_storyboard", false)
         val storyboard = o.optJSONObject("storyboard")?.let(PlanoStoryboard::de)
-        require((motorCarregado == OrdemGeracao.MOTOR_STORYBOARD) == (storyboard != null))
+        require(motorCarregado != OrdemGeracao.MOTOR_STORYBOARD || storyboard != null)
+        require(storyboard == null || motorCarregado == OrdemGeracao.MOTOR_STORYBOARD ||
+            (motorCarregado == "flow" && modoComercial && storyboard == PlanoStoryboard(GeradorStoryboard.FLOW, GeradorStoryboard.FLOW)))
         require(
             when {
+                storyboard?.video == GeradorStoryboard.FLOW -> a.length() in listOf(1, 3) // Compatibilidade com pedidos antigos.
                 storyboard != null || OrdemGeracao.usaGemini(motorCarregado) -> a.length() == 1
                 modoComercial -> a.length() == 1
                 else -> a.length() in 2..3
@@ -164,9 +167,13 @@ internal object FlowRepositorio {
         nivelCriatividade: NivelCriatividade = Configuracoes.nivelCriatividade(c),
         roupaComModelo: Boolean = motor == OrdemGeracao.MOTOR_STORYBOARD && DirecaoComercial.roupa(produto),
     ): PacoteFlow = synchronized(trava) {
-        val plano = if (motor == OrdemGeracao.MOTOR_STORYBOARD) planoStoryboard ?: PlanoStoryboard.configurado(c) else null
-        val gemini = OrdemGeracao.usaGemini(motor) || plano?.video == GeradorStoryboard.GEMINI
         val comercialStoryboard = motor == "flow" && (forcarModoComercial ?: Configuracoes.flowComercialStoryboard(c))
+        val plano = when {
+            motor == OrdemGeracao.MOTOR_STORYBOARD -> planoStoryboard ?: PlanoStoryboard.configurado(c)
+            comercialStoryboard -> PlanoStoryboard(GeradorStoryboard.FLOW, GeradorStoryboard.FLOW)
+            else -> null
+        }
+        val gemini = OrdemGeracao.usaGemini(motor) || plano?.video == GeradorStoryboard.GEMINI
         val correcoesPrompt = if (aplicarCorrecoesNoPrompt) correcoesVisuais else emptyList()
         // Retomadas podem reconstruir ConteudoUgc sem cenas; recupere o plano do mesmo texto.
         val cenasStoryboard = if (comercialStoryboard || plano != null) conteudo.cenas.ifEmpty {
@@ -178,9 +185,9 @@ internal object FlowRepositorio {
             PromptFlow.corrigir(PromptFlow.storyboardComercial(produto, conteudo.promptVisual, conteudo.roteiro, cenasStoryboard, nivel, roupaComModelo), correcoesPrompt, nivel)
         } else ""
         val promptsBase = when {
+            plano?.video == GeradorStoryboard.FLOW -> PromptFlow.videosStoryboardFlow(produto, conteudo.promptVisual, conteudo.roteiro, cenasStoryboard, nivel, roupaComModelo)
             plano != null -> listOf(PromptFlow.videoStoryboard(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz, plano.video, cenasStoryboard, nivel, roupaComModelo))
             gemini -> listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz, nivel))
-            comercialStoryboard -> listOf(PromptFlow.videoComercialStoryboard(produto, conteudo.promptVisual, conteudo.roteiro, cenas = cenasStoryboard, nivel = nivel, roupaComModelo = roupaComModelo))
             else -> PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro, quantidadeCenas = quantidadeCenasFlow, nivel = nivel)
         }
         if (nivel != NivelCriatividade.FIEL) FabricaLog.i("FlowRepositorio", "Pacote $id com nível de criatividade ${nivel.name}.")
