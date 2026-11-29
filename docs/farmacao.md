@@ -40,6 +40,11 @@ Revisão de seleção em **29/11/2026**:
 - O ranking da API rejeita arrays de fotos vazios, inválidos ou sem uma URL de
   imagem aceita pelo adaptador Shopee, além de nota/comissão/preço não finitos.
   O método de geração também é validado antes de iniciar a sessão.
+- Corrigida a aceitação de fotos HTTPS do CDN `cf.shopee.com.br`: o catálogo real
+  devolvia esse endereço, mas o adaptador descartava suas imagens, fazendo
+  sessões encerrarem sem candidatos. O domínio exato passou a ser aceito;
+  HTTP, credenciais na URL, portas alternativas e domínios parecidos continuam
+  recusados. Os filtros de qualidade e comissão permanecem iguais.
 
 Essas mudanças não migram os tipos dos produtos já separados. A classificação
 por título e o ranking continuam heurísticos. A diversidade depende dos

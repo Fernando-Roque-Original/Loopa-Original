@@ -6,6 +6,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ShopeeGraphqlTest {
+    @Test fun aceitaCdnDaShopeeSemAceitarDominiosParecidosOuCredenciaisNaUrl() {
+        assertTrue(ShopeeGraphql.imagemValida("https://cf.shopee.com.br/file/foto"))
+        for (url in listOf("http://cf.shopee.com.br/file/foto", "https://cf.shopee.com.br.evil.test/file/foto",
+            "https://evilcf.shopee.com.br/file/foto", "https://cf.shopee.com.br@evil.test/file/foto",
+            "https://usuario@cf.shopee.com.br/file/foto", "https://cf.shopee.com.br:8080/file/foto")) {
+            assertFalse(url, ShopeeGraphql.imagemValida(url))
+        }
+    }
+
     @Test fun assinaturaUsaBytesExatosEHexMinusculo() {
         // Vetor sintético; não usa nenhuma credencial de conta.
         val id = 7.toString(); val secret = "fixture"

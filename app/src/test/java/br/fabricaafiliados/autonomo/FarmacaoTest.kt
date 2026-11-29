@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FarmacaoTest {
+    @Test fun fotoDoCdnOficialSobreviveAoParseEPermiteSelecionarOProduto() {
+        val dados = org.json.JSONObject("""{"productOfferV2":{"nodes":[{
+            "itemId":"200","shopId":"100","productName":"Panela inox",
+            "commissionRate":"0.15","priceMin":"50","priceMax":"50",
+            "sales":500,"ratingStar":"4.9","imageUrl":"https://cf.shopee.com.br/file/foto"
+        }]}}""")
+        val api = CatalogoTeste().also { it.oferta = ShopeeGraphql.ofertas(dados).single() }
+        val selecionado = CatalogoFarmacao.buscar(api, ConfigFarmacao(), emptyMap(), emptySet(), 1, 0.0,
+            1_800_000_000_000L) {}.single()
+        assertEquals("200", selecionado.produto.itemId)
+        assertTrue(selecionado.produto.imagens.contains("https://cf.shopee.com.br/file/foto"))
+        assertNotNull(CatalogoFarmacao.revalidar(api, selecionado, ConfigFarmacao(), emptyMap(), 0.0,
+            1_800_000_000_000L) {})
+    }
+
     private fun produto(id: String = "1", titulo: String = "Panela de inox para cozinha") = Produto(
         origem = "https://shopee.com.br/product/100/$id", lojaId = "100", itemId = id, titulo = titulo,
         imagens = "[\"https://down-br.img.susercontent.com/file/foto\"]", vendas = 500, nota = 4.9,

@@ -300,7 +300,8 @@ internal object ShopeeGraphql {
     fun imagemValida(url: String): Boolean = runCatching {
         val u = URI(url)
         u.scheme == "https" && u.userInfo == null && u.port in setOf(-1, 443) &&
-            (u.host?.endsWith(".susercontent.com") == true || u.host?.endsWith(".shopeemobile.com") == true || u.host == "shopee.com.br")
+            (u.host?.endsWith(".susercontent.com") == true || u.host?.endsWith(".shopeemobile.com") == true ||
+                u.host in setOf("shopee.com.br", "cf.shopee.com.br"))
     }.getOrDefault(false)
     private fun JSONObject.texto(k: String): String? = opt(k)?.takeUnless { it == JSONObject.NULL }?.toString()?.takeIf(String::isNotBlank)
     private fun JSONObject.decimal(k: String): Double? = texto(k)?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }

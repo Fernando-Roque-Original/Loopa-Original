@@ -1,5 +1,14 @@
 # Testes e validação
 
+## Diagnóstico e correção da Farmação — 29/11/2026
+
+- A última sessão do aparelho havia concluído com zero produtos. Consulta somente de leitura confirmou 300 ofertas da API, todas com imagens em `cf.shopee.com.br`; esse CDN era rejeitado pelo adaptador. Mesmo ofertas com nota e vendas suficientes ficavam sem foto e saíam do ranking.
+- Dois testes de regressão reproduziram a falha antes da correção: aceitação do CDN exato com recusa de URLs adulteradas e passagem da oferta pelo parse, seleção e revalidação. Após o ajuste, **456 testes JVM aprovados**, zero falhas/erros; APK debug e instrumentado compilados com JDK 17.
+- **9 testes aprovados no Redmi Note 8**: oito casos isolados da Farmação (inserção nos dois modos, deduplicação, cotas concorrentes, diversidade por sessão, pausa/retomada e recusa de resultados atrasados) e diagnóstico opt-in do catálogo real, somente leitura.
+- Na consulta após a correção, 300 ofertas foram lidas, com 36 ocorrências elegíveis no filtro inicial; a busca devolveu candidatos nas três páginas e a primeira oferta selecionada passou pela revalidação por loja/item. As consultas são amostras de um catálogo variável, não uma garantia de disponibilidade futura ou um teste de geração completa.
+- APK corrigido instalado e SHA-256 comparado com o build local. Todas as preferências, produtos e postagens permaneceram idênticos ao snapshot anterior. Acessibilidades Loopa e TTokMachine conectadas, sem serviços em falha.
+- Nenhuma sessão real foi iniciada, nenhum produto enfileirado e nenhum vídeo gerado/publicado. Diagnóstico do catálogo requer `diagnosticarFarmacao=true`; sem essa opção, o caso é ignorado. Evidências locais: saida/farmacao-diagnostico-2026-11-29/ (ignorado pelo Git).
+
 ## Capa configurável — 29/11/2026
 
 - **454 testes JVM aprovados**, sem falhas ou erros. APK debug e instrumentado compilados com JDK 17.
