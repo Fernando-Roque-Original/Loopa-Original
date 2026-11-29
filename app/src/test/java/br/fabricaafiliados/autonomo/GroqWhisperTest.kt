@@ -87,7 +87,7 @@ class GroqWhisperTest {
         assertFalse(parecerCortado.ctaDetectado)
     }
 
-    @Test fun calculaCorteDeSilencioMortoEGeraLegendasSincronizadasPorPalavra() {
+    @Test fun cortaApenasSilencioInicialEGeraLegendasSincronizadasPorPalavra() {
         val palavras = listOf(
             PalavraWhisper("Olha", 0.80, 1.05),
             PalavraWhisper("esse", 1.08, 1.28),
@@ -100,7 +100,7 @@ class GroqWhisperTest {
         val janela = LegendasWhisper.calcularJanelaCorteSilencio(palavras, duracaoOriginalSeg = 5.0)
         assertNotNull(janela)
         assertEquals(0.72, janela!!.inicioCorteSeg, 0.001)
-        assertEquals(3.84, janela.fimCorteSeg, 0.001)
+        assertEquals(5.0, janela.fimCorteSeg, 0.001)
 
         // Sem silêncio morto relevante -> não precisa cortar
         val semSilencio = LegendasWhisper.calcularJanelaCorteSilencio(
@@ -108,6 +108,9 @@ class GroqWhisperTest {
             duracaoOriginalSeg = 3.0,
         )
         assertNull(semSilencio)
+        // Fala imediata com descanso longo no final: não há nada para cortar.
+        assertNull(LegendasWhisper.calcularJanelaCorteSilencio(
+            listOf(PalavraWhisper("Clica", 0.05, 0.30), PalavraWhisper("carrinho", 1.50, 2.0)), 12.0))
 
         val cues = LegendasWhisper.gerarCuesPorPalavras(palavras, deslocamentoCorteSeg = janela.inicioCorteSeg, maxCentVideo = 400)
         assertTrue(cues.size >= 2)

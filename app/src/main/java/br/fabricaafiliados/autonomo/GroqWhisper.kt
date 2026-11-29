@@ -281,7 +281,7 @@ internal object AuditoriaVozGemini {
 }
 
 /**
- * Regras puras para corte de silêncio morto no início/fim e geração de cues de legenda
+ * Regras puras para corte de silêncio inicial e geração de cues de legenda
  * sincronizados nos timestamps palavra-por-palavra do Groq Whisper.
  */
 internal object LegendasWhisper {
@@ -289,17 +289,12 @@ internal object LegendasWhisper {
         palavras: List<PalavraWhisper>,
         duracaoOriginalSeg: Double,
         margemInicioSeg: Double = 0.08,
-        margemFimSeg: Double = 0.14,
     ): JanelaFalaWhisper? {
         if (palavras.isEmpty() || !duracaoOriginalSeg.isFinite() || duracaoOriginalSeg <= 1.5) return null
         val inicio = (palavras.first().inicioSeg - margemInicioSeg).coerceIn(0.0, duracaoOriginalSeg)
-        val fim = (palavras.last().fimSeg + margemFimSeg).coerceIn(inicio, duracaoOriginalSeg)
-        val duracaoUtil = fim - inicio
-        if (duracaoUtil < 1.5) return null
-        val silencioInicio = inicio
-        val silencioFim = duracaoOriginalSeg - fim
-        if (silencioInicio < 0.15 && silencioFim < 0.25) return null
-        return JanelaFalaWhisper(inicioCorteSeg = inicio, fimCorteSeg = fim)
+        // A saída deve conservar todo o descanso depois do CTA, mesmo quando longo.
+        if (duracaoOriginalSeg - inicio < 1.5 || inicio < 0.15) return null
+        return JanelaFalaWhisper(inicioCorteSeg = inicio, fimCorteSeg = duracaoOriginalSeg)
     }
 
     fun gerarCuesPorPalavras(

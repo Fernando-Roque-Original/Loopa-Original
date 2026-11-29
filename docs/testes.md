@@ -1,5 +1,55 @@
 # Testes e validação
 
+## Storyboard com fala UGC e silêncio final — 29/11/2026
+
+- **432 testes JVM aprovados**, zero falhas/erros; APK debug e instrumentado
+  compilados com JDK 17. Atualização instalada no Redmi Note 8; SHA-256 do APK
+  instalado igual ao arquivo local.
+- **8 casos instrumentados aprovados**: `PlanoStoryboardDeviceTest` (2),
+  `SilencioFinalDeviceTest` (3), `GeminiPacoteDeviceTest` (1),
+  `AudioGeminiDeviceTest` (1) e
+  `RenderDeviceTest#codificaH264EAacComMídiaSintética` (1). O teste do Flow comum
+  precisou explicitar `forcarModoComercial=false`, pois Storyboard é o padrão;
+  a repetição isolada desse caso passou. O clipe sintético da preservação de
+  áudio passou a ter 5s para respeitar o mínimo de 4s aceito pelo importador.
+- As quatro combinações de imagem/vídeo preservaram os três trechos e seus
+  climas nos prompts salvos, inclusive na recuperação de cenas do arquivo de
+  narração do mesmo roteiro. Textos divergentes são recusados na JVM.
+- Medição no MP4 final, após decodificação do áudio:
+
+| Caminho | Duração do MP4 | Fim da fala/sinal | Silêncio final conservado |
+| --- | --- | --- | --- |
+| Voz externa com Whisper | 12,233s | 8,14s | 4,063s |
+| Voz externa sem Whisper | 12,133s | 8,02s | 4,055s |
+| Voz offline por trechos | 13,269s | 8,18s | 5,089s |
+
+Os testes usam sinal sintético conhecido para distinguir fala e silêncio.
+Também conferem a remoção do início mudo, a fala inteira e a compactação das
+pausas intermediárias. A imagem e a legenda superior foram inspecionadas no
+quadro extraído; isso não avalia a qualidade de uma nova geração Google.
+
+Produtos e postagens (**242 cada**), macros (**5**) e passos (**95**) ficaram
+idênticos, campo a campo, antes/depois. Configuração e agenda original foram
+restauradas. Acessibilidade Loopa vinculada, sem serviços em ligação ou crash,
+preservando o serviço do outro app. O painel foi conferido com agenda ativa.
+Nenhuma publicação ou geração remota foi usada como teste.
+
+Evidências locais ignoradas pelo Git: `saida/ugc-storyboard-2026-11-29/`.
+
+## Roteiro UGC baseado no método anterior — 29/11/2026
+
+- **429 testes JVM aprovados**, zero falhas/erros; `:app:assembleDebug` concluído
+  com JDK 17. A suíte inclui validação editorial só para conteúdo novo, CTA curto,
+  integridade dos três trechos, quantidade do kit, recusa de certos clichês e
+  depoimentos, limite de palavras e compatibilidade dos pacotes antigos.
+- Gemini direto e Gemini com storyboard compartilham a direção conversacional
+  e a exigência de preservar a fala inteira. Os testes também verificam que o
+  storyboard não injeta marcas/título ou descrições livres no pedido visual,
+  usa vistas fotografadas e distribui os painéis entre gancho, detalhe e fechamento.
+- Esta validação não instalou o app no celular nem solicitou geração remota.
+  A qualidade da locução e da imagem precisa ser conferida em produção nova;
+  as regras não regeneram vídeos ou pacotes existentes.
+
 ## Farmação, legendas superiores e fala natural — 28/11/2026
 
 - **419 testes JVM** aprovados, zero falhas/erros; APK debug e instrumentado

@@ -59,7 +59,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
             extrairWavDeVideo(fonteAudio, File(pasta, "voz-gemini.wav"))
         }
 
-        // Apara silêncio morto no início/fim da narração (usando timestamps exatos do Whisper quando disponíveis).
+        // Apara apenas o início; conserva o silêncio final e o CTA completos.
         var wavFinal = wavExtraido
         var deslocamentoWhisper = 0.0
         var usarSilenceremoveFallback = false
@@ -123,8 +123,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
         if (removerSilencio && trechos.isEmpty()) {
             val ok = runCatching {
                 ffmpeg(listOf("-nostdin", "-y", "-i", wav.path, "-af",
-                    "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-48dB," +
-                        "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-48dB,areverse",
+                    "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-48dB",
                     "-c:a", "pcm_s16le", semSilencio.path))
                 val d = FFprobeKit.getMediaInformation(semSilencio.path).mediaInformation?.duration?.toDoubleOrNull() ?: 0.0
                 d >= 1.0
@@ -503,13 +502,18 @@ internal class VideoRenderEngine(private val contexto: Context) {
                 narrador.narrar(cena.texto, originais[i], escolha.paraCena(i, ClimaCena.resolver(cena, i, plano.size)))
             }
         }
+        prepararNarracao(plano, originais, destino)
+    }
+
+    internal suspend fun prepararNarracao(plano: List<CenaNarracao>, originais: List<File>, destino: File) {
+        require(plano.isNotEmpty() && plano.size == originais.size && originais.all(File::isFile))
         val ativos = originais.mapIndexed { i, original ->
             File(destino.parentFile, "voz-cena-$i.wav").also { ativo ->
-                // Remove só o silêncio externo e preserva uma breve pausa entre os trechos.
-                val pausa = if (i == plano.lastIndex) "" else ",apad=pad_dur=0.12"
+                // Compacta pausas entre trechos; o último conserva seu silêncio final natural.
+                val finalTrecho = if (i == plano.lastIndex) "" else
+                    ",areverse,silenceremove=start_periods=1:start_duration=0.03:start_threshold=-48dB,areverse,apad=pad_dur=0.12"
                 ffmpeg(listOf("-nostdin", "-y", "-i", original.path, "-af",
-                    "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-48dB," +
-                        "areverse,silenceremove=start_periods=1:start_duration=0.03:start_threshold=-48dB,areverse$pausa",
+                    "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-48dB$finalTrecho",
                     "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", ativo.path))
             }
         }

@@ -10,11 +10,35 @@ Na tela da produção, **Trocar gerador do vídeo · manter imagem** cria um nov
 
 A combinação escolhida não participa do fallback automático entre motores. Falhas preservam o pacote e a imagem. A configuração Flow Comercial anterior permanece independente para os itens que usam diretamente o método Flow.
 
+## Roteiro UGC integrado à imagem e à animação
+
+Na preparação nova, os trechos exatos da fala aprovada e os climas de voz também
+entram como contexto editorial nos dois pedidos. O app distribui as três partes
+do roteiro entre os seis painéis:
+
+- **1–2:** gancho específico do produto.
+- **3–5:** detalhe comprovado e sua relação com o uso.
+- **6:** composição estável para “Clica no carrinho.”
+
+O gerador escolhe as vistas fotografadas que melhor acompanham essas ideias.
+A fala não autoriza criar recursos, ângulos ou demonstrações ausentes nas fotos,
+nem deve aparecer escrita na grade. Flow permanece silencioso e recebe voz na
+montagem; Gemini recebe a mesma fala com direção conversacional desde t=0.
+
+Os prompts completos ficam salvos por versão. Em uma nova tentativa, se as cenas
+não vierem no objeto de conteúdo, a preparação recupera o arquivo de narração
+vinculado ao mesmo texto; roteiros antigos sem esse arquivo usam separação por
+frases. Não é necessária migração nem mudança de gerador para usar o método.
+Pacotes que já foram enviados conservam seus prompts e recibos.
+
+A montagem agora conserva o silêncio depois da última palavra, inclusive no
+caminho de voz externa com Whisper. O início mudo continua sendo removido.
+
 ## Validação sem geração remota
 
 - `./gradlew testDebugUnitTest`
 - `./gradlew assembleDebug assembleDebugAndroidTest`
-- Teste `PlanoStoryboardDeviceTest`: as quatro combinações e as flags de áudio sobrevivem a mudança da preferência. Usa pasta e preferências com nomes exclusivos de teste, sem tocar em produções reais.
+- Teste `PlanoStoryboardDeviceTest`: as quatro combinações e as flags de áudio sobrevivem a mudança da preferência; os três trechos e seus climas persistem nos prompts de imagem/vídeo, inclusive quando recuperados em uma nova preparação sem cenas no objeto. Usa pasta e preferências com nomes exclusivos de teste, sem tocar em produções reais.
 - Teste opt-in `FlowStoryboardAgrupadoDeviceTest`, com `-e projetoStoryboard <projeto existente> -e transferirStoryboard true`: reconhece um Storyboard já gerado, prepara o compositor Flow, baixa a imagem existente e prepara rascunhos de imagem e vídeo no Gemini. Não toca em Gerar nem em Enviar e compara os estados da fila antes/depois.
 
 Os testes sem envio não homologam novas gerações remotas nas quatro combinações. Em especial, a detecção de uma nova imagem gerada pelo Gemini depende dos rótulos acessíveis do aplicativo instalado; uma saída sem identificação explícita é preservada para conferência, nunca substituída por um anexo.

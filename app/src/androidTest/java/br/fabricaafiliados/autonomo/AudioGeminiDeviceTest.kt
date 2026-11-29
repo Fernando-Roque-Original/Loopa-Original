@@ -22,7 +22,7 @@ class AudioGeminiDeviceTest {
         try {
             val fonte = File(pasta, "fonte.mp4")
             val sessao = FFmpegKit.executeWithArguments(arrayOf("-nostdin", "-y", "-f", "lavfi", "-i",
-                "color=c=blue:s=720x1280:r=30:d=3", "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+                "color=c=blue:s=720x1280:r=30:d=5", "-f", "lavfi", "-i", "sine=frequency=440:duration=5",
                 "-c:v", "h264_mediacodec", "-pix_fmt", "nv12", "-c:a", "aac", "-shortest", fonte.path))
             assertTrue(sessao.output, ReturnCode.isSuccess(sessao.returnCode))
             val saida = VideoRenderEngine(c).montarClipesFlow(listOf(fonte), "Este texto não deve ser narrado novamente.", pasta, manterAudio = true)

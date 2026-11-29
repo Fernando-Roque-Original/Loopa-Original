@@ -2,19 +2,24 @@ package br.fabricaafiliados.autonomo
 
 /** Descrições textuais não verificadas nunca substituem a referência visual. */
 internal object PromptFlow {
-    fun videoStoryboard(produto: String, visual: String, roteiro: String, direcaoVoz: String, gerador: GeradorStoryboard): String {
-        val base = videoComercialStoryboard(produto, visual, roteiro)
+    fun videoStoryboard(produto: String, visual: String, roteiro: String, direcaoVoz: String, gerador: GeradorStoryboard, cenas: List<CenaNarracao> = emptyList()): String {
+        val base = videoComercialStoryboard(produto, visual, roteiro, cenas = cenas)
         if (gerador == GeradorStoryboard.FLOW) return base
         SanitizadorComercial.exigirSeguro(direcaoVoz)
         return base.replace(
             "Silent commercial video (no speech, music or sound effects; voice-over is added in post).",
-            "Create a single 10-second video. AUDIO REQUIRED: natural Brazilian Portuguese (pt-BR) voice-over, " +
-                "starting at time zero. Speak the complete narration, including the closing CTA, without reading instructions. " +
-                "No music, no other language. Voice direction: ${direcaoVoz.trim()}. " +
-                "Speak only this narration: ${roteiro.trim()}"
+            "Create a single 10-second video. " + audioGemini(roteiro, direcaoVoz)
         )
     }
     const val NEGATIVO = "CRITICAL NEGATIVE PROMPT: ABSOLUTELY NO WATERMARKS, NO TIKTOK LOGOS, NO SHOPEE OVERLAYS, NO UI ELEMENTS, NO SOCIAL MEDIA ICONS, NO FLOATING OR LEVITATING CLOTHES OR OBJECTS, NO SUSPENDED PRODUCT IN MID-AIR. DO NOT REPRODUCE PLATFORM ARTIFACTS OR OVERLAY LOGOS FROM REFERENCE IMAGES. PRESERVE MARKINGS PRINTED ON THE PHYSICAL PRODUCT IN THEIR EXACT VISIBLE POSITION. DO NOT GENERATE THE HUMAN MODEL."
+
+    private const val arcoUgc = "UGC editorial arc from a first-person observational viewpoint, with no visible presenter: HOOK, a clear immediate product introduction; DETAIL, select the supplied whole-product view that best supports one visible detail and its everyday purpose; CLOSING, an uncluttered stable product view for the shopping-cart invitation. Give each cut a narrative purpose instead of randomly repeating catalogue shots. Match the spoken idea when audio is requested. Never invent a demonstration to illustrate a claim."
+
+    private fun audioGemini(roteiro: String, direcaoVoz: String): String = listOf(
+        "AUDIO REQUIRED: Generate your own natural Brazilian Portuguese (pt-BR) speaking voice in the video. Voice-over only; never add a presenter, human model or lip-synced face. Start speaking at time zero, with the instantly visible product. Sound like a person sharing a useful product detail: interested in the hook, clear in the explanation, inviting in the CTA. No shouting, exaggerated retail-announcer cadence or artificial urgency. No greeting, silence or spoken introduction before the hook. Speak the complete supplied narration naturally, including the final shopping-cart call to action, without truncation, paraphrasing, adding words or speeding through the ending. Use brief natural idea pauses. Do not replace speech with subtitles. No background music or sound effects; the generated voice will be kept in the final video.",
+        "Voice direction (delivery only): ${direcaoVoz.trim().ifBlank { "Brazilian Portuguese, conversational, confident, clear and engaged" }}",
+        "Speak only this Brazilian Portuguese narration, without reading instructions: ${roteiro.trim()}",
+    ).joinToString("\n")
 
     private val fidelidade = listOf(
         "The attached product reference image(s) are the sole visual source of truth. Build every scene directly from these uploaded images; do not use a generic product from memory. Preserve its exact shape, visible color, texture, proportions, seams, print placement and visible parts and original packaging. Never add accessories that imply extra included items.",
@@ -52,10 +57,9 @@ internal object PromptFlow {
         return listOf(
             "Create a single 10-second vertical 9:16 photorealistic product video, 720x1280, 30 fps, using dynamic reference-framed shots and hard cuts.",
             fidelidade,
+            arcoUgc,
             "Use ALL attached reference photos (up to three) as complementary views of ONE product. The best-matching photo chosen after comparing all references defines the main variant; build different whole-product shots from the matching photos. Do not keep only the first photo for the entire video. Never combine different variants, colors or models. Only show angles present in the matching references. If a single attachment is a numbered contact sheet, treat each panel as a separate reference photo of the same product. Show one complete product view per shot, not a static collage or contact-sheet pan. Never reproduce panels, labels, layout or interface artifacts in the video.",
-            "AUDIO REQUIRED: Generate your own natural Brazilian Portuguese (pt-BR) speaking voice in the video. Voice-over only; never add a presenter, human model or lip-synced face. Start speaking at time zero, simultaneously with the instantly visible product, with a sharp, emphatic attention-grabbing hook and an engaging, clear commercial tone. No greeting, silence or spoken introduction before the hook. Speak the complete supplied narration naturally, including the final shopping-cart call to action, without truncation. Do not replace speech with subtitles. No background music or sound effects; the generated voice will be kept in the final video.",
-            "Voice direction (delivery only): ${direcaoVoz.trim().ifBlank { "Brazilian Portuguese, lively, clear, persuasive commercial delivery" }}",
-            "Speak only this Brazilian Portuguese narration, without reading instructions: ${roteiro.trim()}",
+            audioGemini(roteiro, direcaoVoz),
             "0.0-0.8s: immediate full-product opening on the strongest matching reference, with the spoken hook starting on the very first frame. Hard cut at 0.8s to a second matching full-product view.",
             "0.8-2.4s: second supported full-product view. 2.4-4.6s: hard cut to a third matching full-product reference if available. 4.6-7.0s: hard cut back to another supported full-product composition. Keep the product whole and recognizable in every shot, with no close-ups or invented angles.",
             "7.0-10.0s: hard cut to the strongest unobstructed full-product reference for the closing, without moving or reshaping it to create space. The editor will add CONFIRA JÁ and fade to black ending at 10.0s; do not draw that text or fade early in the source clip.",
@@ -84,6 +88,7 @@ internal object PromptFlow {
             listOf(
                 "Create a 6-second vertical 9:16 photorealistic product video, 720x1280, 30 fps, dynamic reference-framed shots and hard cuts, scene ${i + 1} of $total.",
                 fidelidade,
+                arcoUgc,
                 "If the attachment is a numbered contact sheet, its up to three panels are separate product reference photos. Select only matching whole-product views of the same variant; show one view at a time through hard cuts. Never reproduce the contact sheet, panel labels, borders or a collage in the video.",
                 "Silent video: the final editor adds the Brazilian Portuguese narration starting at time zero and ending with the shopping-cart call to action. Do not generate speech, music or sound effects.",
                 acao,
@@ -96,17 +101,19 @@ internal object PromptFlow {
      * Etapa 1 do Flow Comercial Cinematográfico: gera 1 imagem 9:16 com storyboard
      * realista de 6 cenas em grade 2×3 destacando o produto exato da referência.
      */
-    fun storyboardComercial(produto: String, visual: String): String {
+    fun storyboardComercial(produto: String, visual: String, roteiro: String = "", cenas: List<CenaNarracao> = emptyList()): String {
         require(produto.isNotBlank())
-        val nomeSeguro = SanitizadorComercial.nomeSeguro(produto).ifBlank { "featured product" }
-        val visualLimpo = SanitizadorComercial.limpar(visual).take(180)
+        SanitizadorComercial.exigirSeguro(roteiro)
+        LinguagemProduto.exigirNatural(roteiro, produto)
         return listOf(
-            "Create a single vertical 9:16 photorealistic commercial storyboard arranged in a clean 2x3 grid (2 columns, 3 rows, 6 distinct editorial panels) featuring the EXACT physical product from the attached reference photo ($nomeSeguro).",
+            "Create a single vertical 9:16 photorealistic UGC commercial storyboard arranged in a clean 2x3 grid (2 columns, 3 rows, 6 distinct editorial panels) featuring the EXACT physical product from the attached reference photo(s).",
             "Maintain complete visual fidelity to the reference product's exact shape, visible color, texture, print placement, seams and proportions across all 6 panels. Never invent extra accessories, alter the design or switch variants.",
-            "Editorial studio lighting with soft directional rim light, crisp shadows and realistic physical grounding (solidly resting on a clean surface or plain faceless mannequin, never floating).",
-            "Panel 1: striking hero full-product studio shot. Panel 2: clean three-quarter commercial angle. Panel 3: natural lifestyle tabletop composition. Panel 4: complementary side angle showing craftsmanship and finish. Panel 5: bright minimal everyday setting highlighting practical form. Panel 6: uncluttered hero closing frame with balanced breathing room.",
-            if (visualLimpo.isNotBlank()) "Visual mood: $visualLimpo." else "",
-            "Strictly no text, no letters, no labels, no promotional overlays, no watermarks, no platform UI elements and no human faces.",
+            "Compare all attached references and choose the clearest whole-product photo of the correct variant. Only use photographed views, never invent three-quarter, side, rear or interior angles. Never add hands, bodies or human models. NO CLOSE-UPS OF ANY KIND; keep the photographed silhouette complete in every panel. With one photo, reuse its framing rather than reconstructing hidden surfaces.",
+            "First-person observational UGC viewpoint, natural light and realistic contact shadows. Keep the product resting on a clean surface or clothing on a plain faceless mannequin, never floating.",
+            "Panel 1: HOOK, immediate recognizable whole-product hero. Panel 2: reinforce the hook with another supported complete view. Panel 3: DETAIL, choose the reference where one real visible feature reads best without a close-up. Panel 4: reinforce that same detail with another supported full view. Panel 5: connect the product's everyday purpose through a clear full-product composition, without inventing operation or use. Panel 6: CLOSING, stable uncluttered hero for the shopping-cart invitation. Vary safe placement and negative space with editorial purpose; preserve the visible product.",
+            StoryboardUgc.contexto(roteiro, cenas),
+            "Strictly no text, no letters, no labels, no promotional overlays, no watermarks, no platform UI elements and no human faces. Preserve the original physical product print.",
+            NEGATIVO,
         ).filter(String::isNotBlank).joinToString(" ")
     }
 
@@ -119,19 +126,18 @@ internal object PromptFlow {
         visual: String,
         roteiro: String,
         direcaoCinematografica: String = "",
+        cenas: List<CenaNarracao> = emptyList(),
     ): String {
         require(produto.isNotBlank() && roteiro.isNotBlank())
         SanitizadorComercial.exigirSeguro(roteiro)
         LinguagemProduto.exigirNatural(roteiro, produto)
-        val direcaoLimpa = direcaoCinematografica.trim()
-            .takeIf { it.isNotBlank() && !SanitizadorComercial.contem(it) }
-            ?: SanitizadorComercial.limpar(visual).take(220)
         return listOf(
             "Transform the attached 2x3 storyboard into one seamless, high-impact vertical 9:16 commercial video featuring the exact product shown in the 6 panels.",
-            "Follow all 6 storyboard scenes in sequence as crisp full-frame shots with snappy rhythmic cuts, smooth studio camera glides, soft editorial lighting and natural shadows.",
-            "Show one full-frame scene at a time—never display the grid layout or panel borders. Keep the exact product shape, color, print and proportions strictly consistent and physically grounded in every shot.",
-            if (direcaoLimpa.isNotBlank()) "Cinematography: $direcaoLimpa." else "",
-            "Silent commercial video (no speech, music or sound effects; voice-over is added in post). Zero text, zero watermarks, zero logos, zero human faces.",
+            "Follow all 6 storyboard scenes in sequence: panels 1-2 HOOK, 3-5 DETAIL, 6 CLOSING. First frame: complete product, no fade-in; first hard cut by 0.8s. Keep natural UGC rhythm, not a static slideshow.",
+            "Show one full-frame scene at a time; never display the grid layout or panel borders. Preserve shape, color, print and natural support. No close-ups, hidden angles, invented operation or added people. Hold the final whole-product view for the CTA; final editor adds text and fade.",
+            StoryboardUgc.contexto(roteiro, cenas),
+            "Silent commercial video (no speech, music or sound effects; voice-over is added in post). No added text.",
+            NEGATIVO,
         ).filter(String::isNotBlank).joinToString(" ")
     }
 }

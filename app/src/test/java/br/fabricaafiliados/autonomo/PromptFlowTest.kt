@@ -46,6 +46,22 @@ class PromptFlowTest {
         }
     }
 
+    @Test fun direcaoDeVozConversacionalEPreservacaoDoTextoChegamAosDoisCaminhosGemini() {
+        val roteiro = "Organizador pra separar os talheres? São dois compartimentos para manter cada tipo no seu lugar na gaveta. Clica no carrinho."
+        listOf(PromptFlow.gemini("Organizador", "Reference", roteiro),
+            PromptFlow.videoStoryboard("Organizador", "Reference", roteiro, "Voz feminina PT-BR", GeradorStoryboard.GEMINI)).forEach {
+            assertTrue(it.contains(roteiro))
+            assertTrue(it.contains("without truncation, paraphrasing, adding words"))
+            assertTrue(it.contains("No shouting"))
+            assertTrue(it.contains("interested in the hook, clear in the explanation, inviting in the CTA"))
+        }
+        val pedidos = PromptFlow.cenas("Organizador", "Reference", roteiro) + PromptFlow.gemini("Organizador", "Reference", roteiro)
+        pedidos.forEach {
+            assertTrue(it.contains("Give each cut a narrative purpose"))
+            assertTrue(it.contains("first-person observational viewpoint"))
+        }
+    }
+
     @Test fun escolheFotoMaisCondizenteSemObrigarAPrimeiraEmTodosOsMotores() {
         val pedidos = PromptFlow.cenas("Produto", "POV", "roteiro") + PromptFlow.gemini("Produto", "POV", "roteiro")
         pedidos.forEach {

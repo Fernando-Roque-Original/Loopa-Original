@@ -161,13 +161,17 @@ internal object FlowRepositorio {
         val gemini = OrdemGeracao.usaGemini(motor) || plano?.video == GeradorStoryboard.GEMINI
         val comercialStoryboard = motor == "flow" && (forcarModoComercial ?: Configuracoes.flowComercialStoryboard(c))
         val correcoesPrompt = if (aplicarCorrecoesNoPrompt) correcoesVisuais else emptyList()
+        // Retomadas podem reconstruir ConteudoUgc sem cenas; recupere o plano do mesmo texto.
+        val cenasStoryboard = if (comercialStoryboard || plano != null) conteudo.cenas.ifEmpty {
+            NarracaoRepositorio.carregar(c, id, conteudo.roteiro)
+        } else emptyList()
         val promptStoryboard = if (comercialStoryboard || plano != null) {
-            PromptFlow.corrigir(PromptFlow.storyboardComercial(produto, conteudo.promptVisual), correcoesPrompt)
+            PromptFlow.corrigir(PromptFlow.storyboardComercial(produto, conteudo.promptVisual, conteudo.roteiro, cenasStoryboard), correcoesPrompt)
         } else ""
         val promptsBase = when {
-            plano != null -> listOf(PromptFlow.videoStoryboard(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz, plano.video))
+            plano != null -> listOf(PromptFlow.videoStoryboard(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz, plano.video, cenasStoryboard))
             gemini -> listOf(PromptFlow.gemini(produto, conteudo.promptVisual, conteudo.roteiro, conteudo.direcaoVoz))
-            comercialStoryboard -> listOf(PromptFlow.videoComercialStoryboard(produto, conteudo.promptVisual, conteudo.roteiro))
+            comercialStoryboard -> listOf(PromptFlow.videoComercialStoryboard(produto, conteudo.promptVisual, conteudo.roteiro, cenas = cenasStoryboard))
             else -> PromptFlow.cenas(produto, conteudo.promptVisual, conteudo.roteiro, quantidadeCenas = quantidadeCenasFlow)
         }
         val promptsCorrigidos = promptsBase.map { PromptFlow.corrigir(it, correcoesPrompt) }

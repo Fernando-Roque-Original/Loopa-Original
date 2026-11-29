@@ -1,9 +1,76 @@
 # Direção visual, prompts e duração
 
-Documentação revisada em **28/11/2026**. Os pedidos de vídeo enviados aos apps
+Documentação revisada em **29/11/2026**. Os pedidos de vídeo enviados aos apps
 Google são montados em inglês por `PromptFlow`. O Gemini recebe um único pedido
 de 10s/9:16/720×1280/30 fps; o Google Flow recebe duas cenas de 6s no mesmo
 formato, com cortes secos entre vistas completas das referências.
+
+## Método UGC e roteiro de fala
+
+A referência editorial é a skill `skill_criador_de_prompts_ugc_e_commerce.md`
+fornecida pelo usuário, adaptada ao fluxo da Loopa. Foram incorporados gancho
+imediato, progressão em três fases, direção de voz por intenção, CTA curto e
+legenda SEO com até 149 caracteres, sem emojis e com duas ou três hashtags.
+O formato de resposta continua sendo JSON para o app; a contagem de caracteres
+não é inserida na legenda que será publicada.
+
+`RoteiroUgc` orienta a IA a escolher um gancho específico e construir:
+
+1. **Gancho:** nome comum do produto e uma situação ou observação concreta,
+   em até dez palavras; fala e produto entram em t=0.
+2. **Detalhe/uso:** um atributo comprovado ligado a uma utilidade concreta,
+   com linguagem de conversa, sem enumerar o catálogo ou repetir a abertura.
+3. **Convite:** uma cena contendo exatamente **Clica no carrinho.**
+
+O alvo é de 22 a 28 palavras, incluindo CTA, com faixa aceita de 18 a 32 para
+novas gerações. Esse orçamento reduz o risco de atropelar a locução em um pedido
+de 10s; a duração efetiva depende da voz. A montagem preserva a fala completa.
+Os três trechos de narração não limitam a quantidade de cortes visuais.
+
+Exemplo de construção, apenas quando dois compartimentos estiverem comprovados:
+
+> Organizador pra separar os talheres? São dois compartimentos pra manter cada
+> tipo no seu lugar, sem misturar as peças na gaveta. Clica no carrinho.
+
+A criação já recebe a colagem das fotos aprovadas quando disponível. Nesse caso,
+deve escolher um detalhe realmente visível; sem imagens, usa somente as
+especificações verificáveis e a finalidade básica do objeto. Prova social e
+exemplos de conversão anteriores são opcionais e não substituem a explicação.
+
+`RegrasUgc.validarGerado` aplica as regras existentes e a verificação editorial
+somente na saída de `ClienteIa.criar`. Recusa certos clichês, depoimentos de uso
+inventados, instruções misturadas na fala, texto fora do orçamento e divisão
+incompleta em três trechos. A tentativa de correção recebe o JSON recusado e o
+motivo para reescrever roteiro e cenas juntos, mantendo o limite de duas chamadas.
+Essa verificação não comprova automaticamente todos os atributos alegados; a
+conferência do conteúdo e do vídeo continua necessária. Pacotes antigos mantêm
+a validação anterior, inclusive os CTAs longos, sem precisar regenerar a fila.
+
+Na imagem, Gemini, Flow e storyboard recebem a progressão **gancho → detalhe →
+fechamento**. Cada corte deve servir à ideia apresentada, em vez de repetir
+vistas sem propósito. O storyboard usa seis painéis distribuídos nessas três
+fases e somente vistas fotografadas; título e prompt visual livre não entram
+como descrição do produto. As duas rotas Gemini com voz usam a mesma direção
+conversacional e exigem leitura integral, sem paráfrase nem aceleração no final.
+
+`StoryboardUgc.contexto` envia os trechos exatos e seus climas, como dados
+editoriais, tanto ao pedido da imagem quanto ao da animação. As três falas novas
+se vinculam aos painéis 1–2 (gancho), 3–5 (detalhe/uso) e 6 (CTA). A narração
+orienta a seleção das vistas disponíveis, sem virar prova visual nem texto
+desenhado na grade. No Flow a voz continua entrando na montagem; no Gemini a
+instrução de áudio pede a fala exata. Isso vale nas quatro combinações de
+geradores independentes de imagem/vídeo e no Flow comercial antigo.
+
+O pacote persiste os dois prompts já vinculados àquela fala. Ao preparar uma
+nova tentativa cujo `ConteudoUgc` não contém cenas, `FlowRepositorio` recupera
+os trechos de `NarracaoRepositorio` somente se pertencerem ao mesmo roteiro.
+Sem metadados, usa a separação por frases compatível com roteiros antigos.
+Alterar o painel ou outra postagem não reescreve um pacote em andamento.
+
+As ações físicas, mãos adicionadas e macros da skill antiga foram adaptados às
+travas atuais de fidelidade: continuamos com produto inteiro, sem close ou ação
+de funcionamento inferida de uma foto. A energia vem da fala e da edição.
+O texto curto e o fade permanecem na montagem final, onde já são controlados.
 
 ## Fonte visual e regras dos pedidos
 
@@ -73,7 +140,7 @@ mínima e a locução inteira. Com uma única foto, mantém a vista completa.
 ## Voz, legendas e fechamento
 
 A IA de texto retorna `direcao_voz` como cabeçalho separado do `roteiro`. A
-direção indica voz PT-BR ágil, comercial e persuasiva adequada ao nicho, sem
+direção indica gênero da voz PT-BR e tom próximo, confiante e adequado ao nicho, sem
 saudações ou pausas iniciais. No Gemini, o prompt pede voz própria do gerador em PT-BR desde o primeiro
 instante, lendo o roteiro e concluindo o CTA do carrinho. A montagem preserva
 o áudio do clipe sem gerar outra locução ou adicionar outra trilha. Se o clipe
@@ -81,13 +148,19 @@ não tiver faixa de áudio, a montagem para com aviso; não troca a voz em silê
 Os pacotes novos persistem `voz_no_gemini=true`; pacotes antigos sem esse campo
 mantêm o tratamento anterior para não preservar um clipe solicitado mudo.
 
-Flow e montagem local continuam usando a voz offline configurada no app. O
+Flow e montagem local continuam usando a voz offline configurada no app; o texto
+de direção não troca a voz escolhida pelo operador. O
 Flow recebe pedido de vídeo silencioso; a direção de voz aparece na conferência
 sem ser narrada como parte do roteiro.
 
 Na preparação da locução (`VideoRenderEngine`), o silêncio inicial é removido
-antes da montagem (no caminho local, também o silêncio final), preservando o
-CTA do carrinho e a velocidade natural da fala (`tempo = 1.0`).
+antes da montagem, preservando o silêncio final, o CTA do carrinho e a velocidade
+natural da fala (`tempo = 1.0`). Quando há timestamps do Whisper, a janela corta
+somente o início e termina na duração original do áudio. Sem timestamps, o
+filtro remove apenas o silêncio inicial. Na voz offline por trechos, as pausas
+intermediárias são compactadas para 120 ms e o último trecho conserva sua cauda
+natural. A duração do vídeo acompanha esse áudio completo; não é reduzida ao
+instante da última palavra.
 
 Texto e fade são aplicados na montagem (`LegendasAss` e `VideoRenderEngine`):
 
@@ -156,7 +229,11 @@ referências. [Detalhes e limites](fila-manual-e-revisao-visual.md).
 - **Testes JVM:** `PromptFlowTest` verifica ausência de título/marcas/descrições
   inventadas nos prompts, `NEGATIVO`, etapas do Gemini e cenas de 6s do Flow;
   `RegrasTest` e `LegendaUgcTest` validam regras de roteiro, legenda, remoção de
-  cabeçalho de voz e não rejeição por contagem de palavras;
+  cabeçalho de voz e compatibilidade de pacotes antigos;
+  `RoteiroUgcTest` cobre o orçamento da fala nova, clichês, depoimento, três
+  trechos completos, CTA curto e correção com as mesmas regras;
+  `FlowComercialStoryboardTest` cobre a progressão e a exclusão de descrições
+  textuais/ângulos não fotografados do storyboard;
   `MotionDesignELegendasTest` verifica agrupamento de palavras, posicionamento de
   legendas, ausência de barras pretas, alvo mínimo de `10,1s` e expansão com
   áudio longo.

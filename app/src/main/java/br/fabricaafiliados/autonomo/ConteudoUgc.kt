@@ -20,11 +20,17 @@ data class ConteudoUgc(val roteiro: String, val legenda: String, val promptVisua
 }
 
 internal object RegrasUgc {
-    val ctas = listOf("Clica no carrinho laranja aqui embaixo", "Clica no carrinho para garantir o seu")
+    // O CTA curto vale para novas gerações; os anteriores continuam aceitos em pacotes salvos.
+    val ctas = listOf(RoteiroUgc.CTA.removeSuffix("."), "Clica no carrinho laranja aqui embaixo", "Clica no carrinho para garantir o seu")
 
     private val saudacao = Regex("""(?iu)^\s*(?:olá|ola|oi|e aí|bom dia|boa tarde|boa noite|tudo bem|hoje vou)\b""")
     private val formatoLegenda = Regex("""^[^#\r\n]+(?:\s+#[\p{L}\p{N}_]+){2,3}$""")
     private val palavras = Regex("""[\p{L}\p{N}]+(?:[-'][\p{L}\p{N}]+)*""")
+
+    fun validarGerado(c: ConteudoUgc, titulo: String? = null) {
+        validar(c, titulo)
+        RoteiroUgc.validar(c)
+    }
 
     fun validar(c: ConteudoUgc, titulo: String? = null) {
         if (c.cenas.isNotEmpty()) PlanoNarracao.validar(c.roteiro, c.cenas)
@@ -168,25 +174,24 @@ internal object RegrasUgc {
         Responda com JSON contendo direcao_voz, roteiro, legenda, prompt_visual e cenas. Use somente fatos demonstráveis.
         cenas é uma lista de objetos {"texto":"trecho exato do roteiro", "clima":"curioso|precisao|processo|tensao|conclusao"}.
         Cada objeto deve escolher UM dos cinco códigos de clima. A junção dos textos, na ordem, deve ser idêntica ao roteiro completo, incluindo o CTA.
-        Escreva para a voz offline Kokoro PT-BR: frases curtas, pergunta no gancho quando fizer sentido,
-        reticências (...) pontuais no meio para pausa dramática e exclamações moderadas. Sem tags de emoção ou SSML.
+        Escreva para locução PT-BR natural, tanto no gerador de vídeo quanto na voz offline Kokoro: frases curtas e conectadas. Sem tags de emoção ou SSML.
         Use curioso no gancho, precisao para detalhe comprovado, processo para explicação, tensao só para dar ênfase a um fato comprovado e conclusao no CTA.
         O foco é anunciar o produto vinculado na Shopee Video: identifique o tipo real do produto já na abertura
         e mantenha todos os trechos ligados a esse mesmo produto. Evite histórias, curiosidades e ganchos genéricos sem relação com o anúncio.
         Não invente depoimento de uso, resultados, benefícios, escassez, urgência, oferta ou disponibilidade.
         Clima tensao significa somente cadência mais enfática; nunca é permissão para criar alegações comerciais.
-        direcao_voz é um cabeçalho separado, não narrado: indique voz PT-BR e tom ágil, direto, comercial e persuasivo, adequado ao nicho (geek, streetwear, fitness, tech ou festa).
+        direcao_voz é um cabeçalho separado, não narrado: indique voz PT-BR próxima e confiante, adequada ao nicho (geek, streetwear, fitness, tech ou festa).
         Não coloque o cabeçalho de voz, instruções de cena ou marcações de tempo dentro do roteiro.
         Comece a narração no milissegundo zero, junto da aparição imediata do produto inteiro, com um gancho curto, forte e enfático ligado ao anúncio para fisgar a atenção. Sem saudações, introduções ou pausas iniciais; impacto na primeira frase sem inventar benefícios ou usar susto genérico desconectado do produto.
         Faça frases curtas e comerciais. Não afirme cor, material, elasticidade, resistência, compatibilidade ou funcionamento que não estejam comprovados. O título sozinho não comprova características visuais.
-        Prefira um roteiro objetivo com 20 a 45 palavras. A duração acompanha a locução, com vídeo de pelo menos 10 segundos. Termine exatamente com uma destas frases:
-        ${ctas.joinToString(" ou ")}.
+        ${RoteiroUgc.instrucao}
+        A duração final acompanha a locução completa, com vídeo de pelo menos 10 segundos; não acelere nem corte a fala para caber.
         Em nenhuma parte mencione preço, moeda, centavos, parcelas, custo, barato, desconto, porcentagens, oferta relâmpago, promoção imperdível ou cupons. Isso vale para fala, legenda, direção de voz e prompt_visual. Não inclua nem instruções negativas com esses termos no JSON. Use somente especificações técnicas verificáveis fornecidas, sem promessas de saúde nem avaliações inventadas.
         Nunca cite notas, estrelas, avaliações, pontuação, rating ou classificação do produto, mesmo quando forem reais ou estiverem nos dados recebidos. Não diga "5 estrelas", "nota 4,9", "bem avaliado" nem equivalentes. Não inclua essas alegações em nenhum campo do JSON.
         Não leia nem copie o título do anúncio na fala ou na legenda. Use só o nome comum do produto de forma natural, como "essa panela", "esse vestido" ou "essa caixinha de som". Não recite marca, código de modelo, palavras-chave de catálogo ou rótulos como "título do produto". O título recebido serve apenas para identificar internamente o objeto correto.
         A legenda deve identificar o tipo de produto com uma frase natural, sem exigir as primeiras palavras nem a grafia do título do anúncio.
         Quando o anúncio for um kit ou conjunto com quantidade numérica definida (ex.: Kit 4 ..., 6 unidades), cite essa quantidade exata de forma natural acompanhada de "unidades", "peças" ou da unidade do item (ex.: "4 peças", "4 unidades", "6 copos") TANTO no roteiro (e nas cenas) QUANTO logo na abertura da legenda. Nunca invente outra quantidade nem cite quantidades de atacado da descrição.
-        Legenda com até 149 caracteres, zero emojis, frase curta com busca SEO e 2 ou 3 hashtags do nicho.
+        Legenda com até 149 caracteres contando espaços e hashtags, zero emojis, frase curta com nome comum e termo de busca específico do nicho, mais 2 ou 3 hashtags relevantes. Conte os caracteres antes de responder; não escreva essa contagem na legenda nem na fala.
         Prompt visual em inglês para apresentação fiel do produto, vertical 9:16,
         sem acrescentar rosto, corpo, interface, marcas d'água ou logotipos sobrepostos. Preserve as marcas e estampas já impressas no produto, na posição fotografada.
         O prompt_visual deve instruir claramente o gerador: use as imagens enviadas como referência visual obrigatória para criar TODAS as cenas; mostre o mesmo produto real das fotos.

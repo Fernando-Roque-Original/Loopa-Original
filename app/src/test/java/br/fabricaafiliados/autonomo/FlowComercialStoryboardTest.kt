@@ -31,8 +31,25 @@ class FlowComercialStoryboardTest {
         assertTrue(prompt.contains("2x3 storyboard"))
         assertTrue(prompt.contains("9:16"))
         assertTrue(prompt.contains("6 storyboard scenes"))
-        assertTrue("Prompt comercial deve ser enxuto (<1200 chars), atual=${prompt.length}", prompt.length < 1200)
+        assertTrue("Prompt com direção, referência e fala deve ser enxuto (<3000 chars), atual=${prompt.length}", prompt.length < 3000)
         assertFalse(SanitizadorComercial.contem(prompt))
+    }
+
+    @Test fun storyboardNaoInjetaTituloOuPromptLivreNemInventaAngulosParaVariar() {
+        val titulo = "Disney Marvel Motorola PRETO"
+        val visual = "Invented green hidden buttons and rear view"
+        val imagem = PromptFlow.storyboardComercial(titulo, visual)
+        val video = PromptFlow.videoComercialStoryboard(titulo, visual, "Veja este produto. Clica no carrinho.")
+        listOf(imagem, video).forEach {
+            assertTrue(it.contains(PromptFlow.NEGATIVO))
+            for (termo in listOf("Disney", "Marvel", "Motorola", "PRETO", "Invented green")) assertFalse(it.contains(termo))
+            assertTrue(it.contains("HOOK"))
+            assertTrue(it.contains("DETAIL"))
+            assertTrue(it.contains("CLOSING"))
+        }
+        assertTrue(imagem.contains("Only use photographed views"))
+        assertTrue(imagem.contains("NO CLOSE-UPS OF ANY KIND"))
+        assertTrue(imagem.contains("With one photo, reuse its framing"))
     }
 
     @Test fun controlesFlowReconhecemModoImagemVideoEOmni() {

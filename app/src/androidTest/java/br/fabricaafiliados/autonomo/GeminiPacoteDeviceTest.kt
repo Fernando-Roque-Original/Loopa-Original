@@ -36,7 +36,7 @@ class GeminiPacoteDeviceTest {
             arquivo.writeText(antigo.toString())
             assertFalse(FlowRepositorio.carregar(c, 1)!!.vozNoGemini)
             FlowRepositorio.escolherMotor(c, "flow")
-            val flow = FlowRepositorio.preparar(c, 2, "Capa", conteudo)
+            val flow = FlowRepositorio.preparar(c, 2, "Capa", conteudo, forcarModoComercial = false)
             assertFalse(flow.vozNoGemini)
             assertTrue(flow.referenciasMultiplas)
             assertEquals(flow, FlowRepositorio.carregar(c, 2))

@@ -96,7 +96,7 @@ internal class ClienteIa(
                 entrada = dados.toString(),
                 imagem = colagemFotos,
                 mime = "image/jpeg",
-                maxTokens = 1024,
+                maxTokens = 1536,
             )
             try {
                 val conteudo = ConteudoUgc(
@@ -106,7 +106,7 @@ internal class ClienteIa(
                     r.optString("direcao_voz").trim().ifBlank { "Voz PT-BR, tom ágil, comercial e persuasivo" },
                     PlanoNarracao.deJson(r.optJSONArray("cenas"))
                 )
-                ConteudoUgc.validar(conteudo, produto.titulo)
+                RegrasUgc.validarGerado(conteudo, produto.titulo)
                 FabricaLog.i(
                     "ClienteIa",
                     "Conteúdo UGC validado na tentativa ${tentativa + 1} em ${System.currentTimeMillis() - inicio}ms (multimodal=${colagemFotos != null}, provaSocial=${provaSocial != null}, roi=${padroesVencedoresRoi != null})"
@@ -114,6 +114,8 @@ internal class ClienteIa(
                 return conteudo
             } catch (e: IllegalArgumentException) {
                 erroAnterior = e.message
+                // A correção recebe o texto recusado para reescrever fala e cenas em conjunto.
+                dados.put("conteudo_anterior_para_reescrever", r)
                 FabricaLog.w("ClienteIa", "Validação UGC falhou na tentativa ${tentativa + 1}: ${e.message}")
                 if (tentativa == 1) throw e
             }
@@ -458,7 +460,7 @@ internal class ClienteIa(
             val textoBase = if (multimodal) {
                 RegrasUgc.instrucao.replace(
                     "Como você não recebeu a fotografia nesta etapa, não descreva cor, botões, detalhes, estampas ou mecanismos específicos no prompt_visual.",
-                    "Você RECEBEU a colagem das fotos reais aprovadas deste produto (#1 capa principal, #2 e #3 ângulos/detalhes da mesma variante). Observe atentamente as fotos para citar no roteiro e na legenda apenas diferenciais visuais reais e visíveis nas imagens, sem inventar ou alucinar recursos ausentes."
+                    "Você RECEBEU a colagem das fotos reais aprovadas deste produto (#1, #2 e #3, quando disponíveis, são referências da mesma variante). Escolha um detalhe realmente visível e reconhecível na vista completa para sustentar a fala; não pressuponha close ou demonstração de funcionamento. Observe atentamente as fotos para citar no roteiro e na legenda apenas diferenciais visuais reais e visíveis nas imagens, sem inventar ou alucinar recursos ausentes."
                 )
             } else {
                 RegrasUgc.instrucao
@@ -470,15 +472,15 @@ internal class ClienteIa(
                 append(instrucaoQtd)
             }
             if (!provaSocial.isNullOrBlank()) {
-                append("\nPROVA SOCIAL REAL FORNECIDA: se fizer sentido, use somente volume de vendas ou selo de loja fornecidos. Nunca cite avaliações, notas ou estrelas. Use o nome comum do produto de forma natural; não leia o título do anúncio. Mantenha ZERO menção a preço, moeda, desconto ou promoção.")
+                append("\nPROVA SOCIAL REAL FORNECIDA: contexto opcional; priorize o detalhe e o uso do produto. Só use volume de vendas ou selo de loja fornecidos se couberem naturalmente, sem substituir a explicação do produto nem alongar a fala. Nunca cite avaliações, notas ou estrelas. Use o nome comum do produto de forma natural; não leia o título do anúncio. Mantenha ZERO menção a preço, moeda, desconto ou promoção.")
             }
             if (!padroesVencedoresRoi.isNullOrBlank()) {
-                append("\nAPRENDIZADO DE CONVERSÃO: use os padrões vencedores do canal apenas como referência de ritmo e gancho para este produto, sem citar outros produtos nem valores monetários.")
+                append("\nAPRENDIZADO DE CONVERSÃO: use os padrões vencedores do canal apenas como referência de ritmo e gancho para este produto, sem copiar frases, promessas ou atributos de outro anúncio, sem citar outros produtos nem valores monetários. As regras de fala atual têm prioridade sobre os exemplos antigos.")
             }
             if (!erroAnterior.isNullOrBlank()) {
                 append("\n\nCORREÇÃO OBRIGATÓRIA (tentativa anterior recusada por: ")
                 append(erroAnterior)
-                append("). Corrija exatamente este problema.")
+                append("). Reescreva o conteúdo anterior fornecido nos dados, corrigindo este problema e mantendo todas as regras. Atualize roteiro e cenas juntos; devolva o JSON completo, nunca uma explicação.")
                 relevancia.quantidade?.let { qtd ->
                     if (erroAnterior.contains("unidades", ignoreCase = true) || erroAnterior.contains("Quantidade divergente", ignoreCase = true)) {
                         val un = if (qtd == 1) "1 unidade" else "$qtd unidades"
