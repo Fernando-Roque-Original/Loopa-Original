@@ -46,25 +46,25 @@ class MotionDesignELegendasTest {
         val g3 = MotionDesignLocal.montarFiltroGrafico(3, "/tmp/l.ass", 1.05)
         assertFalse(g3.contains("color=black"))
         assertTrue(g3.contains("split=3[sh0][sh1][sh2]"))
-        assertTrue(g3.contains("concat=n=5:v=1:a=0"))
+        assertTrue(g3.contains("concat=n=6:v=1:a=0"))
         assertFalse(g3.contains("xfade="))
         assertFalse(g3.contains("fade=t=in"))
         assertFalse(g3.contains("pow(max(0,1-t/0.45)"))
         assertFalse(g3.contains("zoompan"))
-        assertTrue(g3.contains("apad,atrim=duration=10.00000"))
+        assertTrue(g3.contains("apad,atrim=duration=11.50000"))
 
         val gLongo = MotionDesignLocal.montarFiltroGrafico(3, "/tmp/l.ass", 1.12, duracaoTotalSeg = 13.0)
         assertTrue(gLongo.contains("fade=t=out:st=12.78000:d=0.22"))
         assertTrue(gLongo.contains("apad,atrim=duration=13.00000"))
     }
 
-    @Test fun planejamentoComercialTemDezSegundosSemCortarPalavras() {
+    @Test fun planejamentoComercialTemOnzeADozeSegundosSemCortarPalavras() {
         for (segundos in listOf(.2, 6.5, 9.7, 10.0, 11.0)) {
             val p = PlanejamentoAudioLocal.calcular(segundos)
-            assertEquals(10.0, p.duracaoTotalSeg, .0001)
+            assertEquals(11.5, p.duracaoTotalSeg, .0001)
             assertTrue(p.tempoAudio in 1.0..1.15)
             assertEquals(segundos, p.duracaoFalaFinalSeg * p.tempoAudio, .0001)
-            assertTrue(p.duracaoFalaFinalSeg <= 9.701)
+            assertTrue(p.duracaoFalaFinalSeg <= 11.201)
         }
         for (invalido in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY, 14.5, 65.0)) {
             assertThrows(IllegalArgumentException::class.java) { PlanejamentoAudioLocal.calcular(invalido) }

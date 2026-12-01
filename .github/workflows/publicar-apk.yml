@@ -34,7 +34,7 @@ jobs:
       - name: Compilar APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk ShopeeMachine.apk
 
       - name: Publicar APK em GitHub Releases (latest)

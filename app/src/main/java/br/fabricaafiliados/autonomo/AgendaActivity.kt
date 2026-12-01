@@ -98,6 +98,10 @@ class AgendaActivity : Tela() {
             topo.botaoPrimario("⚡ Ligar agenda agora") { ligarAgenda() }
         }
 
+        topo.botaoSecundario("📦 Postagem em massa · configurar intervalos") {
+            startActivity(Intent(this, PostagemMassaActivity::class.java))
+        }
+
         // Um cartão por dia, em ordem.
         val porData = comHorario.groupBy { Instant.ofEpochMilli(requireNotNull(it.horario)).atZone(fuso).toLocalDate() }
         for ((data, doDia) in porData.toSortedMap()) {

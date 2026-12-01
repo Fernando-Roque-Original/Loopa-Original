@@ -378,3 +378,15 @@ riscos e exigem quantidade correta para kits idênticos. Métricas financeiras
 aparecem somente na conferência interna. Painel/Radar mostram comissões em
 Com API; sincronização manual ou opcional a cada 12 horas.
 Veja [configuração, filtros e limites](docs/api-afiliados-shopee.md).
+
+## Recursos de lote e noite (01/12/2026)
+
+- **Vídeos:** marque lojas para **Começar selecionadas** ou **Recomeçar
+  selecionadas**. A sequência mantém um vídeo por vez e preserva pedidos/clipes.
+- **Produtos → Modo noturno:** escolha busca simples ou Farmação, com subopções
+  próprias e limites por janela. [Configuração noturna](docs/modo-noturno.md).
+- **Postar → Postagem em massa:** selecione vídeos já aprovados e escolha base e
+  variação entre postagens. Padrão 120 ± 30s, a partir do término da anterior.
+  [Lotes e recuperação](docs/postagem-em-massa.md).
+- Novas montagens terminam entre 11 e 12s; o alvo varia pelo roteiro. Vídeos já
+  concluídos não são modificados sem uma nova montagem explícita.

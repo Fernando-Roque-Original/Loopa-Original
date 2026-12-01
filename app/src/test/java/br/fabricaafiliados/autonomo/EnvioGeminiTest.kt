@@ -49,6 +49,13 @@ class EnvioGeminiTest {
         assertTrue(estadoTexto is EstadoMonitorGemini.RespostaSemVideo)
     }
 
+    @Test fun avisoDeVideoProntoSemPlayerNuncaConfirmaFalhaNemAutorizaOutroPedido() {
+        for (texto in listOf("Your video is ready!", "Seu vídeo está pronto!", "Vídeo pronto")) {
+            val resposta = no(1, CaixaPx(10, 10, 500, 100), id = "app:id/assistant_robin_text").copy(texto = texto)
+            assertEquals(EstadoMonitorGemini.Gerando, MonitorGemini.avaliar(listOf(resposta)))
+        }
+    }
+
     @Test fun monitorNaoConfundeCampoEditavelComMensagemEnviadaEDetectaDialogoShare() {
         val box = CaixaPx(10, 10, 500, 100)
         val editavel = no(1, box).copy(editable = true, texto = "Referência da solicitação: FAB137-C1.")

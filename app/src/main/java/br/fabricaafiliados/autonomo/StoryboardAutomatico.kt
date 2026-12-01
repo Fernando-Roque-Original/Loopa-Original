@@ -72,9 +72,27 @@ internal object StoryboardAutomatico {
 
 internal object StoryboardImagemFlow {
     suspend fun executar(svc: ShopeeAutoPosterService, p: PacoteFlow, conferir: suspend () -> Unit) {
+        suspend fun registrarFalha(motivo: String) = withContext(Dispatchers.IO) {
+            val r = StoryboardStore.obter(svc, p)
+            if (r.fase == FaseImagemStoryboard.ENVIO_ARMADO) StoryboardStore.salvar(svc, p, r.confirmarFalha(motivo))
+        }
+        try {
+            executarInterno(svc, p, conferir)
+        } catch (e: FlowRecusaException) {
+            if (e.confirmada) registrarFalha(e.detalhe)
+            throw e
+        } catch (e: FlowSemCreditosException) {
+            if (e.confirmada) registrarFalha(e.message.orEmpty())
+            throw e
+        }
+    }
+    private suspend fun executarInterno(svc: ShopeeAutoPosterService, p: PacoteFlow, conferir: suspend () -> Unit) {
         val ui = FlowInterface(svc)
         val projeto = "FAB${p.id}-${p.versao.toString(36)}-IMG"
         var r = withContext(Dispatchers.IO) { StoryboardStore.obter(svc, p) }
+        check(r.fase != FaseImagemStoryboard.FALHOU_CONFIRMADO) {
+            "O Flow confirmou que a imagem falhou. Use Preparar nova imagem do Storyboard após verificar o Flow. ${r.falha.orEmpty()}"
+        }
         fun salvar(novo: ImagemStoryboard) { StoryboardStore.salvar(svc, p, novo); r = novo }
         if (r.fase == FaseImagemStoryboard.BAIXANDO) {
             StoryboardAutomatico.aguardarDownload(svc, p, conferir); return
@@ -93,6 +111,7 @@ internal object StoryboardImagemFlow {
         var trocasConta = 0
         val maxTrocas = RotacaoContasFlow.limiteTrocas(ContasFlow.efetivas(svc).size)
         while (r.fase == FaseImagemStoryboard.PREPARAR) {
+            PausaFlow.exigirDisponivel(svc)
             try {
                 ui.projeto(projeto, criarSeAusente = true)
                 ui.imagens()
@@ -136,8 +155,7 @@ internal object StoryboardImagemFlow {
                 conferir()
                 val nos = ui.todosNos()
                 val texto = ui.textoVisivelNaoEditavel(nos)
-                check(!RecusaGeracao.ehLimiteCota(texto)) { "Flow sem créditos para imagem. O envio foi preservado." }
-                check(nos.none { it.contentDesc.startsWith("Failed", true) || it.contentDesc.startsWith("Falhou", true) }) { "Flow não gerou a imagem. Confira o projeto preservado." }
+                PausaFlow.conferirResposta(svc, texto)
                 val resultados = nos.filter { ui.ehRecursoValido(it) && RecursosFlow.novo(it.contentDesc, r.referencias) }
                 check(resultados.size <= 1) { "Resultado da imagem ambíguo." }
                 val gerando = nos.any { it.clickable && (it.contentDesc.contains("Gerando", true) || it.contentDesc.contains("Generating", true)) }

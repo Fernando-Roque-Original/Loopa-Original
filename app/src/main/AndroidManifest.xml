@@ -69,6 +69,7 @@
         <activity android:name=".FlowActivity" android:exported="false"/>
         <activity android:name=".RadarActivity" android:exported="false"/>
         <activity android:name=".FarmacaoActivity" android:exported="false"/>
+        <activity android:name=".PostagemMassaActivity" android:exported="false"/>
         <activity android:name=".AgendaActivity" android:exported="false"/>
         <activity android:name=".MacroEditorActivity" android:exported="false"/>
         <activity android:name=".DespertarAgendaActivity" android:exported="false"

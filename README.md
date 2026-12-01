@@ -5,14 +5,14 @@ produtos da Shopee no próprio celular. O PC é usado para desenvolvimento e
 instalação; a produção usa o provedor de IA configurado e, quando escolhidos,
 os aplicativos Gemini ou Google Flow.
 
-Documentação revisada em **24/11/2026**. O vídeo pronto sempre passa pela
+Documentação revisada em **01/12/2026**. O vídeo pronto sempre passa pela
 conferência humana antes de entrar na agenda ou iniciar a publicação imediata.
 
 ## Baixar e instalar o APK
 
 O APK mais recente é compilado automaticamente e publicado na aba de Releases do GitHub:
 
-- **Download direto:** [Releases (último APK — `ShopeeMachine.apk`)](https://github.com/pedrond654/ShopeeMachine/releases/latest)
+- **Download direto:** [Releases (último APK — `ShopeeMachine.apk`)](https://github.com/pedrond654/Loopa/releases/latest)
 - **Perfis pré-calibrados inclusos:** **Redmi Note 8**, **Moto G54**, **Poco M6 Pro 4G** e **Redmi 13C** (cada um com sua calibração independente).
 
 As opções de capa (sem capa, Ofertas Absurdas ou imagem personalizada), identificação, roupas e direção de vídeo estão em [Comerciais Ofertas Absurdas](docs/comerciais-ofertas-absurdas.md).
@@ -44,8 +44,8 @@ flowchart LR
    usa fotografias. Os executores Google operam a interface do celular, incluindo
    anexo, geração, acompanhamento e download. Login e configuração inicial dos
    aplicativos precisam estar concluídos.
-4. **Montar e conferir:** o app exporta MP4 vertical 1080×1920, com pelo menos
-   10s, locução completa, legendas e foto real incorporada. Cenas geradas passam
+4. **Montar e conferir:** o app exporta MP4 vertical 1080×1920, com duração variada entre
+   11 e 12s, locução completa, legendas e foto real incorporada. Cenas geradas passam
    por análise visual. Os prompts mantêm o enquadramento fotografado, sem closes
    de textura, demonstrações ou conteúdo inventado. Novas montagens com locução
    recebem músicas instrumentais CC0 de acordo com o clima de cada trecho, baixas sob a voz. Cenas consecutivas com a mesma faixa mantêm a música contínua.
@@ -62,6 +62,10 @@ Toda macro/automação começa com o volume de mídia do celular em zero.
 O [modo noturno](docs/modo-noturno.md) pode buscar e preparar produtos de
 01:00 a 08:00, a cada meia hora, deixando os vídeos para sua conferência.
 Possui liga/desliga, horários e método próprios; vem desligado por padrão.
+Em **Configurar horário e método noturno**, escolha busca simples ou **Usar
+Farmação no modo noturno**. A Farmação tem subopções próprias: só separar ou
+produzir, bateria, duração, quantidade total, distribuição por tipo, busca
+específica e gerador. Uma sessão por janela, com parada no fim do horário.
 A execução da macro e o recebimento de um vídeo pela Shopee são fatos distintos:
 consulte [os modos de confirmação](#macro-e-confirmação-da-publicação).
 
@@ -94,8 +98,11 @@ armazena a senha dessas contas nem contrata planos de geração.
 | Montagem local | Uma a três fotos do produto | Fundo com blur, card animado, voz e legendas |
 | Vídeo do celular | Arquivo escolhido na conferência | Permite preservar locução e/ou legendas existentes |
 
-A duração pedida ao Google não fixa a duração do MP4 final. O render usa alvo
-mínimo de 10,1s e amplia o vídeo para preservar a fala. O download automático do
+A duração pedida ao Google não fixa a duração do MP4 final. Novas montagens usam
+alvos de 11,1 a 11,9s, alinhados a 30 fps e variados pelo roteiro. A exportação
+valida a faixa de 11 a 12s. Cenas, foto de fechamento e fade acompanham o alvo;
+a locução é preservada inteira, com ajuste moderado de ritmo quando necessário.
+Uma fala longa demais pede roteiro menor, sem cortar palavras. O download automático do
 Flow aceita cenas de 5,5–8,5s; Gemini exige proporção 9:16 e duração válida, sem
 exigir exatamente 10s na importação.
 
@@ -109,11 +116,27 @@ Alterar **Ordem** também sincroniza itens pendentes elegíveis; não vale apena
 para vídeos futuros. Veja [ordem e recuperação](docs/ordem-geracao.md) antes de
 substituir uma sessão com erro.
 
+Na aba **Vídeos**, marque as lojas e use **Começar selecionadas** ou
+**Recomeçar selecionadas** para retomar erros e produções pausadas. A produção
+segue um vídeo por vez e preserva os pedidos e clipes existentes.
+
 Veja [início manual, lote e revisão visual](docs/fila-manual-e-revisao-visual.md) para detalhes, recuperação e limites.
 
 O [modo Farmação](docs/farmacao.md), na aba **Produtos**, busca pela API Shopee
 ou pelas listas do modo noturno. Permite só separar ou também produzir, com
 limites combináveis de bateria, tempo, quantidade total e por tipo de produto.
+
+## Postagem em massa
+
+Na aba **Postar**, abra **Postagem em massa · intervalos variados** (também
+acessível pela Agenda). Selecione vídeos já aprovados e ajuste o intervalo base
+e a variação em segundos. O padrão é **120 ± 30s**: entre **1min30 e 2min30**, a
+partir da conclusão da postagem anterior. Variação zero mantém a cadência fixa.
+
+O lote tem comandos de pausa, retomada e encerramento. Vídeos reservados saem da
+grade diária para evitar disputa entre executores. Confirmação manual ou falha
+pausa o lote; envio incerto não é repetido automaticamente. Nenhum vídeo PRONTO
+é aprovado pela criação do lote. [Funcionamento e recuperação](docs/postagem-em-massa.md).
 
 ## Macro e confirmação da publicação
 

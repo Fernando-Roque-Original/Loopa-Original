@@ -426,6 +426,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         val todos = todosNos()
         val textoCompleto = textoVisivelNaoEditavel(todos)
         val norm = RecusaGeracao.normalizar(textoCompleto)
+        PausaFlow.conferirResposta(svc, textoCompleto, reconhecerFalha = false)
         if (RecusaGeracao.ehLimiteCota(textoCompleto)) {
             throw FlowSemCreditosException("Seus créditos diários do Google Flow acabaram nesta conta.")
         }
@@ -1206,6 +1207,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
     }
 
     suspend fun prepararGeracao(prompt: String, referenciaDesc: String? = null) {
+        PausaFlow.exigirDisponivel(svc)
         svc.atualizarPopupTrabalho("Configurando cena no Flow…")
         aceitarAvisoSePresente()
         val imagem = esperar("A referência não apareceu no projeto.", 25_000) { n ->
@@ -1229,6 +1231,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
 
         // Verifica explicitamente se o Flow avisou falta de créditos antes de esperar "Gerar"
         val textosTela = textoVisivelNaoEditavel(todosNos())
+        PausaFlow.conferirResposta(svc, textosTela, reconhecerFalha = false)
         if (RecusaGeracao.confirmada(textosTela)) {
             if (RecusaGeracao.ehLimiteCota(textosTela)) throw FlowSemCreditosException("Google Flow sem créditos disponíveis.")
             error("Google Flow sem créditos disponíveis: ${textosTela.take(200)}")
@@ -1252,6 +1255,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
                 }.take(12).joinToString("; ")
                 FabricaLog.w("FlowAuto", "Gerar não habilitou. Nós visíveis: [$resumo]")
                 val textosFinais = textoVisivelNaoEditavel(todosNos())
+                PausaFlow.conferirResposta(svc, textosFinais, reconhecerFalha = false)
                 if (RecusaGeracao.ehLimiteCota(textosFinais)) {
                     throw FlowSemCreditosException("Google Flow sem créditos disponíveis.")
                 }
@@ -1328,6 +1332,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
      * entra no modo Imagem (9:16, x1) e prepara o prompt do Storyboard 2×3.
      */
     suspend fun prepararGeracaoStoryboard(promptStoryboard: String, referenciaDesc: String? = null) {
+        PausaFlow.exigirDisponivel(svc)
         svc.atualizarPopupTrabalho("Etapa 1/2 · Preparando Storyboard 2×3…")
         aceitarAvisoSePresente()
         val imagem = esperar("A referência não apareceu no projeto.", 25_000) { n ->
@@ -1358,6 +1363,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         configurarModoFlow(modoImagem = true)
 
         val textosTela = textoVisivelNaoEditavel(todosNos())
+        PausaFlow.conferirResposta(svc, textosTela, reconhecerFalha = false)
         if (RecusaGeracao.confirmada(textosTela)) {
             if (RecusaGeracao.ehLimiteCota(textosTela)) throw FlowSemCreditosException("Google Flow sem créditos disponíveis.")
             error("Google Flow recusou o Storyboard: ${textosTela.take(200)}")
@@ -1377,6 +1383,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
      * seleciona modo Vídeo (Animar/Vídeo, 9:16, x1, Omni ou Veo) e prepara o prompt comercial curto.
      */
     suspend fun prepararVideoDeStoryboard(promptVideo: String, storyboardDesc: String) {
+        PausaFlow.exigirDisponivel(svc)
         svc.atualizarPopupTrabalho("Etapa 2/2 · Preparando vídeo comercial…")
         aceitarAvisoSePresente()
         abrirRecurso(storyboardDesc)
@@ -1395,6 +1402,7 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
         configurarModoFlow(modoImagem = false)
 
         val textosTela = textoVisivelNaoEditavel(todosNos())
+        PausaFlow.conferirResposta(svc, textosTela, reconhecerFalha = false)
         if (RecusaGeracao.confirmada(textosTela)) {
             if (RecusaGeracao.ehLimiteCota(textosTela)) throw FlowSemCreditosException("Google Flow sem créditos disponíveis.")
             error("Google Flow sem créditos disponíveis: ${textosTela.take(200)}")
@@ -1421,12 +1429,14 @@ internal class FlowInterface(private val svc: ShopeeAutoPosterService, private v
     }
 
     suspend fun gerar(prompt: String) {
+        PausaFlow.exigirDisponivel(svc)
         val alvo = ControlesFlow.botaoGerar(nos()) ?: error("Botão Gerar indisponível. Nenhum pedido foi enviado.")
         tocar(alvo)
         val fim = SystemClock.elapsedRealtime() + 20_000
         while (SystemClock.elapsedRealtime() < fim) {
             val atuais = todosNos()
             val texto = textoVisivelNaoEditavel(atuais)
+            PausaFlow.conferirResposta(svc, texto)
             if (RecusaGeracao.ehLimiteCota(texto)) throw FlowSemCreditosException("O Flow informou falta de créditos.")
             check(!RecusaGeracao.confirmada(texto)) { "O Flow recusou a geração: ${texto.take(240)}" }
             if (atuais.any { it.contentDesc.contains("Gerando", true) || it.contentDesc.contains("Generating", true) } ||

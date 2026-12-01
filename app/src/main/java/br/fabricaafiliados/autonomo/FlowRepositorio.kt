@@ -165,7 +165,7 @@ internal object FlowRepositorio {
         forcarModoComercial: Boolean? = null,
         planoStoryboard: PlanoStoryboard? = null,
         nivelCriatividade: NivelCriatividade = Configuracoes.nivelCriatividade(c),
-        roupaComModelo: Boolean = motor == OrdemGeracao.MOTOR_STORYBOARD && DirecaoComercial.roupa(produto),
+        roupaComModelo: Boolean = DirecaoComercial.personalizarRoupa(produto, motor, Configuracoes.storyboardRoupas(c)),
     ): PacoteFlow = synchronized(trava) {
         val comercialStoryboard = motor == "flow" && (forcarModoComercial ?: Configuracoes.flowComercialStoryboard(c))
         val plano = when {
@@ -253,7 +253,7 @@ internal object FlowRepositorio {
     internal fun renovarImagemStoryboard(c: Context, anterior: PacoteFlow): PacoteFlow = synchronized(trava) {
         require(anterior.storyboard != null)
         check(carregar(c, anterior.id)?.versao == anterior.versao) { "O pedido mudou. Abra novamente." }
-        check(StoryboardStore.obter(c, anterior).fase >= FaseImagemStoryboard.RESULTADO) {
+        check(StoryboardStore.obter(c, anterior).permiteNovaImagem) {
             "A imagem anterior ainda não foi confirmada. Acompanhe o mesmo pedido."
         }
         val sessao = FlowAutoStore.obter(c, anterior.id)

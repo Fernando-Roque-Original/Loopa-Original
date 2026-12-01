@@ -11,6 +11,8 @@ import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -19,16 +21,45 @@ internal object ModoNoturno {
     const val ACAO = "br.fabricaafiliados.autonomo.NOITE"
     const val CANAL = "fabrica_noturno"
     private const val CODIGO = 8170
+    private val inicioFarmacao = Mutex()
     fun config(c: Context): AgendaNoturna.Config {
         val p = c.getSharedPreferences("modo_noturno", Context.MODE_PRIVATE)
-        return AgendaNoturna.Config(p.getBoolean("ativo", false), p.getInt("inicio", 60), p.getInt("fim", 480), p.getString("metodo", "padrao") ?: "padrao")
+        return AgendaNoturna.Config(p.getBoolean("ativo", false), p.getInt("inicio", 60), p.getInt("fim", 480), p.getString("metodo", "padrao") ?: "padrao", p.getBoolean("usarFarmacao", false))
     }
     suspend fun salvar(c: Context, cfg: AgendaNoturna.Config) {
         check(c.getSharedPreferences("modo_noturno", Context.MODE_PRIVATE).edit().putBoolean("ativo", cfg.ativo)
-            .putInt("inicio", cfg.inicioMin).putInt("fim", cfg.fimMin).putString("metodo", cfg.metodo).commit())
-        if (!cfg.ativo) androidx.work.WorkManager.getInstance(c).cancelAllWorkByTag("garimpo-shopee-api")
-        if (!cfg.ativo) withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.cancelarBuscaNoturna() }
+            .putInt("inicio", cfg.inicioMin).putInt("fim", cfg.fimMin).putString("metodo", cfg.metodo).putBoolean("usarFarmacao", cfg.usarFarmacao).commit())
+        if (!cfg.ativo || cfg.usarFarmacao) androidx.work.WorkManager.getInstance(c).cancelAllWorkByTag("garimpo-shopee-api")
+        if (!cfg.ativo || cfg.usarFarmacao) withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.cancelarBuscaNoturna() }
+        val s = ModoFarmacao.sessao(c)
+        if (s?.ativa == true && s.fimNoturno != null && (ModoFarmacao.limiteNoturno(c, s) != null ||
+            AgendaNoturna.janelaAtual(System.currentTimeMillis(), fuso(c), cfg)?.fim != s.fimNoturno)) {
+            ModoFarmacao.suspender(c, "ENCERRADA", "Configuração noturna alterada. Produtos e pedidos preservados.")
+            FarmacaoService.instancia?.stopSelf()
+        }
         agendar(c)
+    }
+    fun configFarmacao(c: Context): ConfigFarmacao = c.getSharedPreferences("modo_noturno", Context.MODE_PRIVATE)
+        .getString("farmacao", null)?.let(ConfigFarmacao::de) ?: ConfigFarmacao(gerarVideos = true)
+    fun salvarFarmacao(c: Context, cfg: ConfigFarmacao) {
+        cfg.validar()
+        check(c.getSharedPreferences("modo_noturno", Context.MODE_PRIVATE).edit().putString("farmacao", cfg.json()).commit())
+    }
+    private suspend fun iniciarFarmacao(c: Context, slot: Long) = inicioFarmacao.withLock {
+        val janela = AgendaNoturna.janelaAtual(System.currentTimeMillis(), fuso(c), config(c)) ?: return@withLock
+        val prefs = c.getSharedPreferences("modo_noturno", Context.MODE_PRIVATE)
+        if (prefs.getLong("farmacaoJanela", 0) == janela.inicio) {
+            concluir(c, slot, "FARMACAO_JA_INICIADA", "A Farmação desta janela já foi iniciada. Limites e pausas não são reiniciados a cada meia hora.")
+            return@withLock
+        }
+        try {
+            check(prefs.edit().putLong("farmacaoJanela", janela.inicio).commit())
+            ModoFarmacao.iniciar(c, configFarmacao(c), fimNoturno = janela.fim)
+            concluir(c, slot, "FARMACAO_INICIADA", "Farmação noturna iniciada com os limites escolhidos. Acompanha a sessão pela tela Farmação.")
+        } catch (e: Exception) {
+            if (ModoFarmacao.sessao(c)?.fimNoturno != janela.fim) prefs.edit().remove("farmacaoJanela").commit()
+            concluir(c, slot, "ERRO", e.message ?: "Não foi possível iniciar a Farmação noturna.")
+        }
     }
     suspend fun fuso(c: Context) = ZoneId.of(FabricaDb.obter(c).dao().config()?.fuso ?: "America/Bahia")
     suspend fun agendar(c: Context) {
@@ -60,6 +91,10 @@ internal object ModoNoturno {
         val ocupado = dao.producoesAtivas() > 0 || dao.proximaProducao() != null
         if (cfg?.setupCompleto != true || ocupado) {
             concluir(c, slot, if (ocupado) "OCUPADO" else "ERRO", if (ocupado) "Produção anterior em andamento; horário pulado." else "Complete a configuração do aplicativo.")
+            return
+        }
+        if (config(c).usarFarmacao) {
+            iniciarFarmacao(c, slot)
             return
         }
         if (ConfigShopeeApi.ativa(c)) {
@@ -119,6 +154,7 @@ internal object ModoNoturno {
         val proximo = AgendaNoturna.proximo(System.currentTimeMillis(), fuso, cfg)
         val ultima = FabricaDb.obter(c).dao().ultimoCicloNoturno()
         return listOfNotNull(
+            if (cfg.usarFarmacao) "Farmação com limites próprios · uma sessão por janela noturna." else "Busca simples · um produto a cada 30 minutos.",
             if (cfg.ativo) "Próxima busca: ${formato.format(Instant.ofEpochMilli(requireNotNull(proximo)).atZone(fuso))} · ${fuso.id}" else "Desligado — nenhuma busca automática.",
             ultima?.let { "Último horário: ${formato.format(Instant.ofEpochMilli(it.slot).atZone(fuso))} · ${it.resultado}\n${it.detalhe.orEmpty()}" },
             ultima?.postagemId?.let { FabricaDb.obter(c).dao().postagem(it)?.let { p -> "Vídeo #${p.id}: ${p.estado}" } },

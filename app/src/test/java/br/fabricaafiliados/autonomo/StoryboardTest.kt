@@ -56,6 +56,22 @@ class StoryboardTest {
             try { StoryboardStore.decodificar(j.toString()); fail() } catch (_: IllegalArgumentException) {}
         }
     }
+    @Test fun falhaConfirmadaDaImagemSobreviveReinicioEPermiteNovaPreparacao() {
+        val falha = pedido().confirmarFalha("Não foi possível gerar a imagem. Tente novamente mais tarde.")
+        val retomado = StoryboardStore.decodificar(StoryboardStore.codificar(falha))
+        assertEquals(falha, retomado)
+        assertEquals(FaseImagemStoryboard.FALHOU_CONFIRMADO, retomado.fase)
+        assertTrue(retomado.permiteNovaImagem)
+        assertFalse(pedido().permiteNovaImagem)
+        assertFalse(ImagemStoryboard(123, plano).permiteNovaImagem)
+        assertThrows(IllegalStateException::class.java) { retomado.armar(setOf("Produto, 1 item"), 2000) }
+        assertThrows(IllegalStateException::class.java) { download().confirmarFalha("Falhou") }
+        assertThrows(IllegalArgumentException::class.java) { pedido().confirmarFalha(" ") }
+    }
+    @Test fun reciboDeFalhaSemMotivoNaoAutorizaNovoPedido() {
+        val invalido = JSONObject(StoryboardStore.codificar(pedido())).put("fase", "FALHOU_CONFIRMADO")
+        assertThrows(IllegalArgumentException::class.java) { StoryboardStore.decodificar(invalido.toString()) }
+    }
     private fun JSONObject.removeEDevolver(k: String) = apply { remove(k) }
     @Test fun downloadAntigoDeOutroAppOuPendenteNaoEAssociado() {
         val r = download()

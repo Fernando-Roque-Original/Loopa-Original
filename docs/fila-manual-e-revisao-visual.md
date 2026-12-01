@@ -1,6 +1,6 @@
 # Início manual, lote sequencial e revisão visual
 
-Atualizado em **28/11/2026**.
+Atualizado em **01/12/2026**.
 
 ## Receber e começar
 
@@ -30,6 +30,32 @@ abre Gemini/Flow nem monta vídeo até uma ação de início.
 `FilaLocal.reservarProxima` coordena o pipeline inteiro, incluindo a espera pelo
 Google. O mutex de `ProducaoWorker`, sozinho, só serializava extração e roteiro;
 ele não garantia uma sequência até o MP4 final.
+
+## Selecionar e recomeçar várias filas
+
+Na aba **Vídeos**, marque as caixas ao lado das lojas. **Começar selecionadas**
+autoriza apenas os produtos em espera dessas filas. **Recomeçar selecionadas**
+autoriza também novas tentativas de itens com erro e retoma produções pausadas
+pela Farmação. Cada loja também oferece **Recomeçar / retomar esta fila**.
+**Selecionar todas as filas / limpar seleção** facilita operar o lote.
+
+O lote é um snapshot dos IDs exibidos: produtos recebidos depois não entram.
+O celular continua com um único executor; filas não selecionadas e vídeos já
+concluídos, aprovados, agendados ou publicados são preservados. Recomeçar é uma
+retomada da produção, sem apagar um vídeo concluído nem refazer pedidos incertos.
+Uma etapa em execução continua; um worker órfão usa a recuperação existente.
+
+Retomadas com pacote aguardam sua vez em `PENDENTE`, com `retomarPacote=1`
+persistido no Room (migração 7→8, sem apagar dados). Ao reservar o item, o worker
+recupera pacote, sessão e clipes, limpa os erros e continua a fase registrada.
+Somente falha confirmada autoriza novo envio. Uma sessão cancelada exige conferir
+o pedido anterior pela tela do item; o lote não apaga seus recibos.
+
+A cada avanço da fila, itens automáticos de sessões de Farmação encerradas ou
+inexistentes são marcados como pausados, mantendo a etapa. Isso corrige o estado
+antigo em que o item ocupava o executor, mas era recusado por `podeProduzir` a
+cada três segundos. A ação Recomeçar transfere os itens selecionados para
+produção manual, independente daquela sessão encerrada.
 
 ## Filas por loja e postagem
 
@@ -130,3 +156,11 @@ de três URIs, deduplicação e prancha. Não geram vídeos nem publicam na Shop
 `RevisaoVisualTest` e `PromptFlowTest` cobrem decisões, indisponibilidade da
 análise e instruções de referência/correção. Consulte os comandos e o resultado
 registrado no [guia de testes](testes.md).
+
+### Regressões de 01/12/2026
+
+`RetomadaFilasDeviceTest` cobre o bloqueio por sessão encerrada, liberação do
+executor, seleção de múltiplas filas, snapshot, cliques concorrentes e preservação
+de vídeos concluídos. `SessaoFlowTest` verifica que retomar conserva intenções de
+envio, resultado, baseline de download e clipes. `MigracaoNoturnaDeviceTest`
+valida a atualização até o schema 8 usando um banco exclusivo.

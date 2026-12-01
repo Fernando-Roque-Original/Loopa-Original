@@ -64,7 +64,7 @@ class ComercialDeviceTest {
         saida.copyTo(File(evidencias, "capa-personalizada.mp4"), true)
     }
 
-    @Test fun capaLocalSemPretoSemFotoNoCantoEComDezSegundos() = isolado { c, pasta, evidencias ->
+    @Test fun capaLocalSemPretoSemFotoNoCantoEComOnzeADozeSegundos() = isolado { c, pasta, evidencias ->
         val foto = foto(pasta)
         Configuracoes.definirCapaOfertasAbsurdas(c, true)
         Configuracoes.definirFotoIdentificacao(c, FotoIdentificacao.FIXA)
@@ -98,7 +98,7 @@ class ComercialDeviceTest {
         val saida = VideoRenderEngine(c).montarClipesFlow(listOf(fonte), "Teste. Clica no carrinho.", pasta, manterAudio = true, fotoProduto = foto(pasta))
         duracao(saida)
         frame(saida, 0, File(evidencias, "gerado-sem-capa.png")) { b -> assertTrue(Color.red(b.getPixel(20, 900)) < 190) }
-        frame(saida, 8_000_000, File(evidencias, "texto-sobre-foto.png")) { b ->
+        frame(saida, (FFprobeKit.getMediaInformation(saida.path).mediaInformation!!.duration.toDouble() * .8 * 1_000_000).toLong(), File(evidencias, "texto-sobre-foto.png")) { b ->
             val brancos = (885..1035 step 2).sumOf { y -> (280..800 step 2).count { x ->
                 val p = b.getPixel(x, y); Color.red(p) > 220 && Color.green(p) > 220 && Color.blue(p) > 220
             } }
@@ -109,12 +109,14 @@ class ComercialDeviceTest {
 
     @Test fun roupaUsaModeloNosDoisPedidosEPersisteAoTrocarConfiguracao() = isolado { c, _, _ ->
         for (plano in PlanoStoryboard.combinacoes) {
+            Configuracoes.definirStoryboardRoupas(c, true)
             val p = FlowRepositorio.preparar(c, 1, "Vestido feminino", ConteudoUgc("Veja o vestido. Clica no carrinho.", "Vestido #moda #achados", "POV"),
                 motor = "storyboard", planoStoryboard = plano)
             assertTrue(p.roupaComModelo)
             assertTrue(p.promptStoryboard.contains("one adult male or female model"))
-            assertTrue(p.prompts.single().contains("Crop the face out"))
-            assertFalse(p.prompts.single().contains("DO NOT GENERATE THE HUMAN MODEL"))
+            assertTrue(p.prompts.isNotEmpty())
+            assertTrue(p.prompts.all { it.contains("Crop the face out") })
+            assertTrue(p.prompts.none { it.contains("DO NOT GENERATE THE HUMAN MODEL") })
             Configuracoes.definirStoryboardRoupas(c, false)
             assertEquals(p, FlowRepositorio.carregar(c, 1))
         }
@@ -146,7 +148,7 @@ class ComercialDeviceTest {
     }
     private fun duracao(f: File) {
         val info = requireNotNull(FFprobeKit.getMediaInformation(f.path).mediaInformation)
-        assertEquals(10.0, info.duration.toDouble(), .06)
+        assertTrue("Duração final: ${info.duration}", info.duration.toDouble() in 11.0..12.0)
         val v = info.streams.single { it.type == "video" }
         assertEquals(1080L, v.width); assertEquals(1920L, v.height)
     }

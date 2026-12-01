@@ -224,3 +224,24 @@ aprovação, com motivo; a fila segue. O schema v5 é aditivo.
 SincronizadorShopee persiste ConversaoShopee e cruza com postagens publicadas;
 RoiShopee agrega sem duplicar comissão. O trabalho de 12 horas é opcional.
 Veja [API e conformidade](docs/api-afiliados-shopee.md).
+
+## Filas recuperáveis e modos em lote — 01/12/2026
+
+O schema 8 acrescenta `retomarPacote` para retomadas selecionadas aguardarem em
+`PENDENTE`, sem reservar vários geradores simultaneamente. O schema 9 acrescenta
+`lotePublicacaoId`, separando a reserva de publicação em massa da agenda diária.
+As migrações 7→8→9 preservam dados, mídias e aprovações.
+
+`PostagemEmMassa` persiste a sessão e arma a intenção antes de chamar
+`Publicacao.executar(loteId=...)`; a reserva final do Room exige o mesmo lote e
+aprovação. `Publicacao.resolver` devolve falhas do lote à conferência, sem
+reagendá-las automaticamente na grade normal. O coordenador aguarda o estado
+terminal, aplica `PlanoPostagemMassa.intervaloMs` a `publicadaEm` e só então libera
+o próximo item. Cada passo roda em WorkManager; um mutex protege alterações da
+sessão. A retomada de intenção sem recibo pausa para revisão.
+
+`AgendaNoturna.Config.usarFarmacao` seleciona busca simples ou Farmação com
+configuração própria. `SessaoFarmacao.fimNoturno` persiste a origem e o limite
+absoluto da janela. O monitor de limites interrompe sessões noturnas ao final,
+sem atingir sessões manuais. A marca de janela impede renovar quotas nos
+próximos disparos da mesma noite.

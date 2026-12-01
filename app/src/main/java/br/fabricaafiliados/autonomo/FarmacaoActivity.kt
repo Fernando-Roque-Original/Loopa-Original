@@ -34,19 +34,25 @@ class FarmacaoActivity : Tela() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val cfg = ModoFarmacao.sessao(this)?.config ?: ModoFarmacao.configuracao(this)
+        val configurarNoite = intent.getBooleanExtra("configurar_noturno", false)
+        val cfg = if (configurarNoite) ModoNoturno.configFarmacao(this)
+            else ModoFarmacao.sessao(this)?.config ?: ModoFarmacao.configuracao(this)
         metodo = cfg.metodo
-        val raiz = layout("Farmação", "Encontre produtos, monte suas filas e produza dentro dos limites que você escolher.")
-        val acompanhamento = raiz.card()
-        acompanhamento.tituloSecao("Sua sessão")
-        fonte = acompanhamento.textoMuted("")
-        estado = acompanhamento.texto("Carregando sessão…")
-        pausar = acompanhamento.botaoSecundario("⏸ Pausar sessão") { suspender("PAUSADA") }
-        encerrar = acompanhamento.botaoSecundario("⏹ Encerrar sessão") { suspender("ENCERRADA") }
-        acompanhamento.botaoSecundario("🏪 Ver filas por loja e vídeos concluídos") {
-            startActivity(Intent(this, PainelActivity::class.java).putExtra("aba", 2))
-        }
+        val raiz = layout(if (configurarNoite) "Farmação noturna" else "Farmação",
+            if (configurarNoite) "Escolhas próprias para a sessão automática do modo noturno. Salvar não inicia a busca agora."
+            else "Encontre produtos, monte suas filas e produza dentro dos limites que você escolher.")
+        if (!configurarNoite) {
+            val acompanhamento = raiz.card()
+            acompanhamento.tituloSecao("Sua sessão")
+            fonte = acompanhamento.textoMuted("")
+            estado = acompanhamento.texto("Carregando sessão…")
+            pausar = acompanhamento.botaoSecundario("⏸ Pausar sessão") { suspender("PAUSADA") }
+            encerrar = acompanhamento.botaoSecundario("⏹ Encerrar sessão") { suspender("ENCERRADA") }
+            acompanhamento.botaoSecundario("🏪 Ver filas por loja e vídeos concluídos") {
+                startActivity(Intent(this, PainelActivity::class.java).putExtra("aba", 2))
+            }
 
+        }
         val operacao = raiz.card()
         operacao.tituloSecao("1. O que fazer com os produtos")
         val grupo = RadioGroup(this)
@@ -100,16 +106,28 @@ class FarmacaoActivity : Tela() {
         palavra = tipos.campo("Busca específica opcional (ex.: organizador)", cfg.palavraChave)
 
         val comandos = raiz.card()
-        comandos.tituloSecao("4. Iniciar com estas escolhas")
-        comandos.textoMuted("Com API: busca no catálogo oficial e classifica por comissão, vendas, nota, diversidade e complexidade visual. Sem API: usa Tendências e Mais Vendidos, como o modo noturno. Uma falha na API pausa a sessão e permite retomar.")
-        iniciar = comandos.botaoPrimario("▶ Iniciar nova sessão de Farmação") { iniciar(false) }
-        retomar = comandos.botaoSecundario("▶ Retomar sessão com estes limites") { iniciar(true) }
-        comandos.textoMuted("As escolhas são copiadas para a sessão ao iniciar ou retomar. Após interrupção ou reinício do app, a sessão fica pausada até você retomar. Os produtos separados e os vídeos concluídos são preservados.")
-        resultados = raiz.card()
-        resultados.tituloSecao("Produtos da sessão")
-        tarefas.launch {
-            withContext(Dispatchers.IO) { ModoFarmacao.recuperarInterrompida(this@FarmacaoActivity) }
-            while (true) { atualizar(); delay(2_000) }
+        if (configurarNoite) {
+            comandos.tituloSecao("4. Salvar para o modo noturno")
+            comandos.textoMuted("Uma sessão por janela. Além destes limites, a Farmação para quando o horário noturno terminar. Os vídeos produzidos aguardam sua conferência. Alterações valem para a próxima sessão.")
+            comandos.botaoPrimario("Salvar opções da Farmação noturna") {
+                try {
+                    ModoNoturno.salvarFarmacao(this, config())
+                    aviso("Opções noturnas salvas. A busca começará no horário configurado.")
+                    finish()
+                } catch (e: Exception) { aviso(e.message.orEmpty()) }
+            }
+        } else {
+            comandos.tituloSecao("4. Iniciar com estas escolhas")
+            comandos.textoMuted("Com API: busca no catálogo oficial e classifica por comissão, vendas, nota, diversidade e complexidade visual. Sem API: usa Tendências e Mais Vendidos, como o modo noturno. Uma falha na API pausa a sessão e permite retomar.")
+            iniciar = comandos.botaoPrimario("▶ Iniciar nova sessão de Farmação") { iniciar(false) }
+            retomar = comandos.botaoSecundario("▶ Retomar sessão com estes limites") { iniciar(true) }
+            comandos.textoMuted("As escolhas são copiadas para a sessão ao iniciar ou retomar. Após interrupção ou reinício do app, a sessão fica pausada até você retomar. Os produtos separados e os vídeos concluídos são preservados.")
+            resultados = raiz.card()
+            resultados.tituloSecao("Produtos da sessão")
+            tarefas.launch {
+                withContext(Dispatchers.IO) { ModoFarmacao.recuperarInterrompida(this@FarmacaoActivity) }
+                while (true) { atualizar(); delay(2_000) }
+            }
         }
     }
 

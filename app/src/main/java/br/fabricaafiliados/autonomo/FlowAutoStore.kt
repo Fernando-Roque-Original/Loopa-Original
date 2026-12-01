@@ -38,6 +38,13 @@ internal object FlowAutoStore {
         escrever(arquivo(c, id), nova)
         nova
     }
+    /** Limpa o erro sem apagar recibos: ENVIO_ARMADO/GERANDO/download nunca voltam a PREPARAR. */
+    fun retomar(c: Context, pacote: PacoteFlow): SessaoFlowAuto {
+        val atual = iniciar(c, pacote)
+        check(!atual.cancelada) { "A sessão foi cancelada. Abra o item para conferir o pedido anterior antes de gerar novamente." }
+        return alterar(c, pacote.id, pacote.versao) { it.paraRetomada() }
+    }
+
     fun cancelar(c: Context, id: Long) = synchronized(trava) {
         obter(c, id)?.let { escrever(arquivo(c, id), it.cancelar()) }
     }

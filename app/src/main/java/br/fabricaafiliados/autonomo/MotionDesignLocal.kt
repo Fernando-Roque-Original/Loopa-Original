@@ -144,15 +144,16 @@ internal object LegendasAss {
     }
 }
 
-/** Comercial de 10s: preserva palavras, limita ajuste de cadência e recusa fala longa. */
+/** Comercial de 11 a 12s: preserva palavras, limita ajuste de cadência e recusa fala longa. */
 internal object PlanejamentoAudioLocal {
-    const val DURACAO_PADRAO_SEG = 10.0
+    const val DURACAO_PADRAO_SEG = DuracaoVideo.PADRAO_SEG
     internal data class Plano(val duracaoTotalSeg: Double, val tempoAudio: Double, val duracaoFalaFinalSeg: Double)
-    fun calcular(duracaoAudioSeg: Double): Plano {
+    fun calcular(duracaoAudioSeg: Double, alvoSeg: Double = DURACAO_PADRAO_SEG): Plano {
         require(duracaoAudioSeg.isFinite() && duracaoAudioSeg > 0.0) { "A voz não produziu áudio utilizável." }
-        val tempo = maxOf(1.0, duracaoAudioSeg / 9.7)
-        require(tempo <= 1.15) { "Narração longa para o comercial de 10s. Encurte o roteiro e remonte; nenhuma palavra foi cortada." }
-        return Plano(DURACAO_PADRAO_SEG, tempo, duracaoAudioSeg / tempo)
+        require(alvoSeg in DuracaoVideo.MIN_SEG..DuracaoVideo.MAX_SEG) { "A duração deve ficar entre 11 e 12 segundos." }
+        val tempo = maxOf(1.0, duracaoAudioSeg / (alvoSeg - .3))
+        require(tempo <= 1.15) { "Narração longa para o comercial de 11 a 12s. Encurte o roteiro e remonte; nenhuma palavra foi cortada." }
+        return Plano(alvoSeg, tempo, duracaoAudioSeg / tempo)
     }
 }
 

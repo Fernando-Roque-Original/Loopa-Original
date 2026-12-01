@@ -65,6 +65,11 @@ class PainelActivity : Tela() {
     private lateinit var publicacao: LinearLayout
     private lateinit var conferir: LinearLayout
     private lateinit var comecarTodos: android.widget.Button
+    private lateinit var comecarSelecionadas: android.widget.Button
+    private lateinit var recomecarSelecionadas: android.widget.Button
+    private val filasSelecionadas = mutableSetOf<String>()
+    private var secoesProducao = emptyList<SecaoFila>()
+    private var iniciandoLote = false
     private lateinit var filasProducao: LinearLayout
     private lateinit var fila: LinearLayout
     private lateinit var macros: LinearLayout
@@ -80,12 +85,14 @@ class PainelActivity : Tela() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("aba_selecionada", abaSelecionada)
+        outState.putStringArrayList("filas_selecionadas", ArrayList(filasSelecionadas))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         abaSelecionada = savedInstanceState?.getInt("aba_selecionada")
             ?: intent.getIntExtra("aba", 0).coerceIn(0, 3)
+        filasSelecionadas.addAll(savedInstanceState?.getStringArrayList("filas_selecionadas").orEmpty())
         val limiteInicial = Configuracoes.limiteDiario(this)
         val raiz = layout(
             "loopa",
@@ -192,6 +199,21 @@ class PainelActivity : Tela() {
             }
             escolherProximo()
         }
+        fun rotuloRoupas() = if (Configuracoes.storyboardRoupas(this))
+            "👕 Roupas: personalizado com modelo" else "👕 Roupas: padrão geral"
+        val botaoRoupas = cardHero.botaoSecundario(rotuloRoupas()) { }
+        botaoRoupas.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Como gerar vídeos de roupas?")
+                .setSingleChoiceItems(arrayOf("Personalizado: Storyboard com modelo", "Padrão geral: mesmas regras dos outros produtos"),
+                    if (Configuracoes.storyboardRoupas(this)) 0 else 1) { dialogo, indice ->
+                    Configuracoes.definirStoryboardRoupas(this, indice == 0)
+                    botaoRoupas.text = rotuloRoupas()
+                    dialogo.dismiss()
+                    aviso("Escolha salva para as próximas preparações. Vídeos já preparados mantêm sua configuração.")
+                }.setNegativeButton("Cancelar", null).show()
+        }
+        cardHero.textoMuted("Personalizado: roupa no modelo e Storyboard configurado abaixo. Padrão geral: segue os mesmos métodos, ordem e enquadramentos dos demais produtos. Vale para novas preparações.")
         botaoMetodos.setOnClickListener {
             val todos = OrdemGeracao.motores
             val desatAtual = FlowRepositorio.desativados(this)
@@ -301,7 +323,6 @@ class PainelActivity : Tela() {
                 setOnClickListener { escolherImagemCapa() }
             })
             chave("Legendas da fala na tela (separadas do post)", Configuracoes.legendasFalaVideo(this)) { Configuracoes.definirLegendasFalaVideo(this, it) }
-            chave("Roupas: começar por Storyboard com modelo", Configuracoes.storyboardRoupas(this)) { Configuracoes.definirStoryboardRoupas(this, it) }
             opcoes.addView(android.widget.Button(this).apply {
                 fun atualizar() { text = "Foto nos vídeos gerados: ${Configuracoes.fotoIdentificacao(this@PainelActivity).rotulo}" }
                 atualizar()
@@ -478,6 +499,9 @@ class PainelActivity : Tela() {
         val cardShopee = raiz.card()
         cardShopee.tituloSecao("🎬 Publicação automática na Shopee")
         statusTeste = cardShopee.textoMuted("Pronto para executar testes ou publicações com detecção por boxes.")
+        cardShopee.botaoPrimario("📦 Postagem em massa · intervalos variados") {
+            startActivity(Intent(this, PostagemMassaActivity::class.java))
+        }
         publicacao = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardShopee::addView)
 
         opcoesPublicar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardShopee::addView)
@@ -536,7 +560,9 @@ class PainelActivity : Tela() {
 
         val cardProducao = raiz.card()
         cardProducao.tituloSecao("🏪 Filas de produção por loja")
-        cardProducao.textoMuted("Cada loja tem sua fila e seu botão Começar. O celular produz um vídeo por vez. Só vídeos concluídos seguem para a fila de postagem.")
+        cardProducao.textoMuted("Selecione as lojas e comece várias filas de uma vez. Recomeçar também retoma erros e produções pausadas, preservando pedidos e clipes. O celular produz um vídeo por vez; vídeos concluídos seguem para conferência.")
+        comecarSelecionadas = cardProducao.botaoPrimario("▶ Começar selecionadas (0)") { iniciarFilasSelecionadas(false) }
+        recomecarSelecionadas = cardProducao.botaoSecundario("🔄 Recomeçar selecionadas (0)") { iniciarFilasSelecionadas(true) }
         comecarTodos = cardProducao.botaoPrimario("▶ Começar todas as lojas em espera") {
             if (!exigirModoTrabalho()) return@botaoPrimario
             tarefas.launch {
@@ -736,6 +762,24 @@ class PainelActivity : Tela() {
                 val fuso = ZoneId.of(db.dao().config()?.fuso ?: "America/Bahia")
                 val produtos = db.dao().todosProdutos().associateBy { it.id }
                 val secoes = AgrupamentoFila.agruparPainel(itens, produtos)
+                secoesProducao = secoes.filter { it.filaProducao }
+                filasSelecionadas.retainAll(secoesProducao.map { it.chave }.toSet())
+                atualizarSelecaoFilas()
+                if (secoesProducao.isNotEmpty()) {
+                    filasProducao.botaoSecundario("Selecionar todas as filas / limpar seleção") {
+                        val selecionar = filasSelecionadas.size != secoesProducao.size
+                        filasSelecionadas.clear()
+                        if (selecionar) filasSelecionadas.addAll(secoesProducao.map { it.chave })
+                        // Atualiza os checks visíveis sem reconstruir a lista nem perder a rolagem.
+                        for (i in 0 until filasProducao.childCount) {
+                            val linha = filasProducao.getChildAt(i) as? LinearLayout ?: continue
+                            for (j in 0 until linha.childCount) {
+                                (linha.getChildAt(j) as? android.widget.CheckBox)?.isChecked = selecionar
+                            }
+                        }
+                        atualizarSelecaoFilas()
+                    }
+                }
                 if (secoes.none { it.filaProducao }) {
                     filasProducao.estadoVazio("🏪", "Nenhuma produção na fila", "Importe uma loja ou adicione um produto na aba Produtos.")
                 }
@@ -828,6 +872,15 @@ class PainelActivity : Tela() {
                         setPadding(dp(10), dp(3), dp(10), dp(3))
                         background = badgeDrawable(corBadgeFundo)
                     }
+                    if (secao.filaProducao) cabecalho.addView(android.widget.CheckBox(this@PainelActivity).apply {
+                        contentDescription = "Selecionar fila ${secao.titulo}"
+                        buttonTintList = android.content.res.ColorStateList.valueOf(COR_SHOPEE)
+                        isChecked = secao.chave in filasSelecionadas
+                        setOnCheckedChangeListener { _, marcada ->
+                            if (marcada) filasSelecionadas.add(secao.chave) else filasSelecionadas.remove(secao.chave)
+                            atualizarSelecaoFilas()
+                        }
+                    })
                     cabecalho.addView(seta)
                     cabecalho.addView(tituloGrupo)
                     cabecalho.addView(contador)
@@ -859,6 +912,9 @@ class PainelActivity : Tela() {
                                 aviso("$total produto(s) autorizados nesta fila de produção.")
                             }
                         }.isEnabled = esperando > 0
+                        corpoGrupo.botaoSecundario("🔄 Recomeçar / retomar esta fila") {
+                            executarLote(secao.itens.map { it.id }, retomar = true)
+                        }
                     }
 
                     for (item in secao.itens) {
@@ -1242,6 +1298,34 @@ class PainelActivity : Tela() {
     }
 
     /** Status do item em português claro, com a cor do grupo. */
+    private fun atualizarSelecaoFilas() {
+        val quantidade = secoesProducao.count { it.chave in filasSelecionadas }
+        comecarSelecionadas.text = "▶ Começar selecionadas ($quantidade)"
+        recomecarSelecionadas.text = "🔄 Recomeçar selecionadas ($quantidade)"
+        comecarSelecionadas.isEnabled = quantidade > 0 && !iniciandoLote
+        recomecarSelecionadas.isEnabled = quantidade > 0 && !iniciandoLote
+    }
+
+    private fun iniciarFilasSelecionadas(retomar: Boolean) {
+        val ids = secoesProducao.filter { it.chave in filasSelecionadas }.flatMap { it.itens }.map { it.id }
+        executarLote(ids, retomar)
+    }
+
+    private fun executarLote(ids: List<Long>, retomar: Boolean) {
+        if (iniciandoLote || ids.isEmpty() || !exigirModoTrabalho()) return
+        iniciandoLote = true
+        atualizarSelecaoFilas()
+        tarefas.launch {
+            try {
+                val total = FilaLocal.comecarSelecionadas(this@PainelActivity, ids, retomar)
+                aviso(if (total > 0) "$total produto(s) autorizados. As filas serão produzidas um vídeo por vez."
+                    else if (retomar) "Retomada solicitada. Produções em andamento seguem do ponto salvo."
+                    else "Nenhum produto em espera nas filas selecionadas.")
+            } catch (e: Exception) { aviso("Não foi possível iniciar as filas: ${e.message}") }
+            finally { iniciandoLote = false; atualizarSelecaoFilas() }
+        }
+    }
+
     private fun descreverEstado(estado: String, horario: String): Pair<String, Int> = when (estado) {
         Estado.AGUARDANDO_INICIO.name -> "Em espera · toque em Começar" to COR_TEXTO_MUTED
         Estado.PENDENTE.name -> "Na fila de produção" to COR_AMBER_TEXTO
@@ -1441,6 +1525,7 @@ class PainelActivity : Tela() {
 
     override fun onResume() {
         super.onResume()
+        tarefas.launch(Dispatchers.IO) { PostagemEmMassa.garantirAgendado(this@PainelActivity) }
         if (::cardMotorIa.isInitialized) atualizarMotorIa()
         atualizarBotaoModoTrabalho()
         if (::botaoApiShopee.isInitialized) botaoApiShopee.text = "🔗 API de Afiliados Shopee · " + ConfigShopeeApi.modo(this).name
@@ -1579,7 +1664,7 @@ class PainelActivity : Tela() {
                 textSize = 20f; typeface = fonteNegrito; setTextColor(Color.WHITE)
             })
             addView(TextView(this@PainelActivity).apply {
-                text = "a cada 30 min\n${MetodoGeracao.nome(cfg.metodo)}"
+                text = if (cfg.usarFarmacao) "Farmação\nlimites próprios" else "a cada 30 min\n${MetodoGeracao.nome(cfg.metodo)}"
                 textSize = 12f; typeface = fonteMedia; setTextColor(claro)
                 gravity = Gravity.END
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1662,6 +1747,19 @@ class PainelActivity : Tela() {
                 }.show()
         }
         campos.textoMuted("Padrão tenta a ordem do painel. Uma escolha específica usa somente aquele método.")
+        val usarFarmacao = android.widget.CheckBox(this).apply {
+            text = "Usar Farmação no modo noturno"; setTextColor(COR_TEXTO_PADRAO); isChecked = cfg.usarFarmacao
+        }.also(campos::addView)
+        campos.textoMuted("Desligado: busca simples a cada 30 minutos. Ligado: uma sessão de Farmação com opções próprias, encerrada pelos limites ou pelo fim da janela.")
+        campos.botaoSecundario("Configurar subopções da Farmação noturna") {
+            startActivity(Intent(this, FarmacaoActivity::class.java).putExtra("configurar_noturno", true))
+        }
+        usarFarmacao.setOnCheckedChangeListener { _, marcada ->
+            cfg = cfg.copy(usarFarmacao = marcada)
+            metodo.isEnabled = !marcada
+        }
+        metodo.isEnabled = !cfg.usarFarmacao
+
         AlertDialog.Builder(this).setTitle("Configurar modo noturno").setView(campos)
             .setNegativeButton("Cancelar", null).setPositiveButton("Salvar") { _, _ ->
                 tarefas.launch {

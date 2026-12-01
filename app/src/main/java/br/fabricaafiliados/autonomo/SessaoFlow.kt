@@ -121,6 +121,15 @@ internal data class SessaoFlowAuto(
             cena == if (anterior.falhas.isEmpty()) anterior.repetirFalhaConfirmada() else anterior.novaTentativaAutorizada()))
         return copy(cenas = cenas.mapIndexed { i, atual -> if (i == cena.indice) cena else atual })
     }
+    fun paraRetomada(): SessaoFlowAuto {
+        check(!cancelada) { "A sessão foi cancelada." }
+        val cena = proximaCena ?: return copy(ultimoErro = null)
+        val retomada = if (cena.fase == FaseCenaFlow.FALHOU_CONFIRMADO) {
+            if (cena.falhas.isEmpty()) cena.repetirFalhaConfirmada() else cena.novaTentativaAutorizada()
+        } else cena.copy(ultimoErro = null)
+        return atualizar(retomada).copy(ultimoErro = null)
+    }
+
     fun cancelar(): SessaoFlowAuto = copy(cancelada = true, cenas = cenas.map { it.cancelar() })
 
     companion object {

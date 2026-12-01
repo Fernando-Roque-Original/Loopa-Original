@@ -16,7 +16,7 @@ import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.Locale
 
-internal class FlowSemCreditosException(mensagem: String) : IllegalStateException(mensagem)
+internal class FlowSemCreditosException(mensagem: String, val confirmada: Boolean = false) : IllegalStateException(mensagem)
 
 internal data class OpcaoContaFlow(
     val indice: Int,

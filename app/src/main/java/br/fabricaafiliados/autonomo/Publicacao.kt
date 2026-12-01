@@ -55,12 +55,18 @@ internal object Publicacao {
         aprovarNaConferencia: Boolean = false,
         banco: FabricaDb = FabricaDb.obter(c),
         semPublicar: Boolean = false,
+        loteId: Long? = null,
         temInternet: () -> Boolean = { Conectividade.online(c) },
     ): Resultado {
         val db = banco
         val dao = db.dao()
         val item = dao.postagem(postagemId) ?: return Resultado.FALHOU
         val cfg = dao.config() ?: return Resultado.FALHOU
+        val ordemDireta = aprovarNaConferencia || loteId != null
+        if (item.lotePublicacaoId != loteId) return Resultado.FALHOU
+        if (loteId != null && (item.estado !in setOf(Estado.APROVADO.name, Estado.AGENDADO.name) ||
+            item.aprovadaEm == null || item.videoUri.isNullOrBlank())) return Resultado.FALHOU
+
         if (!aprovarNaConferencia && dao.preparacoesManuaisPendentes() > 0) {
             // Antes saía calado: o item seguia AGENDADO com horário vencido e o
             // alarme era remarcado para daqui a 2s, em loop, sem nunca publicar.
@@ -82,7 +88,7 @@ internal object Publicacao {
         // O limite diario vale somente para a agenda automatica. "Publicar
         // Imediatamente" (aprovarNaConferencia) e ordem explicita do operador:
         // executa mesmo com o limite atingido.
-        if (!aprovarNaConferencia && dao.publicadosNoIntervalo(inicio, fim) >= limiteDiario) {
+        if (!ordemDireta && dao.publicadosNoIntervalo(inicio, fim) >= limiteDiario) {
             if (item.estado == Estado.AGENDADO.name &&
                 dao.mudarEstado(postagemId, Estado.AGENDADO.name, Estado.APROVADO.name,
                     "Limite diário de $limiteDiario atingido; publicação reagendada.", agora) == 1) {
@@ -95,7 +101,7 @@ internal object Publicacao {
         // Sem internet: nunca acorda a tela nem abre a Shopee offline. Na agenda
         // automatica, recalcula o planejamento do restante do dia e agenda retomada.
         if (!temInternet()) {
-            if (!aprovarNaConferencia) {
+            if (!ordemDireta) {
                 val proximo = FilaLocal.replanejarPorFaltaDeInternet(c, agora, banco = db)
                 val avisoRede = if (proximo != null) {
                     val fmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm")
@@ -123,8 +129,9 @@ internal object Publicacao {
                 FilaLocal.notificar(c, tela.motivo)
                 return Resultado.FALHOU
             }
-            if (!aprovarNaConferencia && dao.config()?.agendaLigada != true) return Resultado.FALHOU
-            val reservado = reservar(dao, postagemId, agora, aprovarNaConferencia)
+            if (!ordemDireta && dao.config()?.agendaLigada != true) return Resultado.FALHOU
+            val reservado = if (loteId != null) dao.iniciarPublicacaoLote(postagemId, loteId, agora) == 1
+                else reservar(dao, postagemId, agora, aprovarNaConferencia)
             if (!reservado) return Resultado.FALHOU
 
             // Publicacao imediata aprovada na conferencia precisa sair da grade.
@@ -132,7 +139,7 @@ internal object Publicacao {
             // horario; sem esta limpeza a linha continuava contando em
             // horariosOcupados() e planejadosNoIntervalo(), gastando duas vezes o
             // mesmo horario do dia.
-            if (aprovarNaConferencia) {
+            if (ordemDireta) {
                 dao.limparHorario(postagemId, agora)
             }
 
@@ -154,7 +161,7 @@ internal object Publicacao {
                         resolver(c, postagemId, desfecho.isSuccess, desfecho.getOrDefault(false), manual,
                             motivoFalha = desfecho.exceptionOrNull()?.message, banco = db, semPublicar = prepararSomente,
                             interrompida = desfecho.exceptionOrNull() is kotlinx.coroutines.CancellationException,
-                            falhaShopee = desfecho.exceptionOrNull() as? FalhaMacroShopee)
+                            falhaShopee = desfecho.exceptionOrNull() as? FalhaMacroShopee, emMassa = loteId != null)
                     }
                 }
             }
@@ -202,92 +209,109 @@ internal object Publicacao {
      */
     internal suspend fun resolver(c: Context, postagemId: Long, sucesso: Boolean, observado: Boolean, manual: Boolean,
                                   motivoFalha: String? = null, banco: FabricaDb = FabricaDb.obter(c), semPublicar: Boolean = false,
-                                  interrompida: Boolean = false, falhaShopee: FalhaMacroShopee? = null) {
+                                  interrompida: Boolean = false, falhaShopee: FalhaMacroShopee? = null, emMassa: Boolean = false) {
         GaleriaHelper.restaurarTodos(c)
         val dao = banco.dao()
         val agora = System.currentTimeMillis()
-        if (!sucesso) {
-            if (interrompida) {
-                dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.CONFERIR_PUBLICACAO.name,
-                    "Execução interrompida. Confira na Shopee antes de repetir a publicação.", agora)
-                ResumoAgenda.atualizar(c)
-                return
-            }
-            if (falhaShopee != null) {
-                encerrarFallback(dao, postagemId, falhaShopee, agora)
-                FilaLocal.distribuir(c, banco = banco, agora = agora)
-                return
-            }
-            val motivo = motivoFalha?.let { "A macro falhou: $it" } ?: "A macro falhou. A postagem continua pendente."
-            if (semPublicar) {
-                dao.devolverParaConferencia(postagemId, motivo, agora)
-                ResumoAgenda.atualizar(c)
-                return
-            }
-            val ehProdutoIndisponivel = motivoFalha?.contains("produto_exato_nao_encontrado", ignoreCase = true) == true
-            val backoffMs = if (ehProdutoIndisponivel) {
-                Configuracoes.QUARENTENA_PRODUTO_INDISPONIVEL_MS
-            } else {
-                Configuracoes.BACKOFF_REVISAO_PUBLICACAO_MS
-            }
-            val falhas = Configuracoes.registrarFalhaPublicacaoShopee(
-                c,
-                postagemId,
-                agora,
-                backoffMs,
-                quarentenaImediata = ehProdutoIndisponivel,
-            )
-            if (ehProdutoIndisponivel || falhas >= 2) {
-                val msgQuarentena = if (ehProdutoIndisponivel) {
-                    "Produto indisponível ou sem comissão na Shopee (quarentena automática 12h)."
-                } else {
-                    "Falhou $falhas vezes seguidas na Shopee; aguardando revisão manual. $motivo"
+        try {
+            if (!sucesso) {
+                if (emMassa) {
+                    if (interrompida || falhaShopee?.envioIniciado == true) {
+                        dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.CONFERIR_PUBLICACAO.name,
+                            "Postagem em massa interrompida. Confira na Shopee antes de repetir. ${motivoFalha.orEmpty()}", agora)
+                    } else dao.devolverParaConferencia(postagemId, "Falha no lote: ${motivoFalha.orEmpty()}", agora)
+                    FilaLocal.atualizarAlarme(c)
+                    ResumoAgenda.atualizar(c)
+                    return
                 }
-                dao.marcarConferirPublicacao(postagemId, false, msgQuarentena, agora)
-                FilaLocal.notificar(c, msgQuarentena)
-                FilaLocal.atualizarAlarme(c)
-                ResumoAgenda.atualizar(c)
+                if (interrompida) {
+                    dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.CONFERIR_PUBLICACAO.name,
+                        "Execução interrompida. Confira na Shopee antes de repetir a publicação.", agora)
+                    ResumoAgenda.atualizar(c)
+                    return
+                }
+                if (falhaShopee != null) {
+                    encerrarFallback(dao, postagemId, falhaShopee, agora)
+                    FilaLocal.distribuir(c, banco = banco, agora = agora)
+                    return
+                }
+                val motivo = motivoFalha?.let { "A macro falhou: $it" } ?: "A macro falhou. A postagem continua pendente."
+                if (semPublicar) {
+                    dao.devolverParaConferencia(postagemId, motivo, agora)
+                    ResumoAgenda.atualizar(c)
+                    return
+                }
+                val ehProdutoIndisponivel = motivoFalha?.contains("produto_exato_nao_encontrado", ignoreCase = true) == true
+                val backoffMs = if (ehProdutoIndisponivel) {
+                    Configuracoes.QUARENTENA_PRODUTO_INDISPONIVEL_MS
+                } else {
+                    Configuracoes.BACKOFF_REVISAO_PUBLICACAO_MS
+                }
+                val falhas = Configuracoes.registrarFalhaPublicacaoShopee(
+                    c,
+                    postagemId,
+                    agora,
+                    backoffMs,
+                    quarentenaImediata = ehProdutoIndisponivel,
+                )
+                if (ehProdutoIndisponivel || falhas >= 2) {
+                    val msgQuarentena = if (ehProdutoIndisponivel) {
+                        "Produto indisponível ou sem comissão na Shopee (quarentena automática 12h)."
+                    } else {
+                        "Falhou $falhas vezes seguidas na Shopee; aguardando revisão manual. $motivo"
+                    }
+                    dao.marcarConferirPublicacao(postagemId, false, msgQuarentena, agora)
+                    FilaLocal.notificar(c, msgQuarentena)
+                    FilaLocal.atualizarAlarme(c)
+                    ResumoAgenda.atualizar(c)
+                    return
+                }
+                dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name, motivo, agora)
+                dao.limparHorario(postagemId, agora)
+                if (!Conectividade.online(c)) {
+                    FilaLocal.replanejarPorFaltaDeInternet(
+                        c, agora, banco = banco,
+                        motivo = "Internet caiu durante a publicação; planejamento diário recalculado."
+                    )
+                } else if (dao.config()?.agendaLigada == true) {
+                    FilaLocal.distribuir(c, banco = banco, agora = agora)
+                } else {
+                    FilaLocal.atualizarAlarme(c)
+                    ResumoAgenda.atualizar(c)
+                }
                 return
             }
-            dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.APROVADO.name, motivo, agora)
-            dao.limparHorario(postagemId, agora)
-            if (!Conectividade.online(c)) {
-                FilaLocal.replanejarPorFaltaDeInternet(
-                    c, agora, banco = banco,
-                    motivo = "Internet caiu durante a publicação; planejamento diário recalculado."
-                )
-            } else if (dao.config()?.agendaLigada == true) {
-                FilaLocal.distribuir(c, banco = banco, agora = agora)
+            if (manual || semPublicar) {
+                dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.CONFERIR_PUBLICACAO.name,
+                    if (semPublicar) "Preparado sem clicar em Publicar. Revise ou escolha o produto na Shopee e publique manualmente."
+                    else if (observado) "Rascunho confirmado pela Shopee."
+                    else "Macro executada. Confirme se o vídeo foi publicado.", agora)
             } else {
-                FilaLocal.atualizarAlarme(c)
-                ResumoAgenda.atualizar(c)
+                Configuracoes.limparFalhasPublicacaoShopee(c, postagemId)
+                val fechou = dao.registrarPublicacao(postagemId, observado,
+                    if (observado) "Confirmado via notificação da Shopee."
+                    else "Macro executada com sucesso.", agora)
+                // Sem esta checagem o caminho automatico podia deixar a postagem em
+                // EXECUTANDO para sempre: o item sumia da agenda, nao contava no
+                // limite diario e o botao da lixeira ficava desabilitado, sem log
+                // nem aviso na tela. Se a linha nao fechou, o item saiu do estado
+                // reservado durante a execucao; devolve para conferencia humana.
+                if (fechou != 1) {
+                    FabricaLog.w("Publicacao",
+                        "Postagem $postagemId nao fechou como PUBLICADO; devolvida para conferencia.")
+                    dao.marcarConferirPublicacao(postagemId, observado,
+                        "A macro terminou, mas a postagem mudou de estado durante a execução. Confirme na Shopee.", agora)
+                }
             }
-            return
-        }
-        if (manual || semPublicar) {
-            dao.mudarEstado(postagemId, Estado.EXECUTANDO.name, Estado.CONFERIR_PUBLICACAO.name,
-                if (semPublicar) "Preparado sem clicar em Publicar. Revise ou escolha o produto na Shopee e publique manualmente."
-                else if (observado) "Rascunho confirmado pela Shopee."
-                else "Macro executada. Confirme se o vídeo foi publicado.", agora)
-        } else {
-            Configuracoes.limparFalhasPublicacaoShopee(c, postagemId)
-            val fechou = dao.registrarPublicacao(postagemId, observado,
-                if (observado) "Confirmado via notificação da Shopee."
-                else "Macro executada com sucesso.", agora)
-            // Sem esta checagem o caminho automatico podia deixar a postagem em
-            // EXECUTANDO para sempre: o item sumia da agenda, nao contava no
-            // limite diario e o botao da lixeira ficava desabilitado, sem log
-            // nem aviso na tela. Se a linha nao fechou, o item saiu do estado
-            // reservado durante a execucao; devolve para conferencia humana.
-            if (fechou != 1) {
-                FabricaLog.w("Publicacao",
-                    "Postagem $postagemId nao fechou como PUBLICADO; devolvida para conferencia.")
-                dao.marcarConferirPublicacao(postagemId, observado,
-                    "A macro terminou, mas a postagem mudou de estado durante a execução. Confirme na Shopee.", agora)
+            FilaLocal.atualizarAlarme(c)
+            ResumoAgenda.atualizar(c)
+        } finally {
+            if (emMassa) withContext(NonCancellable) {
+                dao.postagem(postagemId)?.lotePublicacaoId?.let { lote ->
+                    if (PostagemEmMassa.encerrado(c, lote)) dao.liberarLote(lote, System.currentTimeMillis())
+                }
             }
         }
-        FilaLocal.atualizarAlarme(c)
-        ResumoAgenda.atualizar(c)
     }
 
     /** Retira apenas o item que falhou da agenda; os demais continuam aprovados. */

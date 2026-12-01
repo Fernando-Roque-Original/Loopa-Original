@@ -64,10 +64,11 @@ internal class ClienteIa(
         }.filter { it.nome.isNotBlank() }
     }
 
-    fun criar(
+    suspend fun criar(
         produto: Produto,
         colagemFotos: ByteArray? = null,
         padroesVencedoresRoi: String? = null,
+        progresso: suspend (String) -> Unit = {},
     ): ConteudoUgc {
         val inicio = System.currentTimeMillis()
         val provaSocial = ProvaSocialProduto.montarTexto(produto)
@@ -82,45 +83,26 @@ internal class ClienteIa(
                 if (!provaSocial.isNullOrBlank()) put("prova_social_real", provaSocial)
                 if (!padroesVencedoresRoi.isNullOrBlank()) put("padroes_vencedores_canal", padroesVencedoresRoi)
             }
-        var erroAnterior: String? = null
-        repeat(2) { tentativa ->
-            val instrucaoAtual = montarInstrucaoCriacao(
-                relevancia = relevancia,
-                multimodal = colagemFotos != null,
-                provaSocial = provaSocial,
-                padroesVencedoresRoi = padroesVencedoresRoi,
-                erroAnterior = erroAnterior,
-            )
-            val r = perguntar(
-                instrucao = instrucaoAtual,
-                entrada = dados.toString(),
-                imagem = colagemFotos,
-                mime = "image/jpeg",
-                maxTokens = 1536,
-            )
-            try {
-                val conteudo = ConteudoUgc(
-                    r.optString("roteiro").trim(),
-                    RegrasUgc.normalizarLegenda(r.optString("legenda"), produto.titulo),
-                    r.optString("prompt_visual").trim(),
-                    r.optString("direcao_voz").trim().ifBlank { "Voz PT-BR, tom ágil, comercial e persuasivo" },
-                    PlanoNarracao.deJson(r.optJSONArray("cenas"))
-                )
-                RegrasUgc.validarGerado(conteudo, produto.titulo)
-                FabricaLog.i(
-                    "ClienteIa",
-                    "Conteúdo UGC validado na tentativa ${tentativa + 1} em ${System.currentTimeMillis() - inicio}ms (multimodal=${colagemFotos != null}, provaSocial=${provaSocial != null}, roi=${padroesVencedoresRoi != null})"
-                )
-                return conteudo
-            } catch (e: IllegalArgumentException) {
-                erroAnterior = e.message
-                // A correção recebe o texto recusado para reescrever fala e cenas em conjunto.
-                dados.put("conteudo_anterior_para_reescrever", r)
-                FabricaLog.w("ClienteIa", "Validação UGC falhou na tentativa ${tentativa + 1}: ${e.message}")
-                if (tentativa == 1) throw e
-            }
+        val cadeia = CircuitBreakerIa.selecionarCadeia((listOf(this) + fallbacks).map { it.slot to it })
+        val fontes = cadeia.map { (slotAtual, cliente) ->
+            FonteConteudoUgc(slotAtual.titulo, responder = { erroAnterior, anterior ->
+                val instrucao = montarInstrucaoCriacao(relevancia, colagemFotos != null, provaSocial, padroesVencedoresRoi, erroAnterior)
+                val entrada = JSONObject(dados.toString()).apply {
+                    anterior?.let { put("conteudo_anterior_para_reescrever", it) }
+                }
+                cliente.perguntarDireto(instrucao, entrada.toString(), colagemFotos, "image/jpeg", 1536).also {
+                    CircuitBreakerIa.registrarSucesso(slotAtual)
+                }
+            }, registrarFalha = { erro ->
+                if (CircuitBreakerIa.deveAplicarCooldown(erro, (erro as? FalhaHttpIaException)?.codigoHttp)) {
+                    CircuitBreakerIa.registrarFalhaTransitoria(slotAtual, erro.message.orEmpty())
+                }
+                FabricaLog.w("ClienteIa", "${slotAtual.titulo}: geração de conteúdo indisponível; verificando próximo provedor (${erro.message}).")
+            })
         }
-        error("Não foi possível gerar conteúdo UGC válido.")
+        return RecuperacaoConteudoUgc.executar(produto.titulo, fontes, progresso).also {
+            FabricaLog.i("ClienteIa", "Conteúdo UGC corrigido e validado em ${System.currentTimeMillis() - inicio}ms (multimodal=${colagemFotos != null}).")
+        }
     }
 
     fun lerEspecificacoes(imagem: ByteArray, mime: String): String = try {

@@ -15,6 +15,14 @@ class DirecaoComercialTest {
             assertFalse(DirecaoComercial.roupa(titulo))
         }
     }
+    @Test fun roupaNoPadraoGeralNaoSolicitaModeloMesmoComStoryboardGlobal() {
+        assertTrue(DirecaoComercial.personalizarRoupa("Vestido feminino", "storyboard", true))
+        assertFalse(DirecaoComercial.personalizarRoupa("Vestido feminino", "storyboard", false))
+        assertFalse(DirecaoComercial.personalizarRoupa("Vestido feminino", "gemini", true))
+        assertFalse(DirecaoComercial.personalizarRoupa("Cabide para vestido", "storyboard", true))
+        assertEquals(listOf("gemini", "flow", "local"), DirecaoComercial.ordem("Vestido feminino", null, false,
+            listOf("gemini", "flow", "local")))
+    }
     @Test fun opcoesDeIdentificacaoSaoIndependentesEDesligadaNaoTemJanela() {
         assertEquals("0", DirecaoComercial.janelaFoto(FotoIdentificacao.DESLIGADA))
         assertEquals(FotoIdentificacao.FIXA, FotoIdentificacao.de(null))

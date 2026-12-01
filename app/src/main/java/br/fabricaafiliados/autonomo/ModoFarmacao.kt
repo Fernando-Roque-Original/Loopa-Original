@@ -18,6 +18,7 @@ internal data class SessaoFarmacao(
     val id: Long, val config: ConfigFarmacao, val estado: String, val fonteApi: Boolean,
     val iniciadoEm: Long, val acumuladoMs: Long = 0, val rodandoDesde: Long = 0,
     val pagina: Int = 1, val mensagem: String = "",
+    val fimNoturno: Long? = null,
 ) {
     val ativa get() = estado == "ATIVA"
     fun decorrido(agora: Long = SystemClock.elapsedRealtime()): Long = acumuladoMs +
@@ -25,12 +26,13 @@ internal data class SessaoFarmacao(
     fun json(): String = JSONObject().put("id", id).put("config", JSONObject(config.json()))
         .put("estado", estado).put("fonteApi", fonteApi).put("iniciadoEm", iniciadoEm)
         .put("acumuladoMs", acumuladoMs).put("rodandoDesde", rodandoDesde).put("pagina", pagina)
-        .put("mensagem", mensagem).toString()
+        .put("mensagem", mensagem).put("fimNoturno", fimNoturno).toString()
     companion object {
         fun de(texto: String): SessaoFarmacao = JSONObject(texto).let {
             SessaoFarmacao(it.getLong("id"), ConfigFarmacao.de(it.getJSONObject("config").toString()),
                 it.getString("estado"), it.getBoolean("fonteApi"), it.getLong("iniciadoEm"),
-                it.optLong("acumuladoMs"), it.optLong("rodandoDesde"), it.optInt("pagina", 1), it.optString("mensagem"))
+                it.optLong("acumuladoMs"), it.optLong("rodandoDesde"), it.optInt("pagina", 1), it.optString("mensagem"),
+                if (it.has("fimNoturno") && !it.isNull("fimNoturno")) it.getLong("fimNoturno") else null)
         }
     }
 }
@@ -47,7 +49,7 @@ internal object ModoFarmacao {
     fun bateria(c: Context): Int? = c.getSystemService(BatteryManager::class.java)
         .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }
 
-    suspend fun iniciar(c: Context, cfg: ConfigFarmacao, retomar: Boolean = false) = controle.withLock {
+    suspend fun iniciar(c: Context, cfg: ConfigFarmacao, retomar: Boolean = false, fimNoturno: Long? = null) = controle.withLock {
         cfg.validar()
         check(!ativa(c)) { "Uma sessão de Farmação já está em andamento." }
         val api = if (retomar) requireNotNull(sessao(c)).fonteApi else ConfigShopeeApi.ativa(c)
@@ -59,8 +61,9 @@ internal object ModoFarmacao {
             check(anterior != null && anterior.estado !in setOf("CONCLUIDA", "ENCERRADA")) { "Esta sessão foi encerrada. Inicie uma nova sessão." }
             anterior.copy(config = cfg, estado = "ATIVA", rodandoDesde = SystemClock.elapsedRealtime(), mensagem = "Retomando sessão…")
         } else SessaoFarmacao(System.currentTimeMillis(), cfg, "ATIVA", api, System.currentTimeMillis(),
-            rodandoDesde = SystemClock.elapsedRealtime(), mensagem = "Preparando a busca…")
+            rodandoDesde = SystemClock.elapsedRealtime(), mensagem = "Preparando a busca…", fimNoturno = fimNoturno)
         cfg.limiteDeExecucao(bateria(c), s.acumuladoMs)?.let { error("$it Aumente a duração para retomar ou inicie uma nova sessão.") }
+        limiteNoturno(c, s)?.let { error(it) }
         salvar(c, s)
         try { ContextCompat.startForegroundService(c, Intent(c, FarmacaoService::class.java)) }
         catch (e: Exception) { salvar(c, s.copy(estado = "PAUSADA", rodandoDesde = 0, mensagem = "Abra o app para iniciar a sessão.")); throw e }
@@ -96,7 +99,7 @@ internal object ModoFarmacao {
         if (item.farmacaoPausada) return false
         if (item.farmacaoSessao == null || item.farmacaoManual || item.estado == Estado.AGUARDANDO_INICIO.name) return true
         val s = sessao(c) ?: return false
-        return s.id == item.farmacaoSessao && s.ativa && s.config.gerarVideos && FarmacaoService.instancia != null &&
+        return limiteNoturno(c, s) == null && s.id == item.farmacaoSessao && s.ativa && s.config.gerarVideos && FarmacaoService.instancia != null &&
             s.config.limiteDeExecucao(bateria(c), s.decorrido()) == null
     }
 
@@ -126,14 +129,24 @@ internal object ModoFarmacao {
     fun verificar(c: Context, id: Long) {
         val s = sessao(c)
         check(s?.id == id && s.ativa) { "Sessão de Farmação interrompida." }
+        limiteNoturno(c, s)?.let { error(it) }
         s.config.limiteDeExecucao(bateria(c), s.decorrido())?.let { error(it) }
         if (s.fonteApi) check(ConfigShopeeApi.ativa(c)) { "A API Shopee foi desligada. Sessão preservada." }
+    }
+
+    fun limiteNoturno(c: Context, s: SessaoFarmacao, agora: Long = System.currentTimeMillis()): String? {
+        val fim = s.fimNoturno ?: return null
+        val cfg = ModoNoturno.config(c)
+        return if (!cfg.ativo || !cfg.usarFarmacao || agora >= fim) "Janela da Farmação noturna encerrada. Produtos e pedidos preservados." else null
     }
 
     suspend fun recuperarInterrompida(c: Context) {
         if (ativa(c) && FarmacaoService.instancia == null) {
             withContext(NonCancellable) { suspender(c, "PAUSADA", "O app foi interrompido. Revise os limites e toque em Retomar sessão.") }
         }
+        // Sessões encerradas por versões antigas podiam deixar itens não pausados,
+        // que ocupavam o executor embora podeProduzir os recusasse para sempre.
+        FabricaDb.obter(c).dao().pausarFarmacaoOrfa(sessao(c)?.takeIf { it.ativa }?.id, System.currentTimeMillis())
     }
 
     suspend fun resumo(c: Context): String {

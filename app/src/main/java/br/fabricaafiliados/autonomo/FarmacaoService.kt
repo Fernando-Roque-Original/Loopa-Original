@@ -60,7 +60,7 @@ class FarmacaoService : Service() {
                 delay(1_000)
                 val atual = ModoFarmacao.sessao(this@FarmacaoService) ?: break
                 if (atual.id != sessaoId) break
-                val motivo = atual.config.limiteDeExecucao(ModoFarmacao.bateria(this@FarmacaoService), atual.decorrido())
+                val motivo = ModoFarmacao.limiteNoturno(this@FarmacaoService, atual) ?: atual.config.limiteDeExecucao(ModoFarmacao.bateria(this@FarmacaoService), atual.decorrido())
                 if (motivo != null) {
                     ModoFarmacao.suspender(this@FarmacaoService, "LIMITE", motivo)
                     trabalho?.cancelAndJoin()
@@ -158,7 +158,7 @@ class FarmacaoService : Service() {
                 }
                 if (escolhido == null) { delay(3_000); continue }
                 ModoFarmacao.verificar(c, sessaoId)
-                val item = db.receberFarmacao(sessaoId, escolhido, s.config, System.currentTimeMillis()) { ModoFarmacao.verificar(c, sessaoId) }
+                val item = db.receberFarmacao(sessaoId, escolhido, s.config, System.currentTimeMillis(), modoNoturno = s.fimNoturno != null) { ModoFarmacao.verificar(c, sessaoId) }
                 if (item != null) {
                     vazias = 0; falhas = 0
                     informar("${escolhido.tipo.rotulo}: produto #${item.id} separado · ${escolhido.score.toInt()} pontos.")

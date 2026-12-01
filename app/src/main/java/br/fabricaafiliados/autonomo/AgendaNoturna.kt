@@ -8,7 +8,7 @@ import java.time.ZoneId
 /** Horários locais; o fim é exclusivo. 01:00–08:00 tem 14 buscas. */
 internal object AgendaNoturna {
     const val INTERVALO_MS = 30 * 60_000L
-    data class Config(val ativo: Boolean = false, val inicioMin: Int = 60, val fimMin: Int = 480, val metodo: String = "padrao") {
+    data class Config(val ativo: Boolean = false, val inicioMin: Int = 60, val fimMin: Int = 480, val metodo: String = "padrao", val usarFarmacao: Boolean = false) {
         init {
             require(inicioMin in 0..1439 && fimMin in 0..1439 && inicioMin % 30 == 0 && fimMin % 30 == 0 && inicioMin != fimMin)
             require(metodo in MetodoGeracao.opcoes)
@@ -30,5 +30,15 @@ internal object AgendaNoturna {
         val dia = Instant.ofEpochMilli(slot).atZone(fuso).toLocalDate()
         return slot in horarios(dia, fuso, cfg) || slot in horarios(dia.minusDays(1), fuso, cfg)
     }
+    data class Janela(val inicio: Long, val fim: Long)
+    fun janelaAtual(agora: Long, fuso: ZoneId, cfg: Config): Janela? {
+        if (!cfg.ativo) return null
+        val dia = Instant.ofEpochMilli(agora).atZone(fuso).toLocalDate()
+        return listOf(dia.minusDays(1), dia).map { data ->
+            val slots = horarios(data, fuso, cfg)
+            Janela(slots.first(), slots.last() + INTERVALO_MS)
+        }.firstOrNull { agora >= it.inicio && agora < it.fim }
+    }
+
     fun fonte(slot: Long) = if ((slot / INTERVALO_MS) % 3 == 0L) "mais_vendidos" else "tendencia"
 }

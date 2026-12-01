@@ -112,3 +112,12 @@ Instrumentados usam Room em memória para os dois modos, concorrência nas cotas
 pausa por sessão, preservação de etapas, início manual e recusa de resultados
 atrasados; a migração é testada em arquivo temporário. Não ativam uma sessão real
 de Farmação nem fazem geração remota/publicação para testar limites.
+
+## Uso pelo modo noturno
+
+O modo noturno pode iniciar uma Farmação com escolhas independentes das sessões
+manuais. Configure em **Produtos → Modo noturno → Configurar horário e método
+noturno → Configurar subopções da Farmação noturna**. Todos os limites desta tela
+são copiados para a sessão, que também para no fim da janela noturna. A tela
+normal de Farmação mostra o acompanhamento e permite pausar/encerrar. Veja
+[as regras da janela e da retomada](modo-noturno.md#farmação-opcional--01122026).

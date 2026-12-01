@@ -114,3 +114,27 @@ No painel, em **Publicação Automática Shopee**, a opção **Rolar Shopee Víd
 1 minuto após postar** vem ligada. Desligar pula a navegação no feed e mantém
 o encerramento: fechar Shopee, retornar ao app e apagar a tela. Preparar sem
 publicar e testes seguros continuam parando antes da publicação.
+
+## Farmação opcional — 01/12/2026
+
+Em **Produtos → Modo noturno → Configurar horário e método noturno**, a chave
+**Usar Farmação no modo noturno** escolhe entre a busca simples anterior e a
+Farmação. A opção começa desligada, preservando a configuração existente.
+
+**Configurar subopções da Farmação noturna** abre a mesma seleção de recursos da
+Farmação manual, com preferências independentes: só separar/produzir, bateria
+mínima, tempo ativo, quantidade total, quantidades por tipo, palavra-chave e
+método do vídeo. Salvar não inicia uma busca imediatamente. A escolha de gerador
+na tela da Farmação vale para ela; o método da busca simples permanece salvo.
+
+A sessão inicia em um disparo da janela, quando o executor está disponível. Há
+no máximo uma sessão por janela: atingir uma quota, pausar ou encerrar não
+reinicia os limites no próximo disparo de meia hora. A identidade da janela é
+preservada também quando o horário cruza meia-noite. Uma nova noite tem nova
+sessão. Após interrupção, a retomada é manual e continua com os limites salvos.
+
+A Farmação termina pelos limites escolhidos ou pelo fim da janela, o que ocorrer
+primeiro. Desligar o modo noturno ou trocar para busca simples encerra somente a
+sessão iniciada por ele; não encerra uma Farmação manual. Produtos, pedidos e
+clipes são preservados. Vídeos noturnos usam a retomada com despertar existente
+na acessibilidade e continuam exigindo conferência humana antes de publicar.

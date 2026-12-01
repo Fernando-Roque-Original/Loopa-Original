@@ -1,3 +1,9 @@
+> **Atualização de 01/12/2026:** o MP4 final agora varia entre 11 e 12 segundos
+> (alvos de 11,1 a 11,9s por roteiro). Os tempos pedidos aos geradores continuam
+> descrevendo os clipes de origem; o editor ajusta cenas, fechamento e fade ao
+> alvo final. A voz permanece completa; falas que exigiriam aceleração acima de
+> 15% são recusadas para correção do roteiro. Vídeos já prontos não são alterados.
+
 # Direção visual, prompts e duração
 
 Documentação revisada em **29/11/2026**. Os pedidos de vídeo enviados aos apps

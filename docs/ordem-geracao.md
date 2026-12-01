@@ -1,5 +1,13 @@
 # Ordem dos geradores e recuperação
 
+## Correção automática de conteúdo antes do vídeo — 30/11/2026
+
+A preparação corrige instruções visuais ou de voz vazias ou contendo referências comerciais/avaliações usando direções técnicas genéricas, sem modificar a fala. Roteiro, legenda e cenas continuam sujeitos à validação completa. Não se libera uma fala promocional removendo só uma palavra ou um valor.
+
+Se a fala ou as cenas forem recusadas, a IA recebe o JSON anterior, a contagem de palavras e os campos/termos comerciais que precisam ser reescritos. São até duas tentativas por provedor e seis no total. Após falhas de conteúdo repetidas, usa o próximo provedor de texto configurado, além do fallback de conexão que já existia. Cancelamento interrompe as tentativas e os envios para geradores de vídeo continuam protegidos pelos recibos existentes.
+
+O painel mostra **Corrigindo conteúdo automaticamente** durante a recuperação. Uma preparação corrigida segue diretamente para o vídeo, sem pedir outro toque em Tentar preparar novamente. Se todas as tentativas falharem, conserva um erro com o motivo final e a quantidade de tentativas.
+
 ## Método ao refazer um vídeo — 22/11/2026
 
 Em **Reprovar → Gerar outro vídeo**, escolha **Padrão**, **Gemini**, **Flow** ou

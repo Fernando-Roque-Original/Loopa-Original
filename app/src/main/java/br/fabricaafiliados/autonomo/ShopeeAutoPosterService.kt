@@ -110,6 +110,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
                 FabricaDb.obter(this@ShopeeAutoPosterService).dao().recuperarExecucoesInterrompidas(
                     "Execução interrompida. Confira na Shopee antes de repetir a publicação.")
                 ModoNoturno.agendar(this@ShopeeAutoPosterService)
+                PostagemEmMassa.garantirAgendado(this@ShopeeAutoPosterService)
                 FabricaDb.obter(this@ShopeeAutoPosterService).dao().recuperarBuscasNoturnas(System.currentTimeMillis())
                 runCatching { GaleriaHelper.restaurarTodos(this@ShopeeAutoPosterService) }
                 if (telaLivre()) runCatching {

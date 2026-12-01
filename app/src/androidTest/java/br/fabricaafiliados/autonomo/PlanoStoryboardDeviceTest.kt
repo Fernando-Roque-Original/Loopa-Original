@@ -56,6 +56,55 @@ class PlanoStoryboardDeviceTest {
         assertEquals(FaseImagemStoryboard.RESULTADO, StoryboardStore.obter(c, p).fase)
         assertEquals(FaseImagemStoryboard.PREPARAR, StoryboardStore.obter(c, novo).fase)
     }
+    @Test fun imagemComFalhaConfirmadaPodeSerPreparadaNovamenteSemPerderHistorico() = isolado { c ->
+        val p = pacote(c)
+        val falha = ImagemStoryboard(p.versao, p.storyboard!!).armar(setOf("Referência, 1 item"), 1000)
+            .confirmarFalha("Não foi possível gerar a imagem.")
+        StoryboardStore.salvar(c, p, falha)
+        FlowAutoStore.iniciar(c, p)
+        val novo = FlowRepositorio.renovarImagemStoryboard(c, p)
+        assertTrue(novo.versao > p.versao)
+        assertEquals(falha, StoryboardStore.obter(c, p))
+        assertEquals(FaseImagemStoryboard.PREPARAR, StoryboardStore.obter(c, novo).fase)
+    }
+    @Test fun roupaNoPadraoGeralNaoRecebeModeloEPacotePreparadoPreservaEscolha() = isolado { c ->
+        fun preparar() = FlowRepositorio.preparar(c, 987654324L, "Vestido feminino",
+            ConteudoUgc("Veja o vestido. Clica no carrinho.", "Vestido #moda #achados", "Use real photos", "Voz clara"),
+            OrdemGeracao.MOTOR_STORYBOARD, listOf(OrdemGeracao.MOTOR_STORYBOARD))
+        Configuracoes.definirStoryboardRoupas(c, false)
+        val padrao = preparar()
+        assertFalse(padrao.roupaComModelo)
+        assertFalse(padrao.promptStoryboard.contains(DirecaoComercial.MODELO))
+        Configuracoes.definirStoryboardRoupas(c, true)
+        assertFalse(FlowRepositorio.carregar(c, padrao.id)!!.roupaComModelo)
+        val personalizado = preparar()
+        assertTrue(personalizado.roupaComModelo)
+        assertTrue(personalizado.promptStoryboard.contains(DirecaoComercial.MODELO))
+        Configuracoes.definirStoryboardRoupas(c, false)
+        assertTrue(FlowRepositorio.carregar(c, personalizado.id)!!.roupaComModelo)
+    }
+    @Test fun pausaDoFlowPersisteSemVirarFaltaDeCreditoOuRenovarPrazoEmCadaConsulta() = isolado { c ->
+        val texto = "Detectamos atividade incomum. Tente novamente em 30 minutos."
+        val e = assertThrows(FlowRecusaException::class.java) { PausaFlow.conferirResposta(c, texto) }
+        assertFalse(e.confirmada)
+        assertTrue(e.temporaria)
+        val ate = requireNotNull(PausaFlow.bloqueadoAte(c))
+        assertThrows(FlowRecusaException::class.java) { PausaFlow.exigirDisponivel(c) }
+        PausaFlow.registrar(c, texto)
+        assertEquals(ate, PausaFlow.bloqueadoAte(c))
+        assertNull(PausaFlow.bloqueadoAte(c, ate))
+        assertThrows(FlowSemCreditosException::class.java) { PausaFlow.conferirResposta(c, "0 créditos restantes") }
+        val falha = assertThrows(FlowRecusaException::class.java) {
+            PausaFlow.conferirResposta(c, "Não foi possível gerar a imagem. Atividade incomum. Tente novamente mais tarde.")
+        }
+        assertTrue(falha.confirmada)
+        assertTrue(falha.temporaria)
+        val avisoForaDoProjeto = assertThrows(FlowRecusaException::class.java) {
+            PausaFlow.conferirResposta(c, "Failed. Unusual activity. Try again later.", reconhecerFalha = false)
+        }
+        assertFalse(avisoForaDoProjeto.confirmada)
+    }
+
     @Test fun videoComEnvioArmadoImpedeNovaImagem() = isolado { c ->
         val p = pacote(c)
         StoryboardStore.salvar(c, p, recibo(p))

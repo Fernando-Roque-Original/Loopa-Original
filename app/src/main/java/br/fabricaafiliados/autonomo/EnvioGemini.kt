@@ -35,6 +35,8 @@ internal object MonitorGemini {
     private val FRASES_EM_ANDAMENTO = listOf(
         "gerando", "criando", "generating", "creating",
         "alguns minutos", "few minutes", "aguarde", "working on", "em andamento",
+        // O player pode carregar depois do texto. Isto não confirma ausência de vídeo.
+        "your video is ready", "seu video esta pronto", "video pronto",
     )
 
     fun coletarMensagensSistema(nos: List<CandidatoNo>): String =

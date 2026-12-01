@@ -1,5 +1,21 @@
 # Testes e validação
 
+## Preparação que se corrige e continua — 30/11/2026
+
+- O pedido 390 (caixa de som retrô) estava em ERRO com “Conteúdo contém preço, desconto ou promoção proibida”. O log anterior também mostrava duas tentativas recusadas por duração da fala. Essa mensagem comercial específica vinha da validação das instruções de vídeo/voz; anteriormente a segunda resposta inválida encerrava a preparação, sem tentar outro provedor por erro de conteúdo.
+- Direções técnicas inválidas ou vazias recebem uma direção genérica segura. Fala, legenda e cenas continuam sob todas as validações. Erros de roteiro/cenas recebem o JSON anterior, a contagem de palavras e o diagnóstico por campo. A recuperação usa até duas respostas por provedor e seis tentativas no total, avançando na ordem das IAs de texto configuradas. O painel informa a correção em andamento. Cancelamento interrompe a sequência; nenhuma dessas correções reenvia um pedido de vídeo já armado.
+- **487 testes JVM aprovados**, sem falhas, erros ou ignorados. Nove novos testes cobrem reparo técnico sem mudar a fala, correção com contexto, fallback após resposta inválida, preservação do bloqueio de fala promocional, limite de tentativas, rede, cancelamento, JSON de cenas malformado e conservação de conteúdo aprovado. APK debug e instrumentado compilados; APK instalado com SHA-256 igual ao build.
+- **Produção real do item apontado pelo usuário concluída** pela ação normal Tentar preparar novamente. A direção técnica segura consta no pacote salvo; o roteiro foi validado, o Gemini recebeu duas referências e gerou/baixou o vídeo. A análise visual confirmou o mesmo produto. A auditoria recusou a voz Gemini por repetição no CTA e a montagem usou a narração offline, sem outra geração de vídeo. O app abriu a conferência automaticamente.
+- Resultado conferido com ffprobe: **1080×1920, 30fps, 10 segundos**, com áudio. Pedido 390 em **PRONTO**, sem aprovação, horário ou publicação. Snapshot antes/depois: 300 produtos e 300 postagens; somente o produto 387 vinculado ao pedido (dados reextraídos) e a postagem 390 mudaram. Evidências locais ignoradas pelo Git: `saida/recuperacao-producao-2026-11-30/`, incluindo vídeo, conferência, estados, pacote, logs e ffprobe.
+
+## Roupas opcionais e recuperação da recusa do Flow — 30/11/2026
+
+- O painel oferece **Roupas: personalizado com modelo** ou **Roupas: padrão geral**. A escolha antiga é preservada; no padrão geral, novos pacotes não pedem modelo mesmo quando Storyboard está ligado globalmente. Pacotes existentes conservam a preferência com que foram preparados.
+- Diagnóstico somente de leitura identificou o erro real: “Falha na geração. Não houve cobrança” junto de “Notamos uma atividade incomum”. O Flow agora registra a falha confirmada da imagem e uma pausa persistente, sem tratar esse aviso como crédito esgotado ou acionar rodízio por esse motivo. A tela permite preparar nova imagem após falha confirmada; envio incerto continua protegido. A espera respeita prazo explícito mais um minuto ou usa 30 minutos locais quando o Google não informa prazo. Retomada após a espera é explícita; a fila pode continuar com outros itens.
+- **478 testes JVM aprovados**, sem falhas, erros ou ignorados. Incluem a mensagem real do aparelho, avisos em português/inglês, prazos, falsos positivos, recuperação e persistência dos recibos e configuração de roupas.
+- **9 testes isolados no Redmi Note 8 aprovados** (`PlanoStoryboardDeviceTest`): três novos casos verificam nova imagem após falha, preferência de roupas congelada no pacote e pausa que persiste sem estender o prazo a cada consulta; os demais cobrem importação, envios incertos e combinações de geradores. Usam arquivos e preferências temporários, sem solicitar imagem, vídeo ou publicação real.
+- APK debug e instrumentado compilados; APK instalado com SHA-256 igual ao build. Os **300 produtos e 300 postagens** ficaram idênticos ao snapshot anterior, assim como todos os arquivos de preferências preexistentes. Diálogo das duas opções conferido na tela, preservando a escolha anterior. Acessibilidade reconectada após a instrumentação, preservando o outro serviço habilitado, sem serviços em falha. Evidências locais ignoradas pelo Git: `saida/roupas-pausa-flow-2026-11-30/`.
+
 ## Storyboard único, vídeo conforme o gerador — 29/11/2026
 
 - O Storyboard continua sendo uma única imagem vertical 2×3. Vídeo no Gemini conserva um pedido único com voz; vídeo no Flow passa a três pedidos de 6 segundos (gancho, detalhe e fechamento), todos usando a mesma imagem salva. O Flow Comercial também compartilha essa imagem entre os três trechos. A montagem final permanece com 10 segundos e uma narração contínua.
@@ -475,3 +491,26 @@ de curtidos/rotação, veja `saida/correcoes-gemini-curtidos/`. Relatos anterior
 [galeria/rótulo](galeria-e-rotulo-ia.md) e [auditoria](correcoes-auditoria.md))
 registram outras quantidades de testes ou vídeos antigos de 9,67s: são medições
 datadas, não a duração final mínima da implementação atual.
+
+## Validação de 01/12/2026 — filas, duração e novos modos
+
+- JVM: **498 testes aprovados** em `:app:testDebugUnitTest`.
+- Redmi Note 8: **29 testes aprovados** em `PostagemMassaDeviceTest`,
+  `FarmacaoNoturnaDeviceTest`, `RetomadaFilasDeviceTest`,
+  `FilaInicioManualDeviceTest`, `FarmacaoDeviceTest`, `MigracaoNoturnaDeviceTest`
+  e `FilaPublicacaoDeviceTest`. Room em memória, preferências isoladas e macros
+  simuladas, sem buscas ou publicações reais disparadas pelos testes.
+- Render: nove casos de `ComercialDeviceTest` e `SilencioFinalDeviceTest`
+  validados. Um teste de roupas foi corrigido para restaurar a preferência a
+  cada combinação e conferir todos os prompts Flow; ele passou na repetição
+  isolada. As provas de vídeo e áudio passaram na primeira execução.
+- MP4s medidos: local **11,233333s**, clipe com áudio preservado **11,833333s**,
+  três trechos offline **11,6s**, voz externa com/sem Whisper **11,666667s**.
+- UI: seleção simultânea de três lojas habilita os dois comandos de lote;
+  novas telas verificadas no dispositivo sem iniciar lote real.
+- Builds de aplicativo e instrumentação concluídos. O workflow de publicação
+  no GitHub agora exige os testes JVM antes de gerar/publicar o APK.
+
+Evidências locais em `saida/diagnostico-filas-20261201/`, fora do Git. A agenda
+preexistente executou uma postagem prevista durante a implementação; ela foi
+pausada para a segunda validação. Isso não foi um teste de postagem em massa.

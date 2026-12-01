@@ -9,6 +9,7 @@ internal object SanitizadorComercial {
         return proibido.replace(semValores, " ").replace(Regex("\\s+"), " ").trim(' ', '-', '|', ':', ',', '.')
     }
     fun contem(texto: String): Boolean = proibido.containsMatchIn(texto)
+    fun ocorrencias(texto: String): List<String> = proibido.findAll(texto).map { it.value }.distinct().take(8).toList()
     fun exigirSeguro(texto: String) = require(!contem(texto)) { "Conteúdo contém preço, desconto ou promoção proibida." }
 
     /** Descarta a frase inteira: remover só o valor poderia mudar o sentido da alegação. */

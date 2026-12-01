@@ -111,6 +111,38 @@ internal object FilaLocal {
         return total
     }
 
+    /** Snapshot dos itens selecionados: links recebidos depois não entram no lote. */
+    suspend fun comecarSelecionadas(c: Context, ids: List<Long>, retomar: Boolean): Int = withContext(Dispatchers.IO) {
+        ModoTrabalho.motivoBloqueio(c)?.let { notificar(c, it); return@withContext 0 }
+        val db = FabricaDb.obter(c)
+        val total = autorizarSelecionadas(db, ids, retomar)
+        if (retomar) {
+            val atual = db.dao().producaoAtual()
+            if (atual != null && atual.id in ids && atual.estado == Estado.AGUARDANDO_FLOW.name &&
+                ShopeeAutoPosterService.instancia?.flowEmExecucao(atual.id) != true) {
+                val pacote = FlowRepositorio.carregar(c, atual.id)
+                if (pacote != null) FlowAutoStore.retomar(c, pacote)
+            }
+        }
+        avancar(c)
+        total
+    }
+
+    internal suspend fun autorizarSelecionadas(db: FabricaDb, ids: List<Long>, retomar: Boolean): Int = db.withTransaction {
+        val dao = db.dao()
+        val agora = System.currentTimeMillis()
+        ids.distinct().sumOf { id ->
+            val iniciou = dao.autorizarInicio(id, agora)
+            if (iniciou > 0 || !retomar) iniciou
+            else {
+                val retomada = dao.enfileirarRetomada(id, agora)
+                // Uma etapa já ativa segue de onde parou e fica independente da Farmação.
+                if (retomada == 0) dao.autorizarProducaoManual(id)
+                retomada
+            }
+        }
+    }
+
     /** Reserva em transação: a preparação seguinte espera geração, análise e montagem. */
     internal suspend fun reservarProxima(db: FabricaDb, priorizarComissao: Boolean = false): Long? = db.withTransaction {
         val dao = db.dao()
@@ -643,6 +675,7 @@ class AgendaReceiver : BroadcastReceiver() {
                     // que ficaram ocultos no album e reenfileira a preparacao.
                     withContext(Dispatchers.IO) { runCatching { GaleriaHelper.restaurarTodos(c) } }
                     dao.recuperarExecucoesInterrompidas("Confira na Shopee antes de repetir uma execução interrompida.")
+                    PostagemEmMassa.garantirAgendado(c)
                     // Itens presos esperando desbloqueio (o aparelho reiniciou
                     // bloqueado) voltam para a grade antes de reavaliar o alarme.
                     FilaLocal.retomarAguardandoDesbloqueio(c)
@@ -724,6 +757,17 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             val n = NotificationCompat.Builder(c, FilaLocal.CH_EXEC).setContentTitle("Preparando vídeo para a Shopee")
                 .setOngoing(true).setOnlyAlertOnce(true).setSmallIcon(android.R.drawable.ic_menu_slideshow).build()
             setForeground(ForegroundInfo(8300 + (id % 900).toInt(), n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
+            if (item.retomarPacote) {
+                val pacote = FlowRepositorio.carregar(c, id)
+                val temPacote = pacote != null && !item.roteiro.isNullOrBlank() && !item.fotosBase.isNullOrBlank()
+                if (temPacote) {
+                    FlowAutoStore.retomar(c, requireNotNull(pacote))
+                    check(dao.consumirRetomada(id, Estado.AGUARDANDO_FLOW.name, System.currentTimeMillis()) == 1)
+                    salvo = true
+                    return@withContext Result.success()
+                }
+                check(dao.consumirRetomada(id, Estado.PREPARANDO.name, System.currentTimeMillis()) == 1)
+            }
             dao.detalhar(id, Estado.PREPARANDO.name, "Extraindo dados do anúncio…", System.currentTimeMillis())
             val anterior = requireNotNull(dao.produto(item.produtoId))
             val inicioExtracao = System.currentTimeMillis()
@@ -812,6 +856,11 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
                 produto = produto.copy(descricao = especificacoes),
                 colagemFotos = colagemAprovadas,
                 padroesVencedoresRoi = padroesRoi,
+                progresso = { mensagem ->
+                    check(dao.detalhar(id, Estado.PREPARANDO.name, mensagem, System.currentTimeMillis()) == 1) {
+                        "A postagem saiu da preparação durante a correção do conteúdo."
+                    }
+                },
             )
             NarracaoRepositorio.salvar(c, id, conteudo.roteiro, conteudo.cenas)
             FabricaLog.sessaoAtual.registrarEtapa("gerar_conteudo_ia", System.currentTimeMillis() - inicioIa, true, "legenda=${conteudo.legenda.length} chars")

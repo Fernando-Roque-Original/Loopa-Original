@@ -93,6 +93,9 @@ data class PostagemAgendada(
     val farmacaoTipo: String? = null,
     @androidx.room.ColumnInfo(defaultValue = "0") val farmacaoPausada: Boolean = false,
     @androidx.room.ColumnInfo(defaultValue = "0") val farmacaoManual: Boolean = false,
+    /** Retomada autorizada em lote; preserva o pacote até chegar sua vez no executor. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val retomarPacote: Boolean = false,
+    val lotePublicacaoId: Long? = null,
 )
 
 @Entity(primaryKeys = ["conversionId", "itemId"])
@@ -226,7 +229,7 @@ interface FabricaDao {
     @Query("""
         UPDATE PostagemAgendada SET estado=:estadoInicial, horario=NULL, videoUri=NULL, videoSha256=NULL,
         roteiro=NULL, legenda=NULL, fotosBase=NULL, aprovadaEm=NULL, publicacaoObservada=NULL,
-        publicadaEm=NULL, detalhe=NULL, metodoGeracao=NULL, farmacaoPausada=0, farmacaoManual=1, atualizadoEm=:agora
+        publicadaEm=NULL, detalhe=NULL, metodoGeracao=NULL, retomarPacote=0, lotePublicacaoId=NULL, farmacaoPausada=0, farmacaoManual=1, atualizadoEm=:agora
         WHERE id=:id AND estado IN ('CANCELADO','DESCARTADO','PUBLICADO','ERRO')
     """)
     suspend fun receberNovamente(id: Long, agora: Long, estadoInicial: String = Estado.PENDENTE.name): Int
@@ -248,18 +251,36 @@ interface FabricaDao {
         LIMIT 1
     """)
     suspend fun proximaProducaoPorComissao(): PostagemAgendada?
-    @Query("UPDATE PostagemAgendada SET estado='PENDENTE', farmacaoManual=1, detalhe='Na fila para começar.', atualizadoEm=:agora WHERE id=:id AND estado='AGUARDANDO_INICIO'")
+    @Query("UPDATE PostagemAgendada SET estado='PENDENTE', farmacaoManual=1, farmacaoPausada=0, detalhe='Na fila para começar.', atualizadoEm=:agora WHERE id=:id AND estado='AGUARDANDO_INICIO'")
     suspend fun autorizarInicio(id: Long, agora: Long): Int
-    @Query("UPDATE PostagemAgendada SET farmacaoManual=1 WHERE id=:id AND farmacaoSessao IS NOT NULL AND farmacaoPausada=0")
+    @Query("UPDATE PostagemAgendada SET farmacaoManual=1 WHERE id=:id AND farmacaoSessao IS NOT NULL AND farmacaoPausada=0 AND estado IN ('PENDENTE','PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW')")
     suspend fun autorizarProducaoManual(id: Long): Int
-    @Query("UPDATE PostagemAgendada SET estado='PENDENTE', farmacaoManual=1, detalhe='Na fila para começar.', atualizadoEm=:agora WHERE estado='AGUARDANDO_INICIO'")
+    @Query("UPDATE PostagemAgendada SET estado='PENDENTE', farmacaoManual=1, farmacaoPausada=0, detalhe='Na fila para começar.', atualizadoEm=:agora WHERE estado='AGUARDANDO_INICIO'")
     suspend fun autorizarTodos(agora: Long): Int
     /** Autoriza somente a fila desta loja; nulo representa produtos sem loja identificada. */
-    @Query("""UPDATE PostagemAgendada SET estado='PENDENTE', farmacaoManual=1, detalhe='Na fila para começar.', atualizadoEm=:agora
+    @Query("""UPDATE PostagemAgendada SET estado='PENDENTE', farmacaoManual=1, farmacaoPausada=0, detalhe='Na fila para começar.', atualizadoEm=:agora
         WHERE estado='AGUARDANDO_INICIO' AND produtoId IN (
             SELECT id FROM Produto WHERE NULLIF(TRIM(lojaId), '') IS :lojaId
         )""")
     suspend fun autorizarLoja(lojaId: String?, agora: Long): Int
+    /** A retomada fica na fila, sem reservar vários geradores simultaneamente. */
+    @Query("""UPDATE PostagemAgendada SET estado='PENDENTE', farmacaoManual=1,
+        farmacaoPausada=0, retomarPacote=1, detalhe='Retomada autorizada. Aguardando sua vez na fila.', atualizadoEm=:agora
+        WHERE id=:id AND (videoUri IS NULL OR videoUri='') AND (
+            estado='ERRO' OR (farmacaoPausada=1 AND estado IN ('PENDENTE','PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW')))
+    """)
+    suspend fun enfileirarRetomada(id: Long, agora: Long): Int
+    @Query("""UPDATE PostagemAgendada SET retomarPacote=0, estado=:destino,
+        detalhe='Retomando produção autorizada.', atualizadoEm=:agora
+        WHERE id=:id AND estado='PREPARANDO' AND farmacaoPausada=0 AND retomarPacote=1""")
+    suspend fun consumirRetomada(id: Long, destino: String, agora: Long): Int
+    /** Corrige flags antigas sem perder a etapa remota nem autorizar geração. */
+    @Query("""UPDATE PostagemAgendada SET farmacaoPausada=1,
+        detalhe='Farmação encerrada ou pausada. Selecione a fila e toque em Recomeçar selecionadas.', atualizadoEm=:agora
+        WHERE farmacaoSessao IS NOT NULL AND farmacaoManual=0 AND farmacaoPausada=0
+        AND (:sessaoAtiva IS NULL OR farmacaoSessao<>:sessaoAtiva)
+        AND estado IN ('PENDENTE','PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW','IMPORTANDO_VIDEO')""")
+    suspend fun pausarFarmacaoOrfa(sessaoAtiva: Long?, agora: Long): Int
     @Query("SELECT * FROM PostagemAgendada WHERE farmacaoSessao=:sessao ORDER BY id")
     suspend fun itensFarmacao(sessao: Long): List<PostagemAgendada>
     @Query("""SELECT Produto.* FROM Produto INNER JOIN PostagemAgendada ON Produto.id=PostagemAgendada.produtoId
@@ -277,9 +298,9 @@ interface FabricaDao {
     fun paraConferir(): Flow<List<PostagemAgendada>>
 
     /** Somente o que o operador aprovou pode receber horario. */
-    @Query("SELECT * FROM PostagemAgendada WHERE estado = 'APROVADO' ORDER BY id")
+    @Query("SELECT * FROM PostagemAgendada WHERE estado = 'APROVADO' AND lotePublicacaoId IS NULL ORDER BY id")
     suspend fun aprovados(): List<PostagemAgendada>
-    @Query("SELECT * FROM PostagemAgendada WHERE estado = 'AGENDADO' ORDER BY horario LIMIT 1")
+    @Query("SELECT * FROM PostagemAgendada WHERE estado = 'AGENDADO' AND lotePublicacaoId IS NULL ORDER BY horario LIMIT 1")
     suspend fun proximo(): PostagemAgendada?
 
     /** Tela Agenda: o que já tem horário, o que está postando agora e o que aguarda horário. */
@@ -436,9 +457,24 @@ interface FabricaDao {
 
     @Query("""
         UPDATE PostagemAgendada SET estado = 'AGENDADO', horario = :horario, atualizadoEm = :agora
-        WHERE id = :id AND estado = 'APROVADO'
+        WHERE id = :id AND estado = 'APROVADO' AND lotePublicacaoId IS NULL
     """)
     suspend fun agendar(id: Long, horario: Long, agora: Long): Int
+
+    @Query("""UPDATE PostagemAgendada SET lotePublicacaoId=:lote, estado='APROVADO', horario=NULL,
+        detalhe='Reservado para postagem em massa.', atualizadoEm=:agora
+        WHERE id=:id AND lotePublicacaoId IS NULL AND estado IN ('APROVADO','AGENDADO')
+        AND aprovadaEm IS NOT NULL AND videoUri IS NOT NULL AND videoUri<>''""")
+    suspend fun reservarParaLote(id: Long, lote: Long, agora: Long): Int
+    @Query("""UPDATE PostagemAgendada SET estado='EXECUTANDO', detalhe='Executando postagem em massa.', atualizadoEm=:agora
+        WHERE id=:id AND lotePublicacaoId=:lote AND estado IN ('APROVADO','AGENDADO')
+        AND aprovadaEm IS NOT NULL AND videoUri IS NOT NULL AND videoUri<>''""")
+    suspend fun iniciarPublicacaoLote(id: Long, lote: Long, agora: Long): Int
+    @Query("UPDATE PostagemAgendada SET lotePublicacaoId=NULL, atualizadoEm=:agora WHERE lotePublicacaoId=:lote AND estado<>'EXECUTANDO'")
+    suspend fun liberarLote(lote: Long, agora: Long): Int
+    @Query("""SELECT * FROM PostagemAgendada WHERE lotePublicacaoId IS NULL AND estado IN ('APROVADO','AGENDADO')
+        AND aprovadaEm IS NOT NULL AND videoUri IS NOT NULL AND videoUri<>'' ORDER BY horario IS NULL, horario, id""")
+    suspend fun candidatosLote(): List<PostagemAgendada>
 
     /** Conferencia: PRONTO -> APROVADO. */
     @Query("""
@@ -581,7 +617,7 @@ interface FabricaDao {
 }
 
 @Database(entities = [Produto::class, PostagemAgendada::class, Macro::class, PassoMacro::class, ConfiguracaoApp::class, CicloNoturno::class, ConversaoShopee::class],
-    version = 7, exportSchema = true)
+    version = 9, exportSchema = true)
 abstract class FabricaDb : RoomDatabase() {
     abstract fun dao(): FabricaDao
 
@@ -634,7 +670,7 @@ abstract class FabricaDb : RoomDatabase() {
     }
 
     internal suspend fun receberFarmacao(sessao: Long, candidato: CandidatoFarmacao, cfg: ConfigFarmacao,
-        agora: Long, verificar: () -> Unit = {}): PostagemAgendada? = withTransaction {
+        agora: Long, modoNoturno: Boolean = false, verificar: () -> Unit = {}): PostagemAgendada? = withTransaction {
         verificar()
         val dao = dao(); val p = candidato.produto
         val loja = requireNotNull(p.lojaId); val item = requireNotNull(p.itemId)
@@ -647,7 +683,7 @@ abstract class FabricaDb : RoomDatabase() {
         verificar()
         val id = dao.inserirPostagem(PostagemAgendada(produtoId = produtoId,
             estado = if (cfg.gerarVideos) Estado.PENDENTE.name else Estado.AGUARDANDO_INICIO.name,
-            metodoGeracao = MetodoGeracao.especifico(cfg.metodo), farmacaoSessao = sessao,
+            metodoGeracao = MetodoGeracao.especifico(cfg.metodo), farmacaoSessao = sessao, modoNoturno = modoNoturno,
             farmacaoTipo = candidato.tipo.name, detalhe = "Farmação · ${candidato.score.toInt()} pontos · ${candidato.motivo}", atualizadoEm = agora))
         check(id > 0) { "Não foi possível reservar o produto selecionado." }
         requireNotNull(dao.postagem(id))
@@ -739,9 +775,21 @@ abstract class FabricaDb : RoomDatabase() {
             }
         }
 
+        internal val MIGRACAO_7_8 = object : androidx.room.migration.Migration(7, 8) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN retomarPacote INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        internal val MIGRACAO_8_9 = object : androidx.room.migration.Migration(8, 9) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN lotePublicacaoId INTEGER")
+            }
+        }
+
         fun obter(context: Context): FabricaDb = instancia ?: synchronized(this) {
             instancia ?: Room.databaseBuilder(context.applicationContext, FabricaDb::class.java, "fabrica-autonoma.db")
-                .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3, MIGRACAO_3_4, MIGRACAO_4_5, MIGRACAO_5_6, MIGRACAO_6_7)
+                .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3, MIGRACAO_3_4, MIGRACAO_4_5, MIGRACAO_5_6, MIGRACAO_6_7, MIGRACAO_7_8, MIGRACAO_8_9)
                 .build().also { instancia = it }
         }
     }

@@ -6,7 +6,12 @@ Nenhum nível permite macro, zoom de textura, fibras/tramas ampliadas ou lados o
 
 ## Roupas
 
-Com **Roupas: começar por Storyboard com modelo** ligado, peças identificadas pelo título começam pelo método Storyboard quando o item segue o método padrão. Uma escolha explícita de gerador, inclusive montagem local, é respeitada. O par de geradores de imagem/vídeo continua configurável entre Flow e Gemini.
+No painel, ao lado das opções de geração, toque em **Roupas** e escolha:
+
+- **Personalizado: Storyboard com modelo**: peças identificadas pelo título começam pelo Storyboard quando o item segue o método padrão. O par de geradores de imagem/vídeo continua configurável entre Flow e Gemini.
+- **Padrão geral: mesmas regras dos outros produtos**: roupas seguem a ordem e as configurações gerais, sem a direção especial com modelo humano. Mesmo com Storyboard ativado globalmente, os novos pacotes não recebem a exceção de modelo.
+
+A preferência antiga é preservada. A escolha vale para novas preparações; pedidos já preparados conservam seus prompts. Uma escolha explícita de gerador, inclusive montagem local, continua sendo respeitada.
 
 O storyboard apresenta um único modelo adulto vestindo a peça, com o rosto fora do enquadramento. Corte, cor, estampa, proporções e vistas devem corresponder às fotos; sem inventar verso, interior, acessórios ou outros itens do conjunto. Os seis painéis são comparados às fotos pela análise visual antes da animação. Se a análise recusar ou estiver indisponível, a imagem é preservada e a etapa de vídeo não começa. Um parecer aprovado fica vinculado aos hashes da imagem e das referências para a retomada. A animação herda essas restrições. O indicador roupa_com_modelo é salvo no pacote, inclusive nas novas tentativas, sem alterar pedidos já enviados. A identificação por título é heurística, portanto precisa de conferência humana.
 
@@ -37,7 +42,11 @@ A capa e as fotos são opções visuais; não garantem aprovação, relevância 
 
 Na fila ou na conferência, use **Ver / retomar geração** ou **Continuar geração existente** para abrir o pedido salvo. A retomada preserva roteiro, fotos, imagem e recibos; pedidos já enviados continuam sendo acompanhados sem reenviar silenciosamente. **Tentar preparar novamente** aparece somente quando ainda não existe um pacote de geração.
 
-Se a imagem já foi gerada, mas precisa ser substituída (por exemplo, veio horizontal), a tela da geração oferece **Preparar nova imagem do Storyboard**. Essa ação pede confirmação, mantém roteiro e plano, arquiva a tentativa anterior e prepara outra versão. A geração começa ao tocar em **Iniciar ou retomar**. Um envio de imagem ainda incerto ou um vídeo em andamento impede essa substituição.
+Se a imagem já foi gerada, mas precisa ser substituída (por exemplo, veio horizontal), ou o Flow confirmou falha na geração, a tela da geração oferece **Preparar nova imagem do Storyboard**. Essa ação pede confirmação, mantém roteiro e plano, arquiva a tentativa anterior e prepara outra versão. A geração começa ao tocar em **Iniciar ou retomar**. Um envio de imagem ainda incerto ou um vídeo em andamento impede essa substituição.
+
+Avisos como **atividade incomum**, **muitas solicitações** e **tente novamente mais tarde** registram uma pausa persistente do Flow, sem rodízio de contas por esse motivo. O app respeita o prazo informado com margem de um minuto; sem prazo explícito, usa uma espera local de 30 minutos. Essa espera é uma decisão do app e não uma previsão da liberação pelo Google. Novos envios ficam bloqueados durante a pausa, com horário na tela de geração; o item fica em erro preservado e a fila continua. A retomada é explícita após a espera.
+
+A mensagem real “Falha na geração. Não houve cobrança” junto de “Notamos uma atividade incomum” registra a falha da imagem, permitindo preparar outra versão depois de verificar o Flow. Um aviso sem confirmação de falha mantém o envio incerto protegido contra duplicação. Fotos, roteiro, resultados e recibos existentes são preservados.
 
 No Flow, o app precisa confirmar **9:16 e x1** antes de enviar. O resumo “Imagem · x1” não é tratado como aba de modo, e “a geração vai usar 0 créditos” não é interpretado como saldo esgotado. Imagens horizontais continuam sendo recusadas na importação.
 

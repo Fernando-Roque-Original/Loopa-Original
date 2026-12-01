@@ -21,12 +21,23 @@ internal object DirecaoComercial {
     fun ordem(titulo: String, metodo: String?, storyboardRoupas: Boolean, padrao: List<String>): List<String> =
         if (MetodoGeracao.especifico(metodo) == null && storyboardRoupas && roupa(titulo)) listOf(OrdemGeracao.MOTOR_STORYBOARD) else padrao
 
-    fun janelaFoto(modo: FotoIdentificacao): String = when (modo) {
-        FotoIdentificacao.FIXA -> "gte(t,0.20)*lt(t,9.78)"
-        FotoIdentificacao.TRANSICOES -> "between(t,1.5,1.68)+between(t,4.2,4.38)+between(t,6.6,6.78)"
-        FotoIdentificacao.FINAL -> "between(t,7,9.78)"
-        FotoIdentificacao.TRANSICOES_FINAL -> janelaFoto(FotoIdentificacao.TRANSICOES) + "+" + janelaFoto(FotoIdentificacao.FINAL)
-        FotoIdentificacao.DESLIGADA -> "0"
+    fun personalizarRoupa(titulo: String, motor: String, ativo: Boolean): Boolean =
+        ativo && motor == OrdemGeracao.MOTOR_STORYBOARD && roupa(titulo)
+
+    fun janelaFoto(modo: FotoIdentificacao, totalSeg: Double = DURACAO): String {
+        fun n(valor: Double) = String.format(java.util.Locale.ROOT, "%.5f", valor)
+        val fim = n(totalSeg - .22)
+        fun transicao(fracao: Double): String {
+            val inicio = totalSeg * fracao
+            return "between(t,${n(inicio)},${n(inicio + .18)})"
+        }
+        return when (modo) {
+            FotoIdentificacao.FIXA -> "gte(t,0.20)*lt(t,$fim)"
+            FotoIdentificacao.TRANSICOES -> listOf(.15, .42, .66).joinToString("+") { transicao(it) }
+            FotoIdentificacao.FINAL -> "between(t,${n(totalSeg * .7)},$fim)"
+            FotoIdentificacao.TRANSICOES_FINAL -> janelaFoto(FotoIdentificacao.TRANSICOES, totalSeg) + "+" + janelaFoto(FotoIdentificacao.FINAL, totalSeg)
+            FotoIdentificacao.DESLIGADA -> "0"
+        }
     }
 
     fun ritmo(nivel: NivelCriatividade): String = when (nivel) {

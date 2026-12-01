@@ -64,6 +64,9 @@ internal object FlowAutomatico {
                 "Anúncio $id: ${fotosReais.size} foto(s) real(is) selecionada(s) para ${sessao.cenas.size} cena(s) individuais.",
             )
 
+            if (sessao.proximaCena?.proximaAcao in setOf(AcaoCenaFlow.PREPARAR_INTERFACE, AcaoCenaFlow.REPETIR_FALHA_CONFIRMADA)) {
+                PausaFlow.exigirDisponivel(svc)
+            }
             val ui = FlowInterface(svc)
             var trocasConta = 0
             svc.atualizarPopupTrabalho("Iniciando Google Flow…", "NÃO MEXA · Operando Flow")
@@ -95,6 +98,7 @@ internal object FlowAutomatico {
                 try {
                     when (cena.proximaAcao) {
                         AcaoCenaFlow.PREPARAR_INTERFACE -> {
+                            PausaFlow.exigirDisponivel(svc)
                             val fotoCena = fotosReais[cena.indice % fotosReais.size]
                             val (uriCena, hashCena) = withContext(Dispatchers.IO) {
                                 FlowRepositorio.exportarFoto(svc, id, fotoCena, preservarOutras = pacote.storyboard != null, forcarTopo = true) to
@@ -184,6 +188,7 @@ internal object FlowAutomatico {
                             sessao = FlowAutoStore.obter(svc, id)!!
                         }
                         AcaoCenaFlow.REPETIR_FALHA_CONFIRMADA -> {
+                            PausaFlow.exigirDisponivel(svc)
                             svc.atualizarPopupTrabalho("$rotuloCena · Preparando nova tentativa…")
                             delay(5_000)
                             conferir()
@@ -265,7 +270,23 @@ internal object FlowAutomatico {
                         }
                         AcaoCenaFlow.NENHUMA -> error("A sessão não possui uma cena pendente válida.")
                     }
+                } catch (e: FlowRecusaException) {
+                    if (e.confirmada) {
+                        FlowAutoStore.alterar(svc, id, pacote.versao) { s ->
+                            val atual = s.cenas[cena.indice]
+                            if (atual.fase in setOf(FaseCenaFlow.ENVIO_ARMADO, FaseCenaFlow.GERANDO))
+                                s.atualizar(atual.confirmarFalha(e.detalhe, System.currentTimeMillis())) else s
+                        }
+                    }
+                    sessao = requireNotNull(FlowAutoStore.obter(svc, id))
+                    if (e.confirmada && !e.temporaria && sessao.cenas[cena.indice].fase == FaseCenaFlow.FALHOU_CONFIRMADO) continue
+                    throw e
                 } catch (e: FlowSemCreditosException) {
+                    if (e.confirmada) FlowAutoStore.alterar(svc, id, pacote.versao) { s ->
+                        val atual = s.cenas[cena.indice]
+                        if (atual.fase in setOf(FaseCenaFlow.ENVIO_ARMADO, FaseCenaFlow.GERANDO))
+                            s.atualizar(atual.confirmarFalha(e.message.orEmpty(), System.currentTimeMillis())) else s
+                    }
                     // O snapshot local pode ser PREPARAR mesmo depois de persistir ENVIO_ARMADO.
                     val cenaPersistida = FlowAutoStore.obter(svc, id)?.cenas?.getOrNull(cena.indice)
                     val maxTrocas = RotacaoContasFlow.limiteTrocas(ContasFlow.efetivas(svc).size)
@@ -322,8 +343,8 @@ internal object FlowAutomatico {
     }
 
     private fun ehCartaoFalhaFlow(n: CandidatoNo): Boolean {
-        val desc = n.contentDesc
-        if (desc.isBlank()) return false
+        val desc = listOf(n.contentDesc, n.texto).filter(String::isNotBlank).joinToString(" ")
+        if (!n.visible || desc.isBlank()) return false
         return desc.contains("Falhou. Você vai receber um reembolso", true) ||
             desc.contains("Falhou. Não houve cobrança", true) ||
             desc.contains("Failed. You'll receive a refund", true) ||
@@ -347,6 +368,7 @@ internal object FlowAutomatico {
             }
             val nos = ui.todosNos()
             val textoTela = ui.textoVisivelNaoEditavel(nos)
+            if (RecusaFlow.pausaTemporaria(textoTela)) PausaFlow.conferirResposta(svc, textoTela)
             if (RecusaGeracao.ehLimiteCota(textoTela)) {
                 throw FlowSemCreditosException("Google Flow informou limite de créditos durante o Storyboard 2×3.")
             }
@@ -394,9 +416,8 @@ internal object FlowAutomatico {
             }
             val nos = ui.todosNos()
             val textoTela = ui.textoVisivelNaoEditavel(nos)
-            if (RecusaGeracao.ehLimiteCota(textoTela)) {
-                throw FlowSemCreditosException("Google Flow informou limite de créditos durante a geração.")
-            }
+            if (RecusaFlow.pausaTemporaria(textoTela)) PausaFlow.conferirResposta(svc, textoTela)
+            if (RecusaGeracao.ehLimiteCota(textoTela)) PausaFlow.conferirResposta(svc, textoTela)
             val falhaCartao = nos.filter(::ehCartaoFalhaFlow)
             if (falhaCartao.isNotEmpty()) {
                 val detalhe = nos.firstOrNull {
@@ -413,12 +434,7 @@ internal object FlowAutomatico {
                 }
                 return
             }
-            val erro = nos.firstOrNull {
-                it.contentDesc.contains("Falha na geração", true) ||
-                    it.contentDesc.contains("Não foi possível gerar", true) ||
-                    it.contentDesc.contains("Generation failed", true) ||
-                    it.contentDesc.contains("Couldn't generate", true)
-            }
+            val erro = nos.firstOrNull { it.visible && !it.editable && RecusaFlow.falhaConfirmada(it.contentDesc + " " + it.texto) }
             if (erro != null) {
                 val motivo = erro.contentDesc.ifBlank { erro.texto }.ifBlank { "Falha na geração no Google Flow." }
                 FlowAutoStore.alterar(svc, id, pacote.versao) { s ->

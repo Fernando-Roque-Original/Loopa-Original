@@ -104,6 +104,7 @@ class FlowActivity : Tela() {
                 FaseImagemStoryboard.OPCOES_DOWNLOAD -> "confirmando download no tamanho original"
                 FaseImagemStoryboard.BAIXANDO -> "download em andamento"
                 FaseImagemStoryboard.PRONTA -> "salva e preservada para o vídeo"
+                FaseImagemStoryboard.FALHOU_CONFIRMADO -> "falha confirmada; prepare uma nova imagem após verificar o Flow"
             } } ?: leitura.exceptionOrNull()?.message.orEmpty()
             raiz.textoMuted("Etapa 1/2 · Imagem: $status")
             raiz.textoMuted("Etapa 2/2 · Vídeo: ${pacoteAtual?.storyboard?.video?.titulo}")
@@ -131,8 +132,10 @@ class FlowActivity : Tela() {
         if (sessao?.proximaCena == null) sessao?.ultimoErro?.let { raiz.texto(it) }
         registro.exceptionOrNull()?.let { raiz.texto(it.message.orEmpty()) }
         if (!item.detalhe.isNullOrBlank()) raiz.textoMuted(item.detalhe)
+        PausaFlow.resumo(this)?.let { raiz.texto(it) }
+        imagemStoryboard?.getOrNull()?.falha?.let { raiz.texto("Mensagem do Flow: $it") }
         if (!executando && item.estado == Estado.ERRO.name &&
-            imagemStoryboard?.getOrNull()?.fase?.let { it >= FaseImagemStoryboard.RESULTADO } == true &&
+            imagemStoryboard?.getOrNull()?.permiteNovaImagem == true &&
             sessao?.cenas?.let(OrdemGeracao::podeAlternar) == true) {
             raiz.botaoSecundario("Preparar nova imagem do Storyboard") {
                 android.app.AlertDialog.Builder(this)

@@ -9,7 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-internal enum class FaseImagemStoryboard { PREPARAR, ENVIO_ARMADO, RESULTADO, OPCOES_DOWNLOAD, BAIXANDO, PRONTA }
+internal enum class FaseImagemStoryboard { PREPARAR, ENVIO_ARMADO, RESULTADO, OPCOES_DOWNLOAD, BAIXANDO, PRONTA, FALHOU_CONFIRMADO }
 
 internal data class ImagemStoryboard(
     val versao: Long,
@@ -21,6 +21,7 @@ internal data class ImagemStoryboard(
     val downloadEm: Long? = null,
     val imagensAntes: Set<Long> = emptySet(),
     val sha256: String? = null,
+    val falha: String? = null,
 ) {
     fun armar(referencias: Set<String>, agora: Long): ImagemStoryboard {
         check(fase == FaseImagemStoryboard.PREPARAR)
@@ -49,13 +50,21 @@ internal data class ImagemStoryboard(
         require(hash.matches(Regex("[a-f0-9]{64}")))
         return copy(fase = FaseImagemStoryboard.PRONTA, sha256 = hash)
     }
+    val permiteNovaImagem: Boolean get() = fase !in setOf(FaseImagemStoryboard.PREPARAR, FaseImagemStoryboard.ENVIO_ARMADO)
+    fun confirmarFalha(motivo: String): ImagemStoryboard {
+        check(fase == FaseImagemStoryboard.ENVIO_ARMADO)
+        require(motivo.isNotBlank())
+        return copy(fase = FaseImagemStoryboard.FALHOU_CONFIRMADO, falha = motivo)
+    }
     fun validar() {
         require(versao > 0)
         if (fase != FaseImagemStoryboard.PREPARAR) require((envioEm ?: 0) > 0 && referencias.isNotEmpty())
-        if (fase >= FaseImagemStoryboard.RESULTADO) require(!resultado.isNullOrBlank() && resultado !in referencias)
-        if (fase >= FaseImagemStoryboard.RESULTADO && plano.imagem == GeradorStoryboard.FLOW) require(RecursosFlow.novo(resultado!!, referencias))
-        if (fase >= FaseImagemStoryboard.OPCOES_DOWNLOAD) require((downloadEm ?: 0) > 0)
+        if (fase !in setOf(FaseImagemStoryboard.PREPARAR, FaseImagemStoryboard.ENVIO_ARMADO, FaseImagemStoryboard.FALHOU_CONFIRMADO)) require(!resultado.isNullOrBlank() && resultado !in referencias)
+        if (resultado != null && plano.imagem == GeradorStoryboard.FLOW) require(RecursosFlow.novo(resultado!!, referencias))
+        if (fase in setOf(FaseImagemStoryboard.OPCOES_DOWNLOAD, FaseImagemStoryboard.BAIXANDO, FaseImagemStoryboard.PRONTA)) require((downloadEm ?: 0) > 0)
         if (fase == FaseImagemStoryboard.PRONTA) require(sha256?.matches(Regex("[a-f0-9]{64}")) == true)
+        if (fase == FaseImagemStoryboard.FALHOU_CONFIRMADO) require(!falha.isNullOrBlank() && resultado == null && downloadEm == null && sha256 == null)
+        if (fase != FaseImagemStoryboard.FALHOU_CONFIRMADO) require(falha == null)
         if (fase == FaseImagemStoryboard.PREPARAR) require(envioEm == null && resultado == null && downloadEm == null && sha256 == null)
     }
 }
@@ -125,7 +134,7 @@ internal object StoryboardStore {
     internal fun codificar(r: ImagemStoryboard): String = JSONObject().put("schema", 1).put("versao", r.versao)
         .put("plano", r.plano.json()).put("fase", r.fase.name).put("referencias", JSONArray(r.referencias.sorted()))
         .put("envioEm", r.envioEm).put("resultado", r.resultado).put("downloadEm", r.downloadEm)
-        .put("imagensAntes", JSONArray(r.imagensAntes.sorted())).put("sha256", r.sha256).toString()
+        .put("imagensAntes", JSONArray(r.imagensAntes.sorted())).put("sha256", r.sha256).put("falha", r.falha).toString()
     internal fun decodificar(texto: String): ImagemStoryboard {
         val j = JSONObject(texto); require(j.getInt("schema") == 1)
         fun str(k: String) = if (j.isNull(k)) null else j.optString(k).takeIf(String::isNotBlank)
@@ -133,6 +142,6 @@ internal object StoryboardStore {
         val refs = j.getJSONArray("referencias"); val ids = j.getJSONArray("imagensAntes")
         return ImagemStoryboard(j.getLong("versao"), PlanoStoryboard.de(j.getJSONObject("plano")), FaseImagemStoryboard.valueOf(j.getString("fase")),
             (0 until refs.length()).map { refs.getString(it) }.toSet(), tempo("envioEm"), str("resultado"), tempo("downloadEm"),
-            (0 until ids.length()).map { ids.getLong(it) }.toSet(), str("sha256")).also { it.validar() }
+            (0 until ids.length()).map { ids.getLong(it) }.toSet(), str("sha256"), str("falha")).also { it.validar() }
     }
 }

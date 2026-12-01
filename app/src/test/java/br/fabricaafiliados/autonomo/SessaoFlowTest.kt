@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessaoFlowTest {
+    @Test fun retomadaPreservaFasesRecibosEClipesSemRearmarEnvioOuDownload() {
+        val base = SessaoFlowAuto.criar(106, 1000, 2)
+        val envio = base.cenas[0].armarEnvio(10)
+        val gerando = envio.observarEnvio(20)
+        val resultado = gerando.observarResultado("video-1")
+        val baixando = resultado.armarDownload(30, setOf(1, 2))
+        val importando = baixando.observarDownload("content://media/external/video/media/3", 3)
+        for (cena in listOf(envio, gerando, resultado, baixando, importando)) {
+            val retomada = base.atualizar(cena.copy(ultimoErro = "Interrompido")).copy(ultimoErro = "Conexão").paraRetomada()
+            assertEquals(cena, retomada.cenas[0])
+            assertNull(retomada.ultimoErro)
+        }
+        val final = base.atualizar(importando.concluir("a".repeat(64)))
+        assertEquals(final, final.paraRetomada())
+        assertThrows(IllegalStateException::class.java) { base.cancelar().paraRetomada() }
+    }
+
     @Test fun repeteUmaVezSomenteFalhaConfirmadaEPreservaRecibo() {
         val s = SessaoFlowAuto.criar(106, 1000, 2)
         val envio = s.cenas[0].armarEnvio(1)
