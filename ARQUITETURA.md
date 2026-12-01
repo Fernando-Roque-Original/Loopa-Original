@@ -245,3 +245,24 @@ configuração própria. `SessaoFarmacao.fimNoturno` persiste a origem e o limit
 absoluto da janela. O monitor de limites interrompe sessões noturnas ao final,
 sem atingir sessões manuais. A marca de janela impede renovar quotas nos
 próximos disparos da mesma noite.
+
+## Versões, repetições e liberação local — schema 10
+
+`LiberacaoLocal` vincula evidência de voz/fotos/roteiro ao ID, produto, URI, hash,
+texto e conjunto de fotos. O lote só dispensa conferência com autorização na
+configuração e evidência compatível. Alterações revogam a evidência. A reserva
+automática de PRONTO é marcada em `aprovacaoLocalAutomatica`; seu encerramento
+não autoriza a grade diária.
+
+`PostsDerivados` cria outras postagens para o mesmo produto, com fotos próprias,
+`origemPostagemId`, `candidatoOrigemId`, `rotuloVersao` e `somenteLote`. O índice de
+produto deixa de ser único na migração 9→10. `postagemDoProduto` consulta apenas
+a principal, e `receber` verifica sua existência dentro da transação antes de
+inserir. Assim, compartilhar novamente não cria posts extras; só ações explícitas
+de versões/repetição os criam. Posts `somenteLote` não entram na grade comum.
+
+A sessão persiste quantidade e intervalo de repetição. O coordenador usa a última
+conclusão PUBLICADO do mesmo hash para calcular a próxima liberação, preservando
+cada histórico. Cópias reaproveitam o vídeo exportado, com referências protegidas
+da limpeza, e recebem fotografias independentes. O Gemini derivado do modo
+Local + voz Gemini só é separado para conferência quando a análise visual aprova.

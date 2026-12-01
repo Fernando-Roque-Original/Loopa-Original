@@ -935,8 +935,15 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
                 check(dao.duplicados(sha, id) == 0) { "Este vídeo já está na fila." }
                 val exportado = render.exportar(video, "FAB-$id.mp4")
                 uri = exportado
+                val validacaoLocal = LiberacaoLocal.registrar(
+                    item.copy(videoUri = exportado.toString(), videoSha256 = sha, roteiro = conteudo.roteiro,
+                        legenda = conteudo.legenda, fotosBase = fotosJson),
+                    motor = "local", fotosDoProduto = fotos.all { it.path in caminhos },
+                    roteiroValidado = runCatching { RegrasUgc.validarGerado(conteudo, produto.titulo) }.isSuccess,
+                    vozOffline = true,
+                )
                 check(dao.salvarVideo(id, exportado.toString(), sha, conteudo.roteiro, conteudo.legenda,
-                    fotosJson, System.currentTimeMillis()) == 1) { "A postagem foi alterada durante a preparação." }
+                    fotosJson, System.currentTimeMillis(), validacaoLocal) == 1) { "A postagem foi alterada durante a preparação." }
             }
             salvo = true
             FabricaLog.sessaoAtual.registrarEtapa("producao_video", System.currentTimeMillis() - inicioVideo, true, "uri=$uri")

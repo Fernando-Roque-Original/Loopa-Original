@@ -58,7 +58,7 @@ enum class Estado {
 
 @Entity(
     foreignKeys = [ForeignKey(entity = Produto::class, parentColumns = ["id"], childColumns = ["produtoId"], onDelete = ForeignKey.CASCADE)],
-    indices = [Index("produtoId", unique = true), Index("horario", unique = true), Index(value = ["estado", "horario"])],
+    indices = [Index("produtoId"), Index("horario", unique = true), Index(value = ["estado", "horario"])],
 )
 data class PostagemAgendada(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -96,6 +96,12 @@ data class PostagemAgendada(
     /** Retomada autorizada em lote; preserva o pacote até chegar sua vez no executor. */
     @androidx.room.ColumnInfo(defaultValue = "0") val retomarPacote: Boolean = false,
     val lotePublicacaoId: Long? = null,
+    val validacaoLocal: String? = null,
+    val origemPostagemId: Long? = null,
+    val candidatoOrigemId: String? = null,
+    val rotuloVersao: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "0") val somenteLote: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "0") val aprovacaoLocalAutomatica: Boolean = false,
 )
 
 @Entity(primaryKeys = ["conversionId", "itemId"])
@@ -207,7 +213,16 @@ interface FabricaDao {
     @Update suspend fun atualizarProduto(produto: Produto)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun inserirPostagem(postagem: PostagemAgendada): Long
     @Query("SELECT * FROM PostagemAgendada WHERE id = :id") suspend fun postagem(id: Long): PostagemAgendada?
-    @Query("SELECT * FROM PostagemAgendada WHERE produtoId = :id") suspend fun postagemDoProduto(id: Long): PostagemAgendada?
+    @Update suspend fun atualizarPostagem(item: PostagemAgendada)
+    @Query("SELECT * FROM PostagemAgendada WHERE origemPostagemId=:origem AND candidatoOrigemId=:candidato AND estado='PRONTO' AND lotePublicacaoId IS NULL ORDER BY id LIMIT 1")
+    suspend fun versaoParaConferir(origem: Long, candidato: String): PostagemAgendada?
+    @Query("SELECT * FROM PostagemAgendada WHERE origemPostagemId=:origem AND candidatoOrigemId=:candidato ORDER BY id LIMIT 1")
+    suspend fun postDoCandidato(origem: Long, candidato: String): PostagemAgendada?
+    @Query("SELECT MAX(publicadaEm) FROM PostagemAgendada WHERE videoSha256=:sha AND estado='PUBLICADO'")
+    suspend fun ultimaPublicacaoVideo(sha: String): Long?
+    @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE videoUri=:uri AND id<>:id AND estado NOT IN ('CANCELADO','DESCARTADO','PUBLICADO')")
+    suspend fun outrasReferenciasVideo(uri: String, id: Long): Int
+    @Query("SELECT * FROM PostagemAgendada WHERE produtoId = :id AND origemPostagemId IS NULL ORDER BY id LIMIT 1") suspend fun postagemDoProduto(id: Long): PostagemAgendada?
     @Query("SELECT * FROM PostagemAgendada WHERE estado <> 'CANCELADO' ORDER BY id DESC") fun fila(): Flow<List<PostagemAgendada>>
     @Query("SELECT * FROM PostagemAgendada") suspend fun todasPostagens(): List<PostagemAgendada>
     @Query("""
@@ -229,7 +244,7 @@ interface FabricaDao {
     @Query("""
         UPDATE PostagemAgendada SET estado=:estadoInicial, horario=NULL, videoUri=NULL, videoSha256=NULL,
         roteiro=NULL, legenda=NULL, fotosBase=NULL, aprovadaEm=NULL, publicacaoObservada=NULL,
-        publicadaEm=NULL, detalhe=NULL, metodoGeracao=NULL, retomarPacote=0, lotePublicacaoId=NULL, farmacaoPausada=0, farmacaoManual=1, atualizadoEm=:agora
+        publicadaEm=NULL, detalhe=NULL, metodoGeracao=NULL, retomarPacote=0, lotePublicacaoId=NULL, validacaoLocal=NULL, aprovacaoLocalAutomatica=0, farmacaoPausada=0, farmacaoManual=1, atualizadoEm=:agora
         WHERE id=:id AND estado IN ('CANCELADO','DESCARTADO','PUBLICADO','ERRO')
     """)
     suspend fun receberNovamente(id: Long, agora: Long, estadoInicial: String = Estado.PENDENTE.name): Int
@@ -294,18 +309,21 @@ interface FabricaDao {
     @Query("UPDATE PostagemAgendada SET farmacaoPausada=0, farmacaoManual=1, atualizadoEm=:agora WHERE id=:id AND farmacaoPausada=1")
     suspend fun liberarItemFarmacao(id: Long, agora: Long): Int
     /** Aguardando conferencia do operador. Nada aqui entra na grade. */
-    @Query("SELECT * FROM PostagemAgendada WHERE estado = 'PRONTO' ORDER BY atualizadoEm")
+    @Query("""SELECT * FROM PostagemAgendada WHERE estado='PRONTO'
+        AND NOT EXISTS(SELECT 1 FROM PostagemAgendada d WHERE d.origemPostagemId=PostagemAgendada.id
+            AND d.candidatoOrigemId IS NOT NULL AND d.videoSha256=PostagemAgendada.videoSha256 AND d.estado NOT IN ('CANCELADO','DESCARTADO'))
+        ORDER BY atualizadoEm""")
     fun paraConferir(): Flow<List<PostagemAgendada>>
 
     /** Somente o que o operador aprovou pode receber horario. */
-    @Query("SELECT * FROM PostagemAgendada WHERE estado = 'APROVADO' AND lotePublicacaoId IS NULL ORDER BY id")
+    @Query("SELECT * FROM PostagemAgendada WHERE estado = 'APROVADO' AND lotePublicacaoId IS NULL AND somenteLote=0 ORDER BY id")
     suspend fun aprovados(): List<PostagemAgendada>
-    @Query("SELECT * FROM PostagemAgendada WHERE estado = 'AGENDADO' AND lotePublicacaoId IS NULL ORDER BY horario LIMIT 1")
+    @Query("SELECT * FROM PostagemAgendada WHERE estado = 'AGENDADO' AND lotePublicacaoId IS NULL AND somenteLote=0 ORDER BY horario LIMIT 1")
     suspend fun proximo(): PostagemAgendada?
 
     /** Tela Agenda: o que já tem horário, o que está postando agora e o que aguarda horário. */
     @Query("""SELECT * FROM PostagemAgendada
-        WHERE estado IN ('AGENDADO','EXECUTANDO','AGUARDA_DESBLOQUEIO','APROVADO')
+        WHERE (somenteLote=0 AND estado IN ('AGENDADO','EXECUTANDO','AGUARDA_DESBLOQUEIO','APROVADO'))
            OR (estado = 'PUBLICADO' AND horario >= :desde)
         ORDER BY horario IS NULL, horario, id""")
     suspend fun agenda(desde: Long): List<PostagemAgendada>
@@ -382,11 +400,11 @@ interface FabricaDao {
     suspend fun publicadosNoIntervalo(inicio: Long, fim: Long): Int
 
     /** Aprovados que ainda nao conseguiram horario na grade. */
-    @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE estado = 'APROVADO'")
+    @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE estado = 'APROVADO' AND somenteLote=0 AND lotePublicacaoId IS NULL")
     suspend fun contarAprovadosSemHorario(): Int
     @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE publicadaEm >= :inicio AND publicadaEm < :fim")
     suspend fun totalPublicado(inicio: Long, fim: Long): Int
-    @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE videoSha256 = :sha AND id <> :id AND estado NOT IN ('CANCELADO','DESCARTADO')")
+    @Query("SELECT COUNT(*) FROM PostagemAgendada WHERE videoSha256 = :sha AND id <> :id AND origemPostagemId IS NULL AND estado NOT IN ('CANCELADO','DESCARTADO')")
     suspend fun duplicados(sha: String, id: Long): Int
 
     @Query("""
@@ -403,15 +421,15 @@ interface FabricaDao {
 
     @Query("""
         UPDATE PostagemAgendada SET estado = 'PRONTO', videoUri = :uri, videoSha256 = :sha, roteiro = :roteiro,
-        legenda = :legenda, fotosBase = :fotosBase, detalhe = NULL, atualizadoEm = :agora
+        legenda = :legenda, fotosBase = :fotosBase, validacaoLocal=:validacaoLocal, aprovacaoLocalAutomatica=0, detalhe = NULL, atualizadoEm = :agora
         WHERE id = :id AND farmacaoPausada=0 AND estado = 'PREPARANDO'
     """)
     suspend fun salvarVideo(id: Long, uri: String, sha: String, roteiro: String, legenda: String,
-                            fotosBase: String?, agora: Long): Int
+                            fotosBase: String?, agora: Long, validacaoLocal: String? = null): Int
 
     @Query("""
         UPDATE PostagemAgendada SET estado='AGUARDANDO_FLOW', roteiro=:roteiro, legenda=:legenda,
-        fotosBase=:fotos, videoUri=NULL, videoSha256=NULL, horario=NULL, aprovadaEm=NULL,
+        fotosBase=:fotos, videoUri=NULL, videoSha256=NULL, validacaoLocal=NULL, aprovacaoLocalAutomatica=0, horario=NULL, aprovadaEm=NULL,
         detalhe='Aguardando celular desbloqueado para gerar as cenas automaticamente no Flow.', atualizadoEm=:agora
         WHERE id=:id AND farmacaoPausada=0 AND estado='PREPARANDO'
     """)
@@ -419,14 +437,14 @@ interface FabricaDao {
 
     @Query("""
         UPDATE PostagemAgendada SET estado='PRONTO', videoUri=:uri, videoSha256=:sha,
-        detalhe=:detalhe, aprovadaEm=NULL, horario=NULL, atualizadoEm=:agora
+        validacaoLocal=:validacaoLocal, aprovacaoLocalAutomatica=0, detalhe=:detalhe, aprovadaEm=NULL, horario=NULL, atualizadoEm=:agora
         WHERE id=:id AND farmacaoPausada=0 AND estado='MONTANDO_FLOW'
     """)
-    suspend fun salvarMontagemFlow(id: Long, uri: String, sha: String, agora: Long, detalhe: String? = null): Int
+    suspend fun salvarMontagemFlow(id: Long, uri: String, sha: String, agora: Long, detalhe: String? = null, validacaoLocal: String? = null): Int
 
     @Query("""
         UPDATE PostagemAgendada SET estado='PRONTO', videoUri=:uri, videoSha256=:sha,
-        detalhe=:detalhe,
+        detalhe=:detalhe, validacaoLocal=NULL, aprovacaoLocalAutomatica=0,
         aprovadaEm=NULL, horario=NULL, publicacaoObservada=NULL, atualizadoEm=:agora
         WHERE id=:id AND estado='IMPORTANDO_VIDEO'
     """)
@@ -434,7 +452,7 @@ interface FabricaDao {
         detalhe: String = "Vídeo importado e finalizado com foto do produto. Confira antes de aprovar."): Int
 
     @Query("""UPDATE PostagemAgendada SET estado='PRONTO', videoUri=:uri, videoSha256=:sha,
-        roteiro=:roteiro, legenda=:legenda, detalhe=:detalhe, aprovadaEm=NULL, horario=NULL,
+        roteiro=:roteiro, legenda=:legenda, detalhe=:detalhe, validacaoLocal=NULL, aprovacaoLocalAutomatica=0, aprovadaEm=NULL, horario=NULL,
         publicacaoObservada=NULL, atualizadoEm=:agora
         WHERE id=:id AND estado='IMPORTANDO_VIDEO' AND videoUri=:uriAnterior AND roteiro=:roteiroAnterior""")
     suspend fun salvarNarracaoCorrigida(id: Long, uriAnterior: String, roteiroAnterior: String,
@@ -450,14 +468,14 @@ interface FabricaDao {
     @Query("""
         UPDATE PostagemAgendada SET
             estado = CASE WHEN estado = 'ERRO' THEN 'PRONTO' ELSE estado END,
-            videoUri = :uri, videoSha256 = :sha, detalhe = :detalhe, atualizadoEm = :agora
+            videoUri = :uri, videoSha256 = :sha, validacaoLocal=NULL, detalhe = :detalhe, atualizadoEm = :agora
         WHERE id = :id AND estado IN ('PRONTO','APROVADO','AGENDADO','AGUARDA_DESBLOQUEIO','CONFERIR_PUBLICACAO','ERRO')
     """)
     suspend fun atualizarVideoEscolhido(id: Long, uri: String, sha: String, detalhe: String?, agora: Long): Int
 
     @Query("""
         UPDATE PostagemAgendada SET estado = 'AGENDADO', horario = :horario, atualizadoEm = :agora
-        WHERE id = :id AND estado = 'APROVADO' AND lotePublicacaoId IS NULL
+        WHERE id = :id AND estado = 'APROVADO' AND lotePublicacaoId IS NULL AND somenteLote=0
     """)
     suspend fun agendar(id: Long, horario: Long, agora: Long): Int
 
@@ -470,15 +488,29 @@ interface FabricaDao {
         WHERE id=:id AND lotePublicacaoId=:lote AND estado IN ('APROVADO','AGENDADO')
         AND aprovadaEm IS NOT NULL AND videoUri IS NOT NULL AND videoUri<>''""")
     suspend fun iniciarPublicacaoLote(id: Long, lote: Long, agora: Long): Int
-    @Query("UPDATE PostagemAgendada SET lotePublicacaoId=NULL, atualizadoEm=:agora WHERE lotePublicacaoId=:lote AND estado<>'EXECUTANDO'")
+    @Query("""UPDATE PostagemAgendada SET lotePublicacaoId=:lote, estado='APROVADO', horario=NULL,
+        aprovadaEm=:agora, aprovacaoLocalAutomatica=1,
+        detalhe='Local validado: postagem sem conferência autorizada no lote.', atualizadoEm=:agora
+        WHERE id=:id AND lotePublicacaoId IS NULL AND estado='PRONTO' AND validacaoLocal=:prova
+        AND videoUri IS NOT NULL AND videoUri<>''""")
+    suspend fun reservarLocalParaLote(id: Long, lote: Long, agora: Long, prova: String): Int
+    @Query("""UPDATE PostagemAgendada SET lotePublicacaoId=NULL,
+        estado=CASE WHEN aprovacaoLocalAutomatica=1 AND estado='APROVADO' THEN 'PRONTO' ELSE estado END,
+        aprovadaEm=CASE WHEN aprovacaoLocalAutomatica=1 AND estado='APROVADO' THEN NULL ELSE aprovadaEm END,
+        aprovacaoLocalAutomatica=CASE WHEN estado='APROVADO' THEN 0 ELSE aprovacaoLocalAutomatica END,
+        atualizadoEm=:agora WHERE lotePublicacaoId=:lote AND estado<>'EXECUTANDO'""")
     suspend fun liberarLote(lote: Long, agora: Long): Int
-    @Query("""SELECT * FROM PostagemAgendada WHERE lotePublicacaoId IS NULL AND estado IN ('APROVADO','AGENDADO')
-        AND aprovadaEm IS NOT NULL AND videoUri IS NOT NULL AND videoUri<>'' ORDER BY horario IS NULL, horario, id""")
-    suspend fun candidatosLote(): List<PostagemAgendada>
+    @Query("""SELECT * FROM PostagemAgendada WHERE lotePublicacaoId IS NULL AND videoUri IS NOT NULL AND videoUri<>''
+        AND NOT EXISTS(SELECT 1 FROM PostagemAgendada d WHERE d.origemPostagemId=PostagemAgendada.id
+            AND d.candidatoOrigemId IS NOT NULL AND d.videoSha256=PostagemAgendada.videoSha256 AND d.estado NOT IN ('CANCELADO','DESCARTADO'))
+        AND ((estado IN ('APROVADO','AGENDADO') AND aprovadaEm IS NOT NULL)
+            OR (:permitirLocais=1 AND estado='PRONTO' AND validacaoLocal IS NOT NULL))
+        ORDER BY horario IS NULL, horario, id""")
+    suspend fun candidatosLote(permitirLocais: Boolean = false): List<PostagemAgendada>
 
     /** Conferencia: PRONTO -> APROVADO. */
     @Query("""
-        UPDATE PostagemAgendada SET estado = 'APROVADO', aprovadaEm = :agora, publicacaoObservada = NULL,
+        UPDATE PostagemAgendada SET estado = 'APROVADO', aprovadaEm = :agora, publicacaoObservada = NULL, aprovacaoLocalAutomatica=0,
         detalhe = NULL, atualizadoEm = :agora WHERE id = :id AND estado = 'PRONTO'
     """)
     suspend fun aprovar(id: Long, agora: Long): Int
@@ -514,7 +546,8 @@ interface FabricaDao {
     suspend fun descartar(id: Long, motivo: String?, agora: Long): Int
 
     /** Libera o par (lojaId, itemId) quando o anuncio foi removido ou descartado, permitindo reenvio por outro link curto. */
-    @Query("UPDATE Produto SET lojaId = NULL, itemId = NULL WHERE id = :produtoId")
+    @Query("""UPDATE Produto SET lojaId = NULL, itemId = NULL WHERE id = :produtoId
+        AND NOT EXISTS(SELECT 1 FROM PostagemAgendada WHERE produtoId=:produtoId AND estado NOT IN ('CANCELADO','DESCARTADO'))""")
     suspend fun liberarParProduto(produtoId: Long): Int
 
     /** Troca a fotografia de base sem refazer a extracao do anuncio. */
@@ -617,7 +650,7 @@ interface FabricaDao {
 }
 
 @Database(entities = [Produto::class, PostagemAgendada::class, Macro::class, PassoMacro::class, ConfiguracaoApp::class, CicloNoturno::class, ConversaoShopee::class],
-    version = 9, exportSchema = true)
+    version = 10, exportSchema = true)
 abstract class FabricaDb : RoomDatabase() {
     abstract fun dao(): FabricaDao
 
@@ -629,14 +662,13 @@ abstract class FabricaDb : RoomDatabase() {
         if (existente != null && existente.id != extraido.id) {
             val original = dao.postagemDoProduto(existente.id)
             val originalInativo = original == null || original.estado in setOf(Estado.CANCELADO.name, Estado.DESCARTADO.name)
-            if (originalInativo) {
+            if (originalInativo && dao.liberarParProduto(existente.id) == 1) {
                 // Produto anterior foi removido ou descartado pelo operador: libera o par (lojaId, itemId)
                 // para que o reenvio (mesmo com outro link curto da Shopee) nao seja bloqueado como duplicado.
-                dao.liberarParProduto(existente.id)
                 dao.atualizarProduto(extraido)
                 true
             } else {
-                val detalhe = "Anúncio já cadastrado na postagem #${original.id}; produção duplicada interrompida."
+                val detalhe = "Anúncio já cadastrado no produto #${existente.id}; produção duplicada interrompida."
                 dao.mudarEstado(postagemId, Estado.PREPARANDO.name, Estado.CANCELADO.name, detalhe, agora)
                 false
             }
@@ -657,7 +689,8 @@ abstract class FabricaDb : RoomDatabase() {
             }
         }
         val estadoInicial = if (aguardarInicio) Estado.AGUARDANDO_INICIO.name else Estado.PENDENTE.name
-        dao.inserirPostagem(PostagemAgendada(produtoId = produtoId, estado = estadoInicial))
+        if (dao.postagemDoProduto(produtoId) == null)
+            dao.inserirPostagem(PostagemAgendada(produtoId = produtoId, estado = estadoInicial))
         val atual = requireNotNull(dao.postagemDoProduto(produtoId))
         // Estado terminal volta à espera ou à fila autorizada, conforme a ação de entrada. A versao anterior tratava apenas
         // CANCELADO e ERRO: depois de "Descartar o video e o anuncio", o
@@ -787,9 +820,22 @@ abstract class FabricaDb : RoomDatabase() {
             }
         }
 
+        internal val MIGRACAO_9_10 = object : androidx.room.migration.Migration(9, 10) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN validacaoLocal TEXT")
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN aprovacaoLocalAutomatica INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN origemPostagemId INTEGER")
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN candidatoOrigemId TEXT")
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN rotuloVersao TEXT")
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN somenteLote INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("DROP INDEX IF EXISTS index_PostagemAgendada_produtoId")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_PostagemAgendada_produtoId ON PostagemAgendada(produtoId)")
+            }
+        }
+
         fun obter(context: Context): FabricaDb = instancia ?: synchronized(this) {
             instancia ?: Room.databaseBuilder(context.applicationContext, FabricaDb::class.java, "fabrica-autonoma.db")
-                .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3, MIGRACAO_3_4, MIGRACAO_4_5, MIGRACAO_5_6, MIGRACAO_6_7, MIGRACAO_7_8, MIGRACAO_8_9)
+                .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3, MIGRACAO_3_4, MIGRACAO_4_5, MIGRACAO_5_6, MIGRACAO_6_7, MIGRACAO_7_8, MIGRACAO_8_9, MIGRACAO_9_10)
                 .build().also { instancia = it }
         }
     }

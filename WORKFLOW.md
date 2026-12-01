@@ -390,3 +390,10 @@ Veja [configuração, filtros e limites](docs/api-afiliados-shopee.md).
   [Lotes e recuperação](docs/postagem-em-massa.md).
 - Novas montagens terminam entre 11 e 12s; o alvo varia pelo roteiro. Vídeos já
   concluídos não são modificados sem uma nova montagem explícita.
+
+No lote, **Postar locais validados sem conferência** dispensa a revisão dos locais
+com voz offline/Gemini auditada. O Gemini visual aprovado pela IA fica separado
+para conferência. **Postar duas ou mais versões separadamente**, na conferência,
+prepara posts independentes. **Repetir os mesmos vídeos neste lote** permite
+quantidade e intervalo mínimo; não vem ativado em um lote novo. Consulte
+[versões e repetições](docs/postagem-em-massa.md).

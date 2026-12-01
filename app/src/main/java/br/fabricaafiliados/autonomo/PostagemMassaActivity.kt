@@ -20,6 +20,10 @@ class PostagemMassaActivity : Tela() {
     private lateinit var lista: LinearLayout
     private lateinit var base: EditText
     private lateinit var variacao: EditText
+    private lateinit var locaisSemConferencia: CheckBox
+    private lateinit var repetirVideo: CheckBox
+    private lateinit var quantidadeRepeticoes: EditText
+    private lateinit var intervaloRepeticao: EditText
     private lateinit var iniciar: android.widget.Button
     private lateinit var pausar: android.widget.Button
     private lateinit var retomar: android.widget.Button
@@ -38,7 +42,7 @@ class PostagemMassaActivity : Tela() {
         pausar = sessao.botaoSecundario("Pausar lote") { comando { PostagemEmMassa.pausar(this) } }
         retomar = sessao.botaoSecundario("Retomar lote") { comando { PostagemEmMassa.retomar(this) } }
         encerrar = sessao.botaoSecundario("Encerrar lote") {
-            AlertDialog.Builder(this).setMessage("Encerrar as próximas postagens deste lote? Os vídeos são preservados e voltam à agenda normal. Uma postagem já iniciada pode concluir.")
+            AlertDialog.Builder(this).setMessage("Encerrar as próximas postagens deste lote? Os vídeos e posts restantes são preservados para você decidir quando continuar. Uma postagem já iniciada pode concluir.")
                 .setNegativeButton("Voltar", null).setPositiveButton("Encerrar") { _, _ -> comando { PostagemEmMassa.encerrar(this) } }.show()
         }
         val cfg = PostagemEmMassa.sessao(this)?.config ?: ConfigPostagemMassa()
@@ -50,8 +54,25 @@ class PostagemMassaActivity : Tela() {
         ritmo.textoMuted("Variação para mais ou para menos, em segundos")
         variacao = ritmo.campo("Variação para mais ou para menos, em segundos", cfg.variacaoSeg.toString()).apply { inputType = InputType.TYPE_CLASS_NUMBER }
         ritmo.textoMuted("Variação zero mantém o intervalo fixo. O Android pode adiar a execução quando o celular estiver ocupado ou bloqueado.")
+        locaisSemConferencia = CheckBox(this).apply {
+            text = "Postar locais validados sem conferência"; setTextColor(COR_TEXTO_PADRAO)
+            isChecked = savedInstanceState?.getBoolean("locais_sem_conferencia") ?: cfg.dispensarConferenciaLocal
+        }.also(ritmo::addView)
+        ritmo.textoMuted("Inclui montagem local com voz offline ou voz do Gemini auditada, usando fotos do próprio produto e roteiro validado. Para esses vídeos, o lote envia diretamente, sem parar no formulário ou pedir confirmação por vídeo. Os demais mantêm a conferência.")
+        locaisSemConferencia.setOnCheckedChangeListener { _, _ -> carregar() }
+        repetirVideo = CheckBox(this).apply {
+            text = "Repetir os mesmos vídeos neste lote (opcional)"; setTextColor(COR_TEXTO_PADRAO)
+            isChecked = savedInstanceState?.getBoolean("repetir_video") ?: (cfg.repeticoes > 1 &&
+                PostagemEmMassa.sessao(this@PostagemMassaActivity)?.estado in setOf("ATIVA", "PAUSADA"))
+        }.also(ritmo::addView)
+        ritmo.textoMuted("Número total de postagens por vídeo (1 = uma única vez)")
+        quantidadeRepeticoes = ritmo.campo("De 1 a 100", cfg.repeticoes.toString()).apply { inputType = InputType.TYPE_CLASS_NUMBER }
+        ritmo.textoMuted("Intervalo mínimo para repetir o mesmo vídeo, em segundos (3600 = 1 hora)")
+        intervaloRepeticao = ritmo.campo("De 60 a 2592000 segundos", cfg.intervaloRepeticaoSeg.toString()).apply { inputType = InputType.TYPE_CLASS_NUMBER }
+        ritmo.textoMuted("Cada repetição terá seu próprio post e histórico. O lote respeita tanto este intervalo quanto o intervalo normal entre postagens. O padrão é postar uma única vez.")
+        repetirVideo.setOnCheckedChangeListener { _, _ -> atualizar() }
         val videos = raiz.card()
-        videos.tituloSecao("Vídeos já conferidos e aprovados")
+        videos.tituloSecao("Vídeos disponíveis para o lote")
         videos.textoMuted("O lote tem sua própria cadência, independente da grade e do limite diário da agenda. Uma falha ou confirmação manual pendente pausa o lote para revisão.")
         videos.botaoSecundario("Selecionar todos / limpar seleção") {
             val marcar = selecionados.size != candidatos.size
@@ -60,7 +81,7 @@ class PostagemMassaActivity : Tela() {
             checks.forEach { it.isChecked = marcar }
             atualizar()
         }
-        videos.botaoSecundario("Atualizar vídeos aprovados") { carregar() }
+        videos.botaoSecundario("Atualizar vídeos disponíveis") { carregar() }
         lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(videos::addView)
         iniciar = videos.botaoPrimario("Iniciar lote selecionado") { confirmar() }
         carregar()
@@ -72,17 +93,20 @@ class PostagemMassaActivity : Tela() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putLongArray("selecionados", selecionados.toLongArray())
+        outState.putBoolean("locais_sem_conferencia", locaisSemConferencia.isChecked)
+        outState.putBoolean("repetir_video", repetirVideo.isChecked)
     }
     private fun carregar() {
         tarefas.launch {
-            candidatos = db.dao().candidatosLote()
+            candidatos = PostagemEmMassa.candidatos(db, ConfigPostagemMassa(dispensarConferenciaLocal = locaisSemConferencia.isChecked))
             selecionados.retainAll(candidatos.map { it.id }.toSet())
             lista.removeAllViews(); checks.clear()
-            if (candidatos.isEmpty()) lista.textoMuted("Nenhum vídeo aprovado disponível. Confira e aprove os vídeos na aba Vídeos antes de criar o lote.")
+            if (candidatos.isEmpty()) lista.textoMuted("Nenhum vídeo disponível. Aprove vídeos na aba Vídeos ou ative a opção de locais validados sem conferência.")
             for (item in candidatos) {
                 val produto = db.dao().produto(item.produtoId)
                 val check = CheckBox(this@PostagemMassaActivity).apply {
-                    text = "#${item.id} · ${produto?.titulo ?: "Produto ${item.produtoId}"}"
+                    text = "#${item.id} · ${produto?.titulo ?: "Produto ${item.produtoId}"}" + item.rotuloVersao?.let { " · $it" }.orEmpty() +
+                        if (item.estado == Estado.PRONTO.name) " · Local validado, sem conferência" else ""
                     setTextColor(COR_TEXTO_PADRAO); setPadding(dp(4), dp(10), dp(4), dp(10))
                     isChecked = item.id in selecionados
                     setOnCheckedChangeListener { _, marcada ->
@@ -107,15 +131,24 @@ class PostagemMassaActivity : Tela() {
         iniciar.isEnabled = !ativoOuPausado && selecionados.isNotEmpty()
         iniciar.text = "Iniciar lote selecionado (${selecionados.size})"
         base.isEnabled = !ativoOuPausado; variacao.isEnabled = !ativoOuPausado
+        locaisSemConferencia.isEnabled = !ativoOuPausado
+        repetirVideo.isEnabled = !ativoOuPausado
+        quantidadeRepeticoes.isEnabled = !ativoOuPausado && repetirVideo.isChecked
+        intervaloRepeticao.isEnabled = !ativoOuPausado && repetirVideo.isChecked
     }
     private fun confirmar() {
         val ids = candidatos.filter { it.id in selecionados }.map { it.id }
         val cfg = try {
             ConfigPostagemMassa(base.text.toString().toIntOrNull() ?: error("Informe o intervalo em segundos."),
-                variacao.text.toString().toIntOrNull() ?: error("Informe a variação em segundos."))
+                variacao.text.toString().toIntOrNull() ?: error("Informe a variação em segundos."), locaisSemConferencia.isChecked,
+                if (repetirVideo.isChecked) quantidadeRepeticoes.text.toString().toIntOrNull() ?: error("Informe o número de postagens por vídeo.") else 1,
+                if (repetirVideo.isChecked) intervaloRepeticao.text.toString().toIntOrNull() ?: error("Informe o intervalo entre repetições.") else 3600)
         } catch (e: Exception) { aviso(e.message.orEmpty()); return }
-        AlertDialog.Builder(this).setTitle("Começar ${ids.size} postagens?")
-            .setMessage("O primeiro vídeo será iniciado em cerca de 10 segundos. Depois de cada postagem, o app aguardará de ${cfg.minimoSeg} a ${cfg.maximoSeg} segundos. Os vídeos selecionados sairão da grade diária e seguirão este lote.")
+        if (ids.size * cfg.repeticoes > 500) { aviso("Selecione até 500 posts no total, contando as repetições."); return }
+        AlertDialog.Builder(this).setTitle("Começar ${ids.size * cfg.repeticoes} postagens?")
+            .setMessage("O primeiro vídeo será iniciado em cerca de 10 segundos. Depois de cada postagem, o app aguardará de ${cfg.minimoSeg} a ${cfg.maximoSeg} segundos. Os vídeos selecionados sairão da grade diária e seguirão este lote." +
+                (if (cfg.dispensarConferenciaLocal) " Montagens locais validadas serão liberadas e publicadas sem conferência por vídeo." else "") +
+                (if (cfg.repeticoes > 1) " Cada vídeo será postado ${cfg.repeticoes} vezes, com pelo menos ${cfg.intervaloRepeticaoSeg} segundos entre repetições." else " Cada vídeo será postado uma única vez."))
             .setNegativeButton("Voltar", null).setPositiveButton("Começar lote") { _, _ ->
                 comando { PostagemEmMassa.iniciar(this, ids, cfg) }
             }.show()

@@ -298,6 +298,33 @@ class ConferenciaActivity : Tela() {
             }
         }
 
+        if (!atual.videoUri.isNullOrBlank() && atual.estado in setOf(Estado.PRONTO.name, Estado.APROVADO.name, Estado.AGENDADO.name, Estado.PUBLICADO.name)) {
+            cardVideo.botaoSecundario("📦 Preparar outra postagem deste vídeo") {
+                AlertDialog.Builder(this).setTitle("Criar outro post com este vídeo?")
+                    .setMessage("Você está aprovando uma nova postagem do mesmo vídeo. O histórico do post atual será preservado. Depois escolha o lote, a quantidade e os intervalos.")
+                    .setNegativeButton("Voltar", null).setPositiveButton("Preparar novo post") { _, _ ->
+                        tarefas.launch {
+                            try {
+                                PostsDerivados.prepararAtual(this@ConferenciaActivity, id)
+                                startActivity(Intent(this@ConferenciaActivity, PostagemMassaActivity::class.java))
+                            } catch (e: Exception) { aviso(e.message.orEmpty()) }
+                        }
+                    }.show()
+            }
+        }
+        val origemVersoes = atual.origemPostagemId ?: id
+        if (CandidatosVideo.listar(this, origemVersoes).size > 1) {
+            cardVideo.botaoPrimario("📦 Postar duas ou mais versões separadamente") {
+                startActivity(Intent(this, VersoesPostagemActivity::class.java).putExtra("id", origemVersoes))
+            }
+        }
+        if (atual.origemPostagemId != null) {
+            cardVideo.textoMuted(atual.rotuloVersao ?: "Post separado do mesmo produto")
+            cardVideo.botaoSecundario("Assistir às outras versões do produto") {
+                startActivity(Intent(this, ConferenciaActivity::class.java).putExtra("id", atual.origemPostagemId))
+            }
+        }
+
         if (candidatos.size > 1 || (candidatos.isNotEmpty() && atual.videoUri.isNullOrBlank())) {
             cardVideo.texto("🎬 Vídeos gerados — escolha qual usar (${candidatos.size})", cor = COR_TEXTO_TITULO, tamanhoSp = 15f)
             cardVideo.textoMuted("Mesmo quando a IA reprova um vídeo do Gemini ou Flow e segue para outro método, todas as versões ficam salvas aqui para você assistir e escolher.")
@@ -460,7 +487,7 @@ class ConferenciaActivity : Tela() {
             Estado.PRONTO.name, Estado.APROVADO.name, Estado.AGENDADO.name, Estado.AGUARDA_DESBLOQUEIO.name, Estado.ERRO.name
         )
         if (aprovavel) {
-            cardAcoes.botaoPrimario("Aprovar Vídeo (Agendar na Grade)") { aprovar() }
+            cardAcoes.botaoPrimario(if (atual.somenteLote) "Aprovar para postagem em massa" else "Aprovar Vídeo (Agendar na Grade)") { aprovar() }
         } else {
             cardAcoes.textoMuted("Estado atual na fila: ${atual.estado}.")
         }
@@ -553,7 +580,7 @@ class ConferenciaActivity : Tela() {
                     check(alterou == 1) { "A postagem mudou de estado e não pôde trocar o vídeo." }
                     atualizado = true
                     CandidatosVideo.marcarSelecionado(this@ConferenciaActivity, id, cand.id)
-                    if (!uriAnterior.isNullOrBlank() && uriAnterior != exportado.toString()) {
+                    if (!uriAnterior.isNullOrBlank() && uriAnterior != exportado.toString() && dao.outrasReferenciasVideo(uriAnterior, id) == 0) {
                         runCatching { contentResolver.delete(Uri.parse(uriAnterior), null, null) }
                     }
                     dao.postagem(id)
@@ -680,8 +707,13 @@ class ConferenciaActivity : Tela() {
         tarefas.launch {
             val dao = db.dao()
             if (dao.aprovar(id, System.currentTimeMillis()) == 1) {
-                FilaLocal.distribuir(this@ConferenciaActivity)
-                aviso("Aprovado! O vídeo foi inserido na grade de postagens da Shopee.")
+                if (dao.postagem(id)?.somenteLote == true) {
+                    aviso("Versão aprovada! Escolha o lote e os intervalos para postar.")
+                    startActivity(Intent(this@ConferenciaActivity, PostagemMassaActivity::class.java))
+                } else {
+                    FilaLocal.distribuir(this@ConferenciaActivity)
+                    aviso("Aprovado! O vídeo foi inserido na grade de postagens da Shopee.")
+                }
                 finish()
             } else aviso("A postagem mudou de estado. Abra novamente.")
         }

@@ -67,6 +67,10 @@ internal object Publicacao {
         if (loteId != null && (item.estado !in setOf(Estado.APROVADO.name, Estado.AGENDADO.name) ||
             item.aprovadaEm == null || item.videoUri.isNullOrBlank())) return Resultado.FALHOU
 
+        val lote = loteId?.let { alvo -> PostagemEmMassa.sessao(c)?.takeIf { it.id == alvo && it.ativa } }
+        val localSemConferencia = lote?.let { LiberacaoLocal.semConferencia(it.config, item) } == true
+        if (item.aprovacaoLocalAutomatica && !localSemConferencia) return Resultado.FALHOU
+
         if (!aprovarNaConferencia && dao.preparacoesManuaisPendentes() > 0) {
             // Antes saía calado: o item seguia AGENDADO com horário vencido e o
             // alarme era remarcado para daqui a 2s, em loop, sem nunca publicar.
@@ -143,8 +147,8 @@ internal object Publicacao {
                 dao.limparHorario(postagemId, agora)
             }
 
-            val prepararSomente = semPublicar || Configuracoes.pararAntesPublicar(c)
-            val manual = item.confirmacaoManual || prepararSomente
+            val prepararSomente = semPublicar || (!localSemConferencia && Configuracoes.pararAntesPublicar(c))
+            val manual = (!localSemConferencia && item.confirmacaoManual) || prepararSomente
             try {
                 GaleriaHelper.isolarParaPostagem(c, item.videoUri)
             } catch (e: IllegalStateException) {

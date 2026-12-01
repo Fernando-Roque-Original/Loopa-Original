@@ -5,8 +5,9 @@ produtos da Shopee no próprio celular. O PC é usado para desenvolvimento e
 instalação; a produção usa o provedor de IA configurado e, quando escolhidos,
 os aplicativos Gemini ou Google Flow.
 
-Documentação revisada em **01/12/2026**. O vídeo pronto sempre passa pela
-conferência humana antes de entrar na agenda ou iniciar a publicação imediata.
+Documentação revisada em **01/12/2026**. Vídeos gerados/importados passam pela conferência humana. No lote, o operador
+pode dispensar a conferência individual das montagens locais validadas com fotos
+do produto e voz offline ou Gemini auditada.
 
 ## Baixar e instalar o APK
 
@@ -57,7 +58,8 @@ flowchart LR
    imediatamente. A opção **Preparar postagens sem clicar em Publicar** deixa
    o formulário da Shopee para revisão e publicação manual.
 
-A aprovação humana é obrigatória, inclusive na confirmação da ação imediata.
+A publicação imediata e os vídeos sem liberação local exigem aprovação humana.
+A opção do lote para locais validados autoriza esses vídeos sem revisão individual.
 Toda macro/automação começa com o volume de mídia do celular em zero.
 O [modo noturno](docs/modo-noturno.md) pode buscar e preparar produtos de
 01:00 a 08:00, a cada meia hora, deixando os vídeos para sua conferência.
@@ -135,8 +137,12 @@ partir da conclusão da postagem anterior. Variação zero mantém a cadência f
 
 O lote tem comandos de pausa, retomada e encerramento. Vídeos reservados saem da
 grade diária para evitar disputa entre executores. Confirmação manual ou falha
-pausa o lote; envio incerto não é repetido automaticamente. Nenhum vídeo PRONTO
-é aprovado pela criação do lote. [Funcionamento e recuperação](docs/postagem-em-massa.md).
+pausa o lote; envio incerto não é repetido automaticamente. A opção **Postar locais validados sem conferência** inclui montagens locais em
+PRONTO com evidência válida, dispensando revisão e confirmação por vídeo.
+Versões Gemini aprovadas pela IA ficam separadas para sua revisão. Na conferência,
+**Postar duas ou mais versões separadamente** prepara posts independentes do
+mesmo produto. **Repetir os mesmos vídeos neste lote** permite escolher o total
+e o intervalo mínimo entre repetições; começa desligado em cada novo lote. [Funcionamento e recuperação](docs/postagem-em-massa.md).
 
 ## Macro e confirmação da publicação
 

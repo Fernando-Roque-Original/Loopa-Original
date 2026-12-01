@@ -121,6 +121,7 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
             var transcricaoWhisper: TranscricaoWhisper? = null
             var wavGeminiAuditoria: File? = null
             var vozGeminiReprovada = false
+            var vozGeminiAuditada = false
 
             if ((ehLocalGemini || usarVozNativaGemini) && clipesBrutos.isNotEmpty()) {
                 val clipeVoz = clipesBrutos.first()
@@ -141,6 +142,7 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                             LinguagemProduto.exigirIdentificacaoNarrada(parecerVoz.textoTranscrito, tituloProduto)
                         }.isSuccess
                         if (parecerVoz.aprovado && linguagemPermitida) {
+                            vozGeminiAuditada = true
                             FabricaLog.i("GroqWhisper", "Postagem $id: ${parecerVoz.motivo}")
                         } else {
                             vozGeminiReprovada = true
@@ -155,6 +157,22 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                         avisoAuditoriaVoz = "Não foi possível conferir a voz do Gemini; usada narração offline para evitar fala repetida ou cortada."
                     }
                 }
+            }
+
+            // Preserva a versão visual do Gemini para revisão humana, sem substituir o local automático.
+            var geminiParaConferir: CandidatoVideo? = null
+            if (ehLocalGemini && clipesBrutos.size == 1) {
+                try {
+                    val parecerGemini = AnaliseVideoProduto.conferirClipes(c, clipesBrutos, referencias, tituloProduto)
+                    if (parecerGemini.disponivel && parecerGemini.aprovado) {
+                        val versaoGemini = render.montarClipesFlow(clipesBrutos, item.roteiro.orEmpty(), pasta,
+                            manterAudio = vozGeminiAuditada, palavrasWhisper = if (vozGeminiAuditada) transcricaoWhisper?.palavras.orEmpty() else emptyList(),
+                            fotoProduto = foto, cenas = cenas)
+                        geminiParaConferir = CandidatosVideo.registrar(c, id, "gemini", versaoGemini, render.hash(versaoGemini),
+                            aprovadoIa = true, motivoIa = parecerGemini.motivo, selecionado = false)
+                    }
+                } catch (e: CancellationException) { throw e
+                } catch (e: Exception) { FabricaLog.w("MontagemFlow", "Versão Gemini separada indisponível; montagem local preservada: ${e.message}") }
             }
 
             val comLegendasLocalGemini = Configuracoes.legendasWhisperLocalGemini(c)
@@ -268,12 +286,31 @@ class MontagemFlowWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p
                     "Conferência Produto×Vídeo OK (${verifVideo.metodo})$avisoOpcoes.$sufixoVoz"
                 else -> if (totalCandidatos > 1) "$totalCandidatos opções de vídeo disponíveis na conferência.$sufixoVoz" else avisoAuditoriaVoz
             }
-            check(dao.salvarMontagemFlow(id, exportado.toString(), sha, System.currentTimeMillis(), detalhe) == 1) {
+            val validacaoLocal = LiberacaoLocal.registrar(
+                item.copy(videoUri = exportado.toString(), videoSha256 = sha), pacote.motor,
+                fotosDoProduto = base.aprovadas.any(FotosBase::existe) && base.usadas.all { it in base.aprovadas },
+                roteiroValidado = runCatching {
+                    RegrasUgc.validarGerado(ConteudoUgc(item.roteiro.orEmpty(), item.legenda.orEmpty(),
+                        pacote.visual.ifBlank { "Use as fotos reais do produto." }, pacote.direcaoVoz, cenas), tituloProduto)
+                }.isSuccess,
+                vozOffline = pacote.motor == "local" || (ehLocalGemini && vozGeminiReprovada),
+                vozGeminiAuditada = vozGeminiAuditada,
+            )
+            check(dao.salvarMontagemFlow(id, exportado.toString(), sha, System.currentTimeMillis(), detalhe, validacaoLocal) == 1) {
                 "A postagem foi removida durante a montagem."
             }
             salvo = true
             ConclusaoVideo.notificar(c, id, pacote.motor, noturno = item.modoNoturno)
-            withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.mostrarConferenciaPronta(id) }
+            var idConferencia = id
+            geminiParaConferir?.let { candidato ->
+                try {
+                    val separado = PostsDerivados.criarVersoes(c, id, listOf(candidato.id), aprovar = false).single()
+                    idConferencia = separado
+                    ConclusaoVideo.notificar(c, separado, "gemini", noturno = item.modoNoturno)
+                } catch (e: CancellationException) { throw e
+                } catch (e: Exception) { FabricaLog.w("MontagemFlow", "Gemini preservado nas versões da conferência: ${e.message}") }
+            }
+            withContext(Dispatchers.Main.immediate) { ShopeeAutoPosterService.instancia?.mostrarConferenciaPronta(idConferencia) }
             ResumoAgenda.atualizar(c)
             Result.success()
         } catch (e: CancellationException) { throw e

@@ -514,3 +514,24 @@ datadas, não a duração final mínima da implementação atual.
 Evidências locais em `saida/diagnostico-filas-20261201/`, fora do Git. A agenda
 preexistente executou uma postagem prevista durante a implementação; ela foi
 pausada para a segunda validação. Isso não foi um teste de postagem em massa.
+
+## Complemento — locais automáticos, versões e repetição
+
+- **502 testes JVM** aprovados; `LiberacaoLocalTest` cobre voz offline/Gemini
+  auditada, necessidade de autorização, rejeição dos demais motores, invalidação
+  por mudança de mídia/textos/fotos e persistência da configuração antiga/nova.
+- **36 testes no Redmi Note 8** aprovados: `PostsDerivadosDeviceTest`,
+  `PostagemMassaDeviceTest`, `MigracaoNoturnaDeviceTest`, `FilaInicioManualDeviceTest`,
+  `FilaPublicacaoDeviceTest`, `RemoverFilaDeviceTest`, `FarmacaoDeviceTest`,
+  `RetomadaFilasDeviceTest` e `FarmacaoNoturnaDeviceTest`. Bancos em memória,
+  preferências e fotos isoladas, macros simuladas, sem geração/publicação real.
+- Migração 2→10 validada; o schema 9 existente também é migrado sem apagar dados.
+- A regressão de reenvio após remoção foi corrigida: `receber` só insere a postagem
+  principal quando ela não existe. Versões/repetições exigem criação explícita.
+- Criação de três posts distintos a partir de um local validado, rollback do
+  lote inteiro quando um item falha, preservação do histórico anterior e espera
+  de 600s entre repetições verificadas com relógio controlado.
+
+Builds de app e instrumentação passaram. Evidências em
+`saida/locais-versoes-repeticoes/`, fora do Git. A validação remota do Gemini não
+foi disparada: a separação usa a análise e o render existentes no pipeline.

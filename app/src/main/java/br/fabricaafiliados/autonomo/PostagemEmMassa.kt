@@ -20,13 +20,15 @@ internal data class SessaoPostagemMassa(
     val ativa get() = estado == "ATIVA"
     fun json(): String = JSONObject().put("id", id).put("ids", JSONArray(ids))
         .put("intervalo", config.intervaloSeg).put("variacao", config.variacaoSeg)
+        .put("dispensarConferenciaLocal", config.dispensarConferenciaLocal)
+        .put("repeticoes", config.repeticoes).put("intervaloRepeticaoSeg", config.intervaloRepeticaoSeg)
         .put("indice", indice).put("atualId", atualId).put("proximaEm", proximaEm)
         .put("estado", estado).put("mensagem", mensagem).put("atualizadoEm", atualizadoEm).toString()
     companion object {
         fun de(texto: String): SessaoPostagemMassa = JSONObject(texto).let { j ->
             val a = j.getJSONArray("ids")
             SessaoPostagemMassa(j.getLong("id"), (0 until a.length()).map(a::getLong),
-                ConfigPostagemMassa(j.getInt("intervalo"), j.getInt("variacao")), j.getInt("indice"),
+                ConfigPostagemMassa(j.getInt("intervalo"), j.getInt("variacao"), j.optBoolean("dispensarConferenciaLocal", false), j.optInt("repeticoes", 1), j.optInt("intervaloRepeticaoSeg", 3600)), j.getInt("indice"),
                 if (j.isNull("atualId")) null else j.getLong("atualId"), j.getLong("proximaEm"),
                 j.getString("estado"), j.optString("mensagem"), j.getLong("atualizadoEm"))
         }
@@ -41,26 +43,53 @@ internal object PostagemEmMassa {
     private fun salvar(c: Context, s: SessaoPostagemMassa) {
         check(prefs(c).edit().putString("sessao", s.json()).commit()) { "Não foi possível salvar o lote." }
     }
-    internal suspend fun reservar(db: FabricaDb, ids: List<Long>, lote: Long, agora: Long) = db.withTransaction {
+    internal suspend fun reservar(db: FabricaDb, ids: List<Long>, lote: Long, agora: Long, cfg: ConfigPostagemMassa = ConfigPostagemMassa()) = db.withTransaction {
         require(ids.isNotEmpty() && ids.size == ids.distinct().size) { "Selecione os vídeos do lote." }
-        for (id in ids) check(db.dao().reservarParaLote(id, lote, agora) == 1) {
-            "O vídeo #$id mudou ou não está aprovado. Atualize a seleção."
+        for (id in ids) {
+            val item = requireNotNull(db.dao().postagem(id)) { "Vídeo #$id indisponível." }
+            val mudou = if (item.estado == Estado.PRONTO.name && LiberacaoLocal.semConferencia(cfg, item))
+                db.dao().reservarLocalParaLote(id, lote, agora, requireNotNull(item.validacaoLocal))
+            else db.dao().reservarParaLote(id, lote, agora)
+            check(mudou == 1) { "O vídeo #$id mudou, precisa de aprovação ou não tem validação local. Atualize a seleção." }
         }
     }
+    internal suspend fun candidatos(db: FabricaDb, cfg: ConfigPostagemMassa): List<PostagemAgendada> =
+        db.dao().candidatosLote(cfg.dispensarConferenciaLocal).filter {
+            it.estado != Estado.PRONTO.name || LiberacaoLocal.semConferencia(cfg, it)
+        }
+
     suspend fun iniciar(c: Context, ids: List<Long>, cfg: ConfigPostagemMassa) = withContext(Dispatchers.IO) { controle.withLock {
         check(ModoTrabalho.ativo(c)) { ModoTrabalho.motivoBloqueio(c).orEmpty() }
         check(sessao(c)?.estado !in setOf("ATIVA", "PAUSADA")) { "Encerre o lote anterior antes de criar outro." }
         val agora = System.currentTimeMillis()
-        val s = SessaoPostagemMassa(maxOf(agora, (sessao(c)?.id ?: 0) + 1), ids.distinct(), cfg, proximaEm = agora + 10_000)
-        val db = FabricaDb.obter(c)
-        db.withTransaction {
-            reservar(db, s.ids, s.id, agora)
-            salvar(c, s)
-        }
+        prepararSessao(c, FabricaDb.obter(c), ids, cfg, agora)
         agendar(c, 10_000)
         FilaLocal.atualizarAlarme(c)
         ResumoAgenda.atualizar(c)
     } }
+    internal suspend fun prepararSessao(c: Context, db: FabricaDb, ids: List<Long>, cfg: ConfigPostagemMassa,
+                                       agora: Long): SessaoPostagemMassa {
+        val criados = mutableListOf<Long>()
+        return try {
+            db.withTransaction {
+                val fontes = ids.distinct().map { requireNotNull(db.dao().postagem(it)) }
+                require(fontes.size * cfg.repeticoes <= 500) { "Este lote permite até 500 posts no total." }
+                val expandidos = fontes.map { it.id }.toMutableList()
+                for (numero in 2..cfg.repeticoes) for (fonte in fontes) {
+                    val aprovada = fonte.estado in setOf(Estado.APROVADO.name, Estado.AGENDADO.name) && fonte.aprovadaEm != null
+                    check(aprovada || LiberacaoLocal.semConferencia(cfg, fonte)) { "Confira o vídeo #${fonte.id} antes de repetir." }
+                    val copia = PostsDerivados.copiar(c, db, fonte,
+                        rotulo = "${fonte.rotuloVersao ?: "Vídeo ${fonte.id}"} · repetição $numero/${cfg.repeticoes}", aprovar = aprovada)
+                    criados += copia.id; expandidos += copia.id
+                }
+                val s = SessaoPostagemMassa(maxOf(agora, (sessao(c)?.id ?: 0) + 1), expandidos, cfg, proximaEm = agora + 10_000)
+                reservar(db, s.ids, s.id, agora, cfg)
+                salvar(c, s)
+                s
+            }
+        } catch (e: Exception) { criados.forEach { FotosBase.limpar(c, it) }; throw e }
+    }
+
     suspend fun pausar(c: Context) = controle.withLock {
         val s = sessao(c) ?: return@withLock
         if (s.ativa) salvar(c, s.copy(estado = "PAUSADA", mensagem = "Lote pausado. A postagem já iniciada pode concluir.", atualizadoEm = System.currentTimeMillis()))
@@ -137,6 +166,19 @@ internal object PostagemEmMassa {
         }
         if (item == null || item.lotePublicacaoId != s.id || item.estado !in setOf(Estado.APROVADO.name, Estado.AGENDADO.name) || item.aprovadaEm == null) {
             pausar("Vídeo #$id precisa de conferência e aprovação. Lote preservado."); return@withLock
+        }
+        if (item.aprovacaoLocalAutomatica && !LiberacaoLocal.semConferencia(s.config, item)) {
+            pausar("A montagem local #$id foi alterada após a validação. Revalide ou confira antes de continuar.")
+            return@withLock
+        }
+        if (s.config.repeticoes > 1) {
+            val ultima = item.videoSha256?.let { dao.ultimaPublicacaoVideo(it) }
+            val liberadaEm = ultima?.plus(s.config.intervaloRepeticaoSeg * 1000L)
+            if (liberadaEm != null && agora < liberadaEm) {
+                salvar(c, s.copy(proximaEm = liberadaEm, mensagem = "Aguardando o intervalo escolhido para repetir este vídeo.", atualizadoEm = agora))
+                agendarProximo(liberadaEm - agora)
+                return@withLock
+            }
         }
         if (dao.preparacoesManuaisPendentes() > 0) { pausar("Há uma postagem aguardando revisão manual. Conclua a revisão antes de retomar o lote."); return@withLock }
         if (!online()) { pausar("Sem internet. Retome o lote quando a conexão voltar."); return@withLock }
