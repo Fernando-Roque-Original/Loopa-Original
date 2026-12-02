@@ -19,7 +19,7 @@ internal enum class SlotIa(
         id = "gemini",
         titulo = "Gemini",
         provedor = Provedor.GEMINI,
-        modeloPadrao = "gemini-3.1-flash-lite",
+        modeloPadrao = "gemini-3.5-flash-lite",
         endpointPadrao = "",
         indiceCartao = 0,
     ),

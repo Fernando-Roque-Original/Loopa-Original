@@ -69,6 +69,11 @@ class PainelActivity : Tela() {
     private lateinit var comecarSelecionadas: android.widget.Button
     private lateinit var recomecarSelecionadas: android.widget.Button
     private val filasSelecionadas = mutableSetOf<String>()
+    /** Vídeos escolhidos um a um, na ordem em que o operador tocou. */
+    private val itensEscolhidos = mutableListOf<Long>()
+    private val botoesEscolha = mutableMapOf<Long, android.widget.Button>()
+    private lateinit var fazerEscolhidos: android.widget.Button
+    private lateinit var limparEscolhidos: android.widget.Button
     private var secoesProducao = emptyList<SecaoFila>()
     private var iniciandoLote = false
     private lateinit var filasProducao: LinearLayout
@@ -87,6 +92,7 @@ class PainelActivity : Tela() {
         super.onSaveInstanceState(outState)
         outState.putInt("aba_selecionada", abaSelecionada)
         outState.putStringArrayList("filas_selecionadas", ArrayList(filasSelecionadas))
+        outState.putLongArray("itens_escolhidos", itensEscolhidos.toLongArray())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,6 +100,7 @@ class PainelActivity : Tela() {
         abaSelecionada = savedInstanceState?.getInt("aba_selecionada")
             ?: intent.getIntExtra("aba", 0).coerceIn(0, 3)
         filasSelecionadas.addAll(savedInstanceState?.getStringArrayList("filas_selecionadas").orEmpty())
+        savedInstanceState?.getLongArray("itens_escolhidos")?.let { itensEscolhidos.addAll(it.toList()) }
         val limiteInicial = Configuracoes.limiteDiario(this)
         val raiz = layout(
             "loopa",
@@ -575,6 +582,17 @@ class PainelActivity : Tela() {
         val cardProducao = raiz.card()
         cardProducao.tituloSecao("🏪 Filas de produção por loja")
         cardProducao.textoMuted("Selecione as lojas e comece várias filas de uma vez (incluindo itens em espera, pausados da Farmação e falhados), preservando pedidos e clipes. O celular produz um vídeo por vez; vídeos concluídos seguem para conferência.")
+        cardProducao.textoMuted("Quer escolher quais vídeos fazer e em que ordem? Toque em \"Escolher\" em cada produto da fila, na ordem desejada (1º, 2º, 3º…), e depois em Fazer escolhidos na ordem.")
+        fazerEscolhidos = cardProducao.botaoPrimario("🎯 Fazer escolhidos na ordem (0)") {
+            val ordem = itensEscolhidos.toList()
+            itensEscolhidos.clear()
+            atualizarEscolhidos()
+            executarLote(ordem)
+        }
+        limparEscolhidos = cardProducao.botaoSecundario("Limpar escolha") {
+            itensEscolhidos.clear()
+            atualizarEscolhidos()
+        }
         comecarSelecionadas = cardProducao.botaoPrimario("▶ Começar selecionadas (0)") { iniciarFilasSelecionadas() }
         recomecarSelecionadas = cardProducao.botaoSecundario("🔄 Recomeçar selecionadas (0)") { iniciarFilasSelecionadas() }
         comecarTodos = cardProducao.botaoPrimario("▶ Começar todas as filas (0)") {
@@ -786,6 +804,10 @@ class PainelActivity : Tela() {
                 secoesProducao = secoes.filter { it.filaProducao }
                 filasSelecionadas.retainAll(secoesProducao.map { it.chave }.toSet())
                 atualizarSelecaoFilas()
+                val escolhiveis = itens.filter(FilaLocal::podeIniciarNaFila).map { it.id }.toSet()
+                itensEscolhidos.retainAll(escolhiveis)
+                botoesEscolha.clear()
+                atualizarEscolhidos()
                 if (secoesProducao.isNotEmpty()) {
                     filasProducao.botaoSecundario("Selecionar todas as filas / limpar seleção") {
                         val selecionar = filasSelecionadas.size != secoesProducao.size
@@ -1021,6 +1043,12 @@ class PainelActivity : Tela() {
                         sub.addView(rastreio(etapaDe(item.estado), item.estado == Estado.ERRO.name,
                             item.estado == Estado.DESCARTADO.name || item.estado == Estado.CANCELADO.name))
                         if (!item.detalhe.isNullOrBlank()) sub.textoMuted(item.detalhe)
+                        if (item.id in escolhiveis) {
+                            botoesEscolha[item.id] = sub.botaoSecundario(rotuloEscolha(item.id)) {
+                                if (!itensEscolhidos.remove(item.id)) itensEscolhidos.add(item.id)
+                                atualizarEscolhidos()
+                            }
+                        }
                         if (item.estado == Estado.AGUARDANDO_INICIO.name) {
                             sub.botaoPrimario("▶ Começar") {
                                 if (!exigirModoTrabalho()) return@botaoPrimario
@@ -1332,6 +1360,18 @@ class PainelActivity : Tela() {
         recomecarSelecionadas.isEnabled = quantidade > 0 && !iniciandoLote
     }
 
+    private fun rotuloEscolha(id: Long): String {
+        val posicao = itensEscolhidos.indexOf(id)
+        return if (posicao < 0) "☐ Escolher para fazer" else "✅ ${posicao + 1}º da ordem · tocar para tirar"
+    }
+
+    private fun atualizarEscolhidos() {
+        for ((id, botao) in botoesEscolha) botao.text = rotuloEscolha(id)
+        fazerEscolhidos.text = "🎯 Fazer escolhidos na ordem (${itensEscolhidos.size})"
+        fazerEscolhidos.isEnabled = itensEscolhidos.isNotEmpty() && !iniciandoLote
+        limparEscolhidos.isEnabled = itensEscolhidos.isNotEmpty()
+    }
+
     private fun iniciarFilasSelecionadas() {
         val ids = secoesProducao.filter { it.chave in filasSelecionadas }.flatMap { it.itens }.map { it.id }
         executarLote(ids)
@@ -1355,7 +1395,7 @@ class PainelActivity : Tela() {
                     else -> "Nenhum produto elegível para começar nas filas selecionadas. Atualize a seleção."
                 })
             } catch (e: Exception) { aviso("Não foi possível iniciar as filas: ${e.message}") }
-            finally { iniciandoLote = false; atualizarSelecaoFilas() }
+            finally { iniciandoLote = false; atualizarSelecaoFilas(); atualizarEscolhidos() }
         }
     }
 

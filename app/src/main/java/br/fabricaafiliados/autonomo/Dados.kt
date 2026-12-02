@@ -102,6 +102,8 @@ data class PostagemAgendada(
     val rotuloVersao: String? = null,
     @androidx.room.ColumnInfo(defaultValue = "0") val somenteLote: Boolean = false,
     @androidx.room.ColumnInfo(defaultValue = "0") val aprovacaoLocalAutomatica: Boolean = false,
+    /** Posição escolhida pelo operador para produzir; nulo segue a ordem de chegada. */
+    val ordemFila: Long? = null,
 )
 
 @Entity(primaryKeys = ["conversionId", "itemId"])
@@ -256,18 +258,20 @@ interface FabricaDao {
     suspend fun producoesAtivas(): Int
     @Query("SELECT * FROM PostagemAgendada WHERE farmacaoPausada=0 AND estado IN ('PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW') ORDER BY id LIMIT 1")
     suspend fun producaoAtual(): PostagemAgendada?
-    @Query("SELECT * FROM PostagemAgendada WHERE farmacaoPausada=0 AND estado='PENDENTE' ORDER BY id LIMIT 1")
+    @Query("SELECT * FROM PostagemAgendada WHERE farmacaoPausada=0 AND estado='PENDENTE' ORDER BY COALESCE(ordemFila, 0), id LIMIT 1")
     suspend fun proximaProducao(): PostagemAgendada?
     @Query("""
         SELECT p.* FROM PostagemAgendada p
         LEFT JOIN Produto pr ON pr.id = p.produtoId
         WHERE p.estado = 'PENDENTE' AND p.farmacaoPausada=0
-        ORDER BY COALESCE(pr.comissaoValor, -1.0) DESC, p.id ASC
+        ORDER BY COALESCE(p.ordemFila, 0), COALESCE(pr.comissaoValor, -1.0) DESC, p.id ASC
         LIMIT 1
     """)
     suspend fun proximaProducaoPorComissao(): PostagemAgendada?
     @Query("UPDATE PostagemAgendada SET estado='PENDENTE', farmacaoManual=1, farmacaoPausada=0, detalhe='Na fila para começar.', atualizadoEm=:agora WHERE id=:id AND estado='AGUARDANDO_INICIO'")
     suspend fun autorizarInicio(id: Long, agora: Long): Int
+    @Query("UPDATE PostagemAgendada SET ordemFila=:ordem WHERE id=:id")
+    suspend fun definirOrdemFila(id: Long, ordem: Long?): Int
     @Query("UPDATE PostagemAgendada SET farmacaoManual=1, farmacaoPausada=0, atualizadoEm=:agora WHERE id=:id AND farmacaoSessao IS NOT NULL AND farmacaoManual=0 AND farmacaoPausada=0 AND estado IN ('PENDENTE','PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW','IMPORTANDO_VIDEO')")
     suspend fun autorizarProducaoManual(id: Long, agora: Long = System.currentTimeMillis()): Int
     @Query("UPDATE PostagemAgendada SET estado='PENDENTE', farmacaoManual=1, farmacaoPausada=0, detalhe='Na fila para começar.', atualizadoEm=:agora WHERE estado='AGUARDANDO_INICIO'")
@@ -655,7 +659,7 @@ interface FabricaDao {
 }
 
 @Database(entities = [Produto::class, PostagemAgendada::class, Macro::class, PassoMacro::class, ConfiguracaoApp::class, CicloNoturno::class, ConversaoShopee::class],
-    version = 10, exportSchema = true)
+    version = 11, exportSchema = true)
 abstract class FabricaDb : RoomDatabase() {
     abstract fun dao(): FabricaDao
 
@@ -876,6 +880,12 @@ abstract class FabricaDb : RoomDatabase() {
             }
         }
 
+        internal val MIGRACAO_10_11 = object : androidx.room.migration.Migration(10, 11) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN ordemFila INTEGER")
+            }
+        }
+
         internal val MIGRACAO_9_10 = object : androidx.room.migration.Migration(9, 10) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE PostagemAgendada ADD COLUMN validacaoLocal TEXT")
@@ -891,7 +901,7 @@ abstract class FabricaDb : RoomDatabase() {
 
         fun obter(context: Context): FabricaDb = instancia ?: synchronized(this) {
             instancia ?: Room.databaseBuilder(context.applicationContext, FabricaDb::class.java, "fabrica-autonoma.db")
-                .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3, MIGRACAO_3_4, MIGRACAO_4_5, MIGRACAO_5_6, MIGRACAO_6_7, MIGRACAO_7_8, MIGRACAO_8_9, MIGRACAO_9_10)
+                .addMigrations(MIGRACAO_1_2, MIGRACAO_2_3, MIGRACAO_3_4, MIGRACAO_4_5, MIGRACAO_5_6, MIGRACAO_6_7, MIGRACAO_7_8, MIGRACAO_8_9, MIGRACAO_9_10, MIGRACAO_10_11)
                 .build().also { instancia = it }
         }
     }

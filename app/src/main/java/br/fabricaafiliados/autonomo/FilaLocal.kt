@@ -163,7 +163,9 @@ internal object FilaLocal {
     internal suspend fun autorizarSelecionadas(db: FabricaDb, ids: List<Long>, retomar: Boolean = true): Int = db.withTransaction {
         val dao = db.dao()
         val agora = System.currentTimeMillis()
-        ids.distinct().sumOf { id ->
+        // A ordem da lista é a ordem de produção; seleções novas entram depois das anteriores.
+        ids.distinct().withIndex().sumOf { (posicao, id) ->
+            dao.definirOrdemFila(id, agora * 1000 + posicao)
             val iniciou = dao.autorizarInicio(id, agora)
             if (iniciou > 0 || !retomar) iniciou
             else {
