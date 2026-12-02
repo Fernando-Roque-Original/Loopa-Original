@@ -1,18 +1,21 @@
 # Gemini no celular
 
-Documentação revisada em **21/11/2026**. Veja também
-[ordem e recuperação](ordem-geracao.md) e os
-[ajustes de produção e conferência](ajustes-producao-e-conferencia.md).
+Documentação revisada em **02/12/2026**. Veja também
+[ordem e recuperação](ordem-geracao.md), [Storyboard combinado](storyboard-combinado.md),
+[Comerciais Ofertas Absurdas](comerciais-ofertas-absurdas.md) e [`STACK.md`](../STACK.md).
 
 ## Funcionamento atual
 
-No painel (`PainelActivity`), o botão **Ordem** define a prioridade entre
-**Gemini**, **Flow** e **Montagem local**. Alterar a ordem também sincroniza
-itens pendentes elegíveis em `AGUARDANDO_FLOW`; veja as regras em
-[ordem dos geradores](ordem-geracao.md).
+No painel (`PainelActivity`), **Ordem** define a prioridade entre **Gemini**,
+**Flow**, **Local + voz Gemini** e **Montagem local**, além do modo **Storyboard 2×3**
+(que permite combinar Gemini/Flow para imagem e vídeo de forma independente).
+Alterar a ordem também sincroniza itens pendentes elegíveis em `AGUARDANDO_FLOW`;
+veja as regras em [ordem dos geradores](ordem-geracao.md).
 
-Links recebidos aguardam **Começar** ou **Começar todos em espera**. Consulte
-[fila manual e revisão visual](fila-manual-e-revisao-visual.md).
+Links recebidos aguardam **Começar** ou **Começar todas as filas**. Todos os
+comandos **Começar** também retomam erros sem vídeo e pausas elegíveis. Consulte
+[fila manual e revisão visual](fila-manual-e-revisao-visual.md) e
+[recuperação de início](recuperacao-inicio-e-reutilizacao.md).
 
 ### Contas e rotação
 
@@ -45,7 +48,7 @@ Links recebidos aguardam **Começar** ou **Começar todos em espera**. Consulte
    em âmbar e permite liberação manual.
 2. **Anexo e envio:** compartilha até três fotos de referência (`ACTION_SEND_MULTIPLE`),
    ou uma prancha com as mesmas fotos se múltiplos anexos não forem confirmados;
-   com uma foto usa `ACTION_SEND`. Aceita o
+   com uma foto (ou imagem do Storyboard 2×3) usa `ACTION_SEND`. Aceita o
    diálogo de confirmação de compartilhamento quando exibido (`Share`/`Compartilhar`),
    confirma a quantidade de anexos, preenche o prompt de 10s/9:16 com a marca da
    solicitação (`PromptFlow.gemini`), localiza o botão de envio (`EnvioGemini`,
@@ -57,15 +60,21 @@ Links recebidos aguardam **Começar** ou **Começar todos em espera**. Consulte
    importação automática, `GeminiAutomatico` exige **proporção 9:16** e duração
    válida (`> 0`), sem exigir exatamente 10s — clipes menores (como 8s) podem ser
    aproveitados.
-4. **Montagem final e retorno:** `MontagemFlowWorker` analisa quadros em 15%,
-   50% e 85% via `AnaliseVideoProduto`, usando até três referências. A primeira
-   reprovação corrige o prompt e pede uma segunda geração; a segunda falha segue
-   para montagem local. Análise indisponível pausa. Mantém locução natural sem corte
-   ou aceleração, garante duração mínima de 10s com alvo mínimo de 10,1s
-   (crescendo conforme a fala) e incorpora a foto real no canto superior esquerdo.
-   Ao finalizar em `PRONTO`, `ConclusaoVideo` cria notificação direta para a
-   conferência e `ShopeeAutoPosterService` abre `ConferenciaActivity` quando o
-   app Google ainda está visível, a tela está livre e não há outra automação.
+4. **Auditoria visual, Groq Whisper e montagem final:** `MontagemFlowWorker`
+   analisa quadros em 15%, 50% e 85% via `AnaliseVideoProduto`, usando até três
+   referências. A primeira reprovação corrige o prompt e pede uma segunda geração;
+   a segunda falha segue para montagem local (quando permitido). Análise indisponível
+   pausa. A voz gerada pelo Gemini é auditada via **Groq Whisper (`whisper-large-v3-turbo`)**
+   para idioma, cobertura, identidade do produto e integridade do CTA: se reprovada
+   ou indisponível, o app substitui pela voz offline (Kokoro/Android) sem gerar outro
+   vídeo. O corte de silêncio apara apenas o início mudo, preservando o silêncio final.
+   Em **Local + voz Gemini**, um clipe visual aprovado pela IA pode ser salvo como
+   versão separada para conferência. A exportação normaliza **1080×1920 @ 30fps**
+   com duração validada entre **11 e 12s** (alvos de `11,1s` a `11,9s` em `DuracaoVideo`),
+   incorporando capa e foto real conforme configurado. Ao finalizar em `PRONTO`,
+   `ConclusaoVideo` cria notificação direta para a conferência e `ShopeeAutoPosterService`
+   abre `ConferenciaActivity` quando o app Google ainda está visível, a tela está livre
+   e não há outra automação.
 
 ---
 

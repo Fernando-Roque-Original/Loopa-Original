@@ -1,268 +1,152 @@
-# Arquitetura do aplicativo Android
+# Arquitetura do aplicativo Android (`Loopa` / `ShopeeMachine`)
 
-Estado da implementação revisado em **26/11/2026**. O [README](README.md)
-descreve a operação; os [ajustes de produção](docs/ajustes-producao-e-conferencia.md)
-registram a validação mais recente. Os executores operam as interfaces Google e
-Shopee no Android; a geração de roteiro e as análises usam o provedor de IA configurado.
+**Estado da implementação revisado em `02/12/2026`.** O [README](README.md) descreve a operação com fluxogramas; o [guia de stack (`STACK.md`)](STACK.md) detalha bibliotecas, APIs Android, versões e como reaproveitar módulos em outro projeto; e o [workflow (`WORKFLOW.md`)](WORKFLOW.md) guia o uso ponta a ponta.
 
-## Componentes
+Os executores operam as interfaces nativas do Google (Gemini / Flow) e da Shopee diretamente no Android; a geração de roteiro, visão multimodal e auditoria de voz usam os provedores de IA configurados; a síntese de voz offline (Kokoro-82M) e a renderização de vídeo (FFmpegKit + MediaCodec) rodam localmente no aparelho.
 
-Os arquivos Kotlin abaixo estão em `app/src/main/java/br/fabricaafiliados/autonomo/`.
+---
 
-| Responsabilidade | Implementação principal |
+## 1. Mapa de componentes Kotlin
+
+Todos os **155 arquivos principais** ficam em [`app/src/main/java/br/fabricaafiliados/autonomo/`](app/src/main/java/br/fabricaafiliados/autonomo/).
+
+| Domínio / Responsabilidade | Implementações principais |
 | --- | --- |
-| Receber e deduplicar links | `ShopeeShareReceiverActivity`, `FilaCompartilhamento`, `LinkShopee`, `ExtratorShopee` |
-| Persistir a fila e suas transições | `Dados` / Room (`FabricaDb`, `FabricaDao`), `FilaLocal` |
-| Preparar conteúdo e fotos | `ProducaoWorker` (em `FilaLocal.kt`), `ClienteIa`, `ConteudoUgc` (`RegrasUgc`), `FotosBase` |
-| Configurar prioridade e alternar método | `FlowRepositorio`, `OrdemGeracao`, `RevisaoVisual` |
-| Gerar no Google Flow | `FlowAutomatico`, `FlowInterface`, `ControlesFlow` |
-| Gerar no Gemini e alternar contas | `GeminiAutomatico`, `ContasGemini`, `CotaGemini`, `EnvioGemini` / `MonitorGemini`, `ReferenciasGemini` |
-| Persistir intenção e recibos de geração | `SessaoFlowAuto` (em `SessaoFlow.kt`), `FlowAutoStore`, `FlowDownloads` |
-| Montar/exportar vídeo | `MontagemFlowWorker`, `VideoRenderEngine`, `TrilhaInstrumental`, `MotionDesignLocal` (`PlanejamentoAudioLocal`, `LegendasAss`) |
-| Comparar cenas com o produto | `AnaliseVideoProduto`, `ClienteIa` |
-| Reaproveitar vídeo escolhido pelo usuário | `ImportacaoVideo` / `ImportacaoVideoWorker` |
-| Conferir e aprovar | `ConferenciaActivity` (`PreviaVideo`), `ConclusaoVideo` |
-| Distribuir horários e despertar | `Agenda`, `FilaLocal`/`AgendaReceiver`/`DesbloqueioReceiver`, `DespertarAgenda`/`DespertarAgendaActivity`, `ReservaTelaPublicacao`, `ResumoAgenda` |
-| Executar publicação | `Publicacao`, `ShopeeAutoPosterService`, `MacroEngine`, `MacroPadraoShopee` |
-| Identificar controles e mídia | `BoxDetector`, `SelecaoGaleria`, `GaleriaHelper`, `SelecaoCurtidos`, `CurtidaProduto`, `ReinicioShopee`, `RotuloIaDetector` |
+| **UI, Painel, Tema & Overlays** | `PainelActivity`, `SetupWizardActivity`, `TemaApp`, `BolhaShopee`, `PopupTrabalhoOverlay`, `PopupFarmacaoOverlay`, `CalibracaoOverlayView`, `DialogoProdutosLoja` |
+| **Ingestão, Deduplicação & Extração** | `ShopeeShareReceiverActivity`, `FilaCompartilhamento`, `LinkShopee`, `ExtratorShopee`, `ExtracaoHibridaShopee`, `PaginaProdutoShopee`, `PaginaLojaShopee`, `ImportacaoLojaShopee`, `ExternalOfferReceiver` |
+| **API Oficial Shopee & ROI** | `ConfigShopeeApi`, `ShopeeGraphql`, `ClienteShopeeApi`, `GuardaPublicacaoShopee`, `SincronizadorShopee`, `RoiShopee`, `RoiShopeeActivity`, `ShopeeApiActivity` |
+| **Banco Room v10 & Fila Transacional** | `Dados` (`FabricaDb`, `FabricaDao`, migrações `1→10`), `FilaLocal` (`ProducaoWorker`), `AgrupamentoFila`, `LimpezaArmazenamento` |
+| **Segurança & Credenciais** | `Segredos` (`AndroidKeyStore` AES-GCM + AAD), `Configuracoes`, `Conectividade`, `VolumeAutomacao` |
+| **IA Multi-provedor, Conformidade & Visão** | `ClienteIa`, `FallbackIa` (`SlotIa` 7 provedores, `OrdemProvedoresIa`, `CircuitBreakerIa`), `InteligenciaMultimodalIa`, `RecuperacaoConteudoUgc`, `ConteudoUgc`, `RoteiroUgc`, `FotosBase`, `FiltroRelevanciaProduto`, `SanitizadorComercial`, `LinguagemProduto`, `FidelidadeVisual`, `AnaliseVideoProduto`, `RevisaoVisual` |
+| **Ordem, Motores & Storyboard 2×3** | `OrdemGeracao` (`ComplexidadeVisual`), `MetodoGeracao`, `FlowRepositorio`, `DirecaoComercial`, `NivelCriatividade`, `PromptFlow`, `StoryboardAutomatico`, `StoryboardImagemGemini`, `StoryboardFatiador`, `StoryboardUgc`, `PlanoStoryboard`, `StoryboardStore`, `DownloadsImagemStoryboard` |
+| **Executores Google (Gemini & Flow)** | `GeminiAutomatico`, `EnvioGemini`, `ReferenciasGemini`, `ContasGemini`, `CotaGemini`, `EditorContasGemini`, `FlowAutomatico`, `FlowInterface`, `ControlesFlow`, `ContasFlow`, `RecusaFlow`, `RecursosFlow`, `LimpezaFlow`, `SessaoFlow`, `FlowAutoStore`, `FlowDownloads`, `FlowActivity` |
+| **Voz Offline, Whisper & Renderização** | `Narrador` (`ModelosKokoro`), `ConfigVoz`, `PlanoNarracao`, `NarracaoRepositorio`, `VozActivity`, `GroqWhisper` (`AuditoriaVozGemini`), `CorrecaoNarracao`, `RemontagemVoz`, `MontagemFlowWorker`, `VideoRenderEngine`, `MotionDesignLocal` (`LegendasAss`), `SincronizadorLegendaVoz`, `DuracaoVideo`, `RitmoCenas`, `TrilhaInstrumental`, `CapaOfertasAbsurdas`, `CapasVideo`, `VerificadorVideoProduto` |
+| **Conferência, Versões & Liberação Local** | `ConferenciaActivity`, `ConclusaoVideo`, `ImportacaoVideo`, `LiberacaoLocal`, `PostsDerivados`, `CandidatosVideo`, `VersoesPostagemActivity` |
+| **Farmação, Radar & Modo Noturno** | `FarmacaoActivity`, `FarmacaoService`, `ModoFarmacao`, `PoliticaFarmacao`, `GarimpoShopeeApi`, `GarimpoCatalogo`, `InteligenciaOfertasShopee`, `RadarActivity`, `ModoNoturno`, `AgendaNoturna`, `GarimpoNoturno`, `RankingNoturno`, `LinkNoturnoActivity` |
+| **Agenda, Postagem em Massa & Despertar** | `Agenda`, `AgendaActivity`, `ResumoAgenda`, `DespertarAgenda`, `ReservaTelaPublicacao`, `GuardiaoServico`, `PostagemEmMassa`, `PlanoPostagemMassa`, `PostagemMassaActivity` |
+| **Automação de UI & Macro Shopee** | `Publicacao`, `ShopeeAutoPosterService`, `MacroEngine`, `MacroPadraoShopee`, `PerfisMacro`, `MacroEditorActivity`, `MacroRecorderOverlayService`, `CalibradorPassosService`, `CalibracaoRemotaReceiver`, `BoxDetector`, `Tela`, `SelecaoGaleria`, `GaleriaHelper`, `EdicaoLegendaShopee`, `CurtidaProduto`, `SelecaoCurtidos`, `VinculoExatoProduto`, `ComparadorVisualProduto`, `ReinicioShopee`, `RotuloIaDetector`, `PausaAcao`, `PausaAutomacao` |
 
-## Dados e arquivos
+---
 
-Room está na versão **5**, com migrações aditivas 1→2→3→4→5, sem fallback destrutivo. Os esquemas versionados
-ficam em `app/schemas/br.fabricaafiliados.autonomo.FabricaDb/`.
+## 2. Persistência, Room v10 e arquivos locais
 
-| Entidade | Função e restrições |
+O banco Room (`fabrica-autonoma.db`) está na **versão 10**, com **9 migrações aditivas (`1→2` até `9→10`)** sem fallback destrutivo. Os schemas JSON versionados ficam em [`app/schemas/br.fabricaafiliados.autonomo.FabricaDb/`](app/schemas/br.fabricaafiliados.autonomo.FabricaDb/).
+
+### Entidades do Room
+
+| Entidade | Função e invariantes principais |
 | --- | --- |
-| `Produto` | Origem única, URL canônica, loja/item com índice composto único, título e URLs das imagens |
-| `PostagemAgendada` | Uma postagem por produto, horário único, estado, URI/hash, roteiro/legenda, fotos de base e registro de aprovação/publicação |
-| `Macro` / `PassoMacro` | Biblioteca de perfis por nome/celular, pacote alvo, sequência ordenada, seletores, texto, gestos e pausas |
-| `ConfiguracaoApp` | Provedor/modelo/endpoint, referência da chave, setup, agenda e fuso |
+| `Produto` | Origem única (`origem`), URL canônica, índice composto único `(lojaId, itemId)`, título, descrição, fotos JSON e campos opcionais da API Shopee (preços, desconto, comissões, vendas, nota, loja, validade, link de afiliado) |
+| `PostagemAgendada` | Estado da fila, horário único, URI/SHA-256 do MP4, roteiro/legenda, `fotosBase`, `aprovadaEm`, `confirmacaoManual`, `publicacaoObservada`, `metodoGeracao`, flags de `modoNoturno`, `farmacaoSessao`/`farmacaoTipo`/`farmacaoPausada`/`farmacaoManual`, `retomarPacote`, `lotePublicacaoId`, `validacaoLocal`, `aprovacaoLocalAutomatica` e colunas de posts derivados (`origemPostagemId`, `candidatoOrigemId`, `rotuloVersao`, `somenteLote`) |
+| `ConversaoShopee` | Chave composta `(conversionId, itemId)` com comissões, status, data de compra, `utmContent`, `buyerType`, quantidade e preço para cálculo de ROI sem duplicação |
+| `CicloNoturno` | Slot único de execução noturna (`slot`), resultado (`BUSCANDO`, `NA_FILA`, `INTERROMPIDO`, etc.), evidência e `postagemId` |
+| `Macro` / `PassoMacro` | Biblioteca de perfis independentes por modelo/celular (`Redmi Note 8`, `Moto G54`, `Poco M6 Pro 4G`, `Redmi 13C`, `Galaxy A20` e customizados), pacote alvo e sequência ordenada de passos |
+| `ConfiguracaoApp` | Provedor principal, modelo, endpoint, referência da chave, consentimento, setup, agenda ligada e fuso horário (padrão `America/Bahia`) |
 
-As chaves de API ficam cifradas via Android Keystore. Preferências operacionais
-registram macro escolhida, confirmação manual, preparação sem publicar, ordem
-dos geradores e contas Gemini; essas contas guardam e-mails, não senhas.
+### Resumo das migrações aditivas (1 → 10)
 
-- `filesDir/perfis_macro/<macroId>/`: boxes calibrados e templates independentes por macro; a migração preserva a macro legada/ID e suas referências de template. A preferência `macroPublicacao` escolhe o perfil, e o executor/calibrador mantêm o ID durante a operação.
-- `filesDir/videos/<id>/`: fotos de base persistentes para conferência e regeneração.
-- `filesDir/flow/<id>/pacote.json`: prompts, motor, ordem, versão, direção de voz,
-  indisponibilidades e contas Gemini já tentadas.
-- `filesDir/flow/<id>/sessao-auto.json`: fases, projetos, intenção de envio,
-  recibos, baseline de download, hashes e cancelamento. Sessões anteriores são arquivadas.
-- `cacheDir`: intermediários de produção/montagem, apagados ao concluir o trabalho.
-- MediaStore / `Movies/FabricaAfiliados/`: vídeos finais exportados. Remover da
-  fila cancela a produção, mas preserva o vídeo já exportado.
+- **1 → 2:** adiciona conferência humana (`fotosBase`, `aprovadaEm`, `confirmacaoManual`, `publicacaoObservada`).
+- **2 → 3:** adiciona escolha explícita de motor por item (`metodoGeracao`).
+- **3 → 4:** adiciona `modoNoturno` e tabela `CicloNoturno`.
+- **4 → 5:** adiciona metadados de catálogo da API Shopee em `Produto` e tabela `ConversaoShopee`.
+- **5 → 6:** adiciona colunas de atribuição (`utmContent`, `buyerType`, `qty`, `itemPrice`) em `ConversaoShopee`.
+- **6 → 7:** adiciona rastreamento da Farmação (`farmacaoSessao`, `farmacaoTipo`, `farmacaoPausada`, `farmacaoManual`).
+- **7 → 8:** adiciona `retomarPacote` para enfileiramento sequencial de retomadas em `PENDENTE`.
+- **8 → 9:** adiciona `lotePublicacaoId`, isolando reservas de `PostagemEmMassa` da grade diária.
+- **9 → 10:** adiciona `validacaoLocal`, `aprovacaoLocalAutomatica`, posts derivados (`origemPostagemId`, `candidatoOrigemId`, `rotuloVersao`, `somenteLote`) e torna o índice `produtoId` não-único para suportar versões/repetições explícitas (a entrada normal continua garantindo uma única postagem principal por produto dentro de transação).
 
-## Estados da postagem
+### Arquivos privados e mídia
+
+- **Credenciais cifradas:** `Segredos` cifra chaves de IA e credenciais da API Shopee com **Android Keystore (`AES/GCM/NoPadding` + AAD)** em `SharedPreferences` privado (`credenciais_cifradas`). Contas Gemini/Flow guardam apenas e-mails, nunca senhas.
+- `filesDir/perfis_macro/<macroId>/`: boxes calibrados (JSON via `AtomicFile`) e templates PNG isolados por macro.
+- `filesDir/videos/<id>/`: fotos base aprovadas, capa personalizada e arquivos duráveis para conferência e remontagem.
+- `filesDir/flow/<id>/pacote.json`: prompts, motor, ordem, versão, direção de voz/comercial, plano Storyboard, `roupa_com_modelo`, `correcoes_visuais`, indisponibilidades e contas Gemini tentadas.
+- `filesDir/flow/<id>/sessao-auto.json` e `storyboard.json`: fases, projetos, intenção armada antes do toque, recibos, baseline de download, hashes e histórico arquivado.
+- `noBackupFilesDir/vozes/kokoro-<hash>/`: assets do Kokoro-82M e eSpeak-NG copiados e verificados por SHA-256 no primeiro uso.
+- `cacheDir`: intermediários de renderização/montagem removidos ao finalizar.
+- `MediaStore` (`Movies/FabricaAfiliados/`): MP4s finais exportados. Mídias compartilhadas por posts derivados/repetições pendentes são protegidas contra limpeza (`outrasReferenciasVideo`).
+
+---
+
+## 3. Máquina de estados da postagem
 
 ```mermaid
 stateDiagram-v2
-    [*] --> AGUARDANDO_INICIO: link recebido
-    AGUARDANDO_INICIO --> PENDENTE: Começar ou Começar todos
+    [*] --> AGUARDANDO_INICIO: link recebido / separar na Farmação
+    AGUARDANDO_INICIO --> PENDENTE: Começar / Começar selecionadas / todas
+    ERRO --> PENDENTE: Começar (retomada padrão com retomarPacote)
     PENDENTE --> PREPARANDO: reserva exclusiva do pipeline
     PREPARANDO --> PRONTO: montagem local concluída
-    PREPARANDO --> AGUARDANDO_FLOW: pacote de geração preparado
-    PREPARANDO --> ERRO: extração ou produção falhou
-    AGUARDANDO_FLOW --> MONTANDO_FLOW: clipes prontos ou alternativa local
-    MONTANDO_FLOW --> PRONTO: MP4 exportado
-    MONTANDO_FLOW --> AGUARDANDO_FLOW: prompt corrigido e segunda tentativa ou fallback local
-    MONTANDO_FLOW --> AGUARDANDO_FLOW: montagem ou análise indisponível
-    PRONTO --> IMPORTANDO_VIDEO: usuário escolhe arquivo
-    IMPORTANDO_VIDEO --> PRONTO: importação e montagem concluídas
-    PRONTO --> APROVADO: aprovação humana
-    PRONTO --> EXECUTANDO: aprovar e iniciar agora
+    PREPARANDO --> AGUARDANDO_FLOW: pacote preparado (Gemini/Flow/Storyboard/Local+Gemini)
+    PREPARANDO --> ERRO: extração ou conteúdo falhou (após auto-correção)
+    AGUARDANDO_FLOW --> MONTANDO_FLOW: clipes prontos ou fallback local
+    MONTANDO_FLOW --> PRONTO: MP4 11–12s exportado e validado
+    MONTANDO_FLOW --> AGUARDANDO_FLOW: 1ª reprovação visual (prompt corrigido) ou análise indisponível
+    PRONTO --> IMPORTANDO_VIDEO: usuário importa arquivo local
+    IMPORTANDO_VIDEO --> PRONTO: importação concluída
+    PRONTO --> APROVADO: aprovação humana (ou versões derivadas)
+    PRONTO --> EXECUTANDO: aprovar e iniciar agora / lote local validado
     PRONTO --> DESCARTADO: descarte humano
-    APROVADO --> AGENDADO: reserva de horário
-    AGENDADO --> AGUARDA_DESBLOQUEIO: tela indisponível
+    APROVADO --> AGENDADO: reserva de horário na grade
+    APROVADO --> EXECUTANDO: ação imediata ou Postagem em Massa
+    AGENDADO --> AGUARDA_DESBLOQUEIO: tela bloqueada com PIN/senha
     AGUARDA_DESBLOQUEIO --> AGENDADO: retomada após desbloqueio
     AGENDADO --> EXECUTANDO: macro reservada
-    APROVADO --> EXECUTANDO: ação imediata
-    AGENDADO --> CONFERIR_PUBLICACAO: publicação assistida
-    EXECUTANDO --> CONFERIR_PUBLICACAO: preparo sem postar ou confirmação manual
+    AGENDADO --> PRONTO: guarda da API reprova oferta
+    EXECUTANDO --> CONFERIR_PUBLICACAO: preparo sem publicar ou confirmação manual
     EXECUTANDO --> PUBLICADO: resultado registrado
-    EXECUTANDO --> APROVADO: macro falhou no modo normal
-    EXECUTANDO --> PRONTO: preparo sem publicar falhou
+    EXECUTANDO --> APROVADO: falha antes de Publicar (modo normal)
+    EXECUTANDO --> PRONTO: falha em preparo sem publicar ou lote
     CONFERIR_PUBLICACAO --> PUBLICADO: operador confirma
 ```
 
-O diagrama destaca os caminhos principais. Cancelamento, falhas de importação,
-reprovação com regeneração e conciliação de duplicatas têm transições próprias
-em `Dados.kt`. Não se deve alterar estado com SQL avulso para contornar aprovação.
+### Invariantes críticas de estado
 
-`PRONTO` não entra na grade. A aprovação imediata usa uma reserva atômica
-`PRONTO → EXECUTANDO`, com `aprovadaEm`, para impedir dois disparos simultâneos.
-O modo sem publicar termina em `CONFERIR_PUBLICACAO` sem marcar data de publicação.
-Pendências desse modo impedem a agenda de abrir outra preparação sobre o formulário.
+- **`FilaLocal` transacional e contrato único de início:** `preparar`, `comecarSelecionadas`, `comecarTodos` e `comecarLoja` convergem em `autorizarSelecionadas`, sempre com retomada padrão para erros sem vídeo e pausas elegíveis (não existe flag pública `retomar=false`). Apenas **1 item** executa preparação, geração, análise ou montagem por vez; demais autorizados aguardam em `PENDENTE`. `AGUARDANDO_INICIO` nunca é consumido automaticamente pela recuperação do Android.
+- **Proteção de aprovação:** `PRONTO` nunca entra na grade diária. A ação imediata usa reserva atômica `PRONTO → EXECUTANDO` com `aprovadaEm`. No lote em massa, a dispensa de conferência vale **exclusivamente** para montagens locais com evidência íntegra (`LiberacaoLocal`) mediante autorização explícita do lote (`aprovacaoLocalAutomatica`); ao encerrar o lote, itens não postados voltam para `PRONTO` sem entrar na grade diária.
+- **Posts derivados e repetições (`PostsDerivados`):** cópias e versões carregam `origemPostagemId`, `candidatoOrigemId`, `rotuloVersao` e `somenteLote`. A entrada normal (`postagemDoProduto`) consulta apenas a postagem principal (`origemPostagemId IS NULL`), preservando deduplicação por anúncio. Posts `somenteLote` não entram na grade diária.
 
-`FilaLocal` reserva a produção em transação. Só um item passa por preparação,
-geração, análise e montagem por vez; os demais autorizados ficam em `PENDENTE`.
-`AGUARDANDO_INICIO` nunca é consumido pela recuperação do Android.
+---
 
-## Geração, rotação e recuperação
+## 4. IA Multi-provedor, Geração Remota e Recuperação
 
-A ordem do painel é copiada para o pacote. `OrdemGeracao` verifica instalação,
-internet e cotas antes de operar um aplicativo remoto. A troca automática exige
-cenas em `PREPARAR`, `FALHOU_CONFIRMADO` ou `CONCLUIDA`, com ao menos uma pendente;
-envio incerto, geração ativa, resultado ou download não autorizam troca automática.
+### 7 Slots de IA com Circuit-Breaker e Auto-correção
 
-No Gemini, a conta é reservada antes da seleção na interface e vinculada à
-versão do pacote. A rotação continua da última tentativa entre vídeos. Falhas
-antes do envio ou falhas confirmadas sem vídeo tentam as demais contas; cotas
-ativas são puladas. O pacote persiste as contas já tentadas, evitando ciclo
-infinito no mesmo vídeo. Somente ao esgotar as disponíveis segue outro motor.
+- `FallbackIa` gerencia simultaneamente **Gemini**, **NVIDIA NIM**, **River**, **Cerebras**, **Groq**, **Cohere** e **OpenRouter**.
+- `CircuitBreakerIa` coloca slots com HTTP `429`, `5xx` ou timeout em **cooldown de 5 minutos** (`ConcurrentHashMap`) e roteia para o próximo slot na ordem determinística (`OrdemProvedoresIa`).
+- `RecuperacaoConteudoUgc` corrige direções técnicas inválidas com direções seguras sem alterar a fala e reenvia erros de roteiro/cenas com diagnóstico por campo e contagem de palavras em até **2 tentativas por provedor e 6 no total**, avançando pela cadeia de IAs de texto.
+- `SanitizadorComercial.mencoesProibidas` bloqueia preços, descontos e parcelamentos, mas exclui ocorrências inteiramente contidas em dimensões físicas com unidade final (ex.: `45 por 70 centímetros`).
 
-No Flow, uma falha confirmada permite uma repetição automática, com sufixo `-T2`
-e recibo anterior preservado. Esgotado esse limite, a ordem pode avançar ao
-próximo método. A tela também oferece nova tentativa explicitamente autorizada.
+### Motores de vídeo, Storyboard e segurança de recibos
 
-A intenção de Gerar/Baixar é persistida **antes** do toque. O download exige
-arquivo novo em relação ao baseline, publicado, não vazio e do proprietário
-esperado. Ambiguidade e clipes duplicados interrompem a associação.
+- `OrdemGeracao` coordena `storyboard`, `gemini`, `flow`, `local_gemini` e `local`. Quando `ComplexidadeVisual.ALTA` está ativo no modo Padrão (kits complexos, eletrônicos com muitos botões/visores), roteia diretamente para montagem local (`local_gemini` → `local`).
+- **Storyboard 2×3 (`StoryboardAutomatico`):** Etapa 1 gera uma única imagem vertical 2×3 (6 painéis) no Gemini ou Flow, validada por formato e SHA-256 (com conferência visual extra quando `roupa_com_modelo = true`). Etapa 2 usa somente essa imagem para gerar 1 vídeo com voz no Gemini ou 3 trechos de 6s no Flow.
+- **Rotação e cotas:** `ContasGemini` reserva a conta antes de operar a UI e gira ciclicamente (`A → B → C → A`), respeitando espera individual em `CotaGemini`. No Flow, falhas reembolsadas permitem retry `-T2`; avisos de atividade incomum registram pausa persistente sem acionar rodízio de contas por esse motivo.
+- **Intenção antes do toque (`SessaoFlow` / `FlowAutoStore`):** `ENVIO_ARMADO` é gravado **antes** do toque em Gerar/Enviar/Baixar. Trocas automáticas são proibidas em `ENVIO_ARMADO`, `GERANDO`, `RESULTADO`, `OPCOES_DOWNLOAD`, `BAIXANDO` e `IMPORTANDO`. Downloads exigem arquivo novo em relação ao baseline, proprietário esperado e unicidade.
 
-Mudanças explícitas de ordem/gerador sincronizam pendências elegíveis e podem
-recriar sessões com erro. Essa operação é diferente da alternância automática;
-confira o resultado remoto antes de substituir uma sessão interrompida.
+---
 
-## Render, fotos e voz
+## 5. Renderização, Voz Offline, Whisper e Revisão Visual
 
-O build usa `dev.ffmpegkit-maintained:ffmpeg-kit-full:6.0.3`, H.264 via MediaCodec
-com entrada NV12 e áudio AAC. A saída validada é 1080×1920, com áudio e pelo
-menos 10s. O alvo mínimo do planejamento é 10,1s; a locução usa velocidade
-natural e amplia a duração necessária, em vez de ser cortada para caber.
+- **Vídeo:** `FFmpegKit 6.0.3` (`ffmpeg-kit-full`), `FFprobeKit`, `h264_mediacodec` (NV12) e áudio AAC. Saída validada em **1080×1920 @ 30 fps**, com duração entre **11,0s e 12,0s** (`DuracaoVideo`: alvos determinísticos de `11,1s` a `11,9s` por roteiro). A locução é preservada integralmente (ajuste moderado de ritmo até 15%; falas longas demais são recusadas em vez de cortadas).
+- **Voz offline (`Narrador`):** `sherpa-onnx 1.12.15` + `Kokoro-82M multi-lang v1.0` (`pf_dora` #42, `pm_alex` #43, WAV 24 kHz, `Mutex` global para proteger o estado do eSpeak-NG), com fallback automático para `android.speech.tts.TextToSpeech` offline quando a RAM total do aparelho é `≤ 3,1 GB` ou em caso de `OutOfMemoryError`.
+- **Auditoria de voz (`GroqWhisper`):** transcreve áudio extraído do Gemini via `whisper-large-v3-turbo` (`verbose_json` com timestamps por palavra), valida português, cobertura, identidade do produto e CTA único, apara silêncio inicial preservando o silêncio final e gera legendas ASS sincronizadas. Voz reprovada ou indisponível cai automaticamente na voz offline sem nova geração de vídeo.
+- **Trilha sonora e composição:** 10 faixas instrumentais CC0-1.0 em `assets/musicas/` (`TrilhaInstrumental`), mixadas a `-34 LUFS` sob voz a `-16 LUFS` com ducking; capas opcionais (`0,20s`), foto real configurável, fechamento **CONFIRA JÁ** e fade (`0,22s`).
+- **Revisão visual (`AnaliseVideoProduto`):** compara referências com quadros em 15%, 50% e 85%; 1ª reprovação corrige o prompt e refaz no mesmo motor; 2ª reprovação aciona fallback local (quando permitido); indisponibilidade da IA pausa preservando o clipe.
 
-Gemini pede 10s e exige clipe 9:16; Flow pede duas cenas de 6s, com download
-automático aceitando 5,5–8,5s por cena. Esses números são pedidos/validações de
-entrada, não limites fixos do MP4 final. Vídeo importado pode preservar áudio
-e/ou legendas conforme a escolha na conferência.
+---
 
-A triagem aceita catálogo e demonstração quando a visão aprova; recusa rostos,
-banners sem produto e screenshots com interface/preço. Indisponibilidade não
-aprova uma foto, e fotos reprovadas não são reutilizadas por fallback.
-A análise das cenas geradas compara a
-referência (até três fotos no Gemini) com quadros de 15%, 50% e 85% do vídeo.
-A primeira reprovação corrige o prompt e inicia uma segunda geração no mesmo
-motor; a segunda reprovação segue para montagem local. Análise indisponível pausa
-sem gastar geração nem substituir o clipe. `correcoes_visuais` persiste no pacote.
-Veja [fila e revisão visual](docs/fila-manual-e-revisao-visual.md).
+## 6. Farmação, API Shopee, Macro 19 Passos e Postagem em Massa
 
-A foto real é incorporada ao MP4 no canto superior esquerdo. A conferência deve
-verificar identidade do produto, fala, legenda e resultado visual mesmo assim.
-`RegrasUgc` exige gancho, CTA, legenda com identificação do produto, até 149
-caracteres e duas ou três hashtags; recusa preço e emoji na legenda.
+- **API Shopee opcional (`ConfigShopeeApi`):** `SEM_API` (padrão) ou `COM_API` (GraphQL com assinatura SHA-256 em `ShopeeGraphql`/`ClienteShopeeApi`). `GuardaPublicacaoShopee` revalida conteúdo e, em `COM_API`, consulta a oferta sem cache antes de reservar tela; oferta inválida devolve para `PRONTO` sem consumir horário. `SincronizadorShopee` + `RoiShopee` cruzam conversões sem duplicar comissões.
+- **Farmação & Modo Noturno (`FarmacaoService`, `ModoNoturno`):** rodam em `ForegroundService` (`START_NOT_STICKY`) ou alarme exato, sem nunca aprovar ou publicar. Limites de bateria/tempo monitorados a cada 1s; ao parar, candidatos separados no pool podem ser salvos em `AGUARDANDO_INICIO` respeitando cotas e deduplicação. `AgendaNoturna.Config.usarFarmacao` permite usar Farmação na janela noturna com parada automática no fim do horário.
+- **Postagem em Massa (`PostagemEmMassa`):** persiste a sessão e arma intenção antes de `Publicacao.executar(loteId=...)`; a reserva do Room exige o mesmo `lotePublicacaoId`. `PlanoPostagemMassa` calcula o intervalo após `publicadaEm` (padrão `120 ± 30s`). Repetições respeitam intervalo mínimo por `videoSha256` sem reciclar registros `PUBLICADO`.
+- **Macro Shopee (`MacroEngine` / `MacroPadraoShopee` / `BoxDetector`):** 19 passos após renovação da curtida, com **8 estratégias de detecção** (`ACCESSIBILITY_ID`, `TEXT`, `DESC`, `CLASS`, `TEMPLATE_MATCHING`, `COR_REGIAO`, `COORDENADA_RELATIVA`, `OCR_FALLBACK`), **5 perfis pré-calibrados** (`Redmi Note 8`, `Moto G54`, `Poco M6 Pro 4G`, `Redmi 13C`, `Galaxy A20`), `EdicaoLegendaShopee` fechando teclado/`rl_overlay`, busca obrigatória do álbum `FabricaAfiliados`, screenshots serializados (650 ms, retry erro 3), `RotuloIaDetector` e rolagem segura pós-postagem fechando popups de compartilhamento.
+- **Coordenação de tela e agenda:** `ReservaTelaPublicacao` coordena Flow, Gemini, gravação e publicação. A agenda diária suporta **1 a 30 postagens/dia** (padrão 15 entre 08h15 e 22h45). O despertar tenta acordar a tela em até 6s sem remover bloqueio seguro. O campo `publicacaoObservada` distingue execuções confirmadas manualmente de conclusões automáticas sem recibo oficial da Shopee.
 
-## Macro, agenda e confirmação
+---
 
-O modo noturno tem configuração e alarme próprios (`ModoNoturno`,
-`ModoNoturnoReceiver`, `AgendaNoturna`), sem publicar. A navegação de leitura
-(`GarimpoNoturno`) consulta o ranking real, entra na página normal do anúncio e
-copia o link. Uma transação grava um produto novo e o resultado de um único
-`CicloNoturno`. A produção usa o pipeline existente e termina em `PRONTO`.
-Escolhas específicas ficam em `PostagemAgendada.metodoGeracao`; a origem
-noturna fica em `.modoNoturno`. Room migra 2→3→4 preservando dados.
-Veja [configuração, critérios e limites](docs/modo-noturno.md).
+## 7. Qualidade, evidências e limites
 
-A macro padrão tem **19 passos**; a renovação da curtida ocorre na preparação,
-antes deles. Usa Minhas Curtidas/Mais Recente e o primeiro produto, sem pesquisa.
-A seleção de mídia exige álbum exato e arquivo isolado; o rótulo de IA precisa
-ser confirmado ativo. `EdicaoLegendaShopee` identifica campo e `rl_overlay`:
-fecha o teclado e toca a própria máscara antes de acessar produto/IA/Postar,
-confirmando texto preservado e máscara ausente. O OK exige texto exato;
-OCR não substitui identidade exigida por metadado. Capturas de acessibilidade
-são serializadas com intervalo de 650 ms e até três tentativas quando o Android
-responde `ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT`.
-`btn_post_final` exige metadado explícito e é pulado se
-a tela anterior já fechou a publicação e retornou ao feed/home; após postar,
-`NavegacaoPosPostagem` e `MacroEngine` confirmam o feed `Live e Vídeo`, fecham
-teclado virtual (`TYPE_INPUT_METHOD`) ou sobreposição editável e revalidam a tela
-antes de cada deslize. A macro padrão é criada e escolhida no painel se não
-houver outra definida. O modo de confirmação manual vem desligado por padrão.
-
-Executar os toques não fornece recibo oficial da Shopee. A conclusão pode ser
-registrada como `PUBLICADO` sem observação externa, conforme a configuração,
-e o campo `publicacaoObservada` conserva essa diferença. Com confirmação manual,
-o operador decide o desfecho; preparar sem publicar sempre deixa a decisão pendente.
-
-A agenda tem 15 centros horários, de 08h30 a 22h30, deslocados em ±7–15 minutos:
-janela final 08h15–22h45, no fuso configurado. Publicações imediatas também entram
-no limite diário. A seed persistida conserva a grade após reinício.
-
-Uma reserva exclusiva coordena Flow, Gemini, gravação e publicação. O despertar
-da agenda tem prazo de 6s e não remove bloqueio seguro. A manutenção da tela
-é liberada no `finally`, com teto de 15 minutos na publicação. A notificação
-permanente da agenda informa planos; não comprova publicação.
-
-## Evidências e limites
-
-Em 21/11/2026 foram registrados 159 testes JVM aprovados e 25 instrumentados
-isolados para fila/revisão/referências, além de testes de
-contas, rotação, seleção de curtidos, renovação real da curtida e rolagem
-pós-postagem do feed (`PosPostagemFeedDeviceTest`) no Redmi Note 8.
-Os ciclos reais de Flow/Gemini anteriores e os testes de despertar estão nos
-[guias de validação](README.md#documentação), com suas datas e limites.
-
-A homologação está ligada à interface e ao aparelho observados. Não comprova
-15 publicações reais por dia, operação em qualquer versão, fidelidade de toda
-geração futura ou publicação efetiva apenas pela execução da macro. Consulte
-o [guia de testes](docs/testes.md) antes de reproduzir ensaios no aparelho de uso.
-
-## API Shopee opcional e conformidade — 26/11/2026
-
-ConfigShopeeApi alterna SEM_API (padrão sem credenciais) e COM_API (após teste).
-Credenciais por instalação ficam cifradas em Segredos. ShopeeGraphql e
-CatalogoShopee separam assinatura, queries e parsers do HTTP de ClienteShopeeApi.
-ExtracaoHibridaShopee preserva catálogo oficial e complementa pela página/visão.
-
-GarimpoShopeeApiWorker consulta feeds/ofertas em background; CursorFeed,
-GarimpoCatalogo e RankingCatalogo contêm as regras puras. O caminho legado de
-GarimpoNoturno permanece em Sem API. Nenhum garimpo aprova, agenda ou publica.
-
-FiltroRelevanciaProduto, SanitizadorComercial, EspecificacoesProduto,
-FidelidadeVisual e VinculoExatoProduto protegem os dois modos.
-GuardaPublicacaoShopee valida conteúdo e, em Com API, a oferta sem cache antes
-de reservar tela. Falhas retornam AGENDADO/APROVADO a PRONTO sem horário nem
-aprovação, com motivo; a fila segue. O schema v5 é aditivo.
-
-SincronizadorShopee persiste ConversaoShopee e cruza com postagens publicadas;
-RoiShopee agrega sem duplicar comissão. O trabalho de 12 horas é opcional.
-Veja [API e conformidade](docs/api-afiliados-shopee.md).
-
-## Filas recuperáveis e modos em lote — 01/12/2026
-
-O schema 8 acrescenta `retomarPacote` para retomadas selecionadas aguardarem em
-`PENDENTE`, sem reservar vários geradores simultaneamente. O schema 9 acrescenta
-`lotePublicacaoId`, separando a reserva de publicação em massa da agenda diária.
-As migrações 7→8→9 preservam dados, mídias e aprovações.
-
-`PostagemEmMassa` persiste a sessão e arma a intenção antes de chamar
-`Publicacao.executar(loteId=...)`; a reserva final do Room exige o mesmo lote e
-aprovação. `Publicacao.resolver` devolve falhas do lote à conferência, sem
-reagendá-las automaticamente na grade normal. O coordenador aguarda o estado
-terminal, aplica `PlanoPostagemMassa.intervaloMs` a `publicadaEm` e só então libera
-o próximo item. Cada passo roda em WorkManager; um mutex protege alterações da
-sessão. A retomada de intenção sem recibo pausa para revisão.
-
-`AgendaNoturna.Config.usarFarmacao` seleciona busca simples ou Farmação com
-configuração própria. `SessaoFarmacao.fimNoturno` persiste a origem e o limite
-absoluto da janela. O monitor de limites interrompe sessões noturnas ao final,
-sem atingir sessões manuais. A marca de janela impede renovar quotas nos
-próximos disparos da mesma noite.
-
-## Versões, repetições e liberação local — schema 10
-
-`LiberacaoLocal` vincula evidência de voz/fotos/roteiro ao ID, produto, URI, hash,
-texto e conjunto de fotos. O lote só dispensa conferência com autorização na
-configuração e evidência compatível. Alterações revogam a evidência. A reserva
-automática de PRONTO é marcada em `aprovacaoLocalAutomatica`; seu encerramento
-não autoriza a grade diária.
-
-`PostsDerivados` cria outras postagens para o mesmo produto, com fotos próprias,
-`origemPostagemId`, `candidatoOrigemId`, `rotuloVersao` e `somenteLote`. O índice de
-produto deixa de ser único na migração 9→10. `postagemDoProduto` consulta apenas
-a principal, e `receber` verifica sua existência dentro da transação antes de
-inserir. Assim, compartilhar novamente não cria posts extras; só ações explícitas
-de versões/repetição os criam. Posts `somenteLote` não entram na grade comum.
-
-A sessão persiste quantidade e intervalo de repetição. O coordenador usa a última
-conclusão PUBLICADO do mesmo hash para calcular a próxima liberação, preservando
-cada histórico. Cópias reaproveitam o vídeo exportado, com referências protegidas
-da limpeza, e recebem fotografias independentes. O Gemini derivado do modo
-Local + voz Gemini só é separado para conferência quando a análise visual aprova.
+- O repositório mantém **86 arquivos de testes JVM** (regras puras sem Android) e **63 arquivos de testes instrumentados** (isolados em memória/preferências temporárias e testes opt-in de interface). O histórico detalhado de medições e provas no aparelho fica em [`docs/testes.md`](docs/testes.md).
+- A homologação de interface está vinculada aos aparelhos e versões da Shopee/Google observados e não garante ausência de mudanças futuras nos apps de terceiros nem comprova recibo oficial de publicação pela Shopee apenas pela execução da macro.

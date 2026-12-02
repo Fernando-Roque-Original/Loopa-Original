@@ -196,26 +196,26 @@ O catálogo inclui URL, revisão da fonte, licença e hashes de cada arquivo.
 ## Duração, análise visual e foto real
 
 O pedido enviado ao gerador **não fixa** a duração final do MP4. Em todos os
-caminhos, `VideoRenderEngine.verificarSaida` exige saída `1080×1920` (H.264 via
-`h264_mediacodec` / NV12 e áudio AAC) com **pelo menos 10 segundos**:
+caminhos, `VideoRenderEngine.verificarSaida` exige saída `1080×1920 @ 30fps` (H.264 via
+`h264_mediacodec` / NV12 e áudio AAC) dentro da faixa de **11 a 12 segundos**
+(alvos determinísticos de `11,1s` a `11,9s` por roteiro em `DuracaoVideo`):
 
 - **Gemini:** solicita 1 clipe de 10s em 9:16 com voz própria em PT-BR; na importação automática,
   `GeminiAutomatico` exige apenas proporção **9:16** e duração válida (`> 0`),
   permitindo aproveitar também resultados menores, como clipes de 8s.
-- **Google Flow:** solicita 2 cenas de 6s em 9:16; na importação automática,
-  `FlowAutomatico` aceita clipes entre **5,5s e 8,5s** por cena.
+- **Google Flow:** solicita 2 cenas de 6s em 9:16 no Flow Clássico ou 3 trechos de 6s no
+  Storyboard/Flow Comercial; na importação automática, `FlowAutomatico` aceita clipes
+  entre **5,5s e 8,5s** por cena.
 - **Montagem de clipes (`VideoRenderEngine.montarClipesFlow`):** usada para
-  Gemini, Flow e vídeo importado pelo usuário. Calcula a duração total como
-  `maxOf(10.1, duracaoFonte, duracaoAudio + 0.15)` (ou `maxOf(10.1, duracaoFonte)`
-  quando mantém a locução do arquivo importado), mantendo a fala em velocidade
-  natural (`1.0x`) e estendendo os últimos quadros quando a locução é maior.
+  Gemini, Flow, Storyboard e vídeo importado pelo usuário. Ajusta cenas, fechamento
+  e fade ao alvo de `11,1s–11,9s` (`DuracaoVideo`), preservando a fala completa
+  (ajuste moderado de ritmo até 15%; falas longas demais pedem roteiro menor).
 - **Montagem local (`MotionDesignLocal` / `PlanejamentoAudioLocal`):** usada
   diretamente com 1 a 3 fotos do produto (ou como substituição quando a análise
-  visual reprova também a segunda geração). Usa `DURACAO_PADRAO_SEG = 10.1` e
-  `maxOf(10.1, duracaoAudioSeg + 0.15)`, com fundo em blur bokeh + vinheta + luz
-  central, card com sombra e borda, paralaxe, brilho diagonal e transições
-  `xfade`. (Medições antigas de ~9,67s em documentos datados referem-se a
-  versões anteriores.)
+  visual reprova também a segunda geração). Segue o mesmo alvo de `11,1s–11,9s`,
+  com fundo em blur bokeh + vinheta + luz central, card com sombra e borda, paralaxe,
+  brilho diagonal e transições `xfade`. (Medições antigas de ~9,67s ou 10,1s em
+  documentos datados referem-se a versões anteriores.)
 
 Nos vídeos gerados por Gemini ou Flow, `MontagemFlowWorker` executa antes da
 sobreposição final uma análise visual via `AnaliseVideoProduto`, comparando a

@@ -5,7 +5,7 @@ No Painel, use **Storyboard · Imagem: … → Vídeo: …** para escolher uma d
 A primeira etapa recebe as fotos reais aprovadas e gera **uma única imagem vertical 2×3**, contendo os seis painéis no mesmo arquivo. O app baixa a imagem, valida o formato e salva uma cópia privada por versão com SHA-256. A segunda etapa recebe somente essa imagem:
 
 - **Vídeo no Gemini:** um pedido de vídeo único, com os seis painéis em sequência e voz pt-BR.
-- **Vídeo no Flow:** três pedidos separados de 6 segundos: gancho (painéis 1–2), detalhe (3–5) e fechamento (6). Os três usam a mesma imagem salva, sem gerar outro storyboard. A montagem une os trechos em um vídeo final de 10 segundos e aplica a narração uma vez.
+- **Vídeo no Flow:** três pedidos separados de 6 segundos: gancho (painéis 1–2), detalhe (3–5) e fechamento (6). Os três usam a mesma imagem salva, sem gerar outro storyboard. A montagem une os trechos em um vídeo final de **11 a 12 segundos** (alvos determinísticos de `11,1s` a `11,9s` em `DuracaoVideo`; em versões até 29/11 era 10s) e aplica a narração uma vez.
 
 O Flow Comercial também usa esse fluxo de uma imagem e três trechos. Flow Clássico continua usando duas ou três cenas a partir das fotos reais. Pacotes antigos já preparados conservam seus prompts e recibos, inclusive os que pediam um único vídeo no Flow; o novo formato vale para novas preparações.
 

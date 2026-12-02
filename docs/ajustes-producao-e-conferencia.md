@@ -1,5 +1,7 @@
 # Produção e conferência — ajustes de 21/11/2026
 
+> **Registro datado de `21/11/2026`.** Várias regras abaixo evoluíram posteriormente: hoje a exportação final padroniza **11 a 12 segundos** (`DuracaoVideo`), há **Storyboard 2×3**, **auditoria Groq Whisper**, **Farmação**, **Postagem em Massa** e **Room v10**. Consulte o **[`README.md`](../README.md)**, **[`STACK.md`](../STACK.md)** e **[`ARQUITETURA.md`](../ARQUITETURA.md)** para o estado atual.
+
 ## Duração e locução
 
 A quantidade de palavras deixou de ser um bloqueio de produção. O MP4 final tem
@@ -42,7 +44,7 @@ Esse modo exige a macro padrão atual, com o ponto de parada explícito.
 
 O painel recebe URLs pelo botão **Colar link de um produto**, usando a mesma fila
 do compartilhamento. Links ficam **EM ESPERA** até **Começar** no item ou
-**Começar todos em espera**, que produz o lote em sequência até cada MP4 final.
+**Começar todas as filas**, que produz o lote em sequência até cada MP4 final.
 Na conferência há botões para abrir o anúncio, copiar título,
 link, roteiro, legenda e todos os dados; os textos principais também são selecionáveis.
 

@@ -15,6 +15,10 @@ Os textos integrais estão empacotados em `app/src/main/assets/licencas/`.
 A licença do pacote Kokoro também é extraída nos assets pelo script.
 As licenças do modelo não substituem as do runtime ou dos dados de pronúncia.
 
+**Atualização de `02/12/2026`:**
+- **Proteção contra OOM (`Narrador.ehDispositivoMemoriaRestrita`):** aparelhos com RAM total `<= 3,1 GB` (como Galaxy A20) ou que lancem `OutOfMemoryError` alternam automaticamente para o TTS PT-BR offline nativo do Android (`TextToSpeech.synthesizeToFile`).
+- **Auditoria de voz Gemini (`GroqWhisper`):** quando um clipe Gemini traz voz própria, o áudio é transcrito via `whisper-large-v3-turbo`; em caso de reprovação ou indisponibilidade da auditoria, o app aplica automaticamente a voz offline (Kokoro/Android) sem gerar outro vídeo. Veja [`STACK.md`](../STACK.md).
+
 ## Ensaios
 
 JVM: VozNarracaoTest cobre identificadores, alternância, modo emocional,

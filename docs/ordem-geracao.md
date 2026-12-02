@@ -98,19 +98,29 @@ pela resposta observada no Google. Cada conta Gemini possui espera própria em
 `CotaGemini`. Falhas na etapa de montagem (`MontagemFlowWorker`) devolvem o item
 para `AGUARDANDO_FLOW`, sem registrar cota ou falta de créditos.
 
-- **Gemini:** solicita um clipe de 10s em 9:16; na importação automática exige
+- **Storyboard 2×3 (`storyboard`):** gera 1 imagem vertical 2×3 (Gemini ou Flow) e
+  anima com o gerador de vídeo escolhido (1 clipe no Gemini ou 3 trechos de 6s no Flow).
+  Não participa do fallback automático entre motores. Veja [Storyboard combinado](storyboard-combinado.md).
+- **Gemini (`gemini`):** solicita um clipe de 10s em 9:16; na importação automática exige
   proporção 9:16 e duração válida (`> 0`), sem exigir exatamente 10s.
-- **Google Flow:** solicita duas cenas de 6s em 9:16; na importação automática
+- **Google Flow (`flow`):** solicita cenas de 6s em 9:16; na importação automática
   aceita clipes de 5,5–8,5s por cena.
-- **Montagem local:** renderiza a partir de 1 a 3 fotos reais do produto com
-  motion design, voz e legendas.
+- **Local + voz Gemini (`local_gemini`):** aproveita a voz do Gemini auditada via Groq
+  Whisper sobre as fotos reais; se o clipe visual do Gemini passar na IA, pode ser
+  preservado como versão extra para conferência.
+- **Montagem local (`local`):** renderiza a partir de 1 a 3 fotos reais do produto com
+  motion design, voz offline Kokoro/Android, legendas ASS e trilha CC0.
+- **Complexidade visual alta (`ComplexidadeVisual.ALTA`):** quando habilitado no modo
+  Padrão, produtos com muitas peças, botões/visores ou estampas densas pulam Flow/Gemini
+  e vão direto para montagem local (`local_gemini` → `local`).
 
-Nos caminhos Gemini e Flow, a montagem final expande a duração para preservar a
-locução natural completa (mínimo de 10s e alvo mínimo de 10,1s), realiza
-análise visual das cenas (`AnaliseVideoProduto`). A primeira reprovação corrige
-o prompt e gera novamente no mesmo motor; a segunda reprovação usa montagem
-local. Análise indisponível pausa e preserva o clipe. O app incorpora a foto real no MP4 antes de
-encaminhar para a conferência humana (`PRONTO`).
+Em todos os caminhos, novas montagens finalizam em **1080×1920 @ 30fps** com duração
+validada entre **11 e 12 segundos** (alvos determinísticos de `11,1s` a `11,9s` em
+`DuracaoVideo`), preservando a locução completa (ajuste moderado até 15%, sem corte de
+palavras). Nos caminhos remotos, `AnaliseVideoProduto` revisa quadros em 15%, 50% e 85%:
+a primeira reprovação corrige o prompt e gera novamente no mesmo motor; a segunda
+reprovação usa montagem local (quando permitido). Análise indisponível pausa e preserva
+o clipe. Capa e foto real seguem a configuração do painel antes de encaminhar para `PRONTO`.
 
 Pacotes com `correcoes_visuais` preservam a segunda tentativa ao mudar a ordem
 geral. Falha confirmada dessa segunda rodada segue diretamente para local; envio

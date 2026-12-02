@@ -35,25 +35,28 @@ Hipótese a medir em publicações futuras: retenção inicial, conclusão, cliq
 produto e vendas por vídeo. A pesquisa não prova aumento de alcance; comparar
 resultados exige dados da conta e produtos equivalentes.
 
-## Biblioteca incluída
+## Biblioteca incluída (10 faixas CC0-1.0)
 
-Cinco instrumentais de **AERIS MUSIC**, declarados CC0 pelo próprio autor no
-[repositório de origem](https://github.com/farmmer938-lgtm/aeris-cc0-music),
-revisão `51ab767ca32558ae5686344fc3b29c7a4498b145`:
+O catálogo em `app/src/main/assets/musicas/catalogo.json` inclui **10 instrumentais CC0-1.0** (5 composições originais sintetizadas no repositório + 5 faixas de **AERIS MUSIC** da revisão `51ab767ca32558ae5686344fc3b29c7a4498b145` do [repositório de origem](https://github.com/farmmer938-lgtm/aeris-cc0-music)):
 
-| Faixa | Perfil declarado pelo autor |
-| --- | --- |
-| Evergreen (Open Road) | Leve e positiva |
-| Horizon Monolith | Clara e animada |
-| Afterglow Vast | Relaxada e quente |
-| Quiet Room | Ambiente e calma |
-| Bedroom Window (Outlands) | Lo-fi e calma |
+| Faixa | Origem | Perfil / Clima |
+| --- | --- | --- |
+| `upbeat-pop-groove` | Loopa / FabricaAfiliados (original) | Pop tropical house animado (122 BPM) |
+| `funky-shop-bounce` | Loopa / FabricaAfiliados (original) | Nu-disco funky (118 BPM · gancho curioso) |
+| `energy-drop-promo` | Loopa / FabricaAfiliados (original) | Future-house comercial vibrante (126 BPM) |
+| `bright-tech-pulse` | Loopa / FabricaAfiliados (original) | Tech-pop limpo e preciso (120 BPM · detalhes) |
+| `happy-cta-spark` | Loopa / FabricaAfiliados (original) | Feel-good pop comercial (124 BPM · conclusão/CTA) |
+| `evergreen-open-road` | AERIS MUSIC | Leve e positiva |
+| `horizon-monolith` | AERIS MUSIC | Clara e animada |
+| `afterglow-vast` | AERIS MUSIC | Relaxada e quente |
+| `quiet-room` | AERIS MUSIC | Ambiente e calma |
+| `bedroom-window-outlands` | AERIS MUSIC | Lo-fi e calma |
 
 A [CC0](https://creativecommons.org/publicdomain/zero/1.0/) permite copiar,
 adaptar e usar comercialmente sem atribuição obrigatória. O app guarda a licença
 e um catálogo com origem, revisão, alterações e SHA-256 em
-`app/src/main/assets/musicas/`. Foram extraídos trechos de até 28s a partir de
-3s, convertidos a MP3 estéreo/96 kbps; não há voz prevista no catálogo do autor.
+`app/src/main/assets/musicas/`. As faixas originais estão em MP3 estéreo 44,1 kHz / 128 kbps em loop sem emendas; as faixas AERIS são trechos de até 28s a partir de
+3s em MP3 estéreo 44,1 kHz / 96 kbps. Não há voz prevista nas trilhas.
 Essas faixas são incorporadas ao MP4 pelo app; sua presença no catálogo nativo
 da Shopee não foi verificada. Licença não garante ausência de reivindicação
 automatizada da plataforma; os comprovantes permitem verificar a procedência.

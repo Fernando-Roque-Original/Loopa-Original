@@ -1,26 +1,27 @@
 # Google Flow automático no celular
 
-Documentação revisada em **21/11/2026**. O executor opera a interface nativa do
+Documentação revisada em **02/12/2026**. O executor opera a interface nativa do
 app Google Flow (`com.google.android.apps.labs.whisk`), sem API do Flow nem API
-de postagem da Shopee. A geração de roteiro e as análises visuais mantêm o
-provedor de IA configurado no assistente inicial. Veja a
-[meta do Flow autônomo](meta-flow-autonomo.md), o registro datado de
-[homologação inicial](homologacao-flow-autonomo.md) e os
-[ajustes atuais](ajustes-producao-e-conferencia.md).
+de postagem da Shopee. A geração de roteiro e as análises visuais mantêm os
+provedores de IA configurados. Veja também [Storyboard combinado](storyboard-combinado.md),
+[Comerciais Ofertas Absurdas](comerciais-ofertas-absurdas.md), [`STACK.md`](../STACK.md)
+e os registros históricos de [meta](meta-flow-autonomo.md) e
+[homologação inicial](homologacao-flow-autonomo.md).
 
 ## Uso
 
 1. Deixe o app oficial Google Flow instalado e conectado à sua conta. Ative a
-   acessibilidade da Fábrica e conceda as permissões solicitadas no setup.
-2. No painel (`PainelActivity`), configure **Ordem** colocando **Flow** na
-   posição desejada entre Gemini, Flow e Montagem local.
-3. Na Shopee, compartilhe um anúncio com **Fábrica Shopee Autônoma** ou cole o
+   acessibilidade do Loopa e conceda as permissões solicitadas no setup.
+2. No painel (`PainelActivity`), configure **Ordem** (ou ative o modo
+   **Storyboard 2×3** combinando Flow/Gemini para imagem e vídeo).
+3. Na Shopee, compartilhe um anúncio com o app, toque na bolha `+ Loopa` ou cole o
    link em **Colar link de um produto**.
 4. Deixe o celular desbloqueado. Após preparar os dados e o roteiro, o app abre
-   o Flow a frio, cria os projetos por cena, anexa a foto exata, preenche os
-   prompts e gera duas cenas. Ele confere `9:16`/`x1`, baixa os resultados,
-   valida os clipes, realiza análise visual e monta com voz, legendas e foto
-   real incorporada.
+   o Flow a frio, cria os projetos por cena, anexa a foto exata (ou a imagem 2×3
+   do Storyboard), preenche os prompts e gera **2 cenas de 6s** no Flow Clássico
+   ou **3 trechos de 6s** (gancho, detalhe, fechamento) no Storyboard/Flow Comercial.
+   Ele confirma `9:16`/`x1`, baixa os resultados, valida os clipes, realiza análise
+   visual e monta com voz offline, legendas, trilha CC0 e capa/foto real configuradas.
 5. Acompanhe na fila pelo botão **Gerar / acompanhar vídeo (Flow)** (ou **Abrir
    geração do vídeo** pela conferência). O vídeo pronto aparece para aprovação em
    **Conferir e aprovar vídeo**. Assista antes de aprovar.
@@ -48,34 +49,39 @@ macro da Shopee ou modificar os registros do usuário.
 
 A sessão fica no armazenamento privado (`sessao-auto.json`), separada do pacote
 versionado (`pacote.json`). Cada cena tem projeto estável:
-`FAB{id}-{versaoEmBase36}-C{cena}`. A intenção de Gerar é persistida
-(`ENVIO_ARMADO`) antes do toque. Após interrupção, a acessibilidade retoma o
-projeto existente e observa o resultado; nunca envia outro pedido por falta de
-recibo. Projetos antigos são buscados na lista; a retomada de um envio não cria
-projeto novo.
+`FAB{id}-{versaoEmBase36}-C{cena}` (e `-IMG` para a imagem do Storyboard). A intenção
+de Gerar é persistida (`ENVIO_ARMADO`) antes do toque. Após interrupção, a acessibilidade
+retoma o projeto existente e observa o resultado; nunca envia outro pedido por falta de
+recibo. Projetos antigos são buscados na lista (retornando ao topo antes de procurar);
+a retomada de um envio não cria projeto novo.
 
 O Flow é aberto no modo **Animar** da referência correta. O seletor de modelo
 (`ControlesFlow.seletorModelo`) aceita tanto rótulos **Veo** (como `Veo 3.1 -
 Lite`) quanto **Animar / Animate** com multiplicador (`x1`..`x4`), e confirma
-**9:16** e **x1**. O prompt pede 6 segundos por cena; a validação automática
-aceita **5,5–8,5s** por clipe, pois o modelo pode entregar ~8s mesmo com pedido
-de 6s. O download usa `720p\nTamanho original`.
+**9:16** e **x1** verificando pós-condições. A mensagem "a geração vai usar 0
+créditos" é aceita normalmente (não é confundida com saldo esgotado). O prompt pede
+6 segundos por cena; a validação automática aceita **5,5–8,5s** por clipe. O download
+usa `720p\nTamanho original`.
 
 Na montagem final (`MontagemFlowWorker` e `VideoRenderEngine`):
 
-- A duração acompanha a narração natural completa, com mínimo de 10s e alvo
-  mínimo de **10,1s**, expandindo automaticamente quando a locução é maior.
+- A duração final validada fica entre **11 e 12 segundos** (alvos determinísticos de
+  `11,1s` a `11,9s` em `DuracaoVideo`, alinhados a 30 fps), preservando a locução
+  completa com ajuste moderado de ritmo (até 15%) e sem cortar palavras.
 - `AnaliseVideoProduto` compara a foto de referência com quadros em 15%, 50% e
-  85%; em caso de reprovação ou indisponibilidade da análise, o material gerado
-  é substituído pela montagem local com fotos reais do anúncio.
-- A foto real do produto é incorporada ao MP4 no canto superior esquerdo antes de
-  entrar em `PRONTO`.
+  85%; a 1ª reprovação corrige o prompt e tenta novamente no mesmo motor; a 2ª
+  reprovação aciona montagem local (quando permitido); análise indisponível pausa
+  preservando o clipe.
+- Capa e foto real do produto são aplicadas conforme configuração do painel antes
+  de entrar em `PRONTO`.
 
 Uma falha explicitamente reembolsada permite uma tentativa extra automática em
-projeto `-T2`, mantendo o recibo anterior (`falhas`). Duas falhas param a sessão;
-conforme a **Ordem** configurada, `OrdemGeracao.alternar` pode então avançar
-para o próximo método disponível. Mensagens incertas, login/permissões ausentes,
-interface diferente ou download ambíguo preservam o estado e exibem o erro.
+projeto `-T2`, mantendo o recibo anterior (`falhas`). Avisos de **atividade incomum /
+muitas solicitações** registram pausa persistente do Flow (`RecusaFlow`) respeitando
+o prazo informado (+1 min) ou 30 min locais, sem acionar rodízio de contas por esse
+motivo. Duas falhas param a sessão; conforme a **Ordem** configurada, `OrdemGeracao.alternar`
+pode então avançar para o próximo método disponível. Mensagens incertas, login/permissões
+ausentes, interface diferente ou download ambíguo preservam o estado e exibem o erro.
 
 **Iniciar ou retomar geração automática** em `FlowActivity` alinha pendências
 elegíveis (incluindo sessões com erro) à preferência atual do painel via

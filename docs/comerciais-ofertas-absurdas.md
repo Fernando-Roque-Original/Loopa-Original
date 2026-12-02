@@ -1,6 +1,8 @@
+> **Atualização de 02/12/2026:** a exportação local agora padroniza a duração final entre **11 e 12 segundos** (alvos de `11,1s` a `11,9s` em `DuracaoVideo`, alinhados a 30 fps), ajustando cenas, fechamento e fade ao alvo. O restante das regras de direção POV, capa, roupas e pausas abaixo permanece válido.
+
 # Comerciais Ofertas Absurdas — 29/11/2026
 
-A produção passa a usar POV de câmera na mão, mãos apresentando o produto e cortes entre referências compatíveis. O primeiro quadro mostra o produto; não há introdução preta. As fases são gancho (0–1,5s), desenvolvimento (1,5–7s) e fechamento (7–10s). Os prompts continuam pedindo 9:16, fotorrealismo e 30fps. A exportação local normaliza 1080×1920/30fps e 10s; o gerador remoto pode retornar outra duração, que é ajustada na montagem.
+A produção passa a usar POV de câmera na mão, mãos apresentando o produto e cortes entre referências compatíveis. O primeiro quadro mostra o produto; não há introdução preta. As fases são gancho (0–1,5s), desenvolvimento (1,5–7s) e fechamento (7–10s). Os prompts continuam pedindo 9:16, fotorrealismo e 30fps. A exportação local normaliza 1080×1920/30fps e 10s (ampliado para 11–12s em `DuracaoVideo` a partir de 01/12/2026); o gerador remoto pode retornar outra duração, que é ajustada na montagem.
 
 Nenhum nível permite macro, zoom de textura, fibras/tramas ampliadas ou lados ocultos inventados. Fiel mantém a silhueta completa; Equilibrado e Criativo admitem aproximações moderadas e planos médios reconhecíveis. O ritmo vem das mãos, câmera e cortes. Funcionamento, elasticidade e resultados não podem ser inferidos de uma foto. As fotos úteis recebem papéis distintos (abertura, desenvolvimento e fechamento); isso orienta o modelo, sem garantir que ele obedecerá todas as referências.
 
