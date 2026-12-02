@@ -3,7 +3,7 @@
 > Registro histórico datado de **19/11/2026**. As contagens de testes (`54`
 > unitários), durações de `9,67 s` e o gatilho externo `iniciar_teste_completo`
 > abaixo pertencem àquela revisão: hoje a macro padrão tem 19 passos, a montagem
-> mínima é de 10 s (alvo 10,1 s) e o teste completo é iniciado pelo botão interno
+> atual varia entre 11 e 12 s e o teste completo é iniciado pelo botão interno
 > do painel. Veja [o README](../README.md) e [o guia de testes](testes.md).
 
 Ambiente verificado: Redmi Note 8, Android 13, USB `1242de28`, app

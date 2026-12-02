@@ -4,6 +4,34 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConformidadeProdutoTest {
+    @Test fun dimensoesNarradasNaoSaoPrecosMasMoedaEPromocaoContinuamBloqueadas() {
+        val medidas = listOf("Cada uma mede 45 por 70 centímetros.", "Toalha 70 por 140 cm",
+            "Toalha 75 x 1,50 m", "Caixa 30 por 20 por 15 centímetros",
+            "Tapete 1,50 m por 2,00 metros", "Quadro 20 × 30 cm", "Toalha 45cmX70cm")
+        for (texto in medidas) {
+            assertFalse(texto, SanitizadorComercial.contem(texto))
+            assertTrue(texto, SanitizadorComercial.ocorrencias(texto).isEmpty())
+            assertEquals(texto.trimEnd('.'), SanitizadorComercial.limpar(texto))
+        }
+        for (texto in listOf("Toalha por 70", "Toalha por 70 reais", "45 por 70 reais",
+            "70 por 140 cm por 19.90", "70 por 140 cm, R$ 20", "70 por 140 cm com 20% OFF",
+            "70 por 140 cm em 3x de 10", "70 por 140 cm barato", "70 por 140 cm cashback")) {
+            assertTrue(texto, SanitizadorComercial.contem(texto))
+            assertFalse(texto, SanitizadorComercial.ocorrencias(texto).isEmpty())
+        }
+        assertEquals("Toalha 45 por 70 centímetros", SanitizadorComercial.nomeSeguro("Toalha 45 por 70 centímetros"))
+        assertTrue(EspecificacoesProduto.extrair("Medidas: 45 por 70 cm.").contains("45 por 70 cm"))
+    }
+
+    @Test fun falaDeToalhasComMedidasPassaValidacaoCompletaSemTrocarProvedor() {
+        val cenas = listOf(CenaNarracao("4 unidades de toalha de rosto pra dividir a semana."),
+            CenaNarracao("Cada uma mede 45 por 70 centímetros."), CenaNarracao("Clica no carrinho."))
+        val fala = cenas.joinToString(" ") { it.texto }
+        RegrasUgc.validarGerado(ConteudoUgc(fala,
+            "4 unidades de toalha de rosto, 45 por 70 cm, pro banheiro. #toalhas #banheiro #organizacao",
+            "Show the same reference product.", cenas = cenas), "Kit 4 Toalhas de Rosto")
+    }
+
     @Test fun bloqueiaPromocaoEmTodasAsSaidasSemConfundirMedidas() {
         listOf("R$ 20", "dez reais", "20% OFF", "vinte por cento de desconto", "ganhe vinte por cento", "cupom ABC",
             "oferta relâmpago", "promoção imperdível", "barato", "3x de 10", "por 19.90", "cashback").forEach {

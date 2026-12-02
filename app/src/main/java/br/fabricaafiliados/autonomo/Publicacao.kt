@@ -150,7 +150,7 @@ internal object Publicacao {
             val prepararSomente = semPublicar || (!localSemConferencia && Configuracoes.pararAntesPublicar(c))
             val manual = (!localSemConferencia && item.confirmacaoManual) || prepararSomente
             try {
-                GaleriaHelper.isolarParaPostagem(c, item.videoUri)
+                GaleriaHelper.garantirAlvoIsoladoParaPublicacao(c, item.videoUri, db)
             } catch (e: IllegalStateException) {
                 devolver(dao, postagemId, e.message ?: "Falha ao isolar o vídeo.", agora)
                 return Resultado.FALHOU

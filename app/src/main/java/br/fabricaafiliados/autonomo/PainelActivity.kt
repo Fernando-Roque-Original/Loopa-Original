@@ -18,6 +18,7 @@ import android.view.Gravity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
@@ -490,8 +491,21 @@ class PainelActivity : Tela() {
 
         val cardFarmacao = raiz.card()
         cardFarmacao.tituloSecao("🌱 Farmação")
-        cardFarmacao.textoMuted("Busque os melhores produtos pela API Shopee ou pelas listas do modo noturno. Escolha só separar ou também gerar vídeos, com limites por bateria, tempo, quantidade total e por tipo.")
-        cardFarmacao.botaoPrimario("🌱 Configurar e acompanhar Farmação") {
+        cardFarmacao.textoMuted("Busque os melhores produtos pela API Shopee ou pelas listas do modo noturno. Use o popup para ativar ou parar a qualquer momento — o que já estiver separado vai direto para você preparar na fila.")
+        cardFarmacao.botaoPrimario("🌱 Ativar / Parar Farmação (Popup)") {
+            abrirPopupFarmacao()
+        }
+        cardFarmacao.botaoSecundario("🪟 Mostrar / ocultar popup flutuante na tela") {
+            if (PopupFarmacaoOverlay.estaVisivel()) {
+                PopupFarmacaoOverlay.ocultar()
+                aviso("Popup flutuante da Farmação ocultado.")
+            } else if (PopupFarmacaoOverlay.mostrar(this)) {
+                aviso("Popup flutuante da Farmação exibido na tela.")
+            } else {
+                aviso("Ative o Modo Trabalho ou a permissão de sobreposição para exibir o popup flutuante.")
+            }
+        }
+        cardFarmacao.botaoSecundario("⚙️ Configurar limites e acompanhar Farmação") {
             startActivity(Intent(this, FarmacaoActivity::class.java))
         }
 
@@ -538,7 +552,7 @@ class PainelActivity : Tela() {
             abrirImportacaoLoja()
         }
         caminhoProduto(cardRadar, "🔗", "Colar link de um produto", "Copiou um link da Shopee? Cole aqui e pronto.") { colarLinkProduto() }
-        caminhoProduto(cardRadar, "📤", "Compartilhar pela Shopee", "No anúncio, toque em Compartilhar e escolha Loopa. Toque para abrir a Shopee.") {
+        caminhoProduto(cardRadar, "📤", "Compartilhar pela Shopee", "No anúncio, toque em Compartilhar e escolha Loopa. Acumula na fila sem sair da Shopee.") {
             val abrir = packageManager.getLaunchIntentForPackage(MacroPadraoShopee.PACOTE_SHOPEE)
             if (abrir != null) startActivity(abrir) else aviso("Instale o app da Shopee para compartilhar produtos.")
         }
@@ -551,7 +565,7 @@ class PainelActivity : Tela() {
             "Toque no ícone de Compartilhar do anúncio.",
             "Escolha 'Loopa' na lista.",
         ))
-        cardGuia.textoMuted("Compartilhe ou cole o anúncio. Ele aguardará você tocar em Começar. Use Começar todos em espera para produzir um vídeo por vez. Deixe o celular desbloqueado. Confira e aprove o resultado antes do agendamento.")
+        cardGuia.textoMuted("Compartilhe ou cole o anúncio. Ele acumula na fila sem sair da Shopee até você tocar em Começar. Use Começar selecionadas ou Começar todas as filas para produzir um vídeo por vez.")
 
         // CARD 5: Conferência (Vídeos Aguardando Aprovação)
         val cardConferir = raiz.card()
@@ -560,15 +574,20 @@ class PainelActivity : Tela() {
 
         val cardProducao = raiz.card()
         cardProducao.tituloSecao("🏪 Filas de produção por loja")
-        cardProducao.textoMuted("Selecione as lojas e comece várias filas de uma vez. Recomeçar também retoma erros e produções pausadas, preservando pedidos e clipes. O celular produz um vídeo por vez; vídeos concluídos seguem para conferência.")
-        comecarSelecionadas = cardProducao.botaoPrimario("▶ Começar selecionadas (0)") { iniciarFilasSelecionadas(false) }
-        recomecarSelecionadas = cardProducao.botaoSecundario("🔄 Recomeçar selecionadas (0)") { iniciarFilasSelecionadas(true) }
-        comecarTodos = cardProducao.botaoPrimario("▶ Começar todas as lojas em espera") {
+        cardProducao.textoMuted("Selecione as lojas e comece várias filas de uma vez (incluindo itens em espera, pausados da Farmação e falhados), preservando pedidos e clipes. O celular produz um vídeo por vez; vídeos concluídos seguem para conferência.")
+        comecarSelecionadas = cardProducao.botaoPrimario("▶ Começar selecionadas (0)") { iniciarFilasSelecionadas() }
+        recomecarSelecionadas = cardProducao.botaoSecundario("🔄 Recomeçar selecionadas (0)") { iniciarFilasSelecionadas() }
+        comecarTodos = cardProducao.botaoPrimario("▶ Começar todas as filas (0)") {
             if (!exigirModoTrabalho()) return@botaoPrimario
             tarefas.launch {
                 processarCompartilhamentosPendentes()
                 val total = FilaLocal.comecarTodos(this@PainelActivity)
-                aviso(if (total > 0) "$total anúncio(s) na fila. Serão produzidos um por vez." else "Nenhum anúncio aguardando início.")
+                val pendentes = withContext(Dispatchers.IO) { db.dao().paraPreparar().size }
+                aviso(when {
+                    total > 0 -> "$total anúncio(s) iniciados na fila. Serão produzidos um por vez."
+                    pendentes > 0 -> "Fila retomada ($pendentes anúncio(s) em andamento)."
+                    else -> "Nenhum anúncio pendente ou com falha nas filas."
+                })
             }
         }
         filasProducao = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also(cardProducao::addView)
@@ -755,8 +774,10 @@ class PainelActivity : Tela() {
         // Filas de produção por loja e fila de postagem somente com vídeos concluídos.
         tarefas.launch {
             db.dao().fila().collectLatest { itens ->
-                comecarTodos.isEnabled = itens.any { it.estado == Estado.AGUARDANDO_INICIO.name }
-                comecarTodos.text = "▶ Começar todas as lojas em espera (${itens.count { it.estado == Estado.AGUARDANDO_INICIO.name }})"
+                val iniciaveis = itens.count(FilaLocal::podeIniciarNaFila)
+                val pendentesFila = itens.count { it.estado == Estado.PENDENTE.name && !it.farmacaoPausada }
+                comecarTodos.isEnabled = iniciaveis > 0 || pendentesFila > 0
+                comecarTodos.text = "▶ Começar todas as filas (${if (iniciaveis > 0) iniciaveis else pendentesFila})"
                 filasProducao.removeAllViews()
                 fila.removeAllViews()
                 val fuso = ZoneId.of(db.dao().config()?.fuso ?: "America/Bahia")
@@ -903,17 +924,22 @@ class PainelActivity : Tela() {
 
                     if (secao.filaProducao) {
                         val esperando = secao.itens.count { it.estado == Estado.AGUARDANDO_INICIO.name }
-                        val autorizados = secao.itens.count { it.estado == Estado.PENDENTE.name }
-                        corpoGrupo.textoMuted("$esperando em espera · $autorizados autorizados · ${secao.itens.size} no total")
-                        corpoGrupo.botaoPrimario("▶ Começar esta fila ($esperando em espera)") {
-                            if (!exigirModoTrabalho()) return@botaoPrimario
-                            tarefas.launch {
-                                val total = FilaLocal.comecarLoja(this@PainelActivity, secao.lojaId)
-                                aviso("$total produto(s) autorizados nesta fila de produção.")
-                            }
-                        }.isEnabled = esperando > 0
+                        val falhasOuPausados = secao.itens.count {
+                            it.estado != Estado.AGUARDANDO_INICIO.name && FilaLocal.podeIniciarNaFila(it)
+                        }
+                        val iniciaveisLoja = esperando + falhasOuPausados
+                        val autorizados = secao.itens.count { it.estado == Estado.PENDENTE.name && !it.farmacaoPausada }
+                        val resumoLoja = buildString {
+                            append("$esperando em espera")
+                            if (falhasOuPausados > 0) append(" · $falhasOuPausados falha/pausa")
+                            append(" · $autorizados autorizados · ${secao.itens.size} no total")
+                        }
+                        corpoGrupo.textoMuted(resumoLoja)
+                        corpoGrupo.botaoPrimario("▶ Começar esta fila (${if (iniciaveisLoja > 0) iniciaveisLoja else autorizados})") {
+                            executarLote(secao.itens.map { it.id })
+                        }.isEnabled = iniciaveisLoja > 0 || autorizados > 0
                         corpoGrupo.botaoSecundario("🔄 Recomeçar / retomar esta fila") {
-                            executarLote(secao.itens.map { it.id }, retomar = true)
+                            executarLote(secao.itens.map { it.id })
                         }
                     }
 
@@ -1306,23 +1332,92 @@ class PainelActivity : Tela() {
         recomecarSelecionadas.isEnabled = quantidade > 0 && !iniciandoLote
     }
 
-    private fun iniciarFilasSelecionadas(retomar: Boolean) {
+    private fun iniciarFilasSelecionadas() {
         val ids = secoesProducao.filter { it.chave in filasSelecionadas }.flatMap { it.itens }.map { it.id }
-        executarLote(ids, retomar)
+        executarLote(ids)
     }
 
-    private fun executarLote(ids: List<Long>, retomar: Boolean) {
+    private fun executarLote(ids: List<Long>) {
         if (iniciandoLote || ids.isEmpty() || !exigirModoTrabalho()) return
         iniciandoLote = true
         atualizarSelecaoFilas()
         tarefas.launch {
             try {
-                val total = FilaLocal.comecarSelecionadas(this@PainelActivity, ids, retomar)
-                aviso(if (total > 0) "$total produto(s) autorizados. As filas serão produzidas um vídeo por vez."
-                    else if (retomar) "Retomada solicitada. Produções em andamento seguem do ponto salvo."
-                    else "Nenhum produto em espera nas filas selecionadas.")
+                val total = FilaLocal.comecarSelecionadas(this@PainelActivity, ids)
+                val emAndamento = withContext(Dispatchers.IO) {
+                    db.dao().todasPostagens().count {
+                        it.id in ids && !it.farmacaoPausada && it.estado in EM_PRODUCAO
+                    }
+                }
+                aviso(when {
+                    total > 0 -> "$total produto(s) autorizados. As filas serão produzidas um vídeo por vez."
+                    emAndamento > 0 -> "$emAndamento produto(s) selecionado(s) já em produção."
+                    else -> "Nenhum produto elegível para começar nas filas selecionadas. Atualize a seleção."
+                })
             } catch (e: Exception) { aviso("Não foi possível iniciar as filas: ${e.message}") }
             finally { iniciandoLote = false; atualizarSelecaoFilas() }
+        }
+    }
+
+    private fun abrirPopupFarmacao() {
+        tarefas.launch {
+            val resumo = withContext(Dispatchers.IO) {
+                ModoFarmacao.recuperarInterrompida(this@PainelActivity)
+                ModoFarmacao.resumo(this@PainelActivity)
+            }
+            val ativa = ModoFarmacao.ativa(this@PainelActivity)
+            val poolPendente = if (ativa) FarmacaoService.instancia?.tamanhoPoolAtual() ?: 0 else 0
+            val textoPool = if (poolPendente > 0) "\n\n📋 $poolPendente candidato(s) já separado(s) na lista: ao parar, eles serão enviados para você preparar na fila." else ""
+            val acaoPrincipal = if (ativa) "⏹ Parar e mandar lista pra fila" else "▶ Ativar Farmação"
+            val textoOverlay = if (PopupFarmacaoOverlay.estaVisivel()) "🪟 Ocultar popup flutuante" else "🪟 Fixar popup flutuante na tela"
+            AlertDialog.Builder(this@PainelActivity)
+                .setTitle(if (ativa) "🌱 Farmação ATIVA" else "🌱 Farmação PARADA")
+                .setMessage(resumo + textoPool)
+                .setPositiveButton(acaoPrincipal) { _, _ ->
+                    tarefas.launch {
+                        try {
+                            if (ativa) {
+                                val enviados = withContext(Dispatchers.IO) {
+                                    ModoFarmacao.suspender(
+                                        this@PainelActivity,
+                                        "PAUSADA",
+                                        "Parada pelo popup. Produtos separados prontos para preparar.",
+                                    )
+                                }
+                                FarmacaoService.instancia?.stopSelf()
+                                aviso(
+                                    if (enviados > 0) "Farmação parada! $enviados produto(s) separado(s) enviado(s) para preparar na fila."
+                                    else "Farmação parada! Todos os produtos separados estão prontos nas filas por loja.",
+                                )
+                            } else {
+                                val anterior = ModoFarmacao.sessao(this@PainelActivity)
+                                val cfg = anterior?.config ?: ModoFarmacao.configuracao(this@PainelActivity)
+                                val podeRetomar = anterior != null && anterior.estado !in setOf("CONCLUIDA", "ENCERRADA") &&
+                                    cfg.limiteDeExecucao(ModoFarmacao.bateria(this@PainelActivity), anterior.acumuladoMs) == null
+                                withContext(Dispatchers.IO) {
+                                    ModoFarmacao.iniciar(this@PainelActivity, cfg, retomar = podeRetomar)
+                                }
+                                aviso(if (podeRetomar) "Farmação ativada (retomando sessão)." else "Farmação ativada!")
+                            }
+                        } catch (e: Exception) {
+                            aviso(e.message ?: "Não foi possível alterar a Farmação.")
+                        }
+                    }
+                }
+                .setNeutralButton(textoOverlay) { _, _ ->
+                    if (PopupFarmacaoOverlay.estaVisivel()) {
+                        PopupFarmacaoOverlay.ocultar()
+                        aviso("Popup flutuante da Farmação ocultado.")
+                    } else if (PopupFarmacaoOverlay.mostrar(this@PainelActivity)) {
+                        aviso("Popup flutuante da Farmação fixado na tela.")
+                    } else {
+                        aviso("Ative o Modo Trabalho ou a permissão de sobreposição para exibir o popup flutuante.")
+                    }
+                }
+                .setNegativeButton("⚙️ Configurar") { _, _ ->
+                    startActivity(Intent(this@PainelActivity, FarmacaoActivity::class.java))
+                }
+                .show()
         }
     }
 
@@ -2386,10 +2481,23 @@ class PainelActivity : Tela() {
 
     companion object {
         private val FORMATAR = DateTimeFormatter.ofPattern("dd/MM HH:mm")
+        private val filaCompartilhamentoMutex = kotlinx.coroutines.sync.Mutex()
         private val EM_PRODUCAO = setOf(
             Estado.PREPARANDO.name, Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name,
             Estado.IMPORTANDO_VIDEO.name, Estado.EXECUTANDO.name,
         )
+
+        /**
+         * Consome todos os itens pendentes na fila de compartilhamento em segundo plano,
+         * acumulando-os no banco em AGUARDANDO_INICIO sem abrir a tela do aplicativo.
+         */
+        suspend fun processarCompartilhamentosEmSegundoPlano(context: Context): Int = withContext(Dispatchers.IO) {
+            var adicionados = 0
+            while (FilaCompartilhamento.tamanho(context) > 0) {
+                if (processarFilaCompartilhamentoSincrono(context) != null) adicionados++
+            }
+            adicionados
+        }
 
         /**
          * Consome um item pendente da `share_queue`, valida a URL Shopee,
@@ -2404,36 +2512,38 @@ class PainelActivity : Tela() {
             reiniciarSeExistir: Boolean = false,
             imagensPreExtraidas: String? = null,
         ): PostagemAgendada? = withContext(Dispatchers.IO) {
-            val pendente = FilaCompartilhamento.retirar(context) ?: return@withContext null
-            val url = pendente.url
-            val titulo = pendente.titulo
+            filaCompartilhamentoMutex.withLock {
+                val pendente = FilaCompartilhamento.retirar(context) ?: return@withLock null
+                val url = pendente.url
+                val titulo = pendente.titulo
 
-            FabricaLog.i("ShopeeShare", "Processando fila de compartilhamento: $url (${FilaCompartilhamento.tamanho(context)} restantes)")
+                FabricaLog.i("ShopeeShare", "Processando fila de compartilhamento: $url (${FilaCompartilhamento.tamanho(context)} restantes)")
 
-            val origem = LinkShopee.doTexto(url)
-            if (origem == null) {
-                FabricaLog.w("ShopeeShare", "URL inválida na fila, descartada: $url")
-                return@withContext null
-            }
+                val origem = LinkShopee.doTexto(url)
+                if (origem == null) {
+                    FabricaLog.w("ShopeeShare", "URL inválida na fila, descartada: $url")
+                    return@withLock null
+                }
 
-            try {
-                val db = FabricaDb.obter(context)
-                val item = db.receber(origem.toString(), titulo, aguardarInicio = !reiniciarSeExistir)
-                if (!imagensPreExtraidas.isNullOrBlank() && imagensPreExtraidas != "[]") {
-                    db.dao().produto(item.produtoId)?.let { prodAtual ->
-                        if (prodAtual.imagens.isBlank() || prodAtual.imagens == "[]") {
-                            db.dao().atualizarProduto(prodAtual.copy(imagens = imagensPreExtraidas))
+                try {
+                    val db = FabricaDb.obter(context)
+                    val item = db.receber(origem.toString(), titulo, aguardarInicio = !reiniciarSeExistir)
+                    if (!imagensPreExtraidas.isNullOrBlank() && imagensPreExtraidas != "[]") {
+                        db.dao().produto(item.produtoId)?.let { prodAtual ->
+                            if (prodAtual.imagens.isBlank() || prodAtual.imagens == "[]") {
+                                db.dao().atualizarProduto(prodAtual.copy(imagens = imagensPreExtraidas))
+                            }
                         }
                     }
+                    if (reiniciarSeExistir && item.estado != Estado.PENDENTE.name) {
+                        db.dao().reiniciarParaTeste(item.id, "Reiniciado para Teste Completo.", System.currentTimeMillis())
+                    }
+                    if (reiniciarSeExistir) FilaLocal.preparar(context, item.id, substituir = true)
+                    db.dao().postagem(item.id) ?: item
+                } catch (e: Exception) {
+                    FilaCompartilhamento.devolver(context, pendente)
+                    throw e
                 }
-                if (reiniciarSeExistir && item.estado != Estado.PENDENTE.name) {
-                    db.dao().reiniciarParaTeste(item.id, "Reiniciado para Teste Completo.", System.currentTimeMillis())
-                }
-                if (reiniciarSeExistir) FilaLocal.preparar(context, item.id, substituir = true)
-                db.dao().postagem(item.id) ?: item
-            } catch (e: Exception) {
-                FilaCompartilhamento.devolver(context, pendente)
-                throw e
             }
         }
     }

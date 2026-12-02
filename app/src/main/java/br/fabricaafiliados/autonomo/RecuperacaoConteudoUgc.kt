@@ -81,7 +81,9 @@ internal object RecuperacaoConteudoUgc {
                     correcao = diagnostico(resposta, e)
                 }
                 anterior = resposta
-                FabricaLog.w("ConteudoUgc", "${fonte.nome}: correção automática $total/$MAX_TENTATIVAS (${ultimoErro?.message}).")
+                // Campos/termos do diagnóstico permitem distinguir preço real de
+                // falso positivo sem despejar o JSON inteiro nos logs.
+                FabricaLog.w("ConteudoUgc", "${fonte.nome}: correção automática $total/$MAX_TENTATIVAS (${correcao.orEmpty().take(1200)}).")
             }
         }
         throw IllegalStateException("Não foi possível corrigir o conteúdo após $total tentativa(s). ${ultimoErro?.message.orEmpty()}", ultimoErro)

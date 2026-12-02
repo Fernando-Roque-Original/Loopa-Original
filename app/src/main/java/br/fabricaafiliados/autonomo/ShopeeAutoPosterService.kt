@@ -173,6 +173,7 @@ class ShopeeAutoPosterService : AccessibilityService() {
         popupTrabalho?.ocultar()
         popupTrabalho = null
         bolhaShopee.ocultar()
+        PopupFarmacaoOverlay.ocultar()
         popupExternoAtivo = false
         if (desbloqueioRegistrado) {
             unregisterReceiver(desbloqueioReceiver)
@@ -1473,9 +1474,14 @@ class ShopeeAutoPosterService : AccessibilityService() {
     internal suspend fun capturarTelaBitmap(ocultarOverlay: Boolean = true): Bitmap? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         return capturaMutex.withLock {
-            val ocultou = ocultarOverlay && popupTrabalho?.estaVisivel() == true
+            val ocultouTrabalho = ocultarOverlay && popupTrabalho?.estaVisivel() == true
+            val ocultouFarmacao = ocultarOverlay && PopupFarmacaoOverlay.estaVisivel()
+            val ocultou = ocultouTrabalho || ocultouFarmacao
             if (ocultou) {
-                withContext(Dispatchers.Main) { popupTrabalho?.definirOcultoTemporariamente(true) }
+                withContext(Dispatchers.Main) {
+                    if (ocultouTrabalho) popupTrabalho?.definirOcultoTemporariamente(true)
+                    if (ocultouFarmacao) PopupFarmacaoOverlay.definirOcultoTemporariamente(true)
+                }
                 delay(120L)
             }
             try {
@@ -1492,7 +1498,8 @@ class ShopeeAutoPosterService : AccessibilityService() {
             } finally {
                 if (ocultou) {
                     withContext(NonCancellable + Dispatchers.Main) {
-                        popupTrabalho?.definirOcultoTemporariamente(false)
+                        if (ocultouTrabalho) popupTrabalho?.definirOcultoTemporariamente(false)
+                        if (ocultouFarmacao) PopupFarmacaoOverlay.definirOcultoTemporariamente(false)
                     }
                 }
             }
@@ -1853,6 +1860,14 @@ class ShopeeAutoPosterService : AccessibilityService() {
                                 FabricaLog.w("ShopeeAutoPoster", "Macro falhou antes de publicar: ${erro.message}. Repetindo uma vez.")
                                 atualizarPopupTrabalho("Reiniciando a postagem do mesmo produto (2/2)…")
                                 salvarScreenshotFalha("macro_primeira_tentativa")
+                                val uriAlvo = vars["VIDEO"] ?: vars["video"]
+                                if (!uriAlvo.isNullOrBlank()) {
+                                    runCatching {
+                                        GaleriaHelper.garantirAlvoIsoladoParaPublicacao(this@ShopeeAutoPosterService, uriAlvo)
+                                    }.onFailure {
+                                        FabricaLog.w("ShopeeAutoPoster", "Falha ao re-isolar galeria antes da tentativa 2: ${it.message}")
+                                    }
+                                }
                             },
                         ) { engine.reproduzir(macro, passos, vars) }
                     } catch (e: kotlinx.coroutines.TimeoutCancellationException) {

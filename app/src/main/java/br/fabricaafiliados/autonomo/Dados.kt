@@ -268,8 +268,8 @@ interface FabricaDao {
     suspend fun proximaProducaoPorComissao(): PostagemAgendada?
     @Query("UPDATE PostagemAgendada SET estado='PENDENTE', farmacaoManual=1, farmacaoPausada=0, detalhe='Na fila para começar.', atualizadoEm=:agora WHERE id=:id AND estado='AGUARDANDO_INICIO'")
     suspend fun autorizarInicio(id: Long, agora: Long): Int
-    @Query("UPDATE PostagemAgendada SET farmacaoManual=1 WHERE id=:id AND farmacaoSessao IS NOT NULL AND farmacaoPausada=0 AND estado IN ('PENDENTE','PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW')")
-    suspend fun autorizarProducaoManual(id: Long): Int
+    @Query("UPDATE PostagemAgendada SET farmacaoManual=1, farmacaoPausada=0, atualizadoEm=:agora WHERE id=:id AND farmacaoSessao IS NOT NULL AND farmacaoManual=0 AND farmacaoPausada=0 AND estado IN ('PENDENTE','PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW','IMPORTANDO_VIDEO')")
+    suspend fun autorizarProducaoManual(id: Long, agora: Long = System.currentTimeMillis()): Int
     @Query("UPDATE PostagemAgendada SET estado='PENDENTE', farmacaoManual=1, farmacaoPausada=0, detalhe='Na fila para começar.', atualizadoEm=:agora WHERE estado='AGUARDANDO_INICIO'")
     suspend fun autorizarTodos(agora: Long): Int
     /** Autoriza somente a fila desta loja; nulo representa produtos sem loja identificada. */
@@ -282,7 +282,7 @@ interface FabricaDao {
     @Query("""UPDATE PostagemAgendada SET estado='PENDENTE', farmacaoManual=1,
         farmacaoPausada=0, retomarPacote=1, detalhe='Retomada autorizada. Aguardando sua vez na fila.', atualizadoEm=:agora
         WHERE id=:id AND (videoUri IS NULL OR videoUri='') AND (
-            estado='ERRO' OR (farmacaoPausada=1 AND estado IN ('PENDENTE','PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW')))
+            estado='ERRO' OR (farmacaoPausada=1 AND estado IN ('PENDENTE','PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW','IMPORTANDO_VIDEO')))
     """)
     suspend fun enfileirarRetomada(id: Long, agora: Long): Int
     @Query("""UPDATE PostagemAgendada SET retomarPacote=0, estado=:destino,
@@ -291,7 +291,7 @@ interface FabricaDao {
     suspend fun consumirRetomada(id: Long, destino: String, agora: Long): Int
     /** Corrige flags antigas sem perder a etapa remota nem autorizar geração. */
     @Query("""UPDATE PostagemAgendada SET farmacaoPausada=1,
-        detalhe='Farmação encerrada ou pausada. Selecione a fila e toque em Recomeçar selecionadas.', atualizadoEm=:agora
+        detalhe='Farmação encerrada ou pausada. Selecione a fila e toque em Começar selecionadas.', atualizadoEm=:agora
         WHERE farmacaoSessao IS NOT NULL AND farmacaoManual=0 AND farmacaoPausada=0
         AND (:sessaoAtiva IS NULL OR farmacaoSessao<>:sessaoAtiva)
         AND estado IN ('PENDENTE','PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW','IMPORTANDO_VIDEO')""")
@@ -301,6 +301,11 @@ interface FabricaDao {
     @Query("""SELECT Produto.* FROM Produto INNER JOIN PostagemAgendada ON Produto.id=PostagemAgendada.produtoId
         WHERE PostagemAgendada.farmacaoSessao=:sessao ORDER BY PostagemAgendada.id""")
     suspend fun produtosFarmacao(sessao: Long): List<Produto>
+    /** Itens que a Farmação ainda não começou a produzir vão para espera prontos para preparo manual. */
+    @Query("""UPDATE PostagemAgendada SET estado='AGUARDANDO_INICIO', farmacaoManual=1, farmacaoPausada=0,
+        detalhe='Separado pela Farmação · pronto para preparar.', atualizadoEm=:agora
+        WHERE farmacaoSessao=:sessao AND farmacaoManual=0 AND estado='PENDENTE'""")
+    suspend fun liberarPendentesFarmacaoParaEspera(sessao: Long, agora: Long): Int
     @Query("""UPDATE PostagemAgendada SET farmacaoPausada=1, atualizadoEm=:agora
         WHERE farmacaoSessao=:sessao AND farmacaoManual=0 AND estado IN ('PENDENTE','PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW','IMPORTANDO_VIDEO')""")
     suspend fun pausarFarmacao(sessao: Long, agora: Long): Int
@@ -720,6 +725,57 @@ abstract class FabricaDb : RoomDatabase() {
             farmacaoTipo = candidato.tipo.name, detalhe = "Farmação · ${candidato.score.toInt()} pontos · ${candidato.motivo}", atualizadoEm = agora))
         check(id > 0) { "Não foi possível reservar o produto selecionado." }
         requireNotNull(dao.postagem(id))
+    }
+
+    /**
+     * Ao parar a Farmação, salva na fila de espera (`AGUARDANDO_INICIO`) os candidatos que
+     * já tinham sido separados na lista da sessão, prontos para o operador preparar depois
+     * sem precisar rodar a busca novamente.
+     */
+    internal suspend fun salvarSeparadosFarmacaoParaPreparo(
+        sessao: Long,
+        candidatos: List<CandidatoFarmacao>,
+        cfg: ConfigFarmacao,
+        agora: Long,
+        modoNoturno: Boolean = false,
+        tetoSemMeta: Int = 20,
+    ): Int = withTransaction {
+        if (candidatos.isEmpty()) return@withTransaction 0
+        val dao = dao()
+        val contagem = dao.itensFarmacao(sessao).groupingBy { it.farmacaoTipo.orEmpty() }.eachCount().toMutableMap()
+        val semMetaQuantidade = cfg.maxProdutos == null && cfg.porTipo.isEmpty()
+        var salvos = 0
+        for (candidato in candidatos) {
+            if (cfg.quantidadeAtingida(contagem)) break
+            if (semMetaQuantidade && salvos >= tetoSemMeta) break
+            if (!cfg.aceita(candidato.tipo, contagem)) continue
+            val p = candidato.produto
+            val loja = p.lojaId?.takeIf { it.isNotBlank() } ?: continue
+            val item = p.itemId?.takeIf { it.isNotBlank() } ?: continue
+            if (dao.produtoPeloPar(loja, item) != null || dao.produtoPelaOrigem(p.origem) != null ||
+                p.urlCanonica?.let { dao.produtoPelaCanonica(it) } != null) continue
+            val produtoId = dao.inserirProduto(p.copy(id = 0, recebidoEm = agora))
+            if (produtoId <= 0) continue
+            val id = dao.inserirPostagem(
+                PostagemAgendada(
+                    produtoId = produtoId,
+                    estado = Estado.AGUARDANDO_INICIO.name,
+                    metodoGeracao = MetodoGeracao.especifico(cfg.metodo),
+                    farmacaoSessao = sessao,
+                    farmacaoManual = true,
+                    farmacaoPausada = false,
+                    modoNoturno = modoNoturno,
+                    farmacaoTipo = candidato.tipo.name,
+                    detalhe = "Separado pela Farmação (${candidato.score.toInt()} pts) · pronto para preparar.",
+                    atualizadoEm = agora,
+                ),
+            )
+            if (id > 0) {
+                contagem[candidato.tipo.name] = (contagem[candidato.tipo.name] ?: 0) + 1
+                salvos++
+            }
+        }
+        salvos
     }
 
     suspend fun salvarMacro(macro: Macro, passos: List<PassoMacro>): Long = withTransaction {

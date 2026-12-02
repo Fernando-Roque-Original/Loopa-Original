@@ -48,6 +48,16 @@ class FarmacaoActivity : Tela() {
             estado = acompanhamento.texto("Carregando sessão…")
             pausar = acompanhamento.botaoSecundario("⏸ Pausar sessão") { suspender("PAUSADA") }
             encerrar = acompanhamento.botaoSecundario("⏹ Encerrar sessão") { suspender("ENCERRADA") }
+            acompanhamento.botaoSecundario("🪟 Mostrar / ocultar popup flutuante (Ativar / Parar)") {
+                if (PopupFarmacaoOverlay.estaVisivel()) {
+                    PopupFarmacaoOverlay.ocultar()
+                    aviso("Popup flutuante da Farmação ocultado.")
+                } else if (PopupFarmacaoOverlay.mostrar(this)) {
+                    aviso("Popup flutuante da Farmação exibido na tela.")
+                } else {
+                    aviso("Ative o Modo Trabalho ou a permissão de sobreposição para exibir o popup flutuante.")
+                }
+            }
             acompanhamento.botaoSecundario("🏪 Ver filas por loja e vídeos concluídos") {
                 startActivity(Intent(this, PainelActivity::class.java).putExtra("aba", 2))
             }
@@ -161,9 +171,16 @@ class FarmacaoActivity : Tela() {
     }
     private fun suspender(estado: String) {
         tarefas.launch {
-            withContext(Dispatchers.IO) { ModoFarmacao.suspender(this@FarmacaoActivity, estado,
-                if (estado == "PAUSADA") "Pausada pelo operador. Retome quando desejar." else "Sessão encerrada. Produtos preservados nas filas das lojas.") }
+            val enviados = withContext(Dispatchers.IO) {
+                ModoFarmacao.suspender(
+                    this@FarmacaoActivity,
+                    estado,
+                    if (estado == "PAUSADA") "Pausada pelo operador. Produtos separados prontos para preparar."
+                    else "Sessão encerrada. Produtos separados prontos para preparar nas filas das lojas.",
+                )
+            }
             FarmacaoService.instancia?.stopSelf()
+            if (enviados > 0) aviso("$enviados produto(s) separado(s) enviado(s) para a fila prontos para preparar.")
             atualizar()
         }
     }

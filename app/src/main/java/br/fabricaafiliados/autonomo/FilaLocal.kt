@@ -69,10 +69,11 @@ internal object FilaLocal {
         true
     }
 
-    suspend fun preparar(c: Context, id: Long, substituir: Boolean = false) {
-        ModoTrabalho.motivoBloqueio(c)?.let { notificar(c, it); return }
-        FabricaDb.obter(c).dao().autorizarProducaoManual(id)
-        FabricaDb.obter(c).dao().autorizarInicio(id, System.currentTimeMillis())
+    suspend fun preparar(c: Context, id: Long, substituir: Boolean = false) = withContext(Dispatchers.IO) {
+        ModoTrabalho.motivoBloqueio(c)?.let { notificar(c, it); return@withContext }
+        val db = FabricaDb.obter(c)
+        autorizarSelecionadas(db, listOf(id))
+        retomarFlowParadoSeNecessario(c, db, listOf(id))
         avancar(c, substituir)
     }
 
@@ -97,38 +98,69 @@ internal object FilaLocal {
         total
     }
 
-    suspend fun comecarTodos(c: Context): Int {
-        ModoTrabalho.motivoBloqueio(c)?.let { notificar(c, it); return 0 }
-        val total = FabricaDb.obter(c).dao().autorizarTodos(System.currentTimeMillis())
-        avancar(c)
-        return total
+    internal fun podeIniciarNaFila(item: PostagemAgendada): Boolean {
+        if (item.estado == Estado.AGUARDANDO_INICIO.name) return true
+        if (!item.videoUri.isNullOrBlank()) return false
+        if (item.estado == Estado.ERRO.name) return true
+        val emEtapa = item.estado in setOf(
+            Estado.PENDENTE.name, Estado.PREPARANDO.name,
+            Estado.AGUARDANDO_FLOW.name, Estado.MONTANDO_FLOW.name, Estado.IMPORTANDO_VIDEO.name,
+        )
+        return emEtapa && (item.farmacaoPausada || (item.farmacaoSessao != null && !item.farmacaoManual))
     }
 
-    suspend fun comecarLoja(c: Context, lojaId: String?): Int {
-        ModoTrabalho.motivoBloqueio(c)?.let { notificar(c, it); return 0 }
-        val total = FabricaDb.obter(c).dao().autorizarLoja(lojaId, System.currentTimeMillis())
-        avancar(c)
-        return total
-    }
-
-    /** Snapshot dos itens selecionados: links recebidos depois não entram no lote. */
-    suspend fun comecarSelecionadas(c: Context, ids: List<Long>, retomar: Boolean): Int = withContext(Dispatchers.IO) {
+    suspend fun comecarTodos(c: Context): Int = withContext(Dispatchers.IO) {
         ModoTrabalho.motivoBloqueio(c)?.let { notificar(c, it); return@withContext 0 }
         val db = FabricaDb.obter(c)
-        val total = autorizarSelecionadas(db, ids, retomar)
-        if (retomar) {
-            val atual = db.dao().producaoAtual()
-            if (atual != null && atual.id in ids && atual.estado == Estado.AGUARDANDO_FLOW.name &&
-                ShopeeAutoPosterService.instancia?.flowEmExecucao(atual.id) != true) {
-                val pacote = FlowRepositorio.carregar(c, atual.id)
-                if (pacote != null) FlowAutoStore.retomar(c, pacote)
-            }
-        }
+        val ids = db.dao().todasPostagens().filter(::podeIniciarNaFila).map { it.id }
+        val total = autorizarSelecionadas(db, ids)
+        retomarFlowParadoSeNecessario(c, db, ids)
         avancar(c)
         total
     }
 
-    internal suspend fun autorizarSelecionadas(db: FabricaDb, ids: List<Long>, retomar: Boolean): Int = db.withTransaction {
+    suspend fun comecarLoja(c: Context, lojaId: String?): Int = withContext(Dispatchers.IO) {
+        ModoTrabalho.motivoBloqueio(c)?.let { notificar(c, it); return@withContext 0 }
+        val db = FabricaDb.obter(c)
+        val produtos = db.dao().todosProdutos().associateBy { it.id }
+        val ids = db.dao().todasPostagens()
+            .filter { item ->
+                val lojaItem = produtos[item.produtoId]?.lojaId?.trim()?.takeIf { it.isNotEmpty() }
+                lojaItem == lojaId && podeIniciarNaFila(item)
+            }
+            .map { it.id }
+        val total = autorizarSelecionadas(db, ids)
+        retomarFlowParadoSeNecessario(c, db, ids)
+        avancar(c)
+        total
+    }
+
+    private suspend fun retomarFlowParadoSeNecessario(c: Context, db: FabricaDb, ids: List<Long>) {
+        val atual = db.dao().producaoAtual() ?: return
+        if (atual.id in ids && atual.estado == Estado.AGUARDANDO_FLOW.name &&
+            ShopeeAutoPosterService.instancia?.flowEmExecucao(atual.id) != true) {
+            val pacote = FlowRepositorio.carregar(c, atual.id) ?: return
+            val sessao = runCatching { FlowAutoStore.obter(c, atual.id) }.getOrNull()
+                ?.takeIf { it.versaoPacote == pacote.versao }
+            if (sessao?.cancelada != true) {
+                runCatching { FlowAutoStore.retomar(c, pacote) }
+            }
+        }
+    }
+
+    /** Snapshot dos itens selecionados: links recebidos depois não entram no lote. */
+    suspend fun comecarSelecionadas(c: Context, ids: List<Long>): Int = withContext(Dispatchers.IO) {
+        ModoTrabalho.motivoBloqueio(c)?.let { notificar(c, it); return@withContext 0 }
+        val db = FabricaDb.obter(c)
+        val total = autorizarSelecionadas(db, ids)
+        retomarFlowParadoSeNecessario(c, db, ids)
+        avancar(c)
+        total
+    }
+
+    // Toda ação pública Começar também retoma falhas/pausas elegíveis. O modo
+    // restrito a novos itens fica explícito apenas para usos internos/testes.
+    internal suspend fun autorizarSelecionadas(db: FabricaDb, ids: List<Long>, retomar: Boolean = true): Int = db.withTransaction {
         val dao = db.dao()
         val agora = System.currentTimeMillis()
         ids.distinct().sumOf { id ->
@@ -137,8 +169,7 @@ internal object FilaLocal {
             else {
                 val retomada = dao.enfileirarRetomada(id, agora)
                 // Uma etapa já ativa segue de onde parou e fica independente da Farmação.
-                if (retomada == 0) dao.autorizarProducaoManual(id)
-                retomada
+                if (retomada > 0) retomada else dao.autorizarProducaoManual(id, agora)
             }
         }
     }
@@ -161,7 +192,11 @@ internal object FilaLocal {
         val reservada = reservarProxima(db, priorizarComissao = Configuracoes.priorizarFilaPorComissao(c))
         if (reservada != null) {
             val item = db.dao().postagem(reservada) ?: return
-            if (!ModoFarmacao.podeProduzir(c, item)) return
+            if (!ModoFarmacao.podeProduzir(c, item)) {
+                db.dao().mudarEstado(reservada, Estado.PREPARANDO.name, Estado.PENDENTE.name,
+                    "Aguardando sessão da Farmação ou autorização manual.", agora)
+                return
+            }
             enfileirarPreparacao(c, reservada, substituir)
             return
         }
@@ -759,7 +794,11 @@ class ProducaoWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
             setForeground(ForegroundInfo(8300 + (id % 900).toInt(), n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
             if (item.retomarPacote) {
                 val pacote = FlowRepositorio.carregar(c, id)
-                val temPacote = pacote != null && !item.roteiro.isNullOrBlank() && !item.fotosBase.isNullOrBlank()
+                val sessaoAnterior = pacote?.let { p ->
+                    runCatching { FlowAutoStore.obter(c, id) }.getOrNull()?.takeIf { it.versaoPacote == p.versao }
+                }
+                val temPacote = pacote != null && sessaoAnterior?.cancelada != true &&
+                    !item.roteiro.isNullOrBlank() && !item.fotosBase.isNullOrBlank()
                 if (temPacote) {
                     FlowAutoStore.retomar(c, requireNotNull(pacote))
                     check(dao.consumirRetomada(id, Estado.AGUARDANDO_FLOW.name, System.currentTimeMillis()) == 1)

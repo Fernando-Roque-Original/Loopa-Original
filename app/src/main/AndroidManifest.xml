@@ -49,7 +49,10 @@
             o seletor do Android mostrar duas entradas "Fábrica Shopee Autônoma".
         -->
         <activity android:name=".ShopeeShareReceiverActivity" android:exported="true"
-            android:noHistory="true">
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>
@@ -65,7 +68,11 @@
         <activity android:name=".ShopeeApiActivity" android:exported="false"/>
         <activity android:name=".ConferenciaActivity" android:exported="false"/>
         <activity android:name=".VozActivity" android:exported="false"/>
-        <activity android:name=".LinkNoturnoActivity" android:exported="false" android:excludeFromRecents="true"/>
+        <activity android:name=".LinkNoturnoActivity" android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <activity android:name=".FlowActivity" android:exported="false"/>
         <activity android:name=".RadarActivity" android:exported="false"/>
         <activity android:name=".FarmacaoActivity" android:exported="false"/>

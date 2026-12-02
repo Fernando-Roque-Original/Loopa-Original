@@ -65,8 +65,15 @@ internal object ModoFarmacao {
         cfg.limiteDeExecucao(bateria(c), s.acumuladoMs)?.let { error("$it Aumente a duração para retomar ou inicie uma nova sessão.") }
         limiteNoturno(c, s)?.let { error(it) }
         salvar(c, s)
-        try { ContextCompat.startForegroundService(c, Intent(c, FarmacaoService::class.java)) }
-        catch (e: Exception) { salvar(c, s.copy(estado = "PAUSADA", rodandoDesde = 0, mensagem = "Abra o app para iniciar a sessão.")); throw e }
+        try {
+            ContextCompat.startForegroundService(c, Intent(c, FarmacaoService::class.java))
+            if (fimNoturno == null) PopupFarmacaoOverlay.mostrar(c)
+            PopupFarmacaoOverlay.atualizar(c)
+        } catch (e: Exception) {
+            salvar(c, s.copy(estado = "PAUSADA", rodandoDesde = 0, mensagem = "Abra o app para iniciar a sessão."))
+            PopupFarmacaoOverlay.atualizar(c)
+            throw e
+        }
     }
 
     suspend fun atualizar(c: Context, id: Long, mensagem: String, pagina: Int? = null) = controle.withLock {
@@ -74,13 +81,25 @@ internal object ModoFarmacao {
         if (s.id == id && s.ativa) salvar(c, s.copy(mensagem = mensagem, pagina = pagina ?: s.pagina))
     }
 
-    suspend fun suspender(c: Context, estado: String, motivo: String) = withContext(NonCancellable) { controle.withLock {
-        val s = sessao(c) ?: return@withLock
-        if (!s.ativa) return@withLock
+    /**
+     * Suspende a sessão ativa e envia os produtos já separados na lista da Farmação
+     * (pool restante + pendentes ainda não iniciados) para a fila de espera prontos
+     * para o operador preparar depois. Retorna quantos produtos foram liberados/salvos.
+     */
+    suspend fun suspender(c: Context, estado: String, motivo: String): Int = withContext(NonCancellable) { controle.withLock {
+        val s = sessao(c) ?: return@withLock 0
+        if (!s.ativa) return@withLock 0
+        val agora = System.currentTimeMillis()
         // Persiste o fim antes de cancelar: buscas atrasadas não podem inserir produtos.
         salvar(c, s.copy(estado = estado, acumuladoMs = s.decorrido(), rodandoDesde = 0, mensagem = motivo))
+        val salvosDoPool = runCatching {
+            FarmacaoService.instancia?.drenarListaSeparadaParaPreparo(s) ?: 0
+        }.getOrDefault(0)
         val dao = FabricaDb.obter(c).dao()
-        dao.pausarFarmacao(s.id, System.currentTimeMillis())
+        // Itens que ainda nem começaram a gerar vão para AGUARDANDO_INICIO liberados para preparo manual;
+        // itens já no meio da produção (PREPARANDO/AGUARDANDO_FLOW/MONTANDO_FLOW) preservam seu pedido/clipes.
+        val liberadosDaFila = dao.liberarPendentesFarmacaoParaEspera(s.id, agora)
+        dao.pausarFarmacao(s.id, agora)
         val ids = dao.itensFarmacao(s.id).filter { it.farmacaoPausada }.map { it.id }
         val wm = WorkManager.getInstance(c)
         for (id in ids) {
@@ -92,7 +111,14 @@ internal object ModoFarmacao {
             svc?.cancelarBuscaFarmacao()
             for (id in ids) svc?.cancelarFlow(id)
         }
-        FarmacaoService.instancia?.atualizarNotificacao(motivo)
+        val totalPreparo = salvosDoPool + liberadosDaFila
+        val resumoFinal = if (totalPreparo > 0) {
+            "$motivo ($totalPreparo produto(s) separado(s) enviado(s) para preparar na fila.)"
+        } else motivo
+        salvar(c, s.copy(estado = estado, acumuladoMs = s.decorrido(), rodandoDesde = 0, mensagem = resumoFinal))
+        FarmacaoService.instancia?.atualizarNotificacao(resumoFinal)
+        PopupFarmacaoOverlay.atualizar(c)
+        totalPreparo
     } }
 
     fun podeProduzir(c: Context, item: PostagemAgendada): Boolean {

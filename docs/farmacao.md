@@ -121,3 +121,18 @@ noturno → Configurar subopções da Farmação noturna**. Todos os limites des
 são copiados para a sessão, que também para no fim da janela noturna. A tela
 normal de Farmação mostra o acompanhamento e permite pausar/encerrar. Veja
 [as regras da janela e da retomada](modo-noturno.md#farmação-opcional--01122026).
+
+## Controles flutuantes e passagem à fila — 01/12/2026
+
+O painel também oferece **Ativar / Parar Farmação (Popup)** e mostrar/ocultar o
+popup flutuante. Ocultar a janela não pausa a sessão; use **Parar** para isso.
+Ao parar, candidatos já separados no pool podem ser salvos em espera, respeitando
+as cotas e a deduplicação; sem meta de quantidade, a transferência limita-se a 20.
+Itens pendentes ainda não iniciados vão para `AGUARDANDO_INICIO`. Itens no meio
+da produção conservam a etapa e ficam pausados. O operador pode começar as filas
+sem reativar a sessão de busca. Produtos do pool são candidatos do catálogo; essa
+transferência não equivale a uma nova revalidação online de cada oferta.
+
+Todos os comandos de início também tratam erros sem vídeo e pausas elegíveis.
+A preparação aceita dimensões como `45 por 70 centímetros`, antes confundidas
+com preço. Consulte o [diagnóstico e guia MIT de reutilização](recuperacao-inicio-e-reutilizacao.md).

@@ -535,3 +535,51 @@ pausada para a segunda validação. Isso não foi um teste de postagem em massa.
 Builds de app e instrumentação passaram. Evidências em
 `saida/locais-versoes-repeticoes/`, fora do Git. A validação remota do Gemini não
 foi disparada: a separação usa a análise e o render existentes no pipeline.
+
+## Correção complementar do início e das medidas — 01/12/2026
+
+- **506 testes JVM aprovados**, zero falhas, erros ou ignorados. A regressão
+  reproduz `45 por 70 centímetros`, outras dimensões e uma fala completa de
+  toalhas, preservando os bloqueios de preço, moeda, desconto e parcelamento.
+- **19 testes instrumentados aprovados no Redmi Note 8**: `RetomadaFilasDeviceTest`,
+  `FilaInicioManualDeviceTest` e `FarmacaoDeviceTest`. Bancos em memória, sem
+  executar buscas, gerações ou publicações reais pelos testes.
+- O teste novo de início padrão cobre preparação, geração, montagem e importação
+  pausadas, dois cliques concorrentes, conservação dos textos/fotos e exclusão de
+  itens prontos/publicados/erro com vídeo. A reserva segue exclusiva.
+- Builds de app e instrumentação concluídos. A instalação foi por atualização;
+  a instrumentação exigiu reconectar a acessibilidade, preservando o serviço do
+  outro app. A fonte do diagnóstico e os passos para reproduzir/portar estão no
+  [guia de recuperação e reutilização](recuperacao-inicio-e-reutilizacao.md).
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew \
+  :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+adb -s SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s SERIAL install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s SERIAL shell am instrument -w -r \
+  -e class br.fabricaafiliados.autonomo.RetomadaFilasDeviceTest,br.fabricaafiliados.autonomo.FilaInicioManualDeviceTest,br.fabricaafiliados.autonomo.FarmacaoDeviceTest \
+  br.fabricaafiliados.autonomo.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Evidências locais: `saida/falha-inicio-2026-12-01/`, ignoradas pelo Git. Os logs
+iniciais comprovam produção em andamento e várias recusas de conteúdo; não
+comprovam que todo incidente anterior teve uma única causa. HTTP 403/429,
+respostas vazias e CTA inválido são falhas distintas da medida confundida com preço.
+
+A comparação imediatamente após instalação/testes confirmou **343 produtos, 348
+postagens e uma configuração idênticos, campo a campo**, com `integrity_check=ok`.
+O SHA-256 do APK instalado confere com o build. O script de notas foi verificado
+em cofre temporário: primeira cópia, verificação por hash, segunda execução sem
+alterações e conflito manual preservado. A sincronização local copiou 34 arquivos
+para `cofre/Loopa/` e o índice `cofre/Loopa.md`, sem apagar notas antigas.
+
+Recuperação real pela ação normal **Começar todas as filas**: o pedido **452**
+concluiu em **PRONTO**, sem aprovação ou horário. A fala salva inclui a medida
+`75 por 150 cm`; a fila avançou automaticamente ao pedido 461, cujo conteúdo
+passou após a correção/fallback existente. `ffprobe` confirmou **1080×1920,
+11,766667 segundos e áudio** no MP4 do pedido 452. O MediaStore informou 11,788s;
+são medições por ferramentas diferentes do mesmo arquivo. Não houve publicação
+nessa recuperação. As falhas de outros itens foram mantidas e houve nova
+solicitação explícita de início dos três que tinham falhado durante a primeira
+recuperação. Isso não garante que toda resposta futura de IA será válida.

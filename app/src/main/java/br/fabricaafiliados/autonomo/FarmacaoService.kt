@@ -17,6 +17,28 @@ class FarmacaoService : Service() {
     private var monitor: Job? = null
     private var energia: PowerManager.WakeLock? = null
     private var sessaoId: Long = 0
+    private val poolLock = Any()
+    private val poolAtual = mutableListOf<CandidatoFarmacao>()
+
+    internal fun tamanhoPoolAtual(): Int = synchronized(poolLock) { poolAtual.size }
+
+    internal suspend fun drenarListaSeparadaParaPreparo(s: SessaoFarmacao): Int {
+        val snapshot = synchronized(poolLock) {
+            if (poolAtual.isEmpty()) emptyList()
+            else poolAtual.toList().also { poolAtual.clear() }
+        }
+        if (snapshot.isEmpty()) return 0
+        val db = FabricaDb.obter(this)
+        val salvos = db.salvarSeparadosFarmacaoParaPreparo(
+            sessao = s.id,
+            candidatos = snapshot,
+            cfg = s.config,
+            agora = System.currentTimeMillis(),
+            modoNoturno = s.fimNoturno != null,
+        )
+        FabricaLog.i("Farmacao", "Lista separada transferida para fila de preparo: $salvos produto(s) de ${snapshot.size} candidato(s).")
+        return salvos
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -42,6 +64,7 @@ class FarmacaoService : Service() {
         val s = ModoFarmacao.sessao(this)
         if (s?.ativa != true) { stopSelf(); return START_NOT_STICKY }
         sessaoId = s.id
+        synchronized(poolLock) { poolAtual.clear() }
         trabalho = escopo.launch {
             try { executar() }
             catch (e: CancellationException) { throw e }
@@ -76,7 +99,6 @@ class FarmacaoService : Service() {
     private suspend fun executar() {
         val c = this@FarmacaoService
         val db = FabricaDb.obter(c); val dao = db.dao()
-        val pool = mutableListOf<CandidatoFarmacao>()
         var vazias = 0; var falhas = 0
         while (currentCoroutineContext().isActive) {
             val s = ModoFarmacao.sessao(c)?.takeIf { it.id == sessaoId && it.ativa } ?: return
@@ -102,14 +124,17 @@ class FarmacaoService : Service() {
             try {
                 val escolhido: CandidatoFarmacao?
                 if (s.fonteApi) {
-                    if (pool.none { s.config.aceita(it.tipo, contagem) }) {
-                        pool.clear()
+                    val precisaBuscar = synchronized(poolLock) { poolAtual.none { s.config.aceita(it.tipo, contagem) } }
+                    if (precisaBuscar) {
+                        synchronized(poolLock) { poolAtual.clear() }
                         informar("Consultando comissão, demanda e complexidade visual · página ${s.pagina}…")
                         val conhecidos = dao.todosProdutos().mapNotNull { p -> LinkShopee.identidade(p)?.let { "${it.first}:${it.second}" } }.toSet()
-                        pool += CatalogoFarmacao.buscar(requireNotNull(ConfigShopeeApi.cliente(c)), s.config, contagem,
+                        val encontrados = CatalogoFarmacao.buscar(requireNotNull(ConfigShopeeApi.cliente(c)), s.config, contagem,
                             conhecidos, s.pagina, ConfigShopeeApi.piso(c), System.currentTimeMillis()) { ModoFarmacao.verificar(c, sessaoId) }
-                        ModoFarmacao.atualizar(c, sessaoId, "Catálogo classificado: ${pool.size} candidatos elegíveis.", s.pagina + 1)
-                        if (pool.isEmpty()) {
+                        synchronized(poolLock) { poolAtual.addAll(encontrados) }
+                        ModoFarmacao.atualizar(c, sessaoId, "Catálogo classificado: ${encontrados.size} candidatos elegíveis.", s.pagina + 1)
+                        PopupFarmacaoOverlay.atualizar(c)
+                        if (encontrados.isEmpty()) {
                             vazias++
                             if (vazias >= 3) {
                                 ModoFarmacao.suspender(c, "CONCLUIDA", "Três páginas sem novos produtos elegíveis. Sessão concluída com ${itens.size} produto(s); confira as quantidades por tipo.")
@@ -120,15 +145,18 @@ class FarmacaoService : Service() {
                     }
                     val subcategorias = dao.produtosFarmacao(sessaoId)
                         .groupingBy { InteligenciaOfertasShopee.subcategoria(it.titulo) }.eachCount()
-                    val candidato = RankingFarmacao.ordenar(pool.map { it.produto }, s.config, contagem, subcategorias).firstOrNull()
+                    val produtosPool = synchronized(poolLock) { poolAtual.map { it.produto } }
+                    val candidato = RankingFarmacao.ordenar(produtosPool, s.config, contagem, subcategorias).firstOrNull()
                     escolhido = candidato?.let {
                         informar("Confirmando se o produto continua elegível antes de colocá-lo na fila…")
                         CatalogoFarmacao.revalidar(requireNotNull(ConfigShopeeApi.cliente(c)), it, s.config, contagem,
                             ConfigShopeeApi.piso(c), System.currentTimeMillis(), subcategorias) { ModoFarmacao.verificar(c, sessaoId) }
                     }
                     // Falha de rede mantém o candidato para retry; oferta recusada sai do pool.
-                    if (candidato != null) pool.removeAll {
-                        it.produto.lojaId == candidato.produto.lojaId && it.produto.itemId == candidato.produto.itemId
+                    if (candidato != null) synchronized(poolLock) {
+                        poolAtual.removeAll {
+                            it.produto.lojaId == candidato.produto.lojaId && it.produto.itemId == candidato.produto.itemId
+                        }
                     }
                     falhas = 0
                     if (candidato != null && escolhido == null) {
@@ -180,6 +208,7 @@ class FarmacaoService : Service() {
     private suspend fun informar(texto: String) {
         ModoFarmacao.atualizar(this, sessaoId, texto)
         atualizarNotificacao(texto)
+        PopupFarmacaoOverlay.atualizar(this)
     }
     internal fun atualizarNotificacao(texto: String) { getSystemService(NotificationManager::class.java).notify(CODIGO, notificacao(texto)) }
     private fun notificacao(texto: String): android.app.Notification {
@@ -194,7 +223,9 @@ class FarmacaoService : Service() {
     override fun onDestroy() {
         monitor?.cancel(); trabalho?.cancel(); escopo.cancel()
         energia?.let { if (it.isHeld) it.release() }; energia = null
+        synchronized(poolLock) { poolAtual.clear() }
         if (instancia === this) instancia = null
+        PopupFarmacaoOverlay.atualizar(this)
         super.onDestroy()
     }
     companion object {

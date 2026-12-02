@@ -84,4 +84,100 @@ class RetomadaFilasDeviceTest {
             assertEquals(1, dao.pausarFarmacaoOrfa(null, 2))
         } finally { db.close() }
     }
+
+    @Test fun comecarSelecionadasIniciaEsperaFalhadosEPausadosIndependenteDaFarmacao() = runBlocking {
+        val db = db()
+        try {
+            val dao = db.dao()
+            val esperaManual = db.receber("https://shopee.com.br/product/74001/1", aguardarInicio = true)
+            val erroManual = db.receber("https://shopee.com.br/product/74001/2", aguardarInicio = true)
+            dao.mudarEstado(erroManual.id, erroManual.estado, Estado.ERRO.name, "HTTP 429", 1)
+
+            val pFarm = dao.inserirProduto(Produto(origem = "https://shopee.com.br/product/74001/3", lojaId = "74001", itemId = "3"))
+            val erroFarm = dao.inserirPostagem(PostagemAgendada(produtoId = pFarm, estado = Estado.ERRO.name, farmacaoSessao = 50))
+            val pPausado = dao.inserirProduto(Produto(origem = "https://shopee.com.br/product/74001/4", lojaId = "74001", itemId = "4"))
+            val pausadoFarm = dao.inserirPostagem(PostagemAgendada(produtoId = pPausado, estado = Estado.PREPARANDO.name, farmacaoSessao = 50, farmacaoPausada = true))
+            val pPend = dao.inserirProduto(Produto(origem = "https://shopee.com.br/product/74001/5", lojaId = "74001", itemId = "5"))
+            val pendenteFarm = dao.inserirPostagem(PostagemAgendada(produtoId = pPend, estado = Estado.PENDENTE.name, farmacaoSessao = 50, farmacaoManual = false))
+
+            val todosIds = listOf(esperaManual.id, erroManual.id, erroFarm, pausadoFarm, pendenteFarm)
+            assertTrue(todosIds.all { FilaLocal.podeIniciarNaFila(dao.postagem(it)!!) })
+
+            // É a operação padrão de todos os botões Começar, sem flag de retomada.
+            assertEquals(5, FilaLocal.autorizarSelecionadas(db, todosIds))
+            assertEquals(0, FilaLocal.autorizarSelecionadas(db, todosIds))
+            for (id in todosIds) {
+                val p = dao.postagem(id)!!
+                assertEquals(Estado.PENDENTE.name, p.estado)
+                assertTrue(p.farmacaoManual)
+                assertFalse(p.farmacaoPausada)
+            }
+        } finally { db.close() }
+    }
+
+    @Test fun inicioPadraoPreservaPedidosRemotosEIgnoraVideosConcluidos() = runBlocking {
+        val db = db()
+        try {
+            val dao = db.dao()
+            val pausados = listOf(Estado.PREPARANDO, Estado.AGUARDANDO_FLOW,
+                Estado.MONTANDO_FLOW, Estado.IMPORTANDO_VIDEO).mapIndexed { i, estado ->
+                val produto = dao.inserirProduto(Produto(origem = "https://shopee.com.br/product/76001/$i"))
+                dao.inserirPostagem(PostagemAgendada(produtoId = produto, estado = estado.name,
+                    farmacaoSessao = 70, farmacaoPausada = true, roteiro = "Roteiro já aprovado",
+                    fotosBase = "referências preservadas", legenda = "Legenda preservada"))
+            }
+            val concluidos = listOf(Estado.PRONTO, Estado.PUBLICADO, Estado.ERRO).mapIndexed { i, estado ->
+                val produto = dao.inserirProduto(Produto(origem = "https://shopee.com.br/product/76002/$i"))
+                dao.inserirPostagem(PostagemAgendada(produtoId = produto, estado = estado.name,
+                    videoUri = "content://media/external_primary/video/media/99", videoSha256 = "hash-preservado"))
+            }
+            val antes = concluidos.map { dao.postagem(it) }
+            val resultados = coroutineScope {
+                listOf(async { FilaLocal.autorizarSelecionadas(db, pausados + concluidos) },
+                    async { FilaLocal.autorizarSelecionadas(db, pausados + concluidos) }).map { it.await() }
+            }
+            assertEquals(4, resultados.sum())
+            for (id in pausados) {
+                val item = dao.postagem(id)!!
+                assertEquals(Estado.PENDENTE.name, item.estado)
+                assertTrue(item.retomarPacote)
+                assertTrue(item.farmacaoManual)
+                assertFalse(item.farmacaoPausada)
+                assertEquals("Roteiro já aprovado", item.roteiro)
+                assertEquals("referências preservadas", item.fotosBase)
+                assertEquals("Legenda preservada", item.legenda)
+            }
+            assertEquals(antes, concluidos.map { dao.postagem(it) })
+            assertEquals(pausados.first(), FilaLocal.reservarProxima(db))
+            assertNull(FilaLocal.reservarProxima(db))
+        } finally { db.close() }
+    }
+
+    @Test fun pararFarmacaoEnviaPoolEPendentesParaEsperaProntosParaPreparar() = runBlocking {
+        val db = db()
+        try {
+            val dao = db.dao()
+            val cfg = ConfigFarmacao(gerarVideos = true, maxProdutos = 3)
+            fun cand(itemId: String) = CandidatoFarmacao(
+                Produto(
+                    origem = "https://shopee.com.br/product/75001/$itemId",
+                    urlCanonica = "https://shopee.com.br/product/75001/$itemId",
+                    lojaId = "75001", itemId = itemId, titulo = "Panela inox $itemId", imagens = "[]",
+                ),
+                TipoFarmacao.COZINHA, 85.0, "Teste",
+            )
+            val jaNaFila = db.receberFarmacao(99L, cand("1"), cfg, 1)!!
+            assertEquals(Estado.PENDENTE.name, jaNaFila.estado)
+            assertFalse(jaNaFila.farmacaoManual)
+
+            val salvos = db.salvarSeparadosFarmacaoParaPreparo(99L, listOf(cand("1"), cand("2"), cand("3"), cand("4")), cfg, 2)
+            assertEquals(2, salvos) // respeita maxProdutos=3 (1 já estava + 2 do pool; item 4 fica fora)
+            val liberados = dao.liberarPendentesFarmacaoParaEspera(99L, 3)
+            assertEquals(1, liberados)
+
+            val itens = dao.itensFarmacao(99L)
+            assertEquals(3, itens.size)
+            assertTrue(itens.all { it.estado == Estado.AGUARDANDO_INICIO.name && it.farmacaoManual && !it.farmacaoPausada })
+        } finally { db.close() }
+    }
 }

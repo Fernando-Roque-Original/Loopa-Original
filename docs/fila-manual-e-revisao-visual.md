@@ -10,9 +10,9 @@ abre Gemini/Flow nem monta vídeo até uma ação de início.
 
 - **Começar**, no anúncio: autoriza somente aquele item.
 - **Começar esta fila**, dentro de uma loja na aba Vídeos: autoriza somente os
-  produtos em espera daquela loja. Outras lojas continuam no estado em que estavam.
-- **Começar todas as lojas em espera**, no painel: autoriza os itens que estão em espera
-  naquele momento. Links recebidos depois continuam esperando outro clique.
+  produtos em espera, falhados sem vídeo ou pausados daquela loja. Outras lojas continuam no estado em que estavam.
+- **Começar todas as filas**, no painel: autoriza os itens elegíveis
+  naquele momento, incluindo erros sem vídeo e pausas da Farmação. Links recebidos depois continuam esperando outro clique.
 - Itens autorizados ficam em `PENDENTE` (**NA FILA**) e seguem do menor ID para
   o maior. A reserva é atômica no Room para impedir início duplicado.
 - O próximo começa quando o anterior termina a geração, análise e montagem em
@@ -34,9 +34,9 @@ ele não garantia uma sequência até o MP4 final.
 ## Selecionar e recomeçar várias filas
 
 Na aba **Vídeos**, marque as caixas ao lado das lojas. **Começar selecionadas**
-autoriza apenas os produtos em espera dessas filas. **Recomeçar selecionadas**
-autoriza também novas tentativas de itens com erro e retoma produções pausadas
-pela Farmação. Cada loja também oferece **Recomeçar / retomar esta fila**.
+autoriza os produtos em espera e também retoma erros sem vídeo e pausas elegíveis
+dessas filas. **Recomeçar selecionadas** usa a mesma regra de retomada,
+preservando o conteúdo já salvo. Cada loja também oferece **Recomeçar / retomar esta fila**.
 **Selecionar todas as filas / limpar seleção** facilita operar o lote.
 
 O lote é um snapshot dos IDs exibidos: produtos recebidos depois não entram.
@@ -164,3 +164,17 @@ executor, seleção de múltiplas filas, snapshot, cliques concorrentes e preser
 de vídeos concluídos. `SessaoFlowTest` verifica que retomar conserva intenções de
 envio, resultado, baseline de download e clipes. `MigracaoNoturnaDeviceTest`
 valida a atualização até o schema 8 usando um banco exclusivo.
+
+## Correção complementar do início
+
+O início individual e os comandos de loja/seleção/todas as filas usam a mesma
+regra. Não existe mais uma flag pública que permita ao botão Começar excluir
+por engano erros e pausas. Sem itens elegíveis, a UI informa isso em vez de
+anunciar uma retomada. O filtro de texto também aceita medidas como
+`45 por 70 centímetros`, conservando os bloqueios comerciais. Veja o
+[diagnóstico e guia de reutilização](recuperacao-inicio-e-reutilizacao.md).
+
+O compartilhamento de anúncio com a Loopa acumula o link sem trazer o painel à
+frente da Shopee. O cadastro continua em espera. O consumidor é serializado e
+pode concluir no retorno ao painel; o buffer de compartilhamentos tem limite de
+20 entradas. Compartilhar um link de loja mantém a abertura da tela de importação.

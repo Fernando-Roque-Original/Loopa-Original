@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
-import android.widget.TextView
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import java.util.UUID
@@ -19,8 +18,10 @@ internal object LeituraLinkNoturno {
         val atual = UUID.randomUUID().toString() to CompletableDeferred<String>()
         pedido = atual
         try {
+            // MULTIPLE_TASK + taskAffinity="" garante que ler o clipboard nunca traga a
+            // PainelActivity para frente nem tire o usuário do app da Shopee.
             svc.startActivity(Intent(svc, LinkNoturnoActivity::class.java).putExtra("chave", atual.first)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
             return withTimeout(8_000) { atual.second.await() }
         } finally { if (pedido === atual) pedido = null }
     }
@@ -29,8 +30,10 @@ internal object LeituraLinkNoturno {
 class LinkNoturnoActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!LeituraLinkNoturno.vigente(intent.getStringExtra("chave"))) { finish(); return }
-        setContentView(TextView(this).apply { text = "Obtendo o link selecionado…"; textSize = 18f })
+        if (!LeituraLinkNoturno.vigente(intent.getStringExtra("chave"))) {
+            encerrarSemAnimacao()
+            return
+        }
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -40,6 +43,11 @@ class LinkNoturnoActivity : Activity() {
             val texto = getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
             LeituraLinkNoturno.responder(chave, texto)
         }
-        finish()
+        encerrarSemAnimacao()
+    }
+    private fun encerrarSemAnimacao() {
+        finishAndRemoveTask()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 }

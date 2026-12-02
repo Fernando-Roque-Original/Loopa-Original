@@ -627,7 +627,7 @@ internal class VideoRenderEngine(private val contexto: Context) {
             ?: error("O Android não criou o arquivo na galeria.")
         try {
             arquivo.inputStream().use { entrada -> requireNotNull(cr.openOutputStream(uri)).use { saida -> entrada.copyTo(saida) } }
-            check(cr.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null) == 1)
+            GaleriaHelper.finalizarExportacao(cr, uri, rel)
             FabricaLog.i("VideoRenderEngine", "Vídeo exportado para galeria: $uri (package=${contexto.packageName})")
             return uri
         } catch (e: Exception) {

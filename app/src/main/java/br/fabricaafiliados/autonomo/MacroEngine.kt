@@ -523,6 +523,11 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                     return
                 }
                 if (nomeBox == "album_fabrica") {
+                    val uriAlvo = vars["VIDEO"] ?: vars["video"]
+                    if (!uriAlvo.isNullOrBlank() && runCatching { GaleriaHelper.validarAlvoIsolado(svc, uriAlvo) }.isFailure) {
+                        FabricaLog.w("MacroEngine", "Álbum mudou antes de abrir FabricaAfiliados; limpando e re-isolando vídeo alvo.")
+                        GaleriaHelper.garantirAlvoIsoladoParaPublicacao(svc, uriAlvo)
+                    }
                     abrirAlbumFabrica(pacote)
                     return
                 }
@@ -540,7 +545,11 @@ internal class MacroEngine(private val svc: ShopeeAutoPosterService, private val
                     return
                 }
                 val videoGaleria = if (nomeBox == "selecionar_video") {
-                    val nome = GaleriaHelper.validarAlvoIsolado(svc, vars["VIDEO"] ?: vars["video"])
+                    val uriAlvo = vars["VIDEO"] ?: vars["video"]
+                    val nome = runCatching { GaleriaHelper.validarAlvoIsolado(svc, uriAlvo) }.getOrElse {
+                        FabricaLog.w("MacroEngine", "Álbum ambíguo em selecionar_video (${it.message}); limpando e re-isolando antes de selecionar.")
+                        GaleriaHelper.garantirAlvoIsoladoParaPublicacao(svc, uriAlvo)
+                    }
                     esperarMiniaturaUnica(pacote)
                     nome
                 } else null

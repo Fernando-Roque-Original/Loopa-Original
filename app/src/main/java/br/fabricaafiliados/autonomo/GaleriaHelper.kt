@@ -17,14 +17,48 @@ import java.util.concurrent.TimeUnit
 internal object GaleriaHelper {
     internal val PASTA_REL = "${Environment.DIRECTORY_MOVIES}/FabricaAfiliados/"
     private const val PASTA_ORFAOS_ESTACIONADOS = "galeria_ocultos_orfaos"
-    private val REGEX_FAB_MP4 = Regex("""^FAB-(\d+)(?:-(?:IMPORTADO|VOZ))?(?: \(\d+\))?\.mp4$""", RegexOption.IGNORE_CASE)
+    private val REGEX_FAB_MP4 = Regex(
+        """^FAB-(\d+)(?:-(?:IMPORTADO|VOZ|LOCAL-GEMINI|NARRACAO-CORRIGIDA|VERSAO-\d+))?(?: \(\d+\))?\.mp4$""",
+        RegexOption.IGNORE_CASE,
+    )
     private val lock = Any()
+    @Volatile private var isolamentoAtivoEmPasta: String? = null
     private fun colecao(): Uri = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    private fun colecaoImagens(): Uri = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
     internal fun ehOrfaoFabSemDono(displayName: String?, ownerPackageName: String?): Boolean {
         if (!ownerPackageName.isNullOrBlank()) return false
         val nome = displayName?.trim().orEmpty()
         return REGEX_FAB_MP4.matches(nome)
+    }
+
+    internal fun estaIsoladoParaPublicacao(pasta: String = PASTA_REL): Boolean = synchronized(lock) {
+        isolamentoAtivoEmPasta == pasta
+    }
+
+    /**
+     * Finaliza uma exportação de vídeo respeitando o isolamento de publicação ativa.
+     *
+     * Se uma macro de publicação estiver em andamento no mesmo álbum, o vídeo recém-exportado
+     * permanece com IS_PENDING=1 para nunca criar uma 2ª mídia visível no Passo 6 da Shopee;
+     * ele se torna visível automaticamente quando [restaurarTodos] encerra a publicação.
+     */
+    internal fun finalizarExportacao(
+        cr: android.content.ContentResolver,
+        uri: Uri,
+        pasta: String = PASTA_REL,
+    ): Boolean = synchronized(lock) {
+        if (isolamentoAtivoEmPasta == pasta) {
+            FabricaLog.i(
+                "GaleriaHelper",
+                "Exportação mantida oculta (IS_PENDING=1) durante publicação ativa em $pasta ($uri); será exibida ao fim da macro.",
+            )
+            return@synchronized false
+        }
+        check(cr.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null) == 1) {
+            "Não foi possível publicar o vídeo exportado na galeria."
+        }
+        true
     }
 
     private fun podeGerenciarArquivos(): Boolean =
@@ -38,6 +72,190 @@ internal object GaleriaHelper {
             MediaScannerConnection.scanFile(c, arrayOf(caminho), null) { _, _ -> latch.countDown() }
             latch.await(2_500L, TimeUnit.MILLISECONDS)
         }
+    }
+
+    private fun apagarMidiaDaPasta(
+        c: Context,
+        id: Long,
+        displayName: String,
+        dataPath: String?,
+        mediaType: Int,
+        pasta: String,
+    ): Boolean {
+        val cr = c.contentResolver
+        val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        var apagou = false
+        if (mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO) {
+            apagou = runCatching { cr.delete(ContentUris.withAppendedId(colecao(), id), null, null) > 0 }.getOrDefault(false)
+        } else if (mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE) {
+            apagou = runCatching { cr.delete(ContentUris.withAppendedId(colecaoImagens(), id), null, null) > 0 }.getOrDefault(false)
+        }
+        if (!apagou) {
+            apagou = runCatching { cr.delete(ContentUris.withAppendedId(files, id), null, null) > 0 }.getOrDefault(false)
+        }
+        val arquivo = if (!dataPath.isNullOrBlank()) {
+            File(dataPath)
+        } else {
+            @Suppress("DEPRECATION")
+            File(Environment.getExternalStorageDirectory(), "${pasta.trimEnd('/')}/$displayName")
+        }
+        if (podeGerenciarArquivos() && arquivo.exists()) {
+            val apagouDisco = runCatching { arquivo.delete() }.getOrDefault(false)
+            if (apagouDisco) {
+                apagou = true
+                escanearSincrono(c, arquivo.absolutePath)
+            }
+        }
+        return apagou
+    }
+
+    /**
+     * Antes de começar a macro de publicação, verifica se há outras mídias na pasta
+     * FabricaAfiliados e apaga tudo que não seja o vídeo alvo nem outro vídeo ativo
+     * ainda pendente na fila (vídeos já postados, descartados, órfãos, fotos ou mídias intrusas).
+     */
+    fun limparOutrasMidiasParaPublicacao(
+        c: Context,
+        videoUriStr: String?,
+        idsVideosAtivos: Set<Long>,
+        pasta: String = PASTA_REL,
+    ): Int = synchronized(lock) {
+        require(!videoUriStr.isNullOrBlank()) { "Vídeo da postagem ausente." }
+        val alvoId = idDoVideo(Uri.parse(videoUriStr))
+        val protegidos = idsVideosAtivos + alvoId
+        val cr = c.contentResolver
+        val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val nomesProtegidos = mutableSetOf<String>()
+        data class MidiaEncontrada(val id: Long, val nome: String, val dono: String?, val caminho: String?, val tipo: Int)
+        val paraApagar = mutableListOf<MidiaEncontrada>()
+
+        cr.query(
+            files,
+            arrayOf(
+                MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.OWNER_PACKAGE_NAME,
+                MediaStore.MediaColumns.DATA,
+                MediaStore.Files.FileColumns.MEDIA_TYPE,
+            ),
+            argumentos(
+                "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (1,3)",
+                arrayOf(pasta),
+            ),
+            null,
+        )?.use { cur ->
+            while (cur.moveToNext()) {
+                val id = cur.getLong(0)
+                val disp = cur.getString(1).orEmpty()
+                val dono = cur.getString(2)
+                val caminho = cur.getString(3)
+                val tipo = cur.getInt(4)
+                val manter = id == alvoId || (
+                    dono == c.packageName &&
+                        tipo == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO &&
+                        id in protegidos
+                    )
+                if (manter) {
+                    if (disp.isNotBlank()) nomesProtegidos += disp
+                } else {
+                    paraApagar += MidiaEncontrada(id, disp, dono, caminho, tipo)
+                }
+            }
+        }
+
+        var removidos = 0
+        for (m in paraApagar) {
+            if (apagarMidiaDaPasta(c, m.id, m.nome, m.caminho, m.tipo, pasta)) {
+                removidos++
+                FabricaLog.i(
+                    "GaleriaHelper",
+                    "Pré-publicação: mídia excedente apagada da pasta $pasta -> '${m.nome}' (id=${m.id}, dono=${m.dono}, tipo=${m.tipo})",
+                )
+            }
+        }
+
+        if (podeGerenciarArquivos() && nomesProtegidos.isNotEmpty()) {
+            @Suppress("DEPRECATION")
+            val dirFisico = File(Environment.getExternalStorageDirectory(), pasta.trimEnd('/'))
+            if (dirFisico.isDirectory) {
+                for (arq in dirFisico.listFiles().orEmpty()) {
+                    if (!arq.isFile) continue
+                    val nome = arq.name
+                    val ehProtegido = nome in nomesProtegidos ||
+                        (nome.startsWith(".pending-") && nomesProtegidos.any { nome.endsWith("-$it") })
+                    if (!ehProtegido) {
+                        if (runCatching { arq.delete() }.getOrDefault(false)) {
+                            removidos++
+                            escanearSincrono(c, arq.absolutePath)
+                            FabricaLog.i("GaleriaHelper", "Pré-publicação: arquivo solto apagado em $pasta -> '$nome'")
+                        }
+                    }
+                }
+            }
+        }
+        removidos
+    }
+
+    /** Limpa mídias excedentes, isola o vídeo alvo e confirma que existe apenas 1 mídia visível. */
+    suspend fun garantirAlvoIsoladoParaPublicacao(
+        c: Context,
+        videoUriStr: String?,
+        banco: FabricaDb = FabricaDb.obter(c),
+        pasta: String = PASTA_REL,
+    ): String {
+        val ativos = runCatching {
+            LimpezaArmazenamento.idsVideosAtivos(banco.dao().todasPostagens())
+        }.getOrDefault(emptySet())
+        limparOutrasMidiasParaPublicacao(c, videoUriStr, ativos, pasta)
+        isolarParaPostagem(c, videoUriStr, pasta)
+        return validarAlvoIsolado(c, videoUriStr, pasta)
+    }
+
+    private fun removerIntrusosVisiveis(c: Context, alvoId: Long, pasta: String): Int {
+        val cr = c.contentResolver
+        val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        data class Intruso(val id: Long, val nome: String, val dono: String?, val caminho: String?, val tipo: Int)
+        val intrusos = mutableListOf<Intruso>()
+        cr.query(
+            files,
+            arrayOf(
+                MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.OWNER_PACKAGE_NAME,
+                MediaStore.MediaColumns.DATA,
+                MediaStore.Files.FileColumns.MEDIA_TYPE,
+            ),
+            argumentos(
+                "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.IS_PENDING}=0 AND ${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (1,3)",
+                arrayOf(pasta),
+            ),
+            null,
+        )?.use { cur ->
+            while (cur.moveToNext()) {
+                val id = cur.getLong(0)
+                if (id == alvoId) continue
+                val disp = cur.getString(1).orEmpty()
+                val dono = cur.getString(2)
+                val caminho = cur.getString(3)
+                val tipo = cur.getInt(4)
+                // Vídeos do próprio app já foram ocultados com IS_PENDING=1; qualquer outra
+                // mídia visível aqui (foto, arquivo sem dono ou de outro app) precisa sair.
+                if (dono != c.packageName || tipo != MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO) {
+                    intrusos += Intruso(id, disp, dono, caminho, tipo)
+                }
+            }
+        }
+        var removidos = 0
+        for (item in intrusos) {
+            if (apagarMidiaDaPasta(c, item.id, item.nome, item.caminho, item.tipo, pasta)) {
+                removidos++
+                FabricaLog.i(
+                    "GaleriaHelper",
+                    "Mídia intrusa apagada antes da macro em $pasta: '${item.nome}' (id=${item.id}, dono=${item.dono}, tipo=${item.tipo})",
+                )
+            }
+        }
+        return removidos
     }
 
     private fun estacionarOrfaosSemDono(c: Context, alvoId: Long, pasta: String): Int {
@@ -185,13 +403,16 @@ internal object GaleriaHelper {
                 }
             } ?: error("Não foi possível consultar o álbum.")
             val orfaosEstacionados = estacionarOrfaosSemDono(c, alvoId, pasta)
+            val intrusosApagados = removerIntrusosVisiveis(c, alvoId, pasta)
             val nome = validarAlvoIsolado(c, videoUriStr, pasta)
+            isolamentoAtivoEmPasta = pasta
             FabricaLog.i(
                 "GaleriaHelper",
-                "Vídeo alvo isolado: $alvoUri | ${ocultados.size} outros ocultados | $orfaosEstacionados órfão(s) sem dono isolado(s) | nome=$nome",
+                "Vídeo alvo isolado: $alvoUri | ${ocultados.size} outros ocultados | $orfaosEstacionados órfão(s) | $intrusosApagados intruso(s) apagado(s) | nome=$nome",
             )
             return@synchronized ocultados
         } catch (e: Exception) {
+            if (isolamentoAtivoEmPasta == pasta) isolamentoAtivoEmPasta = null
             for (u in ocultados) runCatching {
                 cr.update(u, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
             }
@@ -220,6 +441,7 @@ internal object GaleriaHelper {
 
     /** Inclui explicitamente arquivos pending na consulta; nunca modifica outras pastas de Movies. */
     fun restaurarTodos(c: Context, pasta: String = PASTA_REL) = synchronized(lock) {
+        if (isolamentoAtivoEmPasta == pasta) isolamentoAtivoEmPasta = null
         val cr = c.contentResolver
         try {
             var total = 0
