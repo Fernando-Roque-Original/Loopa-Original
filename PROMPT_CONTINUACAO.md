@@ -19,10 +19,10 @@
 
 ## 2. Estado técnico atual (invariantes que NÃO podem regredir)
 
-1. **Banco Room na versão `10`** (`fabrica-autonoma.db`) com **9 migrações aditivas (`1→10`)** e sem `fallbackToDestructiveMigration()`. Schemas JSON versionados em `app/schemas/br.fabricaafiliados.autonomo.FabricaDb/`.
-2. **Contrato único de início e retomada (`FilaLocal`):** `preparar`, `comecarSelecionadas`, `comecarTodos` e `comecarLoja` convergem em `autorizarSelecionadas`, sempre com retomada padrão para erros sem vídeo e pausas elegíveis. **Não reintroduza uma flag pública `retomar=false`.**
+1. **Banco Room na versão `11`** (`fabrica-autonoma.db`) com **10 migrações aditivas (`1→11`)** e sem `fallbackToDestructiveMigration()`. Schemas JSON versionados em `app/schemas/br.fabricaafiliados.autonomo.FabricaDb/`.
+2. **Contrato único de início, retomada e ordem explícita (`FilaLocal`):** `preparar`, `comecarSelecionadas`, `comecarTodos` e `comecarLoja` convergem em `autorizarSelecionadas`, sempre com retomada padrão para erros sem vídeo e pausas elegíveis. **Não reintroduza uma flag pública `retomar=false`.** Itens escolhidos na aba Vídeos recebem `ordemFila` crescente e têm prioridade sobre itens `NULL` (Farmação/Modo Noturno) em `proximaProducao` e `proximaProducaoPorComissao`.
 3. **Validação de medidas vs preços (`SanitizadorComercial`):** dimensões numéricas com unidade final (ex.: `45 por 70 centímetros`) não são preços; mantenha os testes negativos para moeda, desconto, promoção, parcelamento e valores fora da medida.
-4. **7 Slots de IA + Circuit-Breaker + Auto-correção:** `FallbackIa` gerencia Gemini, NVIDIA NIM, River, Cerebras, Groq, Cohere e OpenRouter (chaves cifradas em Android Keystore AES-GCM + AAD via `Segredos`). `CircuitBreakerIa` aplica cooldown de 5 min em HTTP 429/5xx/timeout; `RecuperacaoConteudoUgc` corrige conteúdo inválido em até 2 tentativas/provedor e 6 no total.
+4. **7 Slots de IA + Circuit-Breaker + Auto-correção:** `FallbackIa` gerencia Gemini (`gemini-3.5-flash-lite` padrão), NVIDIA NIM, River, Cerebras, Groq, Cohere e OpenRouter (chaves cifradas em Android Keystore AES-GCM + AAD via `Segredos`). `CircuitBreakerIa` aplica cooldown de 5 min em HTTP 429/5xx/timeout; `RecuperacaoConteudoUgc` corrige conteúdo inválido em até 2 tentativas/provedor e 6 no total.
 5. **Motores de vídeo e Storyboard 2×3:**
    - `OrdemGeracao` suporta `storyboard`, `gemini`, `flow`, `local_gemini` e `local`, com auto-roteamento para local em `ComplexidadeVisual.ALTA` no modo Padrão.
    - **Storyboard 2×3:** Etapa 1 gera 1 imagem vertical 2×3 (6 painéis, SHA-256); Etapa 2 gera 1 vídeo com voz no Gemini ou 3 trechos de 6s no Flow. Opção **Roupas** alterna entre Storyboard com modelo (conferido visualmente antes de animar) ou padrão geral.
@@ -71,6 +71,6 @@ python3 scripts/sincronizar_notas.py --destino <CAMINHO_COFRE> --verificar
 - **[`STACK.md`](STACK.md):** stack tecnológica completa por módulo + guia para criar outra aplicação a partir daqui.
 - **[`README.md`](README.md):** visão geral com 4 fluxogramas Mermaid e índice de toda a documentação.
 - **[`WORKFLOW.md`](WORKFLOW.md):** guia do produto à publicação e pipeline CI/CD.
-- **[`ARQUITETURA.md`](ARQUITETURA.md):** componentes Kotlin, Room v10 e máquina de estados.
+- **[`ARQUITETURA.md`](ARQUITETURA.md):** componentes Kotlin, Room v11 e máquina de estados.
 - **[`docs/recuperacao-inicio-e-reutilizacao.md`](docs/recuperacao-inicio-e-reutilizacao.md):** diagnóstico do início unificado, medidas físicas e guia MIT de portabilidade.
 - **[`docs/testes.md`](docs/testes.md):** validações recentes, testes isolados e evidências.

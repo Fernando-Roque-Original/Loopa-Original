@@ -585,9 +585,10 @@ class PainelActivity : Tela() {
         cardProducao.textoMuted("Quer escolher quais vídeos fazer e em que ordem? Toque em \"Escolher\" em cada produto da fila, na ordem desejada (1º, 2º, 3º…), e depois em Fazer escolhidos na ordem.")
         fazerEscolhidos = cardProducao.botaoPrimario("🎯 Fazer escolhidos na ordem (0)") {
             val ordem = itensEscolhidos.toList()
-            itensEscolhidos.clear()
-            atualizarEscolhidos()
-            executarLote(ordem)
+            executarLote(ordem) {
+                itensEscolhidos.clear()
+                atualizarEscolhidos()
+            }
         }
         limparEscolhidos = cardProducao.botaoSecundario("Limpar escolha") {
             itensEscolhidos.clear()
@@ -1377,13 +1378,15 @@ class PainelActivity : Tela() {
         executarLote(ids)
     }
 
-    private fun executarLote(ids: List<Long>) {
+    private fun executarLote(ids: List<Long>, aoConcluir: () -> Unit = {}) {
         if (iniciandoLote || ids.isEmpty() || !exigirModoTrabalho()) return
         iniciandoLote = true
         atualizarSelecaoFilas()
+        atualizarEscolhidos()
         tarefas.launch {
             try {
                 val total = FilaLocal.comecarSelecionadas(this@PainelActivity, ids)
+                aoConcluir()
                 val emAndamento = withContext(Dispatchers.IO) {
                     db.dao().todasPostagens().count {
                         it.id in ids && !it.farmacaoPausada && it.estado in EM_PRODUCAO

@@ -15,7 +15,7 @@ Todos os **155 arquivos principais** ficam em [`app/src/main/java/br/fabricaafil
 | **UI, Painel, Tema & Overlays** | `PainelActivity`, `SetupWizardActivity`, `TemaApp`, `BolhaShopee`, `PopupTrabalhoOverlay`, `PopupFarmacaoOverlay`, `CalibracaoOverlayView`, `DialogoProdutosLoja` |
 | **Ingestão, Deduplicação & Extração** | `ShopeeShareReceiverActivity`, `FilaCompartilhamento`, `LinkShopee`, `ExtratorShopee`, `ExtracaoHibridaShopee`, `PaginaProdutoShopee`, `PaginaLojaShopee`, `ImportacaoLojaShopee`, `ExternalOfferReceiver` |
 | **API Oficial Shopee & ROI** | `ConfigShopeeApi`, `ShopeeGraphql`, `ClienteShopeeApi`, `GuardaPublicacaoShopee`, `SincronizadorShopee`, `RoiShopee`, `RoiShopeeActivity`, `ShopeeApiActivity` |
-| **Banco Room v10 & Fila Transacional** | `Dados` (`FabricaDb`, `FabricaDao`, migrações `1→10`), `FilaLocal` (`ProducaoWorker`), `AgrupamentoFila`, `LimpezaArmazenamento` |
+| **Banco Room v11 & Fila Transacional** | `Dados` (`FabricaDb`, `FabricaDao`, migrações `1→11`), `FilaLocal` (`ProducaoWorker`), `AgrupamentoFila`, `LimpezaArmazenamento` |
 | **Segurança & Credenciais** | `Segredos` (`AndroidKeyStore` AES-GCM + AAD), `Configuracoes`, `Conectividade`, `VolumeAutomacao` |
 | **IA Multi-provedor, Conformidade & Visão** | `ClienteIa`, `FallbackIa` (`SlotIa` 7 provedores, `OrdemProvedoresIa`, `CircuitBreakerIa`), `InteligenciaMultimodalIa`, `RecuperacaoConteudoUgc`, `ConteudoUgc`, `RoteiroUgc`, `FotosBase`, `FiltroRelevanciaProduto`, `SanitizadorComercial`, `LinguagemProduto`, `FidelidadeVisual`, `AnaliseVideoProduto`, `RevisaoVisual` |
 | **Ordem, Motores & Storyboard 2×3** | `OrdemGeracao` (`ComplexidadeVisual`), `MetodoGeracao`, `FlowRepositorio`, `DirecaoComercial`, `NivelCriatividade`, `PromptFlow`, `StoryboardAutomatico`, `StoryboardImagemGemini`, `StoryboardFatiador`, `StoryboardUgc`, `PlanoStoryboard`, `StoryboardStore`, `DownloadsImagemStoryboard` |
@@ -28,22 +28,22 @@ Todos os **155 arquivos principais** ficam em [`app/src/main/java/br/fabricaafil
 
 ---
 
-## 2. Persistência, Room v10 e arquivos locais
+## 2. Persistência, Room v11 e arquivos locais
 
-O banco Room (`fabrica-autonoma.db`) está na **versão 10**, com **9 migrações aditivas (`1→2` até `9→10`)** sem fallback destrutivo. Os schemas JSON versionados ficam em [`app/schemas/br.fabricaafiliados.autonomo.FabricaDb/`](app/schemas/br.fabricaafiliados.autonomo.FabricaDb/).
+O banco Room (`fabrica-autonoma.db`) está na **versão 11**, com **10 migrações aditivas (`1→2` até `10→11`)** sem fallback destrutivo. Os schemas JSON versionados ficam em [`app/schemas/br.fabricaafiliados.autonomo.FabricaDb/`](app/schemas/br.fabricaafiliados.autonomo.FabricaDb/).
 
 ### Entidades do Room
 
 | Entidade | Função e invariantes principais |
 | --- | --- |
 | `Produto` | Origem única (`origem`), URL canônica, índice composto único `(lojaId, itemId)`, título, descrição, fotos JSON e campos opcionais da API Shopee (preços, desconto, comissões, vendas, nota, loja, validade, link de afiliado) |
-| `PostagemAgendada` | Estado da fila, horário único, URI/SHA-256 do MP4, roteiro/legenda, `fotosBase`, `aprovadaEm`, `confirmacaoManual`, `publicacaoObservada`, `metodoGeracao`, flags de `modoNoturno`, `farmacaoSessao`/`farmacaoTipo`/`farmacaoPausada`/`farmacaoManual`, `retomarPacote`, `lotePublicacaoId`, `validacaoLocal`, `aprovacaoLocalAutomatica` e colunas de posts derivados (`origemPostagemId`, `candidatoOrigemId`, `rotuloVersao`, `somenteLote`) |
+| `PostagemAgendada` | Estado da fila, horário único, URI/SHA-256 do MP4, roteiro/legenda, `fotosBase`, `aprovadaEm`, `confirmacaoManual`, `publicacaoObservada`, `metodoGeracao`, flags de `modoNoturno`, `farmacaoSessao`/`farmacaoTipo`/`farmacaoPausada`/`farmacaoManual`, `retomarPacote`, `lotePublicacaoId`, `validacaoLocal`, `aprovacaoLocalAutomatica`, colunas de posts derivados (`origemPostagemId`, `candidatoOrigemId`, `rotuloVersao`, `somenteLote`) e `ordemFila` (posição explícita escolhida pelo operador) |
 | `ConversaoShopee` | Chave composta `(conversionId, itemId)` com comissões, status, data de compra, `utmContent`, `buyerType`, quantidade e preço para cálculo de ROI sem duplicação |
 | `CicloNoturno` | Slot único de execução noturna (`slot`), resultado (`BUSCANDO`, `NA_FILA`, `INTERROMPIDO`, etc.), evidência e `postagemId` |
 | `Macro` / `PassoMacro` | Biblioteca de perfis independentes por modelo/celular (`Redmi Note 8`, `Moto G54`, `Poco M6 Pro 4G`, `Redmi 13C`, `Galaxy A20` e customizados), pacote alvo e sequência ordenada de passos |
 | `ConfiguracaoApp` | Provedor principal, modelo, endpoint, referência da chave, consentimento, setup, agenda ligada e fuso horário (padrão `America/Bahia`) |
 
-### Resumo das migrações aditivas (1 → 10)
+### Resumo das migrações aditivas (1 → 11)
 
 - **1 → 2:** adiciona conferência humana (`fotosBase`, `aprovadaEm`, `confirmacaoManual`, `publicacaoObservada`).
 - **2 → 3:** adiciona escolha explícita de motor por item (`metodoGeracao`).
@@ -54,6 +54,7 @@ O banco Room (`fabrica-autonoma.db`) está na **versão 10**, com **9 migraçõe
 - **7 → 8:** adiciona `retomarPacote` para enfileiramento sequencial de retomadas em `PENDENTE`.
 - **8 → 9:** adiciona `lotePublicacaoId`, isolando reservas de `PostagemEmMassa` da grade diária.
 - **9 → 10:** adiciona `validacaoLocal`, `aprovacaoLocalAutomatica`, posts derivados (`origemPostagemId`, `candidatoOrigemId`, `rotuloVersao`, `somenteLote`) e torna o índice `produtoId` não-único para suportar versões/repetições explícitas (a entrada normal continua garantindo uma única postagem principal por produto dentro de transação).
+- **10 → 11:** adiciona `ordemFila` para respeitar a ordem `1º, 2º, 3º…` escolhida pelo operador na aba Vídeos (com itens sem ordem explícita `NULL` ficando depois dos escolhidos).
 
 ### Arquivos privados e mídia
 

@@ -11,7 +11,7 @@
 1. [Visão geral da stack e pré-requisitos](#1-visão-geral-da-stack-e-pré-requisitos)
 2. [Mapa completo: o que é usado em cada parte do projeto](#2-mapa-completo-o-que-é-usado-em-cada-parte-do-projeto)
 3. [Interface do Usuário, Tema e Overlays Flutuantes](#3-interface-do-usuário-tema-e-overlays-flutuantes)
-4. [Persistência, Fila Transacional e Estado (Room v10 + JSON Atômico)](#4-persistência-fila-transacional-e-estado-room-v10--json-atômico)
+4. [Persistência, Fila Transacional e Estado (Room v11 + JSON Atômico)](#4-persistência-fila-transacional-e-estado-room-v11--json-atômico)
 5. [Segurança, Criptografia e Proteção de Superfícies](#5-segurança-criptografia-e-proteção-de-superfícies)
 6. [Ingestão de Produtos, Scraping e API Oficial Shopee](#6-ingestão-de-produtos-scraping-e-api-oficial-shopee)
 7. [Orquestração de IA Multimodal (7 Slots + Circuit-Breaker + Conformidade)](#7-orquestração-de-ia-multimodal-7-slots--circuit-breaker--conformidade)
@@ -50,7 +50,7 @@ O projeto é um **aplicativo Android nativo 100% em Kotlin**, sem backend obriga
 | Dependência | Versão | Papel no projeto |
 | --- | --- | --- |
 | `vendor/sherpa-onnx/sherpa-onnx-1.12.15.aar` | `1.12.15` (AAR local via script) | Runtime ONNX offline para síntese neural de voz (Kokoro-82M + eSpeak-NG) |
-| `androidx.room:room-runtime` / `room-ktx` / `room-compiler` (KSP) | `2.6.1` | Banco SQLite tipado, transações ACID, `Flow` reativo e exportação de schemas v1–v10 |
+| `androidx.room:room-runtime` / `room-ktx` / `room-compiler` (KSP) | `2.6.1` | Banco SQLite tipado, transações ACID, `Flow` reativo e exportação de schemas v1–v11 |
 | `androidx.work:work-runtime-ktx` | `2.9.1` | Filas duráveis em background (extração, montagem de vídeo, garimpo API, postagem em massa, ROI) |
 | `androidx.core:core-ktx` | `1.13.1` | Extensões Android core, notificações e compatibilidade de APIs |
 | `com.squareup.okhttp3:okhttp` | `4.12.0` | Cliente HTTP/HTTPS para APIs de IA, Groq Whisper, API GraphQL Shopee e scraping |
@@ -74,7 +74,7 @@ flowchart LR
     end
 
     subgraph DADOS["2. Dados & Segurança"]
-        RM["Room 2.6.1 (Schema v10)<br/>7 Entidades + 9 Migrações"]
+        RM["Room 2.6.1 (Schema v11)<br/>7 Entidades + 10 Migrações"]
         FS["AtomicFile JSON<br/>pacote.json / sessao-auto.json"]
         KS["Android Keystore<br/>AES/GCM/NoPadding + AAD"]
     end
@@ -126,13 +126,13 @@ flowchart LR
 
 ---
 
-## 4. Persistência, Fila Transacional e Estado (Room v10 + JSON Atômico)
+## 4. Persistência, Fila Transacional e Estado (Room v11 + JSON Atômico)
 
 | Camada | Tecnologia / Estratégia | O que armazena | Arquivos principais |
 | --- | --- | --- | --- |
-| **Banco relacional principal** | **Room `2.6.1`** + KSP (`exportSchema = true`, schemas JSON versionados de `1.json` a `10.json`) | 7 tabelas: `Produto`, `PostagemAgendada`, `ConversaoShopee`, `CicloNoturno`, `Macro`, `PassoMacro`, `ConfiguracaoApp` | [`Dados.kt`](app/src/main/java/br/fabricaafiliados/autonomo/Dados.kt), [`app/schemas/`](app/schemas/br.fabricaafiliados.autonomo.FabricaDb/) |
-| **Migrações sem perda de dados** | 9 objetos `Migration` aditivos (`1→2` até `9→10`), **sem** `fallbackToDestructiveMigration()` | Preserva histórico, mídias, aprovações e macros entre atualizações | [`Dados.kt`](app/src/main/java/br/fabricaafiliados/autonomo/Dados.kt) (`MIGRACAO_1_2`..`MIGRACAO_9_10`) |
-| **Concorrência & idempotência** | `FabricaDb.withTransaction` + `UPDATE ... WHERE estado IN (...)` (Compare-And-Swap SQL) + `Kotlin Flow` para UI reativa | Garante que apenas 1 vídeo é produzido por vez, impede postagens duplicadas e unifica comandos **Começar** | [`FilaLocal.kt`](app/src/main/java/br/fabricaafiliados/autonomo/FilaLocal.kt), [`Dados.kt`](app/src/main/java/br/fabricaafiliados/autonomo/Dados.kt) |
+| **Banco relacional principal** | **Room `2.6.1`** + KSP (`exportSchema = true`, schemas JSON versionados de `1.json` a `11.json`) | 7 tabelas: `Produto`, `PostagemAgendada` (incluindo `ordemFila`), `ConversaoShopee`, `CicloNoturno`, `Macro`, `PassoMacro`, `ConfiguracaoApp` | [`Dados.kt`](app/src/main/java/br/fabricaafiliados/autonomo/Dados.kt), [`app/schemas/`](app/schemas/br.fabricaafiliados.autonomo.FabricaDb/) |
+| **Migrações sem perda de dados** | 10 objetos `Migration` aditivos (`1→2` até `10→11`), **sem** `fallbackToDestructiveMigration()` | Preserva histórico, mídias, aprovações e macros entre atualizações | [`Dados.kt`](app/src/main/java/br/fabricaafiliados/autonomo/Dados.kt) (`MIGRACAO_1_2`..`MIGRACAO_10_11`) |
+| **Concorrência & idempotência** | `FabricaDb.withTransaction` + `UPDATE ... WHERE estado IN (...)` (Compare-And-Swap SQL) + `Kotlin Flow` para UI reativa | Garante que apenas 1 vídeo é produzido por vez, preserva a ordem escolhida (`ordemFila`), impede postagens duplicadas e unifica comandos **Começar** | [`FilaLocal.kt`](app/src/main/java/br/fabricaafiliados/autonomo/FilaLocal.kt), [`Dados.kt`](app/src/main/java/br/fabricaafiliados/autonomo/Dados.kt) |
 | **Estado durável de geração remota** | Arquivos JSON em `filesDir/flow/<id>/` gravados de forma segura (`pacote.json`, `sessao-auto.json`, `storyboard.json`) | Intenção persistida **antes** de tocar em Gerar/Baixar, versões, hashes, recibos e histórico arquivado | [`FlowRepositorio.kt`](app/src/main/java/br/fabricaafiliados/autonomo/FlowRepositorio.kt), [`FlowAutoStore.kt`](app/src/main/java/br/fabricaafiliados/autonomo/FlowAutoStore.kt), [`SessaoFlow.kt`](app/src/main/java/br/fabricaafiliados/autonomo/SessaoFlow.kt), [`StoryboardStore.kt`](app/src/main/java/br/fabricaafiliados/autonomo/StoryboardStore.kt) |
 | **Boxes e templates de calibração** | `AtomicFile` JSON + PNGs por perfil em `filesDir/perfis_macro/<macroId>/` | Coordenadas normalizadas `0..1`, seletores e templates visuais isolados por celular | [`BoxDetector.kt`](app/src/main/java/br/fabricaafiliados/autonomo/BoxDetector.kt), [`PerfisMacro.kt`](app/src/main/java/br/fabricaafiliados/autonomo/PerfisMacro.kt) |
 | **Preferências operacionais** | `SharedPreferences` segmentados (`MODE_PRIVATE`) | Tema, ordem dos geradores, voz, contas Gemini/Flow, modo noturno, Farmação, lote em massa | [`Configuracoes.kt`](app/src/main/java/br/fabricaafiliados/autonomo/Configuracoes.kt), [`ConfigVoz.kt`](app/src/main/java/br/fabricaafiliados/autonomo/ConfigVoz.kt), [`ConfigShopeeApi.kt`](app/src/main/java/br/fabricaafiliados/autonomo/ConfigShopeeApi.kt) |
@@ -175,7 +175,7 @@ O app implementa uma **camada própria de roteamento multi-provedor** sobre OkHt
 
 | Slot | Protocolo | Endpoint padrão | Modelo padrão configurado |
 | --- | --- | --- | --- |
-| **Gemini** | API nativa Google `generateContent` | API oficial Google Gemini | `gemini-3.1-flash-lite` |
+| **Gemini** | API nativa Google `generateContent` | API oficial Google Gemini | `gemini-3.5-flash-lite` |
 | **NVIDIA NIM** | OpenAI `/v1/chat/completions` | `https://integrate.api.nvidia.com/v1` | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
 | **River** | OpenAI `/v1/chat/completions` | `https://api.river.ai/v1` | `deepseek-ai/DeepSeek-V4.1-Flash` |
 | **Cerebras** | OpenAI `/v1/chat/completions` | `https://api.cerebras.ai/v1` | `qwen-3.8-27b` |
@@ -349,6 +349,6 @@ Você não precisa copiar tudo: a arquitetura separa bem **regras puras (JVM)** 
 
 - **[README.md](README.md)** — Visão geral e fluxogramas completos da operação.
 - **[WORKFLOW.md](WORKFLOW.md)** — Jornada passo a passo do produto à publicação e do código ao APK.
-- **[ARQUITETURA.md](ARQUITETURA.md)** — Detalhes internos de Room v10, máquina de estados e invariantes de segurança.
+- **[ARQUITETURA.md](ARQUITETURA.md)** — Detalhes internos de Room v11, máquina de estados e invariantes de segurança.
 - **[docs/recuperacao-inicio-e-reutilizacao.md](docs/recuperacao-inicio-e-reutilizacao.md)** — Guia prático de portabilidade do contrato transacional de filas sob licença MIT.
 - **[docs/testes.md](docs/testes.md)** — Como rodar a suíte JVM e testes instrumentados isolados com segurança.

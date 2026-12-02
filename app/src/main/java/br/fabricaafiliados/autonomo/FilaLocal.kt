@@ -165,14 +165,15 @@ internal object FilaLocal {
         val agora = System.currentTimeMillis()
         // A ordem da lista é a ordem de produção; seleções novas entram depois das anteriores.
         ids.distinct().withIndex().sumOf { (posicao, id) ->
-            dao.definirOrdemFila(id, agora * 1000 + posicao)
             val iniciou = dao.autorizarInicio(id, agora)
-            if (iniciou > 0 || !retomar) iniciou
+            val alterou = if (iniciou > 0 || !retomar) iniciou
             else {
                 val retomada = dao.enfileirarRetomada(id, agora)
                 // Uma etapa já ativa segue de onde parou e fica independente da Farmação.
                 if (retomada > 0) retomada else dao.autorizarProducaoManual(id, agora)
             }
+            if (alterou > 0) dao.definirOrdemFila(id, agora * 1000 + posicao)
+            alterou
         }
     }
 

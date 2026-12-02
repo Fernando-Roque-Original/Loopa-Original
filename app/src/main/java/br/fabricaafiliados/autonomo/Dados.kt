@@ -246,7 +246,7 @@ interface FabricaDao {
     @Query("""
         UPDATE PostagemAgendada SET estado=:estadoInicial, horario=NULL, videoUri=NULL, videoSha256=NULL,
         roteiro=NULL, legenda=NULL, fotosBase=NULL, aprovadaEm=NULL, publicacaoObservada=NULL,
-        publicadaEm=NULL, detalhe=NULL, metodoGeracao=NULL, retomarPacote=0, lotePublicacaoId=NULL, validacaoLocal=NULL, aprovacaoLocalAutomatica=0, farmacaoPausada=0, farmacaoManual=1, atualizadoEm=:agora
+        publicadaEm=NULL, detalhe=NULL, metodoGeracao=NULL, retomarPacote=0, lotePublicacaoId=NULL, validacaoLocal=NULL, aprovacaoLocalAutomatica=0, farmacaoPausada=0, farmacaoManual=1, ordemFila=NULL, atualizadoEm=:agora
         WHERE id=:id AND estado IN ('CANCELADO','DESCARTADO','PUBLICADO','ERRO')
     """)
     suspend fun receberNovamente(id: Long, agora: Long, estadoInicial: String = Estado.PENDENTE.name): Int
@@ -258,13 +258,18 @@ interface FabricaDao {
     suspend fun producoesAtivas(): Int
     @Query("SELECT * FROM PostagemAgendada WHERE farmacaoPausada=0 AND estado IN ('PREPARANDO','AGUARDANDO_FLOW','MONTANDO_FLOW') ORDER BY id LIMIT 1")
     suspend fun producaoAtual(): PostagemAgendada?
-    @Query("SELECT * FROM PostagemAgendada WHERE farmacaoPausada=0 AND estado='PENDENTE' ORDER BY COALESCE(ordemFila, 0), id LIMIT 1")
+    @Query("""
+        SELECT * FROM PostagemAgendada
+        WHERE farmacaoPausada=0 AND estado='PENDENTE'
+        ORDER BY CASE WHEN ordemFila IS NULL THEN 1 ELSE 0 END, ordemFila ASC, id ASC
+        LIMIT 1
+    """)
     suspend fun proximaProducao(): PostagemAgendada?
     @Query("""
         SELECT p.* FROM PostagemAgendada p
         LEFT JOIN Produto pr ON pr.id = p.produtoId
         WHERE p.estado = 'PENDENTE' AND p.farmacaoPausada=0
-        ORDER BY COALESCE(p.ordemFila, 0), COALESCE(pr.comissaoValor, -1.0) DESC, p.id ASC
+        ORDER BY CASE WHEN p.ordemFila IS NULL THEN 1 ELSE 0 END, p.ordemFila ASC, COALESCE(pr.comissaoValor, -1.0) DESC, p.id ASC
         LIMIT 1
     """)
     suspend fun proximaProducaoPorComissao(): PostagemAgendada?

@@ -245,7 +245,7 @@ Todos os **155 arquivos principais** ficam em [`app/src/main/java/br/fabricaafil
 | Parte do fluxo | Arquivos principais |
 | --- | --- |
 | Painel, tema, overlays e entrada | `PainelActivity`, `SetupWizardActivity`, `TemaApp`, `BolhaShopee`, `ShopeeShareReceiverActivity`, `ImportacaoLojaShopee` |
-| Banco Room v10 e fila sequencial | `Dados`, `FilaLocal` (`ProducaoWorker`), `LimpezaArmazenamento` |
+| Banco Room v11 e fila sequencial | `Dados`, `FilaLocal` (`ProducaoWorker`), `LimpezaArmazenamento` |
 | Extração, API Shopee e conformidade | `ExtratorShopee`, `ShopeeGraphql`, `ClienteShopeeApi`, `ExtracaoHibridaShopee`, `FiltroRelevanciaProduto`, `SanitizadorComercial` |
 | 7 Slots IA, visão e auto-correção | `ClienteIa`, `FallbackIa`, `RecuperacaoConteudoUgc`, `InteligenciaMultimodalIa`, `ConteudoUgc`, `RoteiroUgc`, `FotosBase` |
 | Motores de vídeo e Storyboard 2×3 | `OrdemGeracao`, `MetodoGeracao`, `FlowRepositorio`, `StoryboardAutomatico`, `GeminiAutomatico`, `FlowAutomatico`, `SessaoFlow` |
@@ -279,6 +279,6 @@ Testes unitários JVM rodam no CI antes de publicar a release; testes instrument
 
 - **[`STACK.md`](STACK.md)** — O que é usado em cada parte do projeto + guia de reutilização.
 - **[`README.md`](README.md)** — Visão geral com 4 fluxogramas completos e índice de toda a documentação.
-- **[`ARQUITETURA.md`](ARQUITETURA.md)** — Esquema Room v10, migrações 1→10 e invariantes.
+- **[`ARQUITETURA.md`](ARQUITETURA.md)** — Esquema Room v11, migrações 1→11 e invariantes.
 - **[`docs/recuperacao-inicio-e-reutilizacao.md`](docs/recuperacao-inicio-e-reutilizacao.md)** — Contrato transacional de início e portabilidade MIT.
 - **[`docs/testes.md`](docs/testes.md)** — Guia de validação JVM e aparelho.

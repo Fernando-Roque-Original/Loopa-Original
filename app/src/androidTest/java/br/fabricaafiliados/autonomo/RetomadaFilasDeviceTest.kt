@@ -180,4 +180,36 @@ class RetomadaFilasDeviceTest {
             assertTrue(itens.all { it.estado == Estado.AGUARDANDO_INICIO.name && it.farmacaoManual && !it.farmacaoPausada })
         } finally { db.close() }
     }
+
+    @Test fun ordemEscolhidaRespeitaSequenciaENaoEhFuradaPorSemOrdem() = runBlocking {
+        val db = db()
+        try {
+            val dao = db.dao()
+            val a = db.receber("https://shopee.com.br/product/77001/1", aguardarInicio = true)
+            val b = db.receber("https://shopee.com.br/product/77001/2", aguardarInicio = true)
+            val c = db.receber("https://shopee.com.br/product/77001/3", aguardarInicio = true)
+            val pSemOrdem = dao.inserirProduto(Produto(origem = "https://shopee.com.br/product/77001/4", comissaoValor = 99.0))
+            val semOrdem = dao.inserirPostagem(PostagemAgendada(produtoId = pSemOrdem, estado = Estado.PENDENTE.name))
+
+            assertEquals(3, FilaLocal.autorizarSelecionadas(db, listOf(c.id, a.id, b.id)))
+            assertNull(dao.postagem(semOrdem)!!.ordemFila)
+
+            // Ordem escolhida (c -> a -> b) vence tanto no modo padrão quanto por comissão, sem ser furada por NULL.
+            assertEquals(c.id, dao.proximaProducaoPorComissao()!!.id)
+            assertEquals(c.id, FilaLocal.reservarProxima(db, priorizarComissao = false))
+            dao.mudarEstado(c.id, Estado.PREPARANDO.name, Estado.PUBLICADO.name, null, 10)
+
+            assertEquals(a.id, FilaLocal.reservarProxima(db, priorizarComissao = true))
+            dao.mudarEstado(a.id, Estado.PREPARANDO.name, Estado.PUBLICADO.name, null, 11)
+
+            assertEquals(b.id, FilaLocal.reservarProxima(db, priorizarComissao = false))
+            dao.mudarEstado(b.id, Estado.PREPARANDO.name, Estado.PUBLICADO.name, null, 12)
+
+            assertEquals(semOrdem, FilaLocal.reservarProxima(db, priorizarComissao = true))
+
+            // Ao receber novamente, ordemFila antiga é limpa.
+            assertEquals(1, dao.receberNovamente(c.id, 13, Estado.AGUARDANDO_INICIO.name))
+            assertNull(dao.postagem(c.id)!!.ordemFila)
+        } finally { db.close() }
+    }
 }

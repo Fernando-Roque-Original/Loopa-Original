@@ -39,10 +39,10 @@ flowchart TB
         E4["Alimentador PC via ADB<br/>JSON / CSV opcional"]:::config
     end
 
-    subgraph FILA["2. Fila Transacional (Room v10)"]
+    subgraph FILA["2. Fila Transacional (Room v11)"]
         WAIT["AGUARDANDO_INICIO<br/>Em espera por loja"]:::app
-        START["Tocar em Começar<br/>Retoma erros e pausas elegíveis"]:::humano
-        SEQ["Fila Sequencial (WorkManager)<br/>1 vídeo por vez · Idempotente"]:::app
+        START["Tocar em Começar ou<br/>Escolher ordem (1º, 2º, 3º…)"]:::humano
+        SEQ["Fila Sequencial (WorkManager)<br/>1 vídeo por vez · Ordem preservada"]:::app
     end
 
     subgraph IA["3. Extração, IA Multimodal & Conformidade"]
@@ -325,7 +325,7 @@ adb -s <SERIAL> shell am broadcast \
 | --- | --- |
 | **[`STACK.md`](STACK.md)** | **Mapa completo do que é usado em cada parte do projeto + guia prático para construir ou reaproveitar módulos em outra aplicação** |
 | **[`WORKFLOW.md`](WORKFLOW.md)** | Guia passo a passo do produto à publicação, leitura de estados e pipeline de CI/CD |
-| **[`ARQUITETURA.md`](ARQUITETURA.md)** | Componentes Kotlin, banco Room v10, migrações 1→10, máquina de estados e invariantes |
+| **[`ARQUITETURA.md`](ARQUITETURA.md)** | Componentes Kotlin, banco Room v11, migrações 1→11, máquina de estados e invariantes |
 | **[`PROMPT_CONTINUACAO.md`](PROMPT_CONTINUACAO.md)** | Ponto de retomada técnico atual e regras de preservação de ambiente |
 | **[`marca/README.md`](marca/README.md)** | Identidade visual da marca **Loopa** (cores, símbolo, tipografia Poppins e variantes) |
 
